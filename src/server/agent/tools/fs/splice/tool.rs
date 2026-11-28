@@ -348,6 +348,8 @@ impl Built {
                     &receipt::Sheet {
                         path: shown,
                         lines: self.shown.lines().count(),
+                        real: path,
+                        base: &self.base,
                     },
                     &rows,
                 );

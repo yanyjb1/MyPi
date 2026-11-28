@@ -6,10 +6,11 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: one suffix, the sorter and the parser; no marker, no graph, no relation index, no checker, no tests, no layout |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no layout |
 | `scan.rs` | the bracket scan: where each container opens, where it closes, and the key that introduces it |
 | `table.rs` | the line table: one piece per container, its label `container` and the key it answers to |
 | `format.rs` | the parser: one `serde_json` verdict on a text, and the line and column it names when the text does not parse |
+| `highlight.rs` | the stainer: quoted strings, numbers, the three literals and the document's own marks; a document has no comments |
 
 ## Relations
 

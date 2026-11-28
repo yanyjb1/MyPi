@@ -2,17 +2,19 @@
 
 use serde_json::{Value, json};
 
+use std::path::Path;
+
 use super::lang::Table;
 use super::mask;
 
 // Lines a window keeps above and below the change.
 const WINDOW: usize = 5;
 
-// The context of one change: `{"excerpt": {"from": n, "lines": [...], "gap": [...]}}`. `at` is the first changed line, 1-based; `span` is how many old lines the change covers. The excerpt is the piece holding the change, or a window around it when no piece holds it.
-pub(crate) fn context(table: &Table, text: &str, at: usize, span: usize) -> Value {
+// The context of one change: `{"excerpt": {"from": n, "lines": [...], "gap": [...], "spans": [...]}}`. `at` is the first changed line, 1-based; `span` is how many old lines the change covers. The excerpt is the piece holding the change, or a window around it when no piece holds it; `spans` stains the excerpt's own lines, in each line's own units.
+pub(crate) fn context(table: &Table, text: &str, at: usize, span: usize, path: &Path) -> Value {
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
-        return json!({ "excerpt": { "from": 1, "lines": [], "gap": [] } });
+        return json!({ "excerpt": { "from": 1, "lines": [], "gap": [], "spans": [] } });
     }
     let at = at.clamp(1, lines.len());
     let end = (at + span.max(1) - 1).min(lines.len());
@@ -34,7 +36,12 @@ pub(crate) fn context(table: &Table, text: &str, at: usize, span: usize) -> Valu
             mask::Shown::Skip => None,
         })
         .collect();
-    json!({ "excerpt": { "from": from + 1, "lines": shown, "gap": stood(&drawn, from, to) } })
+    let stand = stood(&drawn, from, to);
+    let stained: Vec<super::lang::Stained> = super::lang::stains(path, text)
+        .into_iter()
+        .filter(|one| stand.contains(&one.line))
+        .collect();
+    json!({ "excerpt": { "from": from + 1, "lines": shown, "gap": stand, "spans": super::lang::spans(&stained) } })
 }
 
 // Where the drawn lines of a range stand, 1-based, so a card that draws them numbers each by its own place in the file rather than by its turn in the list.

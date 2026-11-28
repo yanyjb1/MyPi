@@ -6,10 +6,11 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: one suffix, the sorter and the parser; no marker, no graph, no relation index, no checker, no tests, no layout |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no layout |
 | `scan.rs` | the table scan: which line each header opens on, which line its last entry stands on, the name it carries, and the multi-line strings it steps over |
 | `table.rs` | the line table: one piece per table, its label `table` and the name it answers to |
 | `format.rs` | the parser: one whole-document verdict from the `toml` crate, and the line its byte span falls on |
+| `highlight.rs` | the stainer: comments, the four string forms with their multi-line bodies, numbers and dates, the literals and the document's own marks |
 
 ## Relations
 

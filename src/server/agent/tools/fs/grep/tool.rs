@@ -63,11 +63,15 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let (dirs, picked, misses) = scan::roots(&zone, &mut scope);
     let files = scan::collect(&dirs, &picked, &matcher);
     let mode = if regex { "regex" } else { "literal" };
-    let (text, shown) = render::answer(
+    let (text, shown, stains) = render::answer(
         &query, mode, &files, &zone, env.grep, lavish, &misses, &scope,
     );
     render::stamp(&mut env.seen, &files, &shown);
-    Ok(ToolOutput::text(text))
+    let mut produced = ToolOutput::text(text);
+    if stains.as_array().is_some_and(|rows| !rows.is_empty()) {
+        produced.memo = Some(serde_json::json!({ "spans": stains }));
+    }
+    Ok(produced)
 }
 
 // One line for a history listing: the query.

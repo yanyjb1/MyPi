@@ -14,23 +14,33 @@ use crate::server::agent::tools::fs::skeleton;
 use crate::server::agent::tools::summary;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
+// One file the answer stained, with the path it names the file by.
+type Stains = (PathBuf, Vec<lang::Stained>);
+
 // Every piece under `path` whose own text says `wanted`, whole, every line numbered.
-pub(crate) fn answer(env: &mut Env, path: &Path, wanted: &str) -> Result<String> {
+pub(crate) fn answer(env: &mut Env, path: &Path, wanted: &str) -> Result<(String, Vec<Stains>)> {
     let cwd = canonicalize_lenient(&env.workspace.cwd());
-    let (text, seen) = render(path, &cwd, wanted)?;
-    for (file, body) in &seen {
+    let drawn = render(path, &cwd, wanted)?;
+    for (file, body) in &drawn.seen {
         env.seen.stamp(file.clone(), body);
     }
-    Ok(text)
+    Ok((drawn.text, drawn.stains))
 }
 
-// The answer, and the files whose pieces it drew.
-fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<(String, Vec<(PathBuf, String)>)> {
+// The answer, the files whose pieces it drew, and the stains it showed.
+struct Rendered {
+    text: String,
+    seen: Vec<(PathBuf, String)>,
+    stains: Vec<Stains>,
+}
+
+fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
     let needle = summary::flat(wanted);
     anyhow::ensure!(!needle.is_empty(), "`item` names no text");
 
     let mut out = String::new();
     let mut seen: Vec<(PathBuf, String)> = Vec::new();
+    let mut stains: Vec<Stains> = Vec::new();
     for file in scope(path) {
         let Some(text) = loader::text(&file) else {
             continue;
@@ -56,16 +66,33 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<(String, Vec<(PathBuf
             }
             out.push_str(&header(&parts::rel(cwd, &file)));
         }
-        for at in hits {
-            out.push_str(&block(&raw, &drawn, &table, at, width));
+        for at in &hits {
+            out.push_str(&block(&raw, &drawn, &table, *at, width));
+        }
+        let spans: Vec<lang::Stained> = lang::stains(&file, &text)
+            .into_iter()
+            .filter(|one| {
+                hits.iter().any(|at| {
+                    let end = table.end(*at).unwrap_or(*at);
+                    one.line > *at && one.line <= end + 1
+                })
+            })
+            .collect();
+        if !spans.is_empty() {
+            stains.push((file.clone(), spans));
         }
         seen.push((file, text));
     }
 
-    if out.is_empty() {
-        return Ok((empty(path, &needle, cwd), seen));
-    }
-    Ok((out, seen))
+    Ok(Rendered {
+        text: if out.is_empty() {
+            empty(path, &needle, cwd)
+        } else {
+            out
+        },
+        seen,
+        stains,
+    })
 }
 
 // The files the call looks through: the one it named, or every sorted file under the directory.

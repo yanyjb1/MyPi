@@ -5,13 +5,15 @@ use crate::server::agent::tools::fs::lang::Language;
 mod check;
 mod facts;
 mod format;
+mod highlight;
 mod layout;
 mod relations;
 mod scan;
 mod table;
 
-// What this language owes the registry: four project markers, one sorter reading C++'s grammar, the `::` relation index, the file-per-unit graph, and the two clang tools. It has no tests: CP carries none of its own.
+// What this language owes the registry: its name, four project markers, one sorter reading C++'s grammar, the `::` relation index, the file-per-unit graph, the two clang tools and its own stains. It has no tests: CP carries none of its own.
 pub(crate) static LANGUAGE: Language = Language {
+    name: "c++",
     markers: &[
         "compile_commands.json",
         "CMakeLists.txt",
@@ -28,4 +30,5 @@ pub(crate) static LANGUAGE: Language = Language {
     layout: Some(layout::layout),
     check: Some(check::CHECKER),
     test: None,
+    highlight: Some(&highlight::HIGHLIGHT),
 };

@@ -297,6 +297,7 @@ pub(crate) fn settle_overlaps(edits: &[Edit], base: &[&str]) -> (Vec<usize>, Vec
 pub(crate) fn mass_text(
     text: &str,
     table: &Table,
+    path: &std::path::Path,
     from: usize,
     to: usize,
     new: &str,
@@ -320,7 +321,7 @@ pub(crate) fn mass_text(
     };
     let updated = spliced(text, &[&one]);
     let old_text = lines[from - 1..to].join("\n");
-    let mut memo = change::context(table, text, from, to - from + 1);
+    let mut memo = change::context(table, text, from, to - from + 1, path);
     memo["atLine"] = json!(from);
     memo["old"] = json!(old_text);
     Ok((

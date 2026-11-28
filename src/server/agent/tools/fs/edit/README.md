@@ -37,7 +37,7 @@ written call could hold. A stop leaves the file untouched.
 ### The memo
 
 ```text
-excerpt: { "atLine": 12, "excerpt": { "from": 8, "lines": [...], "gap": [8, 9, ...] } }
+excerpt: { "atLine": 12, "excerpt": { "from": 8, "lines": [...], "gap": [8, 9, ...], "spans": [[8, 0, 3, "keyword"]] } }
 ```
 
 The memo describes one change: `atLine` is the old-file line it starts on, `excerpt` the item as it
@@ -49,6 +49,8 @@ The item is the nearest enclosing block that declares something; failing that, t
 that starts after a blank line, a comment or an attribute; failing that, the nearest block. Blank
 lines never end an item, and an item's own closing brace belongs to it. The front end renders the
 excerpt, signs the changed lines, and paints the rest.
+
+`spans` is the excerpt's own text stained by the file's language: one `[line, from, to, ink]` entry per span, the two edges in UTF-16 units on that line and half-open. The changed lines themselves carry no spans — a diff is the front end's to paint.
 
 ## 2. Design intent
 

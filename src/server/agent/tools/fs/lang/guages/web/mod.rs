@@ -8,6 +8,7 @@ mod check;
 mod css;
 mod facts;
 mod format;
+mod highlight;
 mod html;
 mod js;
 mod layout;
@@ -17,8 +18,9 @@ mod view;
 // The suffixes this language answers to.
 pub(crate) const SUFFIXES: &[&str] = &["html", "htm", "css", "js"];
 
-// What this language owes the registry: the suffixes it answers to, its sorter, and the tools it drives. It names no project marker: a page's own directory is the only root it needs, so a sweep of the workspace never stops at one.
+// What this language owes the registry: its name, the suffixes it answers to, its sorter, the tools it drives and its own stains. It names no project marker: a page's own directory is the only root it needs, so a sweep of the workspace never stops at one.
 pub(crate) static LANGUAGE: Language = Language {
+    name: "web",
     markers: &[],
     suffixes: SUFFIXES,
     table,
@@ -30,6 +32,7 @@ pub(crate) static LANGUAGE: Language = Language {
     layout: Some(layout::layout),
     check: Some(check::CHECKER),
     test: None,
+    highlight: Some(&highlight::HIGHLIGHT),
 };
 
 // One file's line table, by the kind its own suffix names.

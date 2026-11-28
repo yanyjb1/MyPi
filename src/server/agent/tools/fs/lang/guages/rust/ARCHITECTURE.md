@@ -6,7 +6,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: suffixes, table, kinds, relations, graph facts, source flag, parser, checker and tests |
+| `mod.rs` | the language's registration: its name, suffixes, table, kinds, relations, graph facts, source flag, parser, checker, tests and stainer |
 | `table.rs` | the line table: head words, key-line passes and head templates |
 | `scan.rs` | the structural scan: comments and literals cut out, braces paired and closing lines found |
 | `relations.rs` | the relation index: type and module members, a lone name's declarations and impl blocks |
@@ -15,6 +15,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `test.rs` | the test support: the tests a line range declares, their full paths and one run |
 | `check.rs` | the checker: the build unit, its diagnostics and their placement |
 | `format.rs` | the parser: the edition from the nearest manifest, one `rustfmt` verdict on a text, and the one line it names when the text does not parse |
+| `highlight.rs` | the stainer: comments, raw and byte strings, chars, numbers, keywords, calls and types, each in UTF-16 units on its own line |
 
 ## Relations
 

@@ -90,6 +90,10 @@ pub(crate) struct Sheet<'a> {
 
     // How many lines the file holds now: the one gutter width every block numbers by.
     pub lines: usize,
+
+    // The file's own name and its text as it stood, so each excerpt is stained where it stands.
+    pub real: &'a std::path::Path,
+    pub base: &'a str,
 }
 
 // The answer's text, the memo a front end draws from, and where each edit's audit lines hang.
@@ -105,7 +109,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
     let head = head(path, landed, rows.len());
 
     if landed == rows.len() && !rows.is_empty() && head.ends_with(": OK") {
-        return (head, memo(rows), Vec::new());
+        return (head, memo(rows, sheet), Vec::new());
     }
     let mut out = vec![head];
     let mut marks = Vec::with_capacity(rows.len());
@@ -153,7 +157,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
         }
         marks.push(out.len());
     }
-    (out.join("\n"), memo(rows), marks)
+    (out.join("\n"), memo(rows, sheet), marks)
 }
 
 // A call that never reached its edits: the verdict, then the one reason.
@@ -219,7 +223,8 @@ fn fold(rows: &[(usize, &str)], width: usize, sign: char) -> Vec<String> {
 }
 
 // The memo a front end draws from: one segment per edit, in the call's order.
-fn memo(rows: &[Row]) -> Value {
+fn memo(rows: &[Row], sheet: &Sheet<'_>) -> Value {
+    let stains = crate::server::agent::tools::fs::lang::stains(sheet.real, sheet.base);
     let context = trimmed(rows);
     let mut segments = Vec::new();
     for (at, row) in rows.iter().enumerate() {
@@ -242,9 +247,28 @@ fn memo(rows: &[Row]) -> Value {
             "error": row.error,
             "before": run_json(&context[at].before),
             "after": run_json(&context[at].after),
+            "spans": excerpt_stains(&stains, &context[at]),
         }));
     }
     json!({ "segments": segments })
+}
+
+// The stains that fall inside one excerpt's own lines: the run above the change and the run below it. The change's own lines are the diff, which the front end paints by itself.
+fn excerpt_stains(
+    stains: &[crate::server::agent::tools::fs::lang::Stained],
+    context: &Context,
+) -> Value {
+    let mut lines: Vec<usize> = Vec::new();
+    for run in [&context.before, &context.after].into_iter().flatten() {
+        lines.extend(run.lines.iter().map(|(at, _)| *at));
+    }
+    Value::Array(
+        stains
+            .iter()
+            .filter(|one| lines.contains(&one.line))
+            .map(crate::server::agent::tools::fs::lang::Stained::json)
+            .collect(),
+    )
 }
 
 // Every edit's excerpt with what an edit above already drew cut away: a line of the file as it stood is drawn once, and a change reaches down only as far as the next change's first line.

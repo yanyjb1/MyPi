@@ -7,7 +7,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | file | holds |
 |---|---|
 | `mod.rs` | module declarations and the registry's re-exports |
-| `registry.rs` | the registry: the language contract, the language list, the suffix lookup, the workspace's source trees, and the questions a tool asks |
+| `registry.rs` | the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, and the questions a tool asks |
 | `graph/` | the graph machine: units, edges, the upward walk, the printing parts and the default narration; it names no language |
 | `table.rs` | one file's line table: stamps, paired lines, labels and the queries over them |
 | `verdict.rs` | what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts |
@@ -40,3 +40,4 @@ What is here, what each file holds, who talks to whom. Current state only.
 5. A file with no sorter numbers every line, so a new sorter narrows what a tool shows and never widens it.
 6. A test's reach — its first attribute to its closing line — is derived for the test alone and never written back into the table, so no other reader sees it.
 7. A sorter is handed the file's path with its text: a language covering several file kinds chooses its own grammar by the name, and a single-kind language ignores it.
+8. A stainer produces spans in UTF-16 units, one line each; a consumer that paints must not recount a line's units on its own, and a language's stainer never consults another language's.

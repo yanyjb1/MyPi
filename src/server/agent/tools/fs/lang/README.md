@@ -17,7 +17,10 @@ A language answers one line table for one file and declares what else it can do.
 - whether it has a parser, and how to ask it whether a text parses; the parser judges and never lays a text out;
 - whether it has a formatter, and how to ask it for a text set in the project's own style; only a commit asks, and a language without one keeps its files as the model wrote them;
 - whether it has a checker, and how to find and run the unit a file belongs to;
-- whether it has tests, how to find the tests a change wrote, and how to run those alone.
+- whether it has tests, how to find the tests a change wrote, and how to run those alone;
+- what name a fence or a file calls it by, and how it stains its own text.
+
+**Stains.** A language that knows its syntax stains a whole text into spans: one line, two UTF-16 edges on that line, half-open, and one of eight inks — comment, keyword, function, string, number, type, operator, punctuation. Variables and whitespace are never named, so a front end paints only what an ink covers. A comment or a string crossing lines ends its span on the line it opened and starts a new one below, so every span belongs to exactly one line. A language without syntax leaves the slot empty and every span list is empty.
 
 A **stamp** is one of four: open, close, single, plain. A **label** is the head's template with the names cut out (`fn`, `impl a for b`); an **exact** is the head's own text (`impl Display for Env`, `## Design intent`). A consumer never reparses a header.
 

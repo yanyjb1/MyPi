@@ -1,11 +1,13 @@
 // The answer: the relation's own sections, the items, and the stamps.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
+use serde_json::{Value, json};
+
 use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{Relation, Relations, Source};
+use crate::server::agent::tools::fs::lang::{self, Relation, Relations, Source};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
 
@@ -25,7 +27,7 @@ pub(crate) fn answer(
     lavish: bool,
     misses: &[String],
     scope: &[String],
-) -> (String, BTreeSet<usize>) {
+) -> (String, BTreeSet<usize>, Value) {
     let hits: usize = files
         .iter()
         .flat_map(|file| &file.items)
@@ -71,6 +73,9 @@ pub(crate) fn answer(
 
     let mut shown: BTreeSet<usize> = BTreeSet::new();
 
+    // Every source line this answer printed, per file: a stain rides only where its own line stands.
+    let mut drawn: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+
     // The three sections ask each language's own relation index, over the files that language owns: a workspace mixing Rust, Python and the web answers all of them, never the first one alone.
     let groups = groups(files);
     let many = groups.len() > 1;
@@ -105,7 +110,7 @@ pub(crate) fn answer(
         out.push_str(&rows);
         more
     } else {
-        draw(files, zone, tier, &mut out, &mut shown);
+        draw(files, zone, tier, &mut out, &mut shown, &mut drawn);
         0
     };
     let tail = footer(tier, lavish, omitted, misses);
@@ -113,7 +118,8 @@ pub(crate) fn answer(
         out.push('\n');
         out.push_str(&tail);
     }
-    (out, shown)
+    let stained = stains(files, &drawn);
+    (out, shown, stained)
 }
 
 // The relations of each language this batch holds, with the indices of the files that language owns. One entry per language that names a relation index, in the languages' own order.
@@ -168,6 +174,24 @@ fn paint(relation: &Relation) -> String {
     out
 }
 
+// Every line this answer drew, stained by each file's own language: the header, the relations, the census and the footer print no line of a file.
+fn stains(files: &[scan::File], drawn: &BTreeMap<usize, BTreeSet<usize>>) -> Value {
+    let mut out: Vec<Value> = Vec::new();
+    for (at, lines) in drawn {
+        let file = &files[*at];
+        let spans: Vec<lang::Stained> = lang::stains(&file.path, &file.text)
+            .into_iter()
+            .filter(|one| lines.contains(&one.line.saturating_sub(1)))
+            .collect();
+        if !spans.is_empty() {
+            out.push(
+                json!({ "path": file.path.display().to_string(), "spans": lang::spans(&spans) }),
+            );
+        }
+    }
+    Value::Array(out)
+}
+
 // The hits at tier 1 or 2: whole items, then outlines.
 fn draw(
     files: &[scan::File],
@@ -175,6 +199,7 @@ fn draw(
     tier: usize,
     out: &mut String,
     shown: &mut BTreeSet<usize>,
+    drawn: &mut BTreeMap<usize, BTreeSet<usize>>,
 ) {
     for (at, file) in files.iter().enumerate() {
         if file.items.is_empty() {
@@ -184,6 +209,9 @@ fn draw(
         let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
         let width = skeleton::width(raw.len());
         let label = parts::rel(&zone.root, &file.path);
+        let mut lines = drawn_lines(file, tier);
+        // A folded run draws its first line alone, so the lines it spent carry no stain.
+        lines.retain(|at| matches!(raw.get(*at), Some(mask::Shown::Line(_))));
         let block = if tier == 1 {
             whole(file, &raw, width, &label)
         } else {
@@ -191,7 +219,25 @@ fn draw(
         };
         out.push_str(&block);
         shown.insert(at);
+        drawn.insert(at, lines);
     }
+}
+
+// The 0-based lines one file's block stands for: every line of an item at tier 1; its ancestors' heads and its key and hit lines below.
+fn drawn_lines(file: &scan::File, tier: usize) -> BTreeSet<usize> {
+    let mut lines: BTreeSet<usize> = BTreeSet::new();
+    for item in &file.items {
+        if tier == 1 {
+            lines.extend(item.open..=item.close);
+        } else {
+            lines.extend(file.table.around(item.open).iter().map(|(at, _)| *at));
+            lines.extend(
+                (item.open..=item.close)
+                    .filter(|index| item.hits.contains(index) || file.table.key(*index)),
+            );
+        }
+    }
+    lines
 }
 
 // Tier 1: every line of every item; only key lines and hit lines carry a number.

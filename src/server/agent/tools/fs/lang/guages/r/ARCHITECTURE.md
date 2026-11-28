@@ -6,12 +6,13 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: suffixes, table, kinds, relations, source flag, parser and tests; no markers, no graph, no checker |
+| `mod.rs` | the language's registration: its name, suffixes, table, kinds, relations, source flag, parser, tests and stainer; no markers, no graph, no checker |
 | `scan.rs` | the structural scan: the byte order mark dropped, comments and strings blanked, a backtick name kept as code, braces and parens paired per line |
 | `table.rs` | the line table: the file's own level, its bindings and calls, each piece's span and own text |
 | `relations.rs` | the relation index: a lone name's declarations at the file's own level |
 | `format.rs` | the parser: one `air` verdict on a text, the line it names, the program lookup the tests share |
 | `test.rs` | the test support: the test file a change asks for, one `Rscript` run, its blocks counted and its failures placed |
+| `highlight.rs` | the stainer: comments, quotes and backtick names, numbers, keywords, calls and operators |
 
 ## Relations
 

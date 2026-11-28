@@ -75,10 +75,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
                 Some(range) => {
                     let (from, to) = splice::parse_range(&range)?;
                     let block = args.str(NEW)?;
-                    splice::mass_text(&text, &table, from, to, &block)?
+                    splice::mass_text(&text, &table, nowhere(), from, to, &block)?
                 }
-                None => edit::exact_text(&text, &table, &args.str(OLD)?, &args.str(NEW)?)
-                    .map(|edited| (edited.text, edited.memo, edited.receipt))?,
+                None => {
+                    edit::exact_text(&text, &table, nowhere(), &args.str(OLD)?, &args.str(NEW)?)
+                        .map(|edited| (edited.text, edited.memo, edited.receipt))?
+                }
             };
             draft.write(&updated)?;
             Ok(ToolOutput::text(message))
@@ -104,6 +106,11 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         }
         _ => unreachable!(),
     }
+}
+
+// A draft has no file of its own, so nothing stains what an edit of it carries.
+fn nowhere() -> &'static std::path::Path {
+    std::path::Path::new("")
 }
 
 // One line for a history listing: the operation.

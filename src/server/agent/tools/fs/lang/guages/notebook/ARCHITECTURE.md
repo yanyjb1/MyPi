@@ -6,11 +6,12 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: one suffix, the sorter, the parser and the checker; no marker, no graph, no relation index, no tests |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser, the checker and the stainer; no marker, no graph, no relation index, no tests |
 | `scan.rs` | the cell scan: each cell's kind, the lines its brackets open and close on, and the file line every row of its source stands on |
 | `table.rs` | the line table: one piece per cell, its label its kind and its exact `cell N (kind)` |
 | `format.rs` | the parser: one `ruff` verdict on a text, and the cell and file line it names when the text does not parse |
 | `check.rs` | the checker: the notebook's own directory as its unit, ruff's findings, and how a cell row becomes a file line |
+| `highlight.rs` | the stainer: the document's own keys, strings, numbers and literals, since a notebook is one JSON text |
 
 ## Relations
 

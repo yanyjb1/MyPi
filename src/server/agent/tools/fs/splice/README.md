@@ -163,6 +163,8 @@ No line of the file as it stood is carried twice in one memo: a change reaches d
 
 The new line numbers are the batch's own arithmetic, since nothing laid the text out in between; the tool carries them rather than leaving the front end to guess.
 
+Each segment carries `spans`: the stains of the lines its `before` and `after` runs hold, one `[line, from, to, ink]` entry each in UTF-16 units. The change's own lines carry none — a diff is the front end's to paint.
+
 ### Stopping
 
 A stop lands in one of two places, and the answer says which.

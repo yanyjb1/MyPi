@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
+use serde_json::{Value, json};
 
 use super::{dir, items};
 use crate::server::agent::request::contract::ItemOk;
@@ -96,11 +97,14 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let mut outcomes: Vec<ItemOk> = Vec::with_capacity(total);
     let mut failed = 0usize;
     let mut images: Vec<ImagePart> = Vec::new();
+
+    // Every file this call showed, with the spans its own language stained in it.
+    let mut stained: Vec<Value> = Vec::new();
     for (item, target) in items.iter().zip(targets) {
         let result = match target {
             Ok(path) => match item.opt_str("item") {
-                Ok(Some(wanted)) => named(env, item, &path, &wanted),
-                Ok(None) => block(env, &batch, item, &path),
+                Ok(Some(wanted)) => named(env, item, &path, &wanted, &mut stained),
+                Ok(None) => block(env, &batch, item, &path, &mut stained),
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -132,6 +136,9 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let mut produced = ToolOutput::text(out);
     produced.items = outcomes;
     produced.images = images;
+    if !stained.is_empty() {
+        produced.memo = Some(json!({ "spans": stained }));
+    }
     if failed > 0 {
         produced = produced.failure(format!("{failed} of {total} paths failed"));
     }
@@ -149,6 +156,7 @@ fn named(
     item: &Item,
     path: &Path,
     wanted: &str,
+    stained: &mut Vec<Value>,
 ) -> Result<(String, Vec<ImagePart>)> {
     let raw = item.text("path")?;
     let mut text = header(&raw);
@@ -156,7 +164,11 @@ fn named(
     if item.gave("offset") || item.gave("limit") {
         text.push_str("[i] item mode: `offset` and `limit` do not apply\n");
     }
-    text.push_str(&items::answer(env, path, wanted)?);
+    let (answer, spans) = items::answer(env, path, wanted)?;
+    for (file, spans) in spans {
+        stained.push(json!({ "path": file.display().to_string(), "spans": lang::spans(&spans) }));
+    }
+    text.push_str(&answer);
     Ok((text, Vec::new()))
 }
 
@@ -212,6 +224,9 @@ fn block(
     batch: &BTreeSet<PathBuf>,
     item: &Item,
     path: &Path,
+
+    // Where this file's own stains land, when its language has any.
+    stained: &mut Vec<Value>,
 ) -> Result<(String, Vec<ImagePart>)> {
     let raw = item.text("path")?;
     let offset = item.line("offset")?;
@@ -291,7 +306,22 @@ fn block(
         text.push('\n');
     }
 
+    if let Some(whole) = &whole
+        && let Some(one) = stained_window(path, whole, offset, body.last)
+    {
+        stained.push(one);
+    }
     Ok((titled(&raw, &text), Vec::new()))
+}
+
+// One file's stains, kept to the lines this window drew: the module view and the footer below them are no part of its text.
+fn stained_window(path: &Path, text: &str, first: usize, last: usize) -> Option<Value> {
+    let spans: Vec<lang::Stained> = lang::stains(path, text)
+        .into_iter()
+        .filter(|one| one.line >= first && one.line <= last)
+        .collect();
+    (!spans.is_empty())
+        .then(|| json!({ "path": path.display().to_string(), "spans": lang::spans(&spans) }))
 }
 
 // One file's neighbourhood, printed and bounded on its own.
@@ -338,6 +368,9 @@ impl Numbers<'_> {
 // A body and, when the file continues past it, the line that says so.
 struct Body {
     text: String,
+
+    // The file line this window reaches last, 1-based: what a stain filter reads.
+    last: usize,
     status: Option<String>,
 }
 
@@ -396,7 +429,7 @@ fn assemble<'a>(
         };
         format!("[{cap}{last} of {total} lines; next offset {}]", last + 1)
     });
-    Body { text, status }
+    Body { text, last, status }
 }
 
 // One line: its number, or the same width of blanks, then the pipe that ends the gutter.

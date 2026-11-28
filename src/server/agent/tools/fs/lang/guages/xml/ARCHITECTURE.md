@@ -6,10 +6,11 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: one suffix, the sorter and the parser; no marker, no graph, no relation index, no checker, no tests, no layout |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no layout |
 | `scan.rs` | the tag scan: where each element opens, where it closes, what anchor it answers to, where a tag's `>` is found past a quoted attribute, and how comments, CDATA sections and declarations are stepped over |
 | `table.rs` | the line table: one piece per element, its label `element` and the tag or `tag#id` it answers to |
 | `format.rs` | the parser: one `quick-xml` pass over a text, the mismatched tag it names, and the open tags it counts at the document's end |
+| `highlight.rs` | the stainer: comments, CDATA bodies, declarations, tag and attribute names, quoted values and entities |
 
 ## Relations
 

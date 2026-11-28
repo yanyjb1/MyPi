@@ -79,7 +79,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         let ending = eol::Eol::of(&raw);
         let text = ending.plain(&raw);
         let table = lang::table(&p, &text);
-        let mut edited = exact_text(&text, &table, &old, &new)?;
+        let mut edited = exact_text(&text, &table, &p, &old, &new)?;
         edited.text = ending.write(&edited.text);
         write_atomic(&p, &edited.text)?;
         Ok(edited)
@@ -119,8 +119,14 @@ pub(crate) struct Edited {
     pub(crate) lines: usize,
 }
 
-// Replace one unique run
-pub(crate) fn exact_text(text: &str, table: &lang::Table, old: &str, new: &str) -> Result<Edited> {
+// A draft carries no name of its own, so its caller hands one; a path naming no language stains nothing.
+pub(crate) fn exact_text(
+    text: &str,
+    table: &lang::Table,
+    path: &std::path::Path,
+    old: &str,
+    new: &str,
+) -> Result<Edited> {
     anyhow::ensure!(!old.is_empty(), "`old` must not be empty");
 
     match text.matches(old).count() {
@@ -133,7 +139,7 @@ pub(crate) fn exact_text(text: &str, table: &lang::Table, old: &str, new: &str) 
             let total = text.lines().count() + new_lines - old_lines;
             Ok(Edited {
                 text: text.replacen(old, new, 1),
-                memo: change::context(table, text, at, old_lines),
+                memo: change::context(table, text, at, old_lines, path),
                 receipt: change::receipt(at, old_lines, new_lines, total),
                 at,
                 lines: new_lines,

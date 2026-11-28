@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde_json::{Value, json};
+
 use crate::platform::stop::Stop;
 
 use super::graph::{self, Around, Decl, Domain, Loader, RawEdge, Unit};
@@ -46,6 +48,9 @@ pub(crate) type Layout = fn(&str, &Path, &Arc<Stop>) -> Option<String>;
 
 // What every language owes the tools: the files that mark its projects, the suffixes it answers to, its table, the answers about a piece, and the external tools it knows how to drive.
 pub(crate) struct Language {
+    // The name a fence or a file calls it by; the suffixes it claims answer to it too, neither case-sensitive.
+    pub(crate) name: &'static str,
+
     // The files that mark a project of this language in one directory; a sweep of the workspace stops at one.
     pub(crate) markers: &'static [&'static str],
     pub(crate) suffixes: &'static [&'static str],
@@ -67,6 +72,9 @@ pub(crate) struct Language {
     pub(crate) layout: Option<Layout>,
     pub(crate) check: Option<Checker>,
     pub(crate) test: Option<Tests>,
+
+    // How it stains its own text; `None` when it knows no syntax, and every line stays plain.
+    pub(crate) highlight: Option<&'static Highlight>,
 }
 
 // How one language indexes relations: given the whole crate's sources, it reads a query and answers the rows that declare what it names. A language's own affair, never the tool's.
@@ -122,6 +130,75 @@ pub(crate) struct Tests {
     pub(crate) find: Find,
     // Run exactly these tests in that unit, given the files this batch wrote into it.
     pub(crate) run: fn(&Path, &[PathBuf], &[String], &Arc<Stop>) -> Verdict,
+}
+
+// The eight inks a span may take: the classes a fixed theme colors, and no others.
+#[derive(Clone, Copy)]
+pub(crate) enum Ink {
+    Comment,
+    Keyword,
+    Function,
+    String,
+    Number,
+    Type,
+    Operator,
+    Punctuation,
+}
+
+// One span of one line, in that line's own coordinates: UTF-16 units, half-open, the line ending never counted. Variables and whitespace are never named, so a front end paints only what an ink covers.
+pub(crate) struct Stained {
+    // The 1-based line it sits on.
+    pub(crate) line: usize,
+    pub(crate) from: usize,
+
+    // One past its last unit.
+    pub(crate) to: usize,
+    pub(crate) ink: Ink,
+}
+
+// How one language stains its own text: the whole text, and the path when a language covering several kinds reads the kind from the name.
+pub(crate) struct Highlight {
+    pub(crate) scan: fn(&str, &Path) -> Vec<Stained>,
+}
+
+impl Ink {
+    // The word a memo carries for it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Ink::Comment => "comment",
+            Ink::Keyword => "keyword",
+            Ink::Function => "function",
+            Ink::String => "string",
+            Ink::Number => "number",
+            Ink::Type => "type",
+            Ink::Operator => "operator",
+            Ink::Punctuation => "punctuation",
+        }
+    }
+}
+
+impl Stained {
+    // One span as a memo carries it: its line, its two edges, and its ink.
+    pub(crate) fn json(&self) -> Value {
+        json!([self.line, self.from, self.to, self.ink.word()])
+    }
+}
+
+// Every span of one text as a memo carries it.
+pub(crate) fn spans(stains: &[Stained]) -> Value {
+    Value::Array(stains.iter().map(Stained::json).collect())
+}
+
+// The UTF-16 unit every char of one line starts at, and the line's own width after its last char: a char index maps to a front end's column by this.
+pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
+    let mut at = Vec::with_capacity(line.len() + 1);
+    let mut width = 0;
+    for ch in line.chars() {
+        at.push(width);
+        width += ch.len_utf16();
+    }
+    at.push(width);
+    (at, width)
 }
 
 // Every sorted language, in the order a suffix meets them.
@@ -280,4 +357,24 @@ pub(crate) fn tests(path: &Path) -> Option<&'static Tests> {
 // The kind of piece this line opens, in its own language's word: `fn`, `impl`, `heading`, `fence`.
 pub(crate) fn shape<'a>(table: &Table, line: &'a Line) -> Option<&'a str> {
     (table.language()?.shape)(line)
+}
+
+// The language a fence names: its own name or one of the suffixes it claims, neither case-sensitive. No server caller yet: a fence is the front end's to resolve, and this is the one list it reads.
+#[allow(dead_code)]
+pub(crate) fn named(text: &str) -> Option<&'static Language> {
+    LANGUAGES.iter().copied().find(|one| {
+        one.name.eq_ignore_ascii_case(text)
+            || one
+                .suffixes
+                .iter()
+                .any(|suffix| suffix.eq_ignore_ascii_case(text))
+    })
+}
+
+// What this path's language stains in this whole text; nothing when it knows no syntax.
+pub(crate) fn stains(path: &Path, text: &str) -> Vec<Stained> {
+    match owner(path).and_then(|one| one.highlight) {
+        Some(highlight) => (highlight.scan)(text, path),
+        None => Vec::new(),
+    }
 }

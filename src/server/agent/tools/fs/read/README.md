@@ -27,6 +27,10 @@ an item search owes when it found nothing. Nothing is printed before the header 
 footer. A lone item names its path as a batch does: the header never depends on how many paths the
 call named.
 
+### The memo
+
+A call that showed a sorted file's own lines answers `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, its two edges in UTF-16 units and half-open. The gutter, the module view and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all. Item mode stains the lines of the pieces it drew.
+
 ### A file's body
 
 A body carries line numbers only where a change can start or end. `splice` locates a change by line,
