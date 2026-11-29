@@ -204,6 +204,7 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
     &guages::rust::LANGUAGE,
+    &guages::web::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
