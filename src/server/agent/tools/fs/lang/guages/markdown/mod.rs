@@ -2,11 +2,9 @@
 
 use crate::server::agent::tools::fs::lang::Language;
 
-mod facts;
+mod graph;
 mod highlight;
-mod links;
-mod table;
-mod view;
+mod outline;
 
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["md", "markdown"];
@@ -16,13 +14,13 @@ pub(crate) static LANGUAGE: Language = Language {
     name: "markdown",
     markers: &[],
     suffixes: SUFFIXES,
-    table: table::table,
-    shape: table::shape,
-    relations: None,
-    hub: Some(&facts::HUB),
+    table: outline::table,
+    shape: outline::shape,
+    symbols: None,
+    graph: Some(&graph::HUB),
     source: false,
+    parse: None,
     format: None,
-    layout: None,
     check: None,
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),
