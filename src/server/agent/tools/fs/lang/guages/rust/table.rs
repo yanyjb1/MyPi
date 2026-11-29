@@ -326,7 +326,7 @@ fn closure(line: &str) -> bool {
 }
 
 // The Rust delimiters: comments, quoted and raw literals, char literals and their prefixes.
-fn token(blank: &mut Blank, c: char) -> bool {
+pub(super) fn token(blank: &mut Blank, c: char) -> bool {
     match c {
         '/' if blank.peek(1) == Some('/') => {
             blank.skip(2);

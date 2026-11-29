@@ -49,21 +49,25 @@ pub(super) fn edition(path: &Path) -> String {
 }
 
 // The edition of the crate rooted at `dir`, one entry per ancestor until a manifest appears.
+// The edition of the crate rooted at `dir`: the nearest manifest that names one, following an inherited `edition.workspace` up to the workspace root.
 fn edition_at(dir: &Path) -> String {
     for at in dir.ancestors() {
         let manifest = at.join("Cargo.toml");
         if !manifest.is_file() {
             continue;
         }
-        return std::fs::read_to_string(&manifest)
+        if let Some(edition) = std::fs::read_to_string(&manifest)
             .ok()
             .and_then(|text| edition_of(&text))
-            .unwrap_or_else(|| DEFAULT_EDITION.to_string());
+        {
+            return edition;
+        }
     }
     DEFAULT_EDITION.to_string()
 }
 
 // The first `edition = "…"` in a manifest.
+// The edition a manifest names, or none when it inherits one from the workspace (`edition.workspace = true`).
 fn edition_of(manifest: &str) -> Option<String> {
     for line in manifest.lines() {
         let line = line.trim();
@@ -73,7 +77,15 @@ fn edition_of(manifest: &str) -> Option<String> {
         let Some(rest) = line.strip_prefix("edition") else {
             continue;
         };
-        let Some(value) = rest.trim_start().strip_prefix('=') else {
+        let rest = rest.trim_start();
+        if let Some(after) = rest.strip_prefix('.') {
+            // `edition.workspace = true`: the value lives in the workspace root, not here.
+            if after.trim_start().starts_with("workspace") {
+                return None;
+            }
+            continue;
+        }
+        let Some(value) = rest.strip_prefix('=') else {
             continue;
         };
         let value = value.trim().trim_matches('"').trim_matches('\'');

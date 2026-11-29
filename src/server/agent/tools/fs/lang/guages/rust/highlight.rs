@@ -1,4 +1,4 @@
-// The Rust language's own staining: comments, strings, keywords, calls, types and marks.
+// The Rust language's own staining: comments, strings, keywords, macros, calls, types and marks.
 
 use std::path::Path;
 
@@ -152,7 +152,7 @@ impl Painter {
         }
         let ink = if KEYWORDS.contains(&text.as_str()) {
             Ink::Keyword
-        } else if self.ahead() == Some('(') {
+        } else if self.macro_call() || self.ahead() == Some('(') {
             Ink::Function
         } else if TYPES.contains(&text.as_str())
             || text.chars().next().is_some_and(char::is_uppercase)
@@ -169,6 +169,11 @@ impl Painter {
                 ink,
             });
         }
+    }
+
+    // A macro name: the identifier a `!` follows, unless that `!` begins a `!=`.
+    fn macro_call(&self) -> bool {
+        self.peek(0) == Some('!') && self.peek(1) != Some('=')
     }
 
     fn number(&mut self) {

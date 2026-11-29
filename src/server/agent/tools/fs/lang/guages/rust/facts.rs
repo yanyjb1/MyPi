@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use super::scan;
+use super::table;
 use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
 use crate::server::agent::tools::fs::lang::{self, Hub, Table};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
@@ -259,9 +261,14 @@ fn resolve_child(dir: &Path, name: &str) -> Option<(PathBuf, bool)> {
     Some((file, place.is_dir()))
 }
 
+// One text's code view: comments and literals blanked, one line each, the same view the sorter reads.
+fn code_of(text: &str) -> Vec<String> {
+    scan::strip(text, table::token)
+}
+
 // Does this text declare a module that lives in its own file? An inline `mod x { … }` and a `#[cfg]`-hidden declaration both stay out: the first has no file, the second no answer.
 pub(super) fn declares_modules(text: &str) -> bool {
-    text.lines().any(|line| {
+    code_of(text).iter().any(|line| {
         let line = strip_vis(strip_attrs(line.trim_start()));
         line.strip_prefix("mod ").is_some_and(|rest| {
             let rest = rest.trim_end();
@@ -271,9 +278,11 @@ pub(super) fn declares_modules(text: &str) -> bool {
 }
 
 // `pub mod x;` lines: the 0-based line, the name, and the visibility as written.
+// `pub mod x;` lines: the 0-based line, the name, and the visibility as written.
 fn declarations(text: &str) -> Vec<(usize, (String, String))> {
     let mut out = Vec::new();
-    for (at, line) in text.lines().enumerate() {
+    let code = code_of(text);
+    for (at, line) in code.iter().enumerate() {
         let raw = strip_attrs(line.trim_start());
         let vis = if raw.starts_with("pub") {
             let rest = strip_vis(raw);
@@ -349,21 +358,22 @@ fn exportable(table: &Table, at: usize) -> bool {
 }
 
 // The `pub use` statements, each on one line.
+// The `pub use` statements, each on one line.
 fn re_exports(text: &str) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
+    let code = code_of(text);
     let mut out = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let raw = strip_attrs(lines[i].trim_start());
+    while i < code.len() {
+        let raw = strip_attrs(code[i].trim_start());
         if !raw.starts_with("pub") || !strip_vis(raw).starts_with("use ") {
             i += 1;
             continue;
         }
         let mut buf = raw.to_string();
-        while !buf.contains(';') && i + 1 < lines.len() {
+        while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
             buf.push(' ');
-            buf.push_str(lines[i].trim());
+            buf.push_str(code[i].trim());
         }
         out.push(buf.split(';').next().unwrap_or("").trim().to_string());
         i += 1;
@@ -372,12 +382,13 @@ fn re_exports(text: &str) -> Vec<String> {
 }
 
 // Every `use` statement: its 1-based start line, the paths it names, and whether it forwards.
+// Every `use` statement: its 1-based start line, the paths it names, and whether it forwards.
 fn uses(text: &str) -> Vec<(usize, Vec<Vec<String>>, bool)> {
-    let lines: Vec<&str> = text.lines().collect();
+    let code = code_of(text);
     let mut out = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let raw = strip_attrs(lines[i].trim_start());
+    while i < code.len() {
+        let raw = strip_attrs(code[i].trim_start());
         let public = raw.starts_with("pub");
         let stripped = strip_vis(raw);
         let Some(rest) = stripped.strip_prefix("use ") else {
@@ -386,10 +397,10 @@ fn uses(text: &str) -> Vec<(usize, Vec<Vec<String>>, bool)> {
         };
         let start = i;
         let mut buf = rest.trim().to_string();
-        while !buf.contains(';') && i + 1 < lines.len() {
+        while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
             buf.push(' ');
-            buf.push_str(lines[i].trim());
+            buf.push_str(code[i].trim());
         }
         let body = buf.split(';').next().unwrap_or("");
         out.push((start + 1, expand(body), public));
@@ -546,20 +557,20 @@ fn forwards(path: &Path, src: &Path, loader: &Loader) -> Vec<Forward> {
 }
 
 fn pub_uses(text: &str) -> Vec<(Vec<String>, String)> {
-    let lines: Vec<&str> = text.lines().collect();
+    let code = code_of(text);
     let mut out = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let raw = strip_attrs(lines[i].trim_start());
+    while i < code.len() {
+        let raw = strip_attrs(code[i].trim_start());
         if !raw.starts_with("pub") || !strip_vis(raw).starts_with("use ") {
             i += 1;
             continue;
         }
         let mut buf = strip_vis(raw).trim_start().to_string();
-        while !buf.contains(';') && i + 1 < lines.len() {
+        while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
             buf.push(' ');
-            buf.push_str(lines[i].trim());
+            buf.push_str(code[i].trim());
         }
         out.extend(expand_named(buf.split(';').next().unwrap_or("")));
         i += 1;
