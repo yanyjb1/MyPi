@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use super::check::program;
-use super::scan;
+use super::outline;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
@@ -49,7 +49,7 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
 
 // ruff's stderr, cut to what a model can act on. A notebook's position reads `name:cell:row:column`, so the cell's own rows turn that row into a file line, the sentence names the cell it fell in, and the position itself is cut away.
 fn parse(stderr: &str, path: &Path, text: &str) -> Unparsed {
-    let cells = scan::cells(text);
+    let cells = outline::cells(text);
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
@@ -100,13 +100,13 @@ fn parse(stderr: &str, path: &Path, text: &str) -> Unparsed {
 fn position<'a>(
     said: &'a str,
     name: &str,
-    cells: &[scan::Cell],
+    cells: &[outline::Cell],
 ) -> Option<(String, usize, &'a str)> {
     let after = said.split_once(name)?.1;
     let (cell, row, rest) = numbers(after)?;
     let found = cells.iter().find(|one| one.index == cell)?;
     let word = format!("cell {} ({})", found.index, found.kind);
-    Some((word, scan::place(found, row), rest))
+    Some((word, outline::place(found, row), rest))
 }
 
 // The cell and row a position names, and what follows its column.

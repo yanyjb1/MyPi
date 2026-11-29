@@ -5,18 +5,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use super::scan;
+use super::outline;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
     title,
-    shown: parts::rel,
+    shown: view::rel,
     run,
 };
 
@@ -70,7 +70,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     };
     let mut faults = Vec::new();
     let mut warns = Vec::new();
-    let mut cells: HashMap<PathBuf, Vec<scan::Cell>> = HashMap::new();
+    let mut cells: HashMap<PathBuf, Vec<outline::Cell>> = HashMap::new();
     for found in report.as_array().into_iter().flatten() {
         let Some(fault) = fault(root, found, &mut cells) else {
             continue;
@@ -112,7 +112,7 @@ fn failure(ran: &gate::Ran) -> String {
 fn fault(
     root: &Path,
     found: &serde_json::Value,
-    cells: &mut HashMap<PathBuf, Vec<scan::Cell>>,
+    cells: &mut HashMap<PathBuf, Vec<outline::Cell>>,
 ) -> Option<Fault> {
     let file = found.get("filename").and_then(|f| f.as_str())?;
     let said = found.get("message").and_then(|m| m.as_str())?;
@@ -132,7 +132,7 @@ fn fault(
     let path = file_path(root, file);
     let (line, message) = place(&path, found, message, cells);
     Some(Fault {
-        file: parts::rel(root, &path),
+        file: view::rel(root, &path),
         line,
         message,
         helps,
@@ -144,7 +144,7 @@ fn place(
     path: &Path,
     found: &serde_json::Value,
     message: String,
-    cells: &mut HashMap<PathBuf, Vec<scan::Cell>>,
+    cells: &mut HashMap<PathBuf, Vec<outline::Cell>>,
 ) -> (usize, String) {
     let row = found
         .get("location")
@@ -161,15 +161,15 @@ fn place(
         return (row, message);
     };
     (
-        scan::place(held, row),
+        outline::place(held, row),
         format!("cell {} ({}): {message}", held.index, held.kind),
     )
 }
 
 // One file's cells, read once and remembered; an unreadable file scans to none.
-fn scan_of(path: &Path) -> Vec<scan::Cell> {
+fn scan_of(path: &Path) -> Vec<outline::Cell> {
     std::fs::read_to_string(path)
-        .map(|text| scan::cells(&text))
+        .map(|text| outline::cells(&text))
         .unwrap_or_default()
 }
 
