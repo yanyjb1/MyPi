@@ -1,5 +1,10 @@
 // The XML scan: which line each element opens on and which line closes it, read off the tags with comments, CDATA and declarations stepped over.
 
+use std::path::Path;
+
+use super::LANGUAGE;
+use crate::server::agent::tools::fs::lang::{Line, Table};
+
 // One element of a document: the line its start tag opens on, the line its end tag closes on, and what a splice anchor copies.
 pub(crate) struct Shape {
     // 1-based.
@@ -125,4 +130,24 @@ fn anchor(attrs: &str, name: &str) -> String {
         }
     }
     name.to_string()
+}
+
+// One file's line table.
+// The XML sorter: an element's start and end tags are its piece, and a self-closing tag is one line of its own.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let mut out = Table::new(text.lines().count(), &LANGUAGE);
+    for shape in shapes(text) {
+        out.span(
+            shape.open - 1,
+            shape.close - 1,
+            Some("element".to_string()),
+            Some(shape.exact),
+        );
+    }
+    out
+}
+
+// The kind of piece this line opens: `element`.
+pub(crate) fn shape(line: &Line) -> Option<&str> {
+    line.label.as_deref()
 }
