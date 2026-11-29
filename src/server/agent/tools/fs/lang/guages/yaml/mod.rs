@@ -2,10 +2,9 @@
 
 use crate::server::agent::tools::fs::lang::Language;
 
-mod format;
 mod highlight;
-mod scan;
-mod table;
+mod outline;
+mod parse;
 
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["yml", "yaml"];
@@ -15,13 +14,13 @@ pub(crate) static LANGUAGE: Language = Language {
     name: "yaml",
     markers: &[],
     suffixes: SUFFIXES,
-    table: table::table,
-    shape: table::shape,
-    relations: None,
-    hub: None,
+    table: outline::table,
+    shape: outline::shape,
+    symbols: None,
+    graph: None,
     source: true,
-    format: Some(format::format),
-    layout: None,
+    parse: Some(parse::format),
+    format: None,
     check: None,
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),

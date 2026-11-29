@@ -1,4 +1,10 @@
 // The YAML scan: where a block starts, how far its own indented body reaches, and what the block is called.
+// The YAML sorter: every key line and every item line is a piece, and its own indented body is what it reaches over.
+
+use std::path::Path;
+
+use super::LANGUAGE;
+use crate::server::agent::tools::fs::lang::{Line, Table};
 
 // The shape of one line, as indentation and its first token read it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,11 +76,13 @@ pub(crate) enum Opens {
 // What a key line opens below it: a block scalar's marker, an empty value, or a value of its own.
 pub(crate) fn opens(line: &str) -> Opens {
     let text = line.trim_start();
+
     let text = if dash(text) {
         text[1..].trim_start()
     } else {
         text
     };
+
     // A bare marker line — `- |`, an item facing nothing but a scalar — opens a scalar with no key of its own.
     let Some((_, value)) = split_key(text) else {
         return if marker(text) {
@@ -84,6 +92,7 @@ pub(crate) fn opens(line: &str) -> Opens {
         };
     };
     let value = value.trim();
+
     if marker(value) {
         Opens::Scalar
     } else if value.is_empty() {
@@ -169,4 +178,46 @@ fn indent_of(line: &str) -> usize {
         .take_while(|one| *one == ' ' || *one == '\t')
         .map(|one| if one == '\t' { 8 } else { 1 })
         .sum()
+}
+
+// One file's line table.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let raw: Vec<&str> = text.lines().collect();
+    let mut out = Table::new(raw.len(), &LANGUAGE);
+    // A block scalar's body is a string, not structure: every line it covers is stepped over whole.
+    let mut skip = 0usize;
+    for (at, line) in raw.iter().enumerate() {
+        if at < skip {
+            continue;
+        }
+        let (indent, kind) = read(line);
+
+        if kind == Kind::Idle {
+            continue;
+        }
+        let label = match kind {
+            Kind::Item => "item",
+            _ => "key",
+        };
+        let exact = name(line).or_else(|| Some(line.trim().to_string()));
+
+        match opens(line) {
+            Opens::Scalar => {
+                let close = scalar(&raw, at, indent);
+                skip = close + 1;
+                out.span(at, close, Some(label.to_string()), exact);
+            }
+            Opens::Nested => {
+                let close = extent(&raw, at, indent);
+                out.span(at, close, Some(label.to_string()), exact);
+            }
+            Opens::No => out.span(at, at, Some(label.to_string()), exact),
+        }
+    }
+    out
+}
+
+// The kind of piece this line opens: `key` or `item`.
+pub(crate) fn shape(line: &Line) -> Option<&str> {
+    line.label.as_deref()
 }
