@@ -6,12 +6,12 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: its name, markers, suffixes, table, relations, graph facts, source flag, parser, checker and stainer |
-| `scan.rs` | the structural scan: comments and literals blanked out, raw strings kept whole, brackets paired |
-| `table.rs` | the line table: declarations, comment runs, preprocessor lines, and the blocks inside a long body |
-| `facts.rs` | the graph facts: the project domain, files as units, includes resolved through the compile database, and the database itself |
-| `relations.rs` | the relation index: a type's members here and elsewhere, a namespace's declarations, a lone name's x-ray |
-| `format.rs` | the parser: one `clang` verdict on a text, kept against the file it was given for, and the one line it names when the text does not parse |
+| `mod.rs` | the language's registration: its name, markers, suffixes, table, symbols, graph facts, source flag, parser, formatter, checker and stainer |
+| `outline.rs` | the structural scan and the line table: comments and literals blanked out, raw strings kept whole, brackets paired; declarations, comment runs, preprocessor lines, and the blocks inside a long body |
+| `graph.rs` | the graph facts: the project domain, files as units, includes resolved through the compile database, and the database itself |
+| `symbols.rs` | the symbol index: a type's members here and elsewhere, a namespace's declarations, a lone name's x-ray |
+| `parse.rs` | the parser: one `clang` verdict on a text, kept against the file it was given for, and the one line it names when the text does not parse |
+| `format.rs` | the formatter: `clang-format` under the project's own style file, and the text it refuses to set |
 | `check.rs` | the checker: the translation unit a file belongs to, `clang-check`'s report, and how a missing program, database or command degrades |
 | `highlight.rs` | the stainer: comments, preprocessor lines, raw and ordinary strings, numbers, keywords, calls and types over both halves of the language |
 
@@ -22,7 +22,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - Answers the registry's contract: the line table, the language's own shape, relations, graph facts,
   parser and checker.
 - The graph facts feed the module graph; the narration is the machine's default.
-- `facts.rs` holds the compile database read the parser and the checker share.
+- `graph.rs` holds the compile database read the parser and the checker share.
 - `check.rs` holds the program lookup the parser shares.
 
 ## Must stay in step

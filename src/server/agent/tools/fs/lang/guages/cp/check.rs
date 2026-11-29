@@ -5,18 +5,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use super::facts;
+use super::graph;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
     title,
-    shown: parts::rel,
+    shown: view::rel,
     run,
 };
 
@@ -26,20 +26,20 @@ const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 // The directory holding the compile database this file's project was built with; a project without one is never checked, because no compiler was ever told how to read it.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
     let root = path.parent()?;
-    facts::database(&nearest(root))
+    graph::database(&nearest(root))
 }
 
 // The project root above a file: the nearest directory naming a project, or the file's own directory.
 fn nearest(dir: &Path) -> PathBuf {
     dir.ancestors()
-        .find(|at| facts::MARKS.iter().any(|mark| at.join(mark).is_file()))
+        .find(|at| graph::MARKS.iter().any(|mark| at.join(mark).is_file()))
         .map_or_else(|| dir.to_path_buf(), Path::to_path_buf)
 }
 
 // What a report calls this project: the nearest directory that describes a build, and the database's own directory when none does.
 pub(super) fn title(root: &Path) -> String {
     root.ancestors()
-        .find(|at| facts::BUILDS.iter().any(|mark| at.join(mark).is_file()))
+        .find(|at| graph::BUILDS.iter().any(|mark| at.join(mark).is_file()))
         .unwrap_or(root)
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
@@ -116,7 +116,7 @@ fn diagnostics(root: &Path, err: &str) -> (Vec<Fault>, Vec<Fault>) {
         } else {
             continue;
         };
-        let file = parts::rel(root, &canonical(root, path));
+        let file = view::rel(root, &canonical(root, path));
         if !seen.insert((file.clone(), line, message.to_string())) {
             continue;
         }

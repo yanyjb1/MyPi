@@ -3,13 +3,12 @@
 use crate::server::agent::tools::fs::lang::Language;
 
 mod check;
-mod facts;
 mod format;
+mod graph;
 mod highlight;
-mod layout;
-mod relations;
-mod scan;
-mod table;
+mod outline;
+mod parse;
+mod symbols;
 
 // What this language owes the registry: its name, four project markers, one sorter reading C++'s grammar, the `::` relation index, the file-per-unit graph, the two clang tools and its own stains. It has no tests: CP carries none of its own.
 pub(crate) static LANGUAGE: Language = Language {
@@ -20,14 +19,14 @@ pub(crate) static LANGUAGE: Language = Language {
         "Makefile",
         "meson.build",
     ],
-    suffixes: table::SUFFIXES,
-    table: table::table,
-    shape: table::shape,
-    relations: Some(&relations::RELATIONS),
-    hub: Some(&facts::HUB),
+    suffixes: outline::SUFFIXES,
+    table: outline::table,
+    shape: outline::shape,
+    symbols: Some(&symbols::RELATIONS),
+    graph: Some(&graph::HUB),
     source: true,
-    format: Some(format::format),
-    layout: Some(layout::layout),
+    parse: Some(parse::format),
+    format: Some(format::layout),
     check: Some(check::CHECKER),
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),

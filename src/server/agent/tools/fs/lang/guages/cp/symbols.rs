@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Relations, Row, Source, Table};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
 
 // How CP's relations read: C++'s `::`, the only separator both halves of the language share.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // Members one block lists, and the declarations one name's x-ray lists.
 const MEMBERS: usize = 12;
@@ -80,7 +80,7 @@ fn type_rows(sources: &[Source], root: &Path, a: &str, b: &str, used: &mut Vec<u
     let mut rows: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
         let raw: Vec<&str> = src.text.lines().collect();
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, piece) in src.table.pieces() {
             let kind = lang::shape(src.table, piece);
             if !SCOPES.contains(&kind.unwrap_or_default()) || named(piece) != Some(a) {
@@ -142,7 +142,7 @@ fn out_of_line(
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, piece) in src.table.pieces() {
             if !qualified(piece, a, b) {
                 continue;
@@ -178,7 +178,7 @@ fn scope_rows(
         if declares_scope(src.table, a) {
             known = true;
         }
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, piece) in src.table.pieces() {
             if named(piece) != Some(b) || !in_scope(src.table, index, a) {
                 continue;
@@ -206,7 +206,7 @@ fn scope_rows(
 fn x_ray_rows(sources: &[Source], root: &Path, name: &str, used: &mut Vec<usize>) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         let mut mine: Vec<String> = Vec::new();
         for (index, piece) in src.table.pieces() {
             if named(piece) != Some(name) {

@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-use super::scan::{self, Blank};
-use crate::server::agent::tools::fs::lang::Hub;
+use super::outline::{self, Blank};
 use crate::server::agent::tools::fs::lang::Line;
+use crate::server::agent::tools::fs::lang::ModuleGraph;
 use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
-pub(crate) static HUB: Hub = Hub {
+pub(crate) static HUB: ModuleGraph = ModuleGraph {
     edges,
     unit_of: Some(unit_of),
     territory: Some(territory),
@@ -41,7 +41,7 @@ const ENTRIES: usize = 4096;
 pub(super) fn sorts(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| super::table::SUFFIXES.contains(&ext))
+        .is_some_and(|ext| super::outline::SUFFIXES.contains(&ext))
 }
 
 // The nearest directory above a path that names a project, then the repository it sits in, then its own directory.
@@ -117,7 +117,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
         if child.place == unit.place || out.iter().any(|held| held.unit.place == child.place) {
             continue;
         }
-        let tag = if super::table::source(target) {
+        let tag = if super::outline::source(target) {
             "source"
         } else {
             "header"
@@ -134,7 +134,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 
 // What a file offers the rest of the project: its declarations, one line each.
 fn interface(path: &Path, text: &str) -> Vec<String> {
-    let table = super::table::table(path, text);
+    let table = super::outline::table(path, text);
     let mut out: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
         let Some(exact) = line.exact.as_deref() else {
@@ -190,7 +190,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
 // Every `#include` a text holds: its 0-based line, the name it wrote, and whether it wrote it angled. A commented-out directive is not one, so the text is read with its comments blanked and its literals kept.
 fn includes(text: &str) -> Vec<(usize, String, bool)> {
     let mut out: Vec<(usize, String, bool)> = Vec::new();
-    let code = scan::strip(text, comments);
+    let code = outline::strip(text, comments);
     for (at, line) in code.iter().enumerate() {
         let rest = line.trim_start();
         let Some(rest) = rest.strip_prefix('#') else {
