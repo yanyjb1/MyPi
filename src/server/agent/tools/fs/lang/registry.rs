@@ -206,6 +206,7 @@ static LANGUAGES: &[&Language] = &[
     &guages::rust::LANGUAGE,
     &guages::web::LANGUAGE,
     &guages::go::LANGUAGE,
+    &guages::cp::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
