@@ -6,20 +6,20 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: its name, suffixes, table, kinds, relations, source flag, parser, tests and stainer; no markers, no graph, no checker |
-| `scan.rs` | the structural scan: the byte order mark dropped, comments and strings blanked, a backtick name kept as code, braces and parens paired per line |
-| `table.rs` | the line table: the file's own level, its bindings and calls, each piece's span and own text |
-| `relations.rs` | the relation index: a lone name's declarations at the file's own level |
-| `format.rs` | the parser: one `air` verdict on a text, the line it names, the program lookup the tests share |
-| `test.rs` | the test support: the test file a change asks for, one `Rscript` run, its blocks counted and its failures placed |
+| `mod.rs` | the language's registration: its name, suffixes, table, kinds, symbols, source flag, parser, formatter, tests and stainer; no markers, no graph, no checker |
+| `outline.rs` | the line table and the structural scan: the byte order mark dropped, comments and strings blanked, a backtick name kept as code, braces and parens paired per line; the file's own level, its bindings and calls, each piece's span and own text |
 | `highlight.rs` | the stainer: comments, quotes and backtick names, numbers, keywords, calls and operators |
+| `parse.rs` | the parser: one `air` verdict on a text, the line it names, the program lookup the tests share |
+| `format.rs` | the formatter: `air` sets a text under the name it would have on disk, the text a commit writes back |
+| `symbols.rs` | the symbol index: a lone name's declarations at the file's own level |
+| `test.rs` | the test support: the test file a change asks for, one `Rscript` run, its blocks counted and its failures placed |
 
 ## Relations
 
 - Registered in `lang`'s language list; no tool names it.
 - Uses the shared process gate for its parser and its test run.
 - Answers the registry's contract: the line table, the language's own shape, relations, the parser and the tests.
-- `format.rs` holds the program lookup `test.rs` shares.
+- `parse.rs` holds the program lookup `test.rs` shares.
 - It names no graph facts, so `read` shows no module view for its files and a directory of R files is no source tree of its own.
 
 ## Must stay in step

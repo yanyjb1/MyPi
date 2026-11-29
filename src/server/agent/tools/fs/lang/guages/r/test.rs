@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::format::program;
+use super::parse::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests};
 
@@ -211,7 +211,7 @@ fn outcome(root: &Path, out: &str, err: &str) -> Verdict {
                     None => (place, 1),
                 };
                 faults.push(Fault {
-                    file: parts::rel(root, Path::new(file)),
+                    file: view::rel(root, Path::new(file)),
                     line: at,
                     message: format!("{block}: {said}"),
                     helps: Vec::new(),
