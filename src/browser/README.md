@@ -85,9 +85,10 @@ baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 
 - Tabs are created on demand and keyed by session and kind, and a tab that vanished from the browser is recreated on the next call.
 - Every tab is serial per session through a slot lock held for the whole call, so two calls in one session queue rather than interleave, and the pool lock only guards the maps.
-- A tab closes after 30 minutes without an active call, and `active` counts the call in flight so a busy tab is never reclaimed underneath itself.
-- `close_session` closes both of a session's tabs and `unbook` calls it, so a session that ends takes its tabs with it.
-- The `about:blank` the launch argv opens is reclaimed once a pool tab exists, so an owned browser shows the session's tabs and nothing else.
+- A tab closes after 30 minutes without a call on it; the slot counts the calls in flight, so a busy tab is never retired underneath itself.
+- `close_session` closes both of a session's tabs and `unbook` calls it, so a session that ends takes its tabs with it. A tab a call still holds is closed by the last one to leave instead of being pulled from under it, and a call that reaches its tab after the session ended closes what it built there and answers that the session is gone.
+- The table of slot locks is never pruned, because a second lock on one key would let two calls drive one tab; a session's end takes its key's generation forward instead, and a reap leaves it alone because the session lives on.
+- The `about:blank` the launch argv opens is claimed as the session's first tab, so an owned browser shows the session's tabs and nothing else; a browser that died and was relaunched forgets every tab id and claims a blank tab again.
 
 ### Verification
 

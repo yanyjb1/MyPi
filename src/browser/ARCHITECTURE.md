@@ -17,14 +17,14 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `process/mod.rs` — one browser handle: owned or attached, port, `alive`, `stop`, and the profile's DevToolsActivePort lookup.
 - `process/launch.rs` — launch argv, the fork, the DevTools port wait, and the one resident thread that performs the fork.
 - `devtools/mod.rs` — `Client`: `/json/list`, `/json/new`, `/json/close`, port probing.
-- `devtools/cdp.rs` — the CDP WebSocket transport: connect, send, receive, and the `Knocker` a page's waits answer.
+- `devtools/cdp.rs` — the CDP WebSocket transport: connect, send, receive, the `Knocker` a page's waits answer, and the pump thread that ends with the socket's handle.
 - `devtools/target.rs` — `Target`: id and socket URL.
 - `page.rs` — one target: navigate, evaluate, DOM, wait, url, screenshot, bring-to-front.
-- `lifecycle/mod.rs` — the process-wide state: lazy start, ownership, `port`, `existing_port`, `shutdown`.
+- `lifecycle/mod.rs` — the process-wide state: lazy start, ownership, `port`, `existing_port`, `shutdown`, and the pool reset a relaunch needs.
 - `lifecycle/idle.rs` — the activity clock and the idle decision.
 - `lifecycle/timer.rs` — the one 30-second thread: idle sweep, then tab reap.
 - `lifecycle/signal.rs` — INT/TERM/HUP registration.
-- `tabs.rs` — the tab pool, per-tab slots, leases, launch-tab reclaim, idle reap, `close_session`.
+- `tabs.rs` — the tab pool, per-key slots with generations, leases, the launch tab's claim, idle reap, `close_session`.
 - `verify.rs` — the human-verification wait: 30 seconds between looks, five minutes at most.
 
 ### ops
@@ -101,7 +101,7 @@ The front door turns the stop into the result's reason, and this domain never wr
 
 1. `WebArgs` and `tools/web/mod.rs`: the tool maps the model's positional arguments into this shape, so a field added here needs a parameter there.
 2. `Setup` and `lifecycle::port`: an owned browser caches the idle timeout and the bring-to-front flag at launch, and the tool layer reads both from the configuration once.
-3. `tabs::POOL` and `lifecycle::shutdown`: the browser is gone, so every tab id is stale, and `shutdown` clears the pool.
+3. `tabs::POOL` and `lifecycle`: the browser is gone after a shutdown or a relaunch, so every tab id is stale, and both paths clear the pool and the launch-tab claim.
 4. `search::provider` and `search/providers/`: the static table is the only registry, and `run` refuses a name it cannot find.
 5. `page::RENDER_WAIT` and the providers' parsers: a page that has not rendered yields no hits, and the wait is what keeps the loop from reading a shell.
 6. `platform::proc::Process` and `process::launch`: the fork must happen on the resident thread for the Linux parent-death signal to mean the server.

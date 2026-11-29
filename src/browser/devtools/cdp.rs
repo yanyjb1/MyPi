@@ -71,13 +71,23 @@ impl Cdp {
         let (out_tx, out_rx) = channel::<Message>();
         knocker.attach(in_tx.clone());
 
-        // The pump owns the socket; its 50 ms read timeout only decides how often it looks at the outbox.
+        // The pump owns the socket; its 50 ms read timeout only decides how often it looks at the outbox, and an outbox whose handle is gone is what ends it.
         let heard = in_tx;
         let pump = std::thread::spawn(move || {
             'pump: loop {
-                while let Ok(msg) = out_rx.try_recv() {
-                    if ws.send(msg).is_err() {
-                        break 'pump;
+                loop {
+                    match out_rx.try_recv() {
+                        Ok(msg) => {
+                            if ws.send(msg).is_err() {
+                                break 'pump;
+                            }
+                        }
+                        // The handle is gone, so nothing will be queued again: shut the socket instead of waking on it forever.
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            let _ = ws.close(None);
+                            break 'pump;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     }
                 }
                 let frame = match ws.read() {

@@ -1,4 +1,4 @@
-//! The process-wide browser: when it exists, who owns it, and how it ends.
+// The process-wide browser: when it exists, who owns it, and how it ends.
 
 mod idle;
 #[cfg(unix)]
@@ -29,7 +29,7 @@ struct Live {
 
 static STATE: Mutex<Option<Live>> = Mutex::new(None);
 
-/// The port to talk to, launching the browser if there is none.
+// The port to talk to, launching the browser if there is none.
 pub(crate) fn port(setup: &Setup) -> anyhow::Result<u16> {
     let mut guard = STATE.lock();
     if let Some(live) = guard.as_mut()
@@ -39,6 +39,8 @@ pub(crate) fn port(setup: &Setup) -> anyhow::Result<u16> {
     }
     let dead = guard.take();
     drop(dead);
+    // A dead browser takes its targets with it: every id in the pool is stale, and the blank tab it opens is up for claiming again.
+    tabs::clear();
     let opts = &setup.options;
     let profile = process::profile_dir(opts);
     let browser = match std::env::var("MYPI_BROWSER_PORT")
@@ -64,14 +66,14 @@ pub(crate) fn port(setup: &Setup) -> anyhow::Result<u16> {
     Ok(port)
 }
 
-/// The port of a browser that already exists; never launches one.
+// The port of a browser that already exists; never launches one.
 pub(crate) fn existing_port() -> Option<u16> {
     let mut guard = STATE.lock();
     let live = guard.as_mut()?;
     live.browser.alive().then(|| live.browser.port())
 }
 
-/// Whether the browser is this process's to close.
+// Whether the browser is this process's to close.
 pub(crate) fn owned() -> bool {
     STATE
         .lock()
@@ -79,7 +81,7 @@ pub(crate) fn owned() -> bool {
         .is_some_and(|live| !live.browser.attached())
 }
 
-/// Whether a verification challenge should raise the window.
+// Whether a verification challenge should raise the window.
 pub(crate) fn bring_to_front() -> bool {
     STATE
         .lock()
@@ -87,7 +89,7 @@ pub(crate) fn bring_to_front() -> bool {
         .is_some_and(|live| live.bring_to_front)
 }
 
-/// Close the browser and forget every tab. Idempotent.
+// Close the browser and forget every tab. Idempotent.
 pub fn shutdown() {
     let dead = STATE.lock().take();
     drop(dead);
