@@ -35,3 +35,23 @@ def newest_words(door, session):
 def newest_stamp(door, session):
     block = newest(door, session)
     return (block or {}).get("ts")
+
+
+# The very last block of the newest non-empty round, regardless of kind.
+def last_block(door, session):
+    try:
+        start = door.call("init", {"session": session})
+    except Refused:
+        return None
+    for round in reversed(start.get("structure") or []):
+        ranges = round.get("ranges") or []
+        if not ranges:
+            continue
+        try:
+            answer = door.call("blocks", {"session": session, "ranges": ranges})
+        except Refused:
+            continue
+        blocks = answer.get("blocks") or []
+        if blocks:
+            return blocks[-1]
+    return None

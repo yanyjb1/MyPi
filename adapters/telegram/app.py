@@ -16,7 +16,7 @@ import words
 from bot import SEND, Bot, BotError
 from bridge import CLOSED, IDLE, Door, Refused, said
 from show import address, now, shorten, size, split_address, stamp
-from state import State
+from state import START_CWD, State
 from turn import Turn, counts
 
 # How many sessions the bot may hand to the bridge; a fourth is refused, never bought at another's cost.
@@ -88,6 +88,10 @@ class Live:
                 self.close_block()
                 # A round whose stream ended may have ended with it: the bot claims to be running only once the door says so again.
                 self.turn.lapse()
+                if not self.app.exists(self.session):
+                    self.app.forget(self.session)
+                    self.app.say(words.t("session_gone", session=self.session))
+                    return
                 time.sleep(patience)
                 patience = min(patience * 2, RECONNECT_CAP)
                 # The door replays a running round to whoever asks again: say only what this bot has not said.
@@ -235,14 +239,14 @@ class App:
     # Hand a session to the bridge: its stream ends here, and the door keeps it booked instead.
     def host(self, session):
         if session in self.state.hosted:
-            return True
+            return True, None
         if len(self.state.hosted) >= MOST:
-            return False
+            return False, "full"
         try:
             self.door.ask("host", "attach", {"session": session})
         except Refused as e:
             self.log(f"cannot host {session}: {e.message}")
-            return False
+            return False, e
         live = self.lives.pop(session, None)
         if live:
             # The round it was in when handed over is the truth the first poll compares against.
@@ -253,7 +257,44 @@ class App:
         if self.state.current == session:
             self.state.current = None
         self.state.host(session)
+        return True, None
+
+    # Park the current session in the background before switching away; returns False only if hosting is full.
+    def park_current(self):
+        before = self.state.current
+        if before is None:
+            return True
+        ok, err = self.host(before)
+        if ok:
+            self.say(words.t("auto_hosted", session=before))
+            return True
+        if err == "full":
+            self.say(words.t("attach_full", session=before))
+            return False
+        self.forget(before)
+        if isinstance(err, Refused) and err.code == "no_session":
+            self.say(words.t("session_gone", session=before))
+        else:
+            reason = err.message if isinstance(err, Refused) else str(err)
+            self.say(words.t("auto_host_failed", session=before, reason=reason))
         return True
+
+    # Check whether a session still exists on the server; network errors assume it still does.
+    def exists(self, session):
+        try:
+            self.door.call("meta", {"session": session})
+            return True
+        except Refused as e:
+            return e.code != "no_session"
+
+    # Drop all local state and stream for a session without calling host/release.
+    def forget(self, session):
+        live = self.lives.pop(session, None)
+        if live:
+            live.stop()
+        self.state.drop(session)
+        self.turns.pop(session, None)
+        self.seen_end.discard(session)
 
     # Take a session back from the door: whoever watches it now is what keeps it alive.
     def unhost(self, session):
@@ -277,15 +318,6 @@ class App:
             pass
         self.state.drop(session)
         self.turns.pop(session, None)
-
-    # Hand every session the bot held when it last ran back to the door, so the poll still reports their rounds.
-    def bring(self):
-        for session in list(self.state.hosted):
-            try:
-                self.door.ask("host", "attach", {"session": session})
-            except Refused as e:
-                self.log(f"cannot host {session}: {e.message}")
-                self.state.drop(session)
 
     # Whether that session is mid-round, as the door last said.
     def running(self, session):
@@ -314,6 +346,10 @@ class App:
             return
         running = {item.get("session"): bool(item.get("turn")) for item in listing.get("sessions") or []}
         for session in list(self.state.hosted):
+            if session not in running and not self.exists(session):
+                self.forget(session)
+                self.say(words.t("session_gone", session=session))
+                continue
             now_ = running.get(session, False)
             was = self.turns.get(session, False)
             self.turns[session] = now_
@@ -385,7 +421,7 @@ class App:
         text = (message.get("text") or message.get("caption") or "").strip()
         # An attachment is a message to the model whatever its caption says, and the line naming its path rides with it.
         if item is not None:
-            note = attach.note(item, SCRIPT)
+            note = attach.note(item, f"{SCRIPT} --chat {self.chat}")
             self.talk(f"{text}\n\n{note}" if text else note, stamp(message.get("date")))
             return
         kind = attach.untaken(message)
@@ -424,16 +460,17 @@ class App:
             self.say(f"…{e.message}")
 
     # The two moments a turn is bounded by, as the prefix and suffix the server takes: a chat has no clock the model can otherwise see.
+    # Only include the last-reply prefix when the very last block in the session was an assistant prose block.
     def decorate(self, session, sent):
-        return {"prefix": words.t("reply_prefix", at=self.last_reply(session)), "suffix": words.t("message_suffix", at=sent or now())}
-
-    # When this session's own words last landed: the newest assistant block's stamp, read the same way `/attach` reads its words.
-    def last_reply(self, session):
-        return read.newest_stamp(self.door, session) or words.t("never")
+        result = {"suffix": words.t("message_suffix", at=sent or now())}
+        block = read.last_block(self.door, session)
+        if block and block.get("kind") == "assistant" and (block.get("content") or "").strip() and block.get("ts"):
+            result["prefix"] = words.t("reply_prefix", at=block["ts"])
+        return result
 
     def spawn(self, text, sent=None):
         draft = self.state.draft
-        ask = {"cwd": draft.get("cwd") or "~", "fallback": not draft.get("cwd")}
+        ask = {"cwd": draft.get("cwd") or START_CWD, "fallback": False}
         if draft.get("model"):
             pair = split_address(draft["model"])
             if pair:
@@ -445,15 +482,23 @@ class App:
         try:
             answer = self.door.post("init", ask)
         except Refused as e:
-            self.say(words.t("spawn_failed", words=e.message))
-            return
+            if ask.get("profile") and "unknown profile" in (e.message or "").lower():
+                bad = ask.pop("profile")
+                self.say(words.t("profile_fallback", profile=bad))
+                try:
+                    answer = self.door.post("init", ask)
+                except Refused as e2:
+                    self.say(words.t("spawn_failed", words=e2.message))
+                    return
+            else:
+                self.say(words.t("spawn_failed", words=e.message))
+                return
         session = answer.get("session")
         if not session:
             self.say(words.t("spawn_no_id"))
             return
         self.state.draft = None
         self.state.current = session
-        self.state.save()
         self.listen(session)
         note = words.t("spawned", session=session)
         if answer.get("cwd"):
@@ -467,14 +512,6 @@ class App:
         self.bot.drop_webhook()
         self.bot.skip_backlog()
         self.speak()
-        if self.state.user:
-            self.chat = self.state.user
-            self.log(f"paired with {self.chat}")
-            # The phone hears every boot: a bot that came back says so, or nobody at the far end can tell it went.
-            self.say(words.t("awake"))
-        self.bring()
-        if self.state.current is not None:
-            self.listen(self.state.current)
         threading.Thread(target=self.poll, name="poll", daemon=True).start()
 
         while True:
@@ -496,7 +533,6 @@ class App:
                 continue
             if self.state.user is None:
                 self.state.user = chat.get("id")
-                self.state.save()
                 self.chat = self.state.user
                 self.log(f"paired with {self.chat}")
                 self.say(words.t("paired"))
@@ -521,7 +557,7 @@ def main(argv):
         hook(errors="replace")
     state = State()
 
-    if argv and argv[0] in ("--say", "--file"):
+    if argv and any(flag in argv for flag in ("--say", "--file")):
         return once(state, argv)
 
     App(state).run()
@@ -532,27 +568,45 @@ def main(argv):
 def once(state, argv):
     app = App(state)
     app.speak()
-    if not state.user:
+    chat, mode, rest = parse_once(argv)
+    target = chat or state.user or os.environ.get("TG_CHAT_ID")
+    if not target:
         raise SystemExit(words.t("no_pairing"))
-    app.chat = state.user
-    if argv[0] == "--say":
-        if not argv[1:]:
+    app.chat = target
+    if mode == "--say":
+        if not rest:
             raise SystemExit(words.t("say_need_words"))
-        app.bot.send(state.user, " ".join(argv[1:]))
+        app.bot.send(target, " ".join(rest))
         return 0
-    path, caption = options(argv[1:])
+    path, caption = options(rest)
     if not path or not os.path.isfile(path):
         raise SystemExit(words.t("file_missing", path=path or ""))
     name = os.path.basename(path)
     if os.path.getsize(path) > SEND:
         raise SystemExit(words.t("file_too_big", size=size(SEND)))
     try:
-        app.bot.send_file(state.user, path, caption, photo=is_photo(name))
+        app.bot.send_file(target, path, caption, photo=is_photo(name))
     except BotError as e:
         raise SystemExit(words.t("file_failed", words=e)) from e
-    app.bot.send(state.user, words.t("file_sent", name=name))
+    app.bot.send(target, words.t("file_sent", name=name))
     print(words.t("file_sent", name=name))
     return 0
+
+
+def parse_once(argv):
+    rest = list(argv)
+    chat = None
+    mode = None
+    tail = []
+    while rest:
+        one = rest.pop(0)
+        if one == "--chat" and rest:
+            chat = rest.pop(0)
+        elif mode is None and one in ("--say", "--file"):
+            mode = one
+        else:
+            tail.append(one)
+    return chat, mode, tail
 
 
 # `--text` says what the file is; the path is the one argument that must be there.

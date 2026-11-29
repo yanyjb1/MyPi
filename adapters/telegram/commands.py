@@ -19,12 +19,13 @@ def run(app, word, rest):
         "attach": attach,
         "host": host,
         "quit": quit_,
+        "delete": delete,
         "draft": draft,
         "switch": switch,
         "model": switch,
         "effort": effort,
-        "cwd": cwd,
-        "cd": cwd,
+        "cdp": cdp,
+        "cd": cdp,
         "name": rename,
         "profile": profile,
         "usage": usage,
@@ -67,6 +68,8 @@ def ls(app, rest):
 
 
 def new(app, rest):
+    if app.state.current is not None and not app.park_current():
+        return
     app.state.new_draft(rest or None)
     plan = app.state.draft
     app.say(words.t("draft_new", **slots(plan)))
@@ -92,19 +95,17 @@ def slots(plan):
 
 # Talking to a session: the door gives it back if it was keeping it, and one stream of ours holds it from here.
 def attach(app, rest):
-    session = pick(app, rest, "list", int)
+    session = pick(app, rest, None, int)
     if session is None:
         app.say(words.t("attach_need_id"))
         return
     meta = app.door.call("meta", {"session": session})
     # The session being left is handed to the door, and the one picked is taken back from it.
     before = app.state.current
-    if before is not None and before != session and not app.host(before):
-        app.say(words.t("attach_full", session=before))
+    if before is not None and before != session and not app.park_current():
         return
     app.unhost(session)
     app.state.current = session
-    app.state.save()
     app.listen(session)
     app.say(words.t("attached", session=session, name=shorten(meta.get("name") or words.t("unnamed"), 30), address=address(meta), cwd=shorten(meta.get("cwd") or "", 40)))
     # The last words this session wrote, whole: the receipt that closed its round only named them.
@@ -118,22 +119,50 @@ def host(app, rest):
     if session is None:
         app.say(words.t("host_no_current"))
         return
-    if not app.host(session):
-        app.say(words.t("host_full"))
+    ok, err = app.host(session)
+    if not ok:
+        if err == "full":
+            app.say(words.t("host_full"))
+        elif isinstance(err, Refused) and err.code == "no_session":
+            app.forget(session)
+            app.say(words.t("session_gone", session=session))
+        elif isinstance(err, Refused):
+            app.say(f"…{err.message}")
         return
     app.say(words.t("hosted", session=session))
 
 
 def quit_(app, rest):
-    session = app.state.current if app.state.current is not None else pick(app, rest, None, int)
+    session = pick(app, rest, None, int) if (rest or "").strip() else app.state.current
     if session is None:
         app.say(words.t("quit_no_session"))
         return
     if app.running(session):
+        if not app.exists(session):
+            app.forget(session)
+            app.say(words.t("quit_gone", session=session))
+            return
         app.say(words.t("quit_running", session=session))
         return
     app.release(session)
     app.say(words.t("quit_done", session=session))
+
+
+def delete(app, rest):
+    session = pick(app, rest, None, int) if (rest or "").strip() else app.state.current
+    if session is None:
+        app.say(words.t("delete_no_session"))
+        return
+    try:
+        app.door.post("delete", {"session": session})
+    except Refused as e:
+        if e.code == "no_session":
+            app.forget(session)
+            app.say(words.t("quit_gone", session=session))
+            return
+        raise
+    app.forget(session)
+    app.say(words.t("deleted", session=session))
 
 
 def switch(app, rest):
@@ -163,7 +192,6 @@ def switch(app, rest):
         return
     if target["draft"]:
         app.state.draft["model"] = chosen
-        app.state.save()
         app.say(words.t("draft_model", model=chosen))
         return
     session = target["session"]
@@ -191,7 +219,6 @@ def effort(app, rest):
         return
     if target["draft"]:
         app.state.draft["effort"] = chosen
-        app.state.save()
         app.say(words.t("draft_effort", effort=chosen))
         return
     session = target["session"]
@@ -199,7 +226,7 @@ def effort(app, rest):
     app.say(words.t("session_effort", session=session, effort=chosen))
 
 
-def cwd(app, rest):
+def cdp(app, rest):
     target = app.target()
     if target is None:
         app.say(words.t("no_target"))
@@ -209,7 +236,7 @@ def cwd(app, rest):
         listing = app.door.ask("local", "list", {"path": "", "cwd": here or ""})
         names = [entry for entry in listing.get("entries") or [] if entry.get("dir")]
         app.picks = [entry["name"] for entry in names]
-        app.picks_kind = "cwd"
+        app.picks_kind = "cdp"
         lines = [words.t("pick_dirs", dir=listing.get("dir") or here or "?")]
         if names:
             for index, entry in enumerate(names, 1):
@@ -220,7 +247,7 @@ def cwd(app, rest):
         lines.append(words.t("or_path"))
         app.say("\n".join(lines))
         return
-    chosen = pick(app, rest, "cwd", str)
+    chosen = pick(app, rest, "cdp", str)
     if chosen is None:
         app.say(words.t("no_pick_cwd"))
         return
@@ -232,7 +259,6 @@ def cwd(app, rest):
         path = os.path.join(here or "", chosen)
     if target["draft"]:
         app.state.draft["cwd"] = path
-        app.state.save()
         app.say(words.t("draft_cwd", cwd=path))
         return
     session = target["session"]
@@ -277,7 +303,6 @@ def profile(app, rest):
         app.say(words.t("no_pick_profile"))
         return
     app.state.draft["profile"] = chosen
-    app.state.save()
     app.say(words.t("draft_profile", profile=chosen))
 
 
@@ -333,7 +358,14 @@ def esc(app, rest):
         app.say(words.t("no_stop"))
         return
     session = target["session"]
-    app.door.post("interrupt", {"session": session})
+    try:
+        app.door.post("interrupt", {"session": session})
+    except Refused as e:
+        if e.code == "no_session":
+            app.forget(session)
+            app.say(words.t("quit_gone", session=session))
+            return
+        raise
     app.say(words.t("stopped", session=session))
 
 
