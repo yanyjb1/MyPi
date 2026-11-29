@@ -212,6 +212,7 @@ static LANGUAGES: &[&Language] = &[
     &guages::notebook::LANGUAGE,
     &guages::markdown::LANGUAGE,
     &guages::toml::LANGUAGE,
+    &guages::xml::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
