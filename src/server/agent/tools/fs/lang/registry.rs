@@ -215,6 +215,7 @@ static LANGUAGES: &[&Language] = &[
     &guages::xml::LANGUAGE,
     &guages::yaml::LANGUAGE,
     &guages::json::LANGUAGE,
+    &guages::sh::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.

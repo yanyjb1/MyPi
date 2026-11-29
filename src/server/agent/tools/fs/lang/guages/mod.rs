@@ -8,6 +8,7 @@ pub(crate) mod notebook;
 pub(crate) mod python;
 pub(crate) mod r;
 pub(crate) mod rust;
+pub(crate) mod sh;
 pub(crate) mod toml;
 pub(crate) mod web;
 pub(crate) mod xml;
