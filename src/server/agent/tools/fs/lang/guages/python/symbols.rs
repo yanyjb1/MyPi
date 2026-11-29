@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Relations, Row, Source, Table};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
 
 // How Python's relations read: a module or a class, named by a dot.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // Members one block lists.
 const MEMBERS: usize = 12;
@@ -85,7 +85,7 @@ fn class_rows(
             continue;
         }
         let raw: Vec<&str> = src.text.lines().collect();
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if lang::shape(src.table, line) != Some("class") || !names(src.table, line, a) {
                 continue;
@@ -144,7 +144,7 @@ fn module_rows(
             continue;
         }
         known = true;
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (item_at, item) in src.table.pieces() {
             if !names(src.table, item, b) || lang::shape(src.table, item) == Some("import") {
                 continue;
@@ -213,7 +213,7 @@ fn x_ray_rows(
         text: String::new(),
     }];
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if !declares(src, line) {
                 continue;

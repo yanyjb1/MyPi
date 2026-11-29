@@ -8,14 +8,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
     title,
-    shown: parts::rel,
+    shown: view::rel,
     run,
 };
 
@@ -184,7 +184,7 @@ fn sarif_fault(root: &Path, result: &serde_json::Value) -> Option<Fault> {
         helps.push(rule.to_string());
     }
     Some(Fault {
-        file: parts::rel(root, &named),
+        file: view::rel(root, &named),
         line,
         message,
         helps,
@@ -270,7 +270,7 @@ fn ruff_fault(root: &Path, found: &serde_json::Value) -> Option<Fault> {
         helps.push(fix.to_string());
     }
     Some(Fault {
-        file: parts::rel(root, Path::new(file)),
+        file: view::rel(root, Path::new(file)),
         line,
         message: message.trim().to_string(),
         helps,

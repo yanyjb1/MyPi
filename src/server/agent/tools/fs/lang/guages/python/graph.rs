@@ -1,20 +1,25 @@
 // Python's facts for the module graph: the project domain, packages as units, their members, exports and imports.
+// Python's narration of one neighbourhood: exports, down, out, up, and how the names are gathered.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use super::scan;
-use crate::server::agent::tools::fs::lang::Hub;
-use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
+use super::outline;
+use crate::server::agent::tools::fs::lang::graph::{
+    Around, Child, Decl, Domain, Edge, Loader, RawEdge, Size, Unit, view,
+};
+use crate::server::agent::tools::fs::lang::{ModuleGraph, Row};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
-pub(crate) static HUB: Hub = Hub {
+pub(crate) static HUB: ModuleGraph = ModuleGraph {
     edges,
     unit_of: Some(unit_of),
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
     loose: Some(loose),
-    view: Some(super::view::view),
+    view: Some(view),
 };
 
 // How many `__init__.py` files one forwarded name is followed through.
@@ -216,7 +221,7 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 
 // What a file exposes: its `__all__` when one is written out, its public top-level names otherwise.
 fn interface(path: &Path, text: &str) -> Vec<String> {
-    let scanned = scan::strip(text);
+    let scanned = outline::strip(text);
     if let Some(names) = all_names(&scanned) {
         return names;
     }
@@ -253,7 +258,7 @@ fn interface(path: &Path, text: &str) -> Vec<String> {
 }
 
 // The names a top-level `__all__` lists, when its value is written out as string literals.
-fn all_names(scanned: &scan::Scanned) -> Option<Vec<String>> {
+fn all_names(scanned: &outline::Scanned) -> Option<Vec<String>> {
     let at = top_statements(scanned).into_iter().find(|at| {
         let folded = fold(scanned, *at);
         folded.starts_with("__all__")
@@ -284,7 +289,7 @@ fn all_names(scanned: &scan::Scanned) -> Option<Vec<String>> {
 }
 
 // Every line at the file's own top level, outside a folded run.
-fn top_statements(scanned: &scan::Scanned) -> Vec<usize> {
+fn top_statements(scanned: &outline::Scanned) -> Vec<usize> {
     (0..scanned.code.len())
         .filter(|at| {
             !scanned.carried.get(*at).copied().unwrap_or(false)
@@ -295,7 +300,7 @@ fn top_statements(scanned: &scan::Scanned) -> Vec<usize> {
 }
 
 // The top-level statements, and the imports an `if TYPE_CHECKING:` block holds.
-fn imports(scanned: &scan::Scanned) -> Vec<usize> {
+fn imports(scanned: &outline::Scanned) -> Vec<usize> {
     let mut out = top_statements(scanned);
     let mut guard = false;
     for at in 0..scanned.code.len() {
@@ -318,7 +323,7 @@ fn imports(scanned: &scan::Scanned) -> Vec<usize> {
 }
 
 // One statement's own text, folded over the lines it continues onto.
-fn fold(scanned: &scan::Scanned, at: usize) -> String {
+fn fold(scanned: &outline::Scanned, at: usize) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut line = at;
     loop {
@@ -374,7 +379,7 @@ fn constant(folded: &str) -> Option<String> {
 }
 
 // The public names an `__init__.py` forwards with a top-level `from … import …`.
-fn forwarded(scanned: &scan::Scanned) -> Vec<String> {
+fn forwarded(scanned: &outline::Scanned) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for at in top_statements(scanned) {
         let folded = fold(scanned, at);
@@ -422,7 +427,7 @@ fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
     let Some(dom) = domain(path) else {
         return Vec::new();
     };
-    let scanned = scan::strip(text);
+    let scanned = outline::strip(text);
     let init = path.file_name().is_some_and(|name| name == "__init__.py");
     let listed = all_names(&scanned).unwrap_or_default();
     // A name is resolved against the search roots Python itself would use: a package's file searches from the project tree, a loose script from its own folder upward.
@@ -663,7 +668,7 @@ fn follow(
         return Some(file.to_path_buf());
     };
     let text = loader.read(file)?;
-    let scanned = scan::strip(&text);
+    let scanned = outline::strip(&text);
     for at in top_statements(&scanned) {
         let folded = fold(&scanned, at);
         if !folded.starts_with("from ") {
@@ -689,4 +694,218 @@ fn follow(
         return follow(tree, &land, symbol, loader, via);
     }
     Some(file.to_path_buf())
+}
+
+// Past this many importers, `up` folds them by directory.
+const GROUP_AT: usize = 200;
+
+pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
+    let base = around.base.as_path();
+    let title = if around.unit.name.is_empty() {
+        "project".to_string()
+    } else {
+        around.unit.name.clone()
+    };
+    let tag = if around.unit.entry.as_deref() == Some(around.file.as_path()) {
+        "entry file"
+    } else {
+        "module"
+    };
+    let place = format!(
+        "{}{}",
+        view::rel(base, &around.unit.place),
+        if around.unit.place.is_dir() { "/" } else { "" }
+    );
+    let mut rows: Vec<Row> = vec![row(format!("--- module {title} {place} · {tag} ---"))];
+    rows.push(raw_row(format!(
+        "exports ({}): {}",
+        around.interface.len(),
+        view::joined_all(&around.interface)
+    )));
+    if around.children.is_empty() {
+        rows.push(row("down (0): none".to_string()));
+    } else {
+        rows.push(row(view::heading("down", around.children.len())));
+        for child in &around.children {
+            rows.push(raw_row(child_line(around, child, batch)));
+        }
+    }
+
+    let outgoing: Vec<&Edge> = around
+        .outgoing
+        .iter()
+        .filter(|edge| !edge.re_export)
+        .filter(|edge| {
+            edge.to_file
+                .as_ref()
+                .is_none_or(|file| !view::within(&around.unit.place, file))
+        })
+        .collect();
+    section(base, "out", &outgoing, &mut rows);
+
+    let mut up: Vec<String> = Vec::new();
+    if let Some(decl) = &around.declared_by
+        && let Some(from) = decl.from.as_deref().or(decl.unit.entry.as_deref())
+    {
+        up.push(format!(
+            "{} declares {}",
+            view::rel(base, from),
+            decl.tags.join(" ")
+        ));
+    }
+    if around.incoming.len() > GROUP_AT {
+        up.extend(view::grouped(base, &around.incoming));
+    } else {
+        for edge in &around.incoming {
+            up.push(up_line(base, edge));
+        }
+    }
+    if up.is_empty() {
+        rows.push(row("up (0): none".to_string()));
+    } else {
+        rows.push(row(view::heading("up", up.len())));
+        for line in up {
+            rows.push(row(format!("  {line}")));
+        }
+    }
+    rows.push(row(scan_line(around)));
+    rows
+}
+
+fn raw_row(text: String) -> Row {
+    Row {
+        heading: None,
+        text,
+    }
+}
+
+fn row(text: String) -> Row {
+    Row {
+        heading: None,
+        text: view::clip(text),
+    }
+}
+
+fn section(base: &Path, label: &str, edges: &[&Edge], rows: &mut Vec<Row>) {
+    if edges.is_empty() {
+        rows.push(row(format!("{label} (0): none")));
+        return;
+    }
+    rows.push(row(view::heading(label, edges.len())));
+    for edge in edges {
+        rows.push(row(view::edge_line(base, edge)));
+    }
+}
+
+fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> String {
+    let label = match child.unit.place.strip_prefix(&around.unit.place) {
+        Ok(rest) => rest.components().next().map_or_else(
+            || child.unit.name.clone(),
+            |c| c.as_os_str().to_string_lossy().into_owned(),
+        ),
+        Err(_) => child.unit.name.clone(),
+    };
+    let label = if child.unit.place.is_dir() {
+        format!("{label}/")
+    } else {
+        label
+    };
+    let size = match child.size {
+        Size::Files(n) => view::plural(n, "file"),
+        Size::Lines(n) => format!("{n}L"),
+        Size::Unknown => "?".to_string(),
+    };
+    let nested = child.unit.place.is_dir() && has_pkg(&child.unit.place);
+    let mut line = format!(
+        "  {label} {size} {} {} exports ({}): {}",
+        child.tags.join(" "),
+        if nested { "hub" } else { "leaf" },
+        child.interface.len(),
+        view::joined_all(&child.interface),
+    );
+    if batch.contains(&child.unit.place) {
+        line.push_str(" [body in this batch]");
+    }
+    let deps = deps_of(around, child);
+    if !deps.is_empty() {
+        let _ = write!(line, " deps: {}", deps.join(", "));
+    }
+    line
+}
+
+// Which siblings this child reaches into, as the line prints them.
+fn deps_of(around: &Around, child: &Child) -> Vec<String> {
+    let home = if child.unit.place.is_dir() {
+        child.unit.place.clone()
+    } else {
+        child
+            .unit
+            .place
+            .parent()
+            .map_or_else(|| around.unit.place.clone(), Path::to_path_buf)
+    };
+    let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for edge in &child.outgoing {
+        let Some(to) = &edge.to_file else {
+            continue;
+        };
+        let Ok(rest) = to.strip_prefix(&home) else {
+            continue;
+        };
+        let Some(first) = rest.components().next() else {
+            continue;
+        };
+        let mut name = first.as_os_str().to_string_lossy().into_owned();
+        if rest.components().count() == 1 {
+            name = name.strip_suffix(".py").map(str::to_string).unwrap_or(name);
+        }
+        let symbols = map.entry(name).or_default();
+        for symbol in &edge.symbols {
+            if !symbols.contains(symbol) {
+                symbols.push(symbol.clone());
+            }
+        }
+    }
+    map.into_iter()
+        .map(|(name, symbols)| {
+            if symbols.len() == 1 && symbols[0] == name {
+                name
+            } else {
+                format!("{} ({})", name, symbols.join(", "))
+            }
+        })
+        .collect()
+}
+
+fn up_line(base: &Path, edge: &Edge) -> String {
+    let mut line = format!(
+        "{}:{} imports {}",
+        view::rel(base, &edge.at),
+        edge.line + 1,
+        view::joined(&edge.symbols)
+    );
+    if let Some(via) = edge.via.first() {
+        let _ = write!(line, " via {}", view::rel(base, via));
+    }
+    line
+}
+
+// The walk's own account: Python reads packages by directory, so there is nothing finer than that below.
+fn scan_line(around: &Around) -> String {
+    let boundary = &around.boundary;
+    let up = if boundary.no_above {
+        "none (this is the project root)".to_string()
+    } else if boundary.complete {
+        "project root (complete)".to_string()
+    } else {
+        match &boundary.stop {
+            Some(dir) => format!("{} (budget)", view::rel(&around.base, dir)),
+            None => "stopped".to_string(),
+        }
+    };
+    format!(
+        "[scan: up→{up} | down→this directory (packages by `__init__.py`) | {}, {} files]",
+        view::plural(boundary.levels, "level"),
+        boundary.files
+    )
 }

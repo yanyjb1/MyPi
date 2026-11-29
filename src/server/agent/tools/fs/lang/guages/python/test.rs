@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::check::{program, title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests, shape};
 
@@ -103,7 +103,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
         };
         let table = crate::server::agent::tools::fs::lang::table(file, &text);
         let known = find(file, &text, &table, &[(1, text.lines().count().max(1))]);
-        let rel = parts::rel(root, file);
+        let rel = view::rel(root, file);
         for name in names {
             if known.iter().any(|held| held == name) {
                 let id = format!("{rel}::{name}");
@@ -222,10 +222,10 @@ fn fault_of(
     let named = root.join(path);
     let fallback = files
         .first()
-        .map(|one| parts::rel(root, one))
+        .map(|one| view::rel(root, one))
         .unwrap_or_default();
     let file = if named.is_file() {
-        parts::rel(root, &named)
+        view::rel(root, &named)
     } else {
         fallback
     };
