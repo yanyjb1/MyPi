@@ -5,10 +5,10 @@ use std::process::Command;
 use std::sync::Arc;
 
 use super::check::{broken, named, position, program, title, unit};
-use super::table::shape;
+use super::outline::shape;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Line, Table, Tests};
 
@@ -274,7 +274,7 @@ impl Block {
     fn fault(&self, root: &Path, dir: &Path) -> Fault {
         let (file, line) = match &self.place {
             Some((file, line)) => (file.clone(), *line),
-            None => (parts::rel(root, dir), 1),
+            None => (view::rel(root, dir), 1),
         };
         let said: Vec<&str> = self
             .body

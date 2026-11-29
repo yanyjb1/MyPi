@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use super::scan;
-use crate::server::agent::tools::fs::lang::Hub;
+use super::outline;
+use crate::server::agent::tools::fs::lang::ModuleGraph;
 use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
-pub(crate) static HUB: Hub = Hub {
+pub(crate) static HUB: ModuleGraph = ModuleGraph {
     edges,
     unit_of: Some(unit_of),
     territory: Some(territory),
@@ -148,7 +148,7 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 
 // What one file exposes: every name it declares with a capital letter, which is what Go calls exported. A group binds no name of its own, so its frame is skipped and the rows inside it carry both the name and the kind.
 fn interface(_path: &Path, text: &str) -> Vec<String> {
-    let table = super::table::table(Path::new("x.go"), text);
+    let table = outline::table(Path::new("x.go"), text);
     let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
@@ -208,7 +208,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
         return Vec::new();
     };
     let raw: Vec<&str> = text.lines().collect();
-    let code = scan::strip(text, super::table::token);
+    let code = outline::strip(text, outline::token);
     let mut out = Vec::new();
     for (line, wrote) in imports(&code, &raw) {
         // A name the module's own path begins with lands inside this tree; anything else is outside it, and stays visible as written.

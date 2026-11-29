@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Relations, Row, Source, Table};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
 
 // How Go's relations read: a package or a type, named by a dot.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // Members one block lists.
 const MEMBERS: usize = 12;
@@ -83,7 +83,7 @@ fn type_rows(
     let mut rows: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
         let raw: Vec<&str> = src.text.lines().collect();
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         let mut mine: Vec<String> = Vec::new();
         for (index, line) in src.table.pieces() {
             match lang::shape(src.table, line) {
@@ -138,7 +138,7 @@ fn package_rows(
             continue;
         }
         known = true;
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (item_at, item) in src.table.pieces() {
             if !names(src.table, item, b)
                 || matches!(lang::shape(src.table, item), Some("package" | "import"))
@@ -191,7 +191,7 @@ fn x_ray_rows(
         text: String::new(),
     }];
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if !declares(src.table, line) {
                 continue;
