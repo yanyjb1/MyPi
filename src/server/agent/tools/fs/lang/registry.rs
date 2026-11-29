@@ -209,6 +209,7 @@ static LANGUAGES: &[&Language] = &[
     &guages::cp::LANGUAGE,
     &guages::python::LANGUAGE,
     &guages::r::LANGUAGE,
+    &guages::notebook::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.

@@ -2,6 +2,7 @@
 
 pub(crate) mod cp;
 pub(crate) mod go;
+pub(crate) mod notebook;
 pub(crate) mod python;
 pub(crate) mod r;
 pub(crate) mod rust;
