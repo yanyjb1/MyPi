@@ -213,14 +213,16 @@ impl Env {
         self.tools.contains(name)
     }
 
-    // Does this session hold the four file tools and nothing that could run a command? Only then may `write` commit, delete, and read `.commitmessage` as a trigger: with no shell those are the only hands it has.
+    // Does this session hold only the file tools plus a subagent's own `final`, and nothing that could run a command? Only then may `write` commit, delete, and read `.commitmessage` as a trigger: with no shell those are the only hands it has.
     pub fn bare_hands(&self) -> bool {
         const WANTED: [&str; 5] = ["read", "grep", "edit", "splice", "write"];
-        self.tools.len() <= WANTED.len()
+        // A subagent always carries `final` on top of its template's tools; it runs no command, so it is no extra hand.
+        const FINAL: &str = "final";
+        self.tools.len() <= WANTED.len() + 1
             && self
                 .tools
                 .iter()
-                .all(|name| WANTED.contains(&name.as_str()))
+                .all(|name| name.as_str() == FINAL || WANTED.contains(&name.as_str()))
     }
 }
 
