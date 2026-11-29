@@ -7,8 +7,8 @@ mod table;
 pub(crate) mod verdict;
 
 pub(crate) use registry::{
-    Checker, Formatter, Highlight, Ink, Language, ModuleGraph, Parser, Relation, Row, Source,
-    Stained, SymbolIndex, Tests, checker, files, format, module_graph, owner, parse, shape,
-    spans, stains, suffixes, table, tests, trees, units,
+    Checker, Highlight, Ink, Language, ModuleGraph, Parser, Relation, Row, Source, Stained,
+    SymbolIndex, Tests, checker, files, format, module_graph, owner, parse, shape, spans, stains,
+    suffixes, table, tests, trees, units,
 };
 pub(crate) use table::{Line, Table};

@@ -8,7 +8,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 |---|---|
 | `mod.rs` | module declarations and the registry's re-exports |
 | `registry.rs` | the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, and the questions a tool asks |
-| `graph/` | the graph machine: units, edges, the upward walk, the printing parts and the default narration; it names no language |
+| `graph/` | the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language |
 | `table.rs` | one file's line table: stamps, paired lines, labels and the queries over them |
 | `verdict.rs` | what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts |
 | `guages/mod.rs` | declares the languages |
@@ -18,12 +18,19 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `guages/web/` | the web's declaration and its own knowledge: one sorter per file kind, the page-rooted graph, the three-way anchor index, the biome parser and checker |
 | `guages/markdown/` | Markdown's declaration and its own knowledge: the sorter, the reference scan, the note graph and the narration |
 | `guages/cp/` | CP's declaration and its own knowledge: one domain for both halves, the file-per-unit graph, includes resolved through the compile database, and the clang parser and checker |
-| `guages/go/` | Go's declaration and its own knowledge: one package per directory, the module-rooted graph, the brace-paired sorter, and the gofmt parser, the build and vet checker, and the test run |
+|- `guages/go/` | Go's declaration and its own knowledge: one package per directory, the module-rooted graph, the brace-paired sorter, and the gofmt parser, the build and vet checker, and the test run |
 | `guages/r/` | R's declaration and its own knowledge: the file's own level as pieces, a lone name's declarations, the air parser and the testthat run; no graph and no checker |
 | `guages/json/` | JSON's declaration and its own knowledge: the bracket scan, one piece per container, and the `serde_json` parser; no graph, no checker, no layout |
 | `guages/toml/` | TOML's declaration and its own knowledge: the table scan, one piece per table, and the `toml` parser; no graph, no checker, no layout |
 | `guages/yaml/` | YAML's declaration and its own knowledge: the indentation scan, one piece per key and item, the `saphyr` parser, and the scalar bodies it steps over; no graph, no checker, no layout |
-| `guages/xml/` | XML's declaration and its own knowledge: the tag scan, one piece per element, and the `quick-xml` parser; no graph, no checker, no layout |
+| `guages/sh/` | the shell's declaration and its own knowledge: a dialect-aware sorter, the function index, a folder-rooted graph, the shfmt parser and formatter, and the shellcheck checker; no test runner |
+| `guages/xml/` | XML's declaration and its own knowledge: the tag scan, one piece per element, and the `quick-xml` parser; no graph, no checker, no formatter |
+## Relations
+
+## Language layout
+
+Every language directory keeps at most nine files: `mod.rs` (its declaration), `outline.rs` (the line table and any scan), `highlight.rs`, `parse.rs` (syntax check, never rewrites), `format.rs` (the commit-time formatter), `symbols.rs` (the symbol index), `graph.rs` (the module-graph facts and narration), `check.rs` and `test.rs`. A capability a language lacks is simply absent; a group over several file kinds (the web) folds its per-kind sorters into an `outline/` subfolder.
+
 ## Relations
 
 - **`gate`**: the process machine a parser, a checker or a test run puts its child through; the language supplies the command line and reads the answer.

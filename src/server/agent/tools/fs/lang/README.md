@@ -1,17 +1,17 @@
 # lang — design
 
-One language, one file; every file tool reads the same table and asks the same questions.
+One language, one folder; every file tool reads the same table and asks the same questions.
 
 ## 1. Design
 
-A language answers one line table for one file and declares what else it can do. Every sorted language is one file under `guages/`, and a language covering several file kinds — the web's pages, stylesheets and scripts — is handed the file's own path so its sorter reads the kind from the name.
+A language answers one line table for one file and declares what else it can do. Every sorted language is one folder under `guages/`, holding at most nine files named for their job — `outline`, `highlight`, `parse`, `format`, `symbols`, `graph`, `check`, `test` — and a language covering several file kinds — the web's pages, stylesheets and scripts — is handed the file's own path so its sorter reads the kind from the name.
 
 **The table.** For every line: what that line is, the line it pairs with, the label its head reads by, and the head's own text. An opening line and its closing line pair into one piece.
 
 **The declarations.** A language says what a tool may ask it:
 
 - the files that mark one of its projects in a directory, and the suffixes it answers to;
-- whether its pieces can index relations, and how;
+- whether its pieces can index symbols, and how;
 - whether it knows its units and edges: the unit a file belongs to, the units a unit declares, what a file exposes, where to look for importers, the tree a directory owns when it holds no marker, and how to narrate the result;
 - whether its files are source, which decides how much of one a read shows;
 - whether it has a parser, and how to ask it whether a text parses; the parser judges and never lays a text out;
@@ -28,13 +28,13 @@ A piece's last line may be a key line of its own — Rust's `}`, a fence's secon
 
 Suffixes point at languages. A file whose suffix meets none is a table where every line is its own piece, and no declaration is there to read.
 
-**Data and config languages declare less and still carry a table.** JSON, TOML, YAML and XML are shapes a model navigates by: a container, a table, a key, an element. They carry no graph, no relations, no checker, no tests and no layout, because a document has no units to build, and a rewrite would cost the comments and the quoting the user wrote.
+**Data and config languages declare less and still carry a table.** JSON, TOML, YAML and XML are shapes a model navigates by: a container, a table, a key, an element. They carry no graph, no symbol index, no checker, no tests and no formatter, because a document has no units to build, and a rewrite would cost the comments and the quoting the user wrote.
 
 ## 2. Design intent
 
 **One answer, many readers.** `read` numbers lines by it, `splice` anchors its receipt on it, `edit` and `change` find the piece around a change, `fault` draws its seam, `grep` builds its outline and its relation sections.
 
-**One language, one file.** Every fact about a language — its structure, its parser, its checker — lives in that language's own file. A tool asks the declarations; it never names a language, a suffix or a toolchain.
+**One language, one folder.** Every fact about a language — its structure, its parser, its checker — lives in that language's own folder, one file per job. A tool asks the declarations; it never names a language, a suffix or a toolchain.
 
 **One language may own several file kinds.** The web is one language over pages, stylesheets and scripts together, because a DOM anchor is only worth looking up when one query reaches a page, a stylesheet and a script at once. Its sorter dispatches on the suffix it is handed.
 
@@ -50,7 +50,7 @@ Suffixes point at languages. A file whose suffix meets none is a table where eve
 
 **A formatter is asked once, at a commit.** A language that has one sets its own files in the project's style when the batch commits; a language without one leaves them exactly as the model wrote them. The parser still never lays a text out, so no line number moves while the model is editing.
 
-**Structure, not layout.**
+**Structure, not layout.** A language is read for its structure alone; how a front end paints or where a tool writes is nobody's business here.
 
 ## 3. Unresolved
 
