@@ -7,14 +7,14 @@ use std::sync::{Arc, LazyLock};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
     title,
-    shown: parts::rel,
+    shown: view::rel,
     run,
 };
 
@@ -159,7 +159,7 @@ pub(super) fn diagnostics(root: &Path, out: &str) -> (Vec<Fault>, Vec<Fault>) {
             root.join(file)
         };
         list.push(Fault {
-            file: parts::rel(root, &named),
+            file: view::rel(root, &named),
             line,
             message: text,
             helps,

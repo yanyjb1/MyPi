@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::facts::{strip_attrs, strip_vis};
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Relations, Row, Source, Table};
+use super::graph::{strip_attrs, strip_vis};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
 
 // How Rust's relations read: a namespace or a type, indexed by `::`.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // Members one block lists, and impl blocks one type's x-ray lists.
 const MEMBERS: usize = 12;
@@ -87,7 +87,7 @@ fn type_rows(
     let mut rows: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
         let raw: Vec<&str> = src.text.lines().collect();
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, piece) in src.table.pieces() {
             if !bears(src.table, piece) || !names(src.table, piece, a) {
                 continue;
@@ -177,7 +177,7 @@ fn module_rows(
                 if !inside && (!inline || other != at) {
                     continue;
                 }
-                let label = parts::rel(root, target.path);
+                let label = view::rel(root, target.path);
                 for (item_at, item) in target.table.pieces() {
                     if !names(target.table, item, b)
                         || lang::shape(target.table, item) == Some("use")
@@ -236,7 +236,7 @@ fn x_ray_rows(
         text: String::new(),
     }];
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if !declares(src, line) {
                 continue;
@@ -257,7 +257,7 @@ fn x_ray_rows(
     let mut blocks = 0usize;
     let mut listed = 0usize;
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if !is_impl(src.table, line) || !names(src.table, line, name) {
                 continue;

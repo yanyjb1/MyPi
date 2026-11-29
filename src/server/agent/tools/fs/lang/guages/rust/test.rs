@@ -5,10 +5,10 @@ use std::process::Command;
 use std::sync::Arc;
 
 use super::check::{cargo, diagnostics, title, unit};
-use super::table::shape;
+use super::outline::shape;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests};
 
@@ -297,7 +297,7 @@ fn fault_of(root: &Path, files: &[PathBuf], name: &str, body: &[String]) -> Faul
     let mut message: Vec<String> = Vec::new();
     let mut file = files
         .first()
-        .map(|one| parts::rel(root, one))
+        .map(|one| view::rel(root, one))
         .unwrap_or_default();
     let mut line = 1usize;
     for text in body {
