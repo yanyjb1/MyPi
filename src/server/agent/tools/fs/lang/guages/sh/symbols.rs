@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use super::table::{named, shape};
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{Line, Relation, Relations, Row, Source};
+use super::outline::{named, shape};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{Line, Relation, Row, Source, SymbolIndex};
 
 // How the shell's relations read: one name, declared as a function.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // Definitions one source lists.
 const MEMBERS: usize = 12;
@@ -33,7 +33,7 @@ fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
             continue;
         }
         used.push(at);
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         for (line_at, line) in mine.iter().take(MEMBERS) {
             let end = src.table.end(*line_at).unwrap_or(*line_at);
             rows.push(Row {

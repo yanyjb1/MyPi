@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use super::table::{self, SUFFIXES};
-use crate::server::agent::tools::fs::lang::Hub;
+use super::outline::{self, SUFFIXES};
+use crate::server::agent::tools::fs::lang::ModuleGraph;
 use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
-pub(crate) static HUB: Hub = Hub {
+pub(crate) static HUB: ModuleGraph = ModuleGraph {
     edges,
     unit_of: Some(unit_of),
     territory: Some(territory),
@@ -117,10 +117,10 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 
 // What one script exposes: every function it defines, as its own header reads.
 fn interface(_path: &Path, text: &str) -> Vec<String> {
-    let parsed = table::table(Path::new("x.sh"), text);
+    let parsed = outline::table(Path::new("x.sh"), text);
     let mut out: Vec<String> = Vec::new();
     for (_, line) in parsed.pieces() {
-        if table::shape(line) != Some("fn") {
+        if outline::shape(line) != Some("fn") {
             continue;
         }
         let Some(exact) = line.exact.as_deref() else {

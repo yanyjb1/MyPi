@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::scan::{self, Lit};
+use super::outline::{self, Lit};
 use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
 
 // Where the registry finds this language's stains.
@@ -18,7 +18,7 @@ const KEYWORDS: &[&str] = &[
 const HEADS: &[&str] = &["do", "elif", "else", "function", "in", "then", "time", "!"];
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
-    let read = scan::read(text);
+    let read = outline::read(text);
     let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<Stained> = Vec::new();
     for (at, code) in read.code.iter().enumerate() {
