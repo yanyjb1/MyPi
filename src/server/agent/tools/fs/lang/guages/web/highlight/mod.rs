@@ -12,7 +12,7 @@ mod js;
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
 
 fn scan(text: &str, path: &Path) -> Vec<Stained> {
-    match super::kind(path) {
+    match super::outline::kind(path) {
         Some("css") => css::scan(text),
         Some("js") => js::scan(text),
         _ => html::scan(text),

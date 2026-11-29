@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use super::{css, html, js};
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{Line, Relation, Relations, Row, Source};
+use super::outline::{css, html, js};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{Line, Relation, Row, Source, SymbolIndex};
 
 // How the web's relations read: `#id` and `.class` across all three kinds, `Class.method` and a bare name inside scripts.
-pub(crate) const RELATIONS: Relations = Relations { scan };
+pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // The rows a query answers, and the sources they drew from.
 fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
@@ -50,9 +50,9 @@ fn dom(
     });
     let mut hits: Vec<Row> = Vec::new();
     for (at, src) in sources.iter().enumerate() {
-        let label = parts::rel(root, src.path);
+        let label = view::rel(root, src.path);
         let mut mine: Vec<Row> = Vec::new();
-        match super::kind(src.path) {
+        match super::outline::kind(src.path) {
             Some("html") => {
                 let tags = html::scan(src.text);
                 for (own, held, line) in html::anchors(&tags) {
@@ -216,11 +216,11 @@ fn members(
     });
     let mut found = false;
     for (at, src) in sources.iter().enumerate() {
-        if super::kind(src.path) != Some("js") {
+        if super::outline::kind(src.path) != Some("js") {
             continue;
         }
-        let table = super::js::table(src.text);
-        let label = parts::rel(root, src.path);
+        let table = super::outline::js::table(src.text);
+        let label = view::rel(root, src.path);
         for (class_at, line) in table.pieces() {
             if line.label.as_deref() != Some("class") || !names(line, a) {
                 continue;
@@ -262,11 +262,11 @@ fn declared(
     used: &mut Vec<usize>,
 ) {
     for (at, src) in sources.iter().enumerate() {
-        if super::kind(src.path) != Some("js") {
+        if super::outline::kind(src.path) != Some("js") {
             continue;
         }
-        let table = super::js::table(src.text);
-        let label = parts::rel(root, src.path);
+        let table = super::outline::js::table(src.text);
+        let label = view::rel(root, src.path);
         for (line_at, line) in table.pieces() {
             if !names(line, name) {
                 continue;

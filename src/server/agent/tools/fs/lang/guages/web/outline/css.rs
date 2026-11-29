@@ -1,6 +1,6 @@
 // CSS: its own scanner, and the sorter that reads its rule blocks and its at-rule blocks.
 
-use super::LANGUAGE;
+use super::super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::Table;
 
 // One text read by the scan: every line's code in place, the braces that shape it, and which lines carry code of their own.
@@ -97,7 +97,7 @@ impl Blank {
 }
 
 // Blank one text, keeping its line count.
-pub(super) fn strip(text: &str) -> Scanned {
+pub(crate) fn strip(text: &str) -> Scanned {
     let mut blank = Blank {
         chars: text.chars().collect(),
         at: 0,
@@ -236,7 +236,7 @@ fn head_text(raw: &[&str], at: usize, open: usize) -> String {
 }
 
 // Every stylesheet this file pulls in, as written, with the line it stands on. A path is a quoted string, which the scan blanks out, so the file's own text is read on the lines the scan found carrying code.
-pub(super) fn imports(scanned: &Scanned, text: &str) -> Vec<(usize, String)> {
+pub(crate) fn imports(scanned: &Scanned, text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (at, raw) in text.lines().enumerate() {
         if !scanned.live.get(at).copied().unwrap_or(false) {
@@ -270,7 +270,7 @@ pub(super) fn imports(scanned: &Scanned, text: &str) -> Vec<(usize, String)> {
 }
 
 // The ids and classes one stylesheet's selectors name, with the line each rule opens on.
-pub(super) fn anchors(table: &Table) -> Vec<(char, String, usize)> {
+pub(crate) fn anchors(table: &Table) -> Vec<(char, String, usize)> {
     let mut out: Vec<(char, String, usize)> = Vec::new();
     for (at, line) in table.pieces() {
         let Some(exact) = line.exact.as_deref() else {

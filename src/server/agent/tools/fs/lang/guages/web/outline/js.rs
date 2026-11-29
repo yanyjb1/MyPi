@@ -1,6 +1,6 @@
 // Native JavaScript: its own scanner, and the sorter that reads its declarations, methods and control blocks.
 
-use super::LANGUAGE;
+use super::super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::Table;
 
 // Words after which a `/` opens a regular expression rather than dividing.
@@ -201,7 +201,7 @@ impl Blank {
 }
 
 // Blank one text, keeping its line count.
-pub(super) fn strip(text: &str) -> Scanned {
+pub(crate) fn strip(text: &str) -> Scanned {
     let mut blank = Blank {
         chars: text.chars().collect(),
         at: 0,
@@ -559,7 +559,7 @@ fn code_lines<'a>(scanned: &Scanned, text: &'a str) -> impl Iterator<Item = (usi
 }
 
 // Every module this file imports or re-exports, as written, with the line it stands on. A statement's names and the module it names may sit on different lines, so the lines one statement takes are read together.
-pub(super) fn refs(scanned: &Scanned, text: &str) -> Vec<(usize, String, Vec<String>)> {
+pub(crate) fn refs(scanned: &Scanned, text: &str) -> Vec<(usize, String, Vec<String>)> {
     let lines: Vec<(usize, &str)> = code_lines(scanned, text).collect();
     let mut out = Vec::new();
     for (at, (line, raw)) in lines.iter().enumerate() {
@@ -645,7 +645,7 @@ fn named(line: &str) -> Vec<String> {
 }
 
 // Every name this file exports. A list of names may run past its own line, so a statement is read joined.
-pub(super) fn exports(scanned: &Scanned, text: &str) -> Vec<String> {
+pub(crate) fn exports(scanned: &Scanned, text: &str) -> Vec<String> {
     let lines: Vec<(usize, &str)> = code_lines(scanned, text).collect();
     let mut out: Vec<String> = Vec::new();
     for (at, (_, raw)) in lines.iter().enumerate() {

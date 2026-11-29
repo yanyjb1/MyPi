@@ -1,6 +1,6 @@
 // HTML: its own tag scanner, and the sorter that reads elements, their ids and the scripts and styles they carry.
 
-use super::LANGUAGE;
+use super::super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::Table;
 
 // Elements that own a piece of the page: their opening tag and their closing tag pair into one span.
@@ -268,7 +268,7 @@ pub(crate) fn table(text: &str) -> Table {
 }
 
 // The ids and classes this page names, with the line each stands on.
-pub(super) fn anchors(tags: &[Tag]) -> Vec<(char, String, usize)> {
+pub(crate) fn anchors(tags: &[Tag]) -> Vec<(char, String, usize)> {
     let mut out: Vec<(char, String, usize)> = Vec::new();
     for tag in tags {
         if let Some(id) = &tag.id
@@ -288,7 +288,7 @@ pub(super) fn anchors(tags: &[Tag]) -> Vec<(char, String, usize)> {
 }
 
 // Every stylesheet and script this page pulls in, as written, with the line it stands on.
-pub(super) fn refs(tags: &[Tag]) -> Vec<(usize, String)> {
+pub(crate) fn refs(tags: &[Tag]) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     for tag in tags {
         if tag.close {

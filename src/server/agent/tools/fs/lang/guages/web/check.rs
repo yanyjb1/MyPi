@@ -4,24 +4,24 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::facts;
+use super::graph;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
     title,
-    shown: parts::rel,
+    shown: view::rel,
     run,
 };
 
 // The page root this file belongs to.
 fn unit(path: &Path) -> Option<PathBuf> {
-    (facts::HUB.domain?)(path).map(|dom| dom.root)
+    (graph::HUB.domain?)(path).map(|dom| dom.root)
 }
 
 // What a report calls that root.
@@ -35,7 +35,7 @@ fn title(root: &Path) -> String {
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let files: Vec<&PathBuf> = touched
         .iter()
-        .filter(|path| super::kind(path).is_some())
+        .filter(|path| super::outline::kind(path).is_some())
         .collect();
     if files.is_empty() {
         return Check::Clean;
@@ -135,7 +135,7 @@ fn biome_fault(root: &Path, one: &serde_json::Value) -> Option<Fault> {
         helps.push(category.to_string());
     }
     Some(Fault {
-        file: parts::rel(root, Path::new(file)),
+        file: view::rel(root, Path::new(file)),
         line,
         message,
         helps,

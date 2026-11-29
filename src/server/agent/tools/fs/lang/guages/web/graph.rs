@@ -1,20 +1,24 @@
 // The web's facts for the module graph: a page is the hub, and every stylesheet and script it names hangs off it.
+// The web's narration of one neighbourhood: what this file offers, what hangs off it, and which files named it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{css, html, js};
-use crate::server::agent::tools::fs::lang::Hub;
-use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
+use super::outline::{css, html, js};
+use crate::server::agent::tools::fs::lang::graph::{
+    Around, Child, Decl, Domain, Edge, Loader, RawEdge, Size, Unit, view,
+};
+use crate::server::agent::tools::fs::lang::{ModuleGraph, Row};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
-pub(crate) static HUB: Hub = Hub {
+pub(crate) static HUB: ModuleGraph = ModuleGraph {
     edges,
     unit_of: Some(unit_of),
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
     loose: None,
-    view: Some(super::view::view),
+    view: Some(view),
 };
 
 // The page a directory serves, in the order a server would try them.
@@ -22,6 +26,9 @@ const PAGES: &[&str] = &["index.html", "index.htm"];
 
 // Names one interface line lists before the rest fold into a count.
 const LISTED: usize = 12;
+
+// Past this many importers, `up` folds them by directory.
+const GROUP_AT: usize = 200;
 
 // The page root this path is read against: the nearest directory above it that serves a page, its own directory otherwise.
 fn domain(path: &Path) -> Option<Domain> {
@@ -98,7 +105,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 // What one file offers the rest of the page: a page's ids, a stylesheet's selectors, a script's exports.
 fn interface(path: &Path, text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    match super::kind(path) {
+    match super::outline::kind(path) {
         Some("html") => {
             let tags = html::scan(text);
             for (kind, name, _) in html::anchors(&tags) {
@@ -132,7 +139,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
         return Vec::new();
     };
     let mut out: Vec<RawEdge> = Vec::new();
-    match super::kind(path) {
+    match super::outline::kind(path) {
         Some("html") => {
             let tags = html::scan(text);
             for (line, href) in html::refs(&tags) {
@@ -194,4 +201,147 @@ fn land(path: &Path, root: &Path, wrote: &str) -> Vec<PathBuf> {
     };
     let found = canonicalize_lenient(&joined);
     found.is_file().then_some(found).into_iter().collect()
+}
+
+pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
+    let base = around.base.as_path();
+    let place = format!(
+        "{}{}",
+        view::rel(base, &around.unit.place),
+        if around.unit.place.is_dir() { "/" } else { "" }
+    );
+    let mut rows: Vec<Row> = vec![row(format!("--- {} {} ---", title(around, &place), place))];
+    rows.push(row(format!(
+        "interface ({}): {}",
+        around.interface.len(),
+        view::joined_all(&around.interface)
+    )));
+    if around.children.is_empty() {
+        rows.push(row("down (0): none".to_string()));
+    } else {
+        rows.push(row(view::heading("down", around.children.len())));
+        for child in &around.children {
+            rows.push(row(child_line(base, child, batch)));
+        }
+    }
+    section(base, "out", &around.outgoing, &mut rows);
+    let mut up: Vec<String> = Vec::new();
+    if around.incoming.len() > GROUP_AT {
+        up.extend(view::grouped(base, &around.incoming));
+    } else {
+        for edge in &around.incoming {
+            up.push(up_line(base, edge));
+        }
+    }
+    if up.is_empty() {
+        rows.push(row("up (0): none".to_string()));
+    } else {
+        rows.push(row(view::heading("up", up.len())));
+        for line in up {
+            rows.push(row(format!("  {line}")));
+        }
+    }
+    rows.push(row(scan_line(around)));
+    rows
+}
+
+fn row(text: String) -> Row {
+    Row {
+        heading: None,
+        text: view::clip(text),
+    }
+}
+
+// What this file is, in the page's own words. A unit named after its own place says it once.
+fn title(around: &Around, place: &str) -> String {
+    let kind = match around.unit.place.extension().and_then(|e| e.to_str()) {
+        Some("html" | "htm") => "page",
+        Some("css") => "stylesheet",
+        Some("js") => "script",
+        _ => "web",
+    };
+    if around.unit.name.is_empty() || around.unit.name == place {
+        kind.to_string()
+    } else {
+        format!("{kind} {}", around.unit.name)
+    }
+}
+
+fn section(base: &Path, label: &str, edges: &[Edge], rows: &mut Vec<Row>) {
+    if edges.is_empty() {
+        rows.push(row(format!("{label} (0): none")));
+        return;
+    }
+    rows.push(row(view::heading(label, edges.len())));
+    for edge in edges {
+        rows.push(row(edge_line(base, edge)));
+    }
+}
+
+// One out edge: the file it lands on, or the path it wrote when nothing is there.
+fn edge_line(base: &Path, edge: &Edge) -> String {
+    let mut line = match &edge.to_file {
+        Some(file) => format!(
+            "  {}:{} → {}",
+            view::rel(base, &edge.at),
+            edge.line + 1,
+            view::rel(base, file)
+        ),
+        None => format!(
+            "  {}:{} → {}  (missing)",
+            view::rel(base, &edge.at),
+            edge.line + 1,
+            edge.wrote
+        ),
+    };
+    if !edge.symbols.is_empty() {
+        line.push_str(&format!("  {}", view::joined(&edge.symbols)));
+    }
+    view::clip(line)
+}
+
+// One child: its kind, its own surface, and whether this batch wrote it.
+fn child_line(base: &Path, child: &Child, batch: &BTreeSet<PathBuf>) -> String {
+    let size = match child.size {
+        Size::Files(n) => view::plural(n, "file"),
+        Size::Lines(n) => format!("{n}L"),
+        Size::Unknown => "?".to_string(),
+    };
+    let mut line = format!(
+        "  {} {} {} {}",
+        view::rel(base, &child.unit.place),
+        size,
+        child.tags.join(" "),
+        view::plural(child.interface.len(), "name")
+    );
+    if batch.contains(&child.unit.place) {
+        line.push_str(" [body in this batch]");
+    }
+    view::clip(line)
+}
+
+// One importer, as the `up` section prints it.
+fn up_line(base: &Path, edge: &Edge) -> String {
+    let mut line = format!("{}:{}", view::rel(base, &edge.at), edge.line + 1);
+    if !edge.symbols.is_empty() {
+        line.push_str(&format!(" names {}", view::joined(&edge.symbols)));
+    }
+    view::clip(line)
+}
+
+// The walk's own account.
+fn scan_line(around: &Around) -> String {
+    let boundary = &around.boundary;
+    let up = if boundary.no_above {
+        "none (this is the web root)"
+    } else if boundary.complete {
+        "web root (complete)"
+    } else {
+        "budget"
+    };
+    format!(
+        "[scan: up→{up} | down→what this file names | {}, {} files]",
+        view::plural(boundary.levels, "level"),
+        boundary.files
+    )
 }
