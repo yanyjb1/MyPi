@@ -205,6 +205,7 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 static LANGUAGES: &[&Language] = &[
     &guages::rust::LANGUAGE,
     &guages::web::LANGUAGE,
+    &guages::go::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
