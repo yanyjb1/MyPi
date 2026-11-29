@@ -1,3 +1,30 @@
+// The JSON sorter: a container's two bracket lines are its piece, and nothing inside is numbered.
+
+use std::path::Path;
+
+use super::LANGUAGE;
+use crate::server::agent::tools::fs::lang::{Line, Table};
+
+// One file's line table.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let mut out = Table::new(text.lines().count(), &LANGUAGE);
+    for shape in shapes(text) {
+        let exact = shape.key.clone();
+        out.span(
+            shape.open - 1,
+            shape.close - 1,
+            Some("container".to_string()),
+            exact,
+        );
+    }
+    out
+}
+
+// The kind of piece this line opens: `container`.
+pub(crate) fn shape(line: &Line) -> Option<&str> {
+    line.label.as_deref()
+}
+
 // The JSON scan: which line each container opens and closes on, read off the brackets with string bodies blanked first.
 
 // One container of a document: the line it opens on, the line it closes on, and the key that names it when one does.
