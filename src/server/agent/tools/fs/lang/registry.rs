@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::platform::stop::Stop;
 
 use super::graph::{self, Around, Decl, Domain, Loader, RawEdge, Unit};
+use super::guages;
 use super::table::{Line, Table};
 use super::verdict::{Check, Outcome, Verdict};
 
@@ -202,6 +203,7 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
+    &guages::rust::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
