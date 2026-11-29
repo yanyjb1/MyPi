@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
 use serde_json::{Value, json};
 
-use crate::server::agent::tools::fs::lang::graph::parts;
-use crate::server::agent::tools::fs::lang::{self, Relation, Relations, Source};
+use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::{self, Relation, Source, SymbolIndex};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
 
@@ -46,9 +46,9 @@ pub(crate) fn answer(
     let tier = if lavish { counted.max(2) - 1 } else { counted };
     let mut out = format!(
         "grep \"{query}\": {}, {}, {}, {mode}, tier {tier}\n",
-        parts::plural(hits, "hit"),
-        parts::plural(items, "item"),
-        parts::plural(touched, "file"),
+        view::plural(hits, "hit"),
+        view::plural(items, "item"),
+        view::plural(touched, "file"),
     );
     if scope.is_empty() {
         let label = if zone.trees.len() > 3 {
@@ -56,7 +56,7 @@ pub(crate) fn answer(
         } else {
             zone.trees
                 .iter()
-                .map(|tree| format!("{}/", parts::rel(&zone.root, tree)))
+                .map(|tree| format!("{}/", view::rel(&zone.root, tree)))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -65,7 +65,7 @@ pub(crate) fn answer(
         let _ = writeln!(
             out,
             "==> {}, {} used: {}",
-            parts::plural(scope.len(), "path"),
+            view::plural(scope.len(), "path"),
             scope.len() - misses.len(),
             scope.join(" ")
         );
@@ -123,10 +123,10 @@ pub(crate) fn answer(
 }
 
 // The relations of each language this batch holds, with the indices of the files that language owns. One entry per language that names a relation index, in the languages' own order.
-fn groups(files: &[scan::File]) -> Vec<(&'static Relations, Vec<usize>)> {
-    let mut out: Vec<(&'static Relations, Vec<usize>)> = Vec::new();
+fn groups(files: &[scan::File]) -> Vec<(&'static SymbolIndex, Vec<usize>)> {
+    let mut out: Vec<(&'static SymbolIndex, Vec<usize>)> = Vec::new();
     for (at, file) in files.iter().enumerate() {
-        let Some(relations) = file.table.language().and_then(|one| one.relations) else {
+        let Some(relations) = file.table.language().and_then(|one| one.symbols) else {
             continue;
         };
         match out
@@ -208,7 +208,7 @@ fn draw(
         // Masked before drawing, never in the stamp: a base64 image payload would otherwise ride into a tier-1 answer whole.
         let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
         let width = skeleton::width(raw.len());
-        let label = parts::rel(&zone.root, &file.path);
+        let label = view::rel(&zone.root, &file.path);
         let mut lines = drawn_lines(file, tier);
         // A folded run draws its first line alone, so the lines it spent carry no stain.
         lines.retain(|at| matches!(raw.get(*at), Some(mask::Shown::Line(_))));
@@ -310,12 +310,12 @@ fn census(
         .iter()
         .enumerate()
         .filter(|(_, file)| !file.items.is_empty())
-        .map(|(at, file)| (at, parts::rel(&zone.root, &file.path), file.items.len()))
+        .map(|(at, file)| (at, view::rel(&zone.root, &file.path), file.items.len()))
         .collect();
     rows.sort_by_key(|row| std::cmp::Reverse(row.2));
     let mut out = String::new();
     for (at, path, count) in rows.iter().take(room) {
-        let _ = writeln!(out, "  {path}  {}", parts::plural(*count, "item"));
+        let _ = writeln!(out, "  {path}  {}", view::plural(*count, "item"));
         shown.insert(*at);
     }
     (out, rows.len().saturating_sub(room))

@@ -1,15 +1,2 @@
 // The concrete languages: one file each, each answering the same contract.
 
-pub(crate) mod cp;
-pub(crate) mod go;
-pub(crate) mod json;
-pub(crate) mod markdown;
-pub(crate) mod notebook;
-pub(crate) mod python;
-pub(crate) mod r;
-pub(crate) mod rust;
-pub(crate) mod sh;
-pub(crate) mod toml;
-pub(crate) mod web;
-pub(crate) mod xml;
-pub(crate) mod yaml;

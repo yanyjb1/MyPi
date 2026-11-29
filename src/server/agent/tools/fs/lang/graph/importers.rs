@@ -4,16 +4,16 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::index::unit_texts;
+use super::builder::unit_texts;
 use super::{Boundary, Domain, Loader, RawEdge, Unit};
-use crate::server::agent::tools::fs::lang::Hub;
+use crate::server::agent::tools::fs::lang::ModuleGraph;
 
 // How long a walk may spend past its first level. The first level always finishes.
 const BUDGET: Duration = Duration::from_millis(300);
 
 // Walk the domain and collect every file's raw edges, with the boundary that was reached.
 pub(crate) fn scan(
-    facts: &Hub,
+    graph: &ModuleGraph,
     loader: &Loader,
     unit: &Unit,
     domain: &Domain,
@@ -22,13 +22,13 @@ pub(crate) fn scan(
     for (path, _) in unit_texts(unit, loader) {
         seen.insert(path);
     }
-    levels(facts, loader, unit, domain, &mut seen)
+    levels(graph, loader, unit, domain, &mut seen)
 }
 
 // A file the facts' language answers to. Other files are not this walk's business.
-fn claimed(facts: &Hub, path: &Path) -> bool {
+fn claimed(graph: &ModuleGraph, path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str());
-    match crate::server::agent::tools::fs::lang::suffixes(facts) {
+    match crate::server::agent::tools::fs::lang::suffixes(graph) {
         Some(suffixes) => ext.is_some_and(|ext| suffixes.contains(&ext)),
         None => true,
     }
@@ -45,7 +45,7 @@ fn root_of(unit: &Unit) -> PathBuf {
 }
 
 fn levels(
-    facts: &Hub,
+    graph: &ModuleGraph,
     loader: &Loader,
     unit: &Unit,
     domain: &Domain,
@@ -62,7 +62,7 @@ fn levels(
     // A unit whose own directory is the domain root has no level above it: that directory is the one level there is to read.
     if dir == domain.root {
         walk(
-            facts, loader, unit, &dir, seen, &mut found, &mut files, true, deadline,
+            graph, loader, unit, &dir, seen, &mut found, &mut files, true, deadline,
         );
         levels = 1;
         complete = true;
@@ -87,7 +87,7 @@ fn levels(
         let mut over = false;
         for root in &roots {
             if !walk(
-                facts,
+                graph,
                 loader,
                 unit,
                 root,
@@ -141,7 +141,7 @@ fn levels(
 // One level's tree. Past the first level, a tree that runs out of time is dropped whole.
 #[allow(clippy::too_many_arguments)]
 fn walk(
-    facts: &Hub,
+    graph: &ModuleGraph,
     loader: &Loader,
     unit: &Unit,
     root: &Path,
@@ -172,12 +172,12 @@ fn walk(
             if !seen.insert(entry.path.clone()) {
                 continue;
             }
-            if !claimed(facts, &entry.path) {
+            if !claimed(graph, &entry.path) {
                 continue;
             }
             *files += 1;
             if let Some(text) = loader.read(&entry.path) {
-                let edges = (facts.edges)(&entry.path, &text, loader);
+                let edges = (graph.edges)(&entry.path, &text, loader);
                 if !edges.is_empty() {
                     hits.push((entry.path, edges));
                 }

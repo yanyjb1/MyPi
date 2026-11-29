@@ -10,7 +10,7 @@ use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::fs::eol;
 use crate::server::agent::tools::fs::fault;
 use crate::server::agent::tools::fs::lang;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::Outcome;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
@@ -81,7 +81,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let existed = p.exists();
 
     // The parser judges the text and leaves it whole: the caller's content is what lands.
-    let parser = lang::format(&p);
+    let parser = lang::parse(&p);
     let mut unparsed = None;
     let stop = &env.stop;
     if let Some(format) = parser {
@@ -127,7 +127,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         .or_else(|| {
             let support = lang::tests(&p)?;
             let root = (support.unit)(&p)?;
-            let shown = parts::rel(&root, &p);
+            let shown = view::rel(&root, &p);
             Some((root, shown))
         });
     if let Some((root, shown)) = home {

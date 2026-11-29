@@ -7,7 +7,7 @@ use anyhow::Result;
 use super::tool::header;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::fs::lang::graph::loader;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::{self, Line, Table};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
@@ -64,7 +64,7 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
             if !out.is_empty() {
                 out.push('\n');
             }
-            out.push_str(&header(&parts::rel(cwd, &file)));
+            out.push_str(&header(&view::rel(cwd, &file)));
         }
         for at in &hits {
             out.push_str(&block(&raw, &drawn, &table, *at, width));
@@ -155,7 +155,7 @@ fn says(line: &Line, needle: &str) -> bool {
 
 // What an answer with nothing in it owes the model.
 fn empty(path: &Path, needle: &str, cwd: &Path) -> String {
-    let named = parts::rel(cwd, path);
+    let named = view::rel(cwd, path);
     if path.is_file() && lang::owner(path).is_none() {
         format!("[item] {named}: no sorter reads this file\n")
     } else {

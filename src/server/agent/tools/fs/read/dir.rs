@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 use crate::platform::time;
 use crate::server::agent::tools::fs::lang;
 use crate::server::agent::tools::fs::lang::graph::loader::{MAX_BYTES, entries_all};
-use crate::server::agent::tools::fs::lang::graph::parts::plural;
+use crate::server::agent::tools::fs::lang::graph::view::plural;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 // Direct files at or past this count fold into counts.

@@ -288,16 +288,16 @@ fn block(
     // The body, then the module view, then the footer: what was left out comes last.
     let mut text = body.text;
 
-    if let Some(facts) = lang::hub(path)
-        && let Some(unit) = graph::unit(facts, path)
+    if let Some(graph) = lang::module_graph(path)
+        && let Some(unit) = graph::unit(graph, path)
     {
         let loader = Loader::new();
         let is_entry = unit.entry.as_deref() == Some(path);
         if is_entry {
-            text.push_str(&sketch(facts, &loader, path, batch));
+            text.push_str(&sketch(graph, &loader, path, batch));
             env.seen.dirs.insert(unit.place);
         } else if env.seen.dirs.insert(unit.place) {
-            text.push_str(&sketch(facts, &loader, path, batch));
+            text.push_str(&sketch(graph, &loader, path, batch));
         }
     }
 
@@ -325,10 +325,10 @@ fn stained_window(path: &Path, text: &str, first: usize, last: usize) -> Option<
 }
 
 // One file's neighbourhood, printed and bounded on its own.
-fn sketch(facts: &lang::Hub, loader: &Loader, path: &Path, batch: &BTreeSet<PathBuf>) -> String {
-    let around = graph::build(facts, loader, path);
+fn sketch(graph: &lang::ModuleGraph, loader: &Loader, path: &Path, batch: &BTreeSet<PathBuf>) -> String {
+    let around = graph::build(graph, loader, path);
     let mut text = String::new();
-    for row in graph::render(facts, &around, loader, batch) {
+    for row in graph::render(graph, &around, loader, batch) {
         if let Some(heading) = row.heading {
             text.push_str(&heading);
             text.push('\n');

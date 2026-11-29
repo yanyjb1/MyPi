@@ -142,9 +142,9 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
 
 // One file's text as its own formatter sets it. `None` = no formatter, a refusal, a stop, or a text that already reads that way.
 fn lay_out(path: &Path, stop: &Arc<Stop>) -> Option<String> {
-    let layout = lang::layout(path)?;
+    let formatter = lang::format(path)?;
     let current = std::fs::read_to_string(path).ok()?;
-    let text = layout(&current, path, stop)?;
+    let text = formatter(&current, path, stop)?;
     (text != current).then_some(text)
 }
 

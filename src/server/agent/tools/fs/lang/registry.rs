@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use crate::platform::stop::Stop;
 
 use super::graph::{self, Around, Decl, Domain, Loader, RawEdge, Unit};
-use super::guages;
 use super::table::{Line, Table};
 use super::verdict::{Check, Outcome, Verdict};
 
@@ -17,7 +16,7 @@ use super::verdict::{Check, Outcome, Verdict};
 type View = fn(&Around, &Loader, &BTreeSet<PathBuf>) -> Vec<Row>;
 
 // What a language knows about its units and their edges. Only `edges` is required: with no edges there is no graph, and the other slots degrade one at a time.
-pub(crate) struct Hub {
+pub(crate) struct ModuleGraph {
     // What one file reaches, already resolved to landing files.
     pub(crate) edges: fn(&Path, &str, &Loader) -> Vec<RawEdge>,
 
@@ -41,10 +40,10 @@ pub(crate) struct Hub {
 }
 
 // One text's turn through the parser a language names: whether it parses, and what the parser said when it does not. The text is never rewritten.
-pub(crate) type Format = fn(&str, &Path, &Arc<Stop>) -> Outcome;
+pub(crate) type Parser = fn(&str, &Path, &Arc<Stop>) -> Outcome;
 
 // One file's turn through the layout a language names: the text as its own formatter would set it, or `None` when the formatter refused or was never found. Called once, at a commit.
-pub(crate) type Layout = fn(&str, &Path, &Arc<Stop>) -> Option<String>;
+pub(crate) type Formatter = fn(&str, &Path, &Arc<Stop>) -> Option<String>;
 
 // What every language owes the tools: the files that mark its projects, the suffixes it answers to, its table, the answers about a piece, and the external tools it knows how to drive.
 pub(crate) struct Language {
@@ -58,18 +57,18 @@ pub(crate) struct Language {
     pub(crate) table: fn(&Path, &str) -> Table,
     pub(crate) shape: fn(&Line) -> Option<&str>,
 
-    // The relations it can index: `A::b` members and a name's own declarations; `None` when it names nothing.
-    pub(crate) relations: Option<&'static Relations>,
+    // The symbols it can index: `A::b` members and a name's own declarations; `None` when it names nothing.
+    pub(crate) symbols: Option<&'static SymbolIndex>,
 
     // What it knows about units, edges and neighbourhoods; `None` when it has no module view.
-    pub(crate) hub: Option<&'static Hub>,
+    pub(crate) graph: Option<&'static ModuleGraph>,
 
     // Whether its files are source: they take the source budget and are read whole.
     pub(crate) source: bool,
-    pub(crate) format: Option<Format>,
+    pub(crate) parse: Option<Parser>,
 
     // How it sets a text in its own style; `None` when it has no formatter, and a commit leaves its files alone.
-    pub(crate) layout: Option<Layout>,
+    pub(crate) format: Option<Formatter>,
     pub(crate) check: Option<Checker>,
     pub(crate) test: Option<Tests>,
 
@@ -78,7 +77,7 @@ pub(crate) struct Language {
 }
 
 // How one language indexes relations: given the whole crate's sources, it reads a query and answers the rows that declare what it names. A language's own affair, never the tool's.
-pub(crate) struct Relations {
+pub(crate) struct SymbolIndex {
     // The rows a query answers, and the source indices they drew from.
     pub(crate) scan: fn(&[Source], &Path, &str) -> Relation,
 }
@@ -203,19 +202,6 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
-&guages::rust::LANGUAGE,
-    &guages::sh::LANGUAGE,
-    &guages::python::LANGUAGE,
-    &guages::notebook::LANGUAGE,
-    &guages::web::LANGUAGE,
-    &guages::markdown::LANGUAGE,
-    &guages::cp::LANGUAGE,
-    &guages::go::LANGUAGE,
-    &guages::r::LANGUAGE,
-    &guages::json::LANGUAGE,
-    &guages::toml::LANGUAGE,
-    &guages::yaml::LANGUAGE,
-    &guages::xml::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
@@ -228,16 +214,16 @@ pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
 }
 
 // The graph knowledge this path's language supplies, when it has any.
-pub(crate) fn hub(path: &Path) -> Option<&'static Hub> {
-    owner(path)?.hub
+pub(crate) fn module_graph(path: &Path) -> Option<&'static ModuleGraph> {
+    owner(path)?.graph
 }
 
-// The suffixes of the language a hub belongs to, for a walk that must not read foreign files.
-pub(crate) fn suffixes(hub: &Hub) -> Option<&'static [&'static str]> {
+// The suffixes of the language a module graph belongs to, for a walk that must not read foreign files.
+pub(crate) fn suffixes(graph: &ModuleGraph) -> Option<&'static [&'static str]> {
     LANGUAGES
         .iter()
         .copied()
-        .find(|one| one.hub.is_some_and(|owned| std::ptr::eq(owned, hub)))
+        .find(|one| one.graph.is_some_and(|owned| std::ptr::eq(owned, graph)))
         .map(|one| one.suffixes)
 }
 
@@ -281,7 +267,7 @@ fn sweep_projects(dir: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
         }
         settled[at] = true;
         claimed = true;
-        let Some(domain) = one.hub.and_then(|hub| hub.domain) else {
+        let Some(domain) = one.graph.and_then(|graph| graph.domain) else {
             continue;
         };
         if let Some(held) = domain(dir) {
@@ -293,7 +279,7 @@ fn sweep_projects(dir: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
             if settled[at] {
                 continue;
             }
-            let Some(claim) = one.hub.and_then(|hub| hub.loose) else {
+            let Some(claim) = one.graph.and_then(|graph| graph.loose) else {
                 continue;
             };
             if let Some(tree) = claim(dir) {
@@ -336,13 +322,13 @@ pub(crate) fn table(path: &Path, text: &str) -> Table {
 }
 
 // The parser this path's language names, if it names one.
-pub(crate) fn format(path: &Path) -> Option<Format> {
-    owner(path)?.format
+pub(crate) fn parse(path: &Path) -> Option<Parser> {
+    owner(path)?.parse
 }
 
-// The layout this path's language names, if it names one: the one call a commit makes on a file's own text.
-pub(crate) fn layout(path: &Path) -> Option<Layout> {
-    owner(path)?.layout
+// The formatter this path's language names, if it names one: the one call a commit makes on a file's own text.
+pub(crate) fn format(path: &Path) -> Option<Formatter> {
+    owner(path)?.format
 }
 
 // The checker this path's language names, if it names one.

@@ -18,7 +18,7 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::change;
 use crate::server::agent::tools::fs::eol;
 use crate::server::agent::tools::fs::lang;
-use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 use crate::server::agent::tools::workspace::write_atomic;
@@ -139,7 +139,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         .or_else(|| {
             let support = lang::tests(&path)?;
             let root = (support.unit)(&path)?;
-            let shown = parts::rel(&root, &path);
+            let shown = view::rel(&root, &path);
             Some((root, shown))
         });
     let mut mine = None;
@@ -443,7 +443,7 @@ fn compute(path: &Path, license: Option<License>, plans: &[Plan], stop: &Arc<Sto
     }
     let (edits, pieces, unreadable) = flatten(plans, &base);
     let (mut kept, mut dropped) = edit::settle_overlaps(&edits, &base);
-    let parser = lang::format(path);
+    let parser = lang::parse(path);
 
     let mut held: Vec<usize> = Vec::new();
     let mut landings: Vec<(usize, usize)> = Vec::new();

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::change;
-use super::lang::graph::parts;
+use super::lang::graph::view;
 use super::lang::verdict::{Check, Fault, Unparsed, Verdict};
 use super::skeleton;
 use crate::platform::stop::Stop;
@@ -333,10 +333,10 @@ fn place(
 fn head(name: &str, faults: usize, warns: usize) -> String {
     let mut counts: Vec<String> = Vec::new();
     if faults > 0 {
-        counts.push(parts::plural(faults, "error"));
+        counts.push(view::plural(faults, "error"));
     }
     if warns > 0 {
-        counts.push(parts::plural(warns, "warn"));
+        counts.push(view::plural(warns, "warn"));
     }
     format!("[i] check · {name}: {}", counts.join(", "))
 }

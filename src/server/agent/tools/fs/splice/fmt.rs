@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::edit::{self, Edit};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::tools::fs::lang::Format;
+use crate::server::agent::tools::fs::lang::Parser;
 use crate::server::agent::tools::fs::lang::verdict::Outcome;
 
 // What the parser made of one merged change.
@@ -19,19 +19,19 @@ pub(crate) struct Settled {
 pub(crate) fn settle(
     base: &str,
     edits: &[Edit],
-    format: Format,
+    parser: Parser,
     path: &Path,
     stop: &Arc<Stop>,
 ) -> Option<Settled> {
     let drafted = raw(base, edits);
-    match format(&drafted, path, stop) {
+    match parser(&drafted, path, stop) {
         Outcome::Parsed => Some(Settled { blamed: Vec::new() }),
         Outcome::Stopped => None,
         Outcome::Unparsed(why) => {
             let blamed = match edits.len() {
                 // One edit is the whole text: the parser has already named it.
                 1 => vec![(0, why.message.clone())],
-                _ => blame(base, edits, format, path, stop)?,
+                _ => blame(base, edits, parser, path, stop)?,
             };
             Some(Settled { blamed })
         }
@@ -48,7 +48,7 @@ fn raw(base: &str, edits: &[Edit]) -> String {
 fn blame(
     base: &str,
     edits: &[Edit],
-    format: Format,
+    parser: Parser,
     path: &Path,
     stop: &Arc<Stop>,
 ) -> Option<Vec<(usize, String)>> {
@@ -56,7 +56,7 @@ fn blame(
     for (at, change) in edits.iter().enumerate() {
         let picked = std::slice::from_ref(change);
         let drafted = raw(base, picked);
-        match format(&drafted, path, stop) {
+        match parser(&drafted, path, stop) {
             Outcome::Unparsed(why) => out.push((at, why.message)),
             Outcome::Stopped => return None,
             Outcome::Parsed => {}
