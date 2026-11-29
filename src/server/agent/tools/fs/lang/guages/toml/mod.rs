@@ -1,11 +1,10 @@
-// The TOML language: its sorter, its parser and its own stains. A document has no graph, no checker and no layout.
+// The TOML language: its sorter, its parser and its own stains. A document has no graph, no checker and no formatter.
 
 use crate::server::agent::tools::fs::lang::Language;
 
-mod format;
 mod highlight;
-mod scan;
-mod table;
+mod outline;
+mod parse;
 
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["toml"];
@@ -15,13 +14,13 @@ pub(crate) static LANGUAGE: Language = Language {
     name: "toml",
     markers: &[],
     suffixes: SUFFIXES,
-    table: table::table,
-    shape: table::shape,
-    relations: None,
-    hub: None,
+    table: outline::table,
+    shape: outline::shape,
+    symbols: None,
+    graph: None,
     source: true,
-    format: Some(format::format),
-    layout: None,
+    parse: Some(parse::format),
+    format: None,
     check: None,
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),

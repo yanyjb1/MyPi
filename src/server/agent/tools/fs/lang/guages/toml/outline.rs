@@ -1,5 +1,10 @@
 // The TOML scan: which line each table header opens on, and how far it reaches, read off the headers and key lines.
 
+use std::path::Path;
+
+use super::LANGUAGE;
+use crate::server::agent::tools::fs::lang::{Line, Table};
+
 // One table of a document: the line its header stands on, the line its last entry ends on, and the dotted name it carries.
 pub(crate) struct Shape {
     // 1-based.
@@ -148,4 +153,25 @@ pub(crate) fn entry(line: &str) -> bool {
         && bare
             .chars()
             .all(|one| one.is_ascii_alphanumeric() || matches!(one, '_' | '-' | '.' | ' '))
+}
+
+// One file's line table.
+// The TOML sorter: each table's header and its last entry are its piece, one piece per header, and a headerless document is one piece.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let mut out = Table::new(text.lines().count(), &LANGUAGE);
+    for shape in shapes(text) {
+        let exact = shape.name.clone();
+        out.span(
+            shape.open - 1,
+            shape.close - 1,
+            Some("table".to_string()),
+            exact,
+        );
+    }
+    out
+}
+
+// The kind of piece this line opens: `table`.
+pub(crate) fn shape(line: &Line) -> Option<&str> {
+    line.label.as_deref()
 }
