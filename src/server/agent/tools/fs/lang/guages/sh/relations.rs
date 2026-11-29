@@ -1,0 +1,87 @@
+// The shell relations: where a function is defined, in one file or across the workspace.
+
+use std::path::Path;
+
+use super::table::{named, shape};
+use crate::server::agent::tools::fs::lang::graph::parts;
+use crate::server::agent::tools::fs::lang::{Line, Relation, Relations, Row, Source};
+
+// How the shell's relations read: one name, declared as a function.
+pub(crate) const RELATIONS: Relations = Relations { scan };
+
+// Definitions one source lists.
+const MEMBERS: usize = 12;
+
+// The rows a query answers: where a name is defined, or nothing at all.
+fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+    let Some(name) = ident(query) else {
+        return Relation {
+            rows: Vec::new(),
+            used: Vec::new(),
+        };
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    let mut used: Vec<usize> = Vec::new();
+    for (at, src) in sources.iter().enumerate() {
+        let mine: Vec<(usize, &Line)> = src
+            .table
+            .pieces()
+            .into_iter()
+            .filter(|(_, line)| declares(line, name))
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        used.push(at);
+        let label = parts::rel(root, src.path);
+        for (line_at, line) in mine.iter().take(MEMBERS) {
+            let end = src.table.end(*line_at).unwrap_or(*line_at);
+            rows.push(Row {
+                heading: None,
+                text: format!(
+                    "  {label}:{}  {}  ({}..{})",
+                    line_at + 1,
+                    line.exact.as_deref().unwrap_or(""),
+                    line_at + 1,
+                    end + 1
+                ),
+            });
+        }
+        if mine.len() > MEMBERS {
+            rows.push(Row {
+                heading: None,
+                text: format!("  [+{} more]", mine.len() - MEMBERS),
+            });
+        }
+    }
+    if rows.is_empty() {
+        return Relation {
+            rows: Vec::new(),
+            used: Vec::new(),
+        };
+    }
+    let mut out: Vec<Row> = vec![Row {
+        heading: Some(format!("[x-ray] {name}")),
+        text: String::new(),
+    }];
+    out.extend(rows);
+    Relation { rows: out, used }
+}
+
+// Whether this piece defines `word` as a function.
+fn declares(line: &Line, word: &str) -> bool {
+    shape(line) == Some("fn") && named(line) == Some(word)
+}
+
+// A command name, in the shell's own spelling: letters, digits, the hyphens and dots a shell allows in a name. A slash belongs to no name of it.
+fn ident(query: &str) -> Option<&str> {
+    let query = query.trim();
+    let mut chars = query.chars();
+    let first = chars.next()?;
+    if !(first.is_alphanumeric() || first == '_') {
+        return None;
+    }
+    chars
+        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+        .then_some(query)
+}
