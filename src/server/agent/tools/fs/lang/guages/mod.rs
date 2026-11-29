@@ -10,3 +10,4 @@ pub(crate) mod rust;
 pub(crate) mod toml;
 pub(crate) mod web;
 pub(crate) mod xml;
+pub(crate) mod yaml;
