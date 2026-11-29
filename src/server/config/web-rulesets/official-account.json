@@ -1,0 +1,12 @@
+[
+  {
+    "match": "^mp\\.weixin\\.qq\\.com/s/\\w+$",
+    "keep": [
+      { "selector": "#activity-name", "drop": [] },
+      { "selector": "#js_name", "drop": [] },
+      { "selector": ".rich_media_meta_text", "drop": [] },
+      { "selector": "#meta_content_hide_info", "drop": [] },
+      { "selector": "#js_content", "drop": ["section.mp_profile_iframe_wrp"] }
+    ]
+  }
+]

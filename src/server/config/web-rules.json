@@ -25,5 +25,6 @@
   "web-rulesets/yicai.json",
   "web-rulesets/cnki.json",
   "web-rulesets/courts.json",
-  "web-rulesets/wos.json"
+  "web-rulesets/wos.json",
+  "web-rulesets/official-account.json"
 ]
