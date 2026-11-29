@@ -203,7 +203,8 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
-    &guages::rust::LANGUAGE,
+&guages::rust::LANGUAGE,
+    &guages::sh::LANGUAGE,
     &guages::python::LANGUAGE,
     &guages::notebook::LANGUAGE,
     &guages::web::LANGUAGE,
