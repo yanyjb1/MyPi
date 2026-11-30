@@ -17,6 +17,18 @@ content lands with nothing to report.
 `write` takes no array: its payload is large enough that a batch would move the same bytes into one
 argument.
 
+### The memo
+
+The content that lands answers its own coordinates, under the name of the file it went to:
+`{"spans": [[line, from, to, ink], …]}`, each entry on the written text's own 1-based line — the new
+text's, never the file's before the call — its two edges UTF-16 units and half-open, and `ink` one of
+`comment`, `keyword`, `function`, `string`, `number`, `type`, `operator` or `punctuation`. Only the
+suffix of the real target path names the language, so a text whose language knows no syntax carries
+nothing to paint.
+
+Neither of the two words below carries a memo: a delete answers a line about a file that is gone, and
+a commit message is a word to the session, so neither has text an ink could cover.
+
 ### Two names that are not files
 
 In a session holding only the file tools — `read`, `grep`, `edit` or `splice`, and `write`, with

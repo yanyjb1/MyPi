@@ -68,6 +68,11 @@ One product per block: text blocks hand over segments, everything else hands ove
 width. A whole-block product is built at the width it will be drawn at; a text product is built
 without one.
 
+A text product carries the coordinates the block arrived with: the backend's per-line ranges, on the
+block's own lines. Each segment keeps that table and the line it starts at in the whole text, so a
+segment laid on its own still knows which range covers which of its lines. A block whose result
+carries no coordinates has an empty table, and everything it draws is plain.
+
 The product is built on the first use of a position and kept on the block. It goes when the block's
 content changes, and when the width, the fold budget or the accent's options move. A product that
 would draw nothing is not kept.
@@ -111,6 +116,12 @@ The call half is read from the arguments as they stream: `partial` decodes the f
 reached, so an edit draws its `old`/`new` text and a write its numbered content before the arguments
 finish. Only a key that is itself complete is trusted; a value cut mid-string is drawn as far as it
 arrived.
+
+A card that shows source paints it from the result's memo alone: the command a `shell` call ran, the
+script a `web` eval ran, the lines a `read` or `grep` answer drew, the excerpt an `edit` or `splice`
+result carries, and the content a `write` wrote. The backend supplies the coordinates, one range per
+line of that text; a card never works out a syntax of its own, and a result whose memo carries none
+draws its text plain.
 
 An `edit` result is drawn from its memo plus its arguments: the memo names what the request cannot
 (the line an `exact` match sat on, the text a `mass` range replaced) and the arguments carry the
@@ -169,8 +180,8 @@ window between the two is the only state the round owns.
 
 ### Prefetch layer
 
-The unit is the segment: it enters whole and leaves whole. A segment is colored once, then kept with
-the rows it took.
+The unit is the segment: it enters whole and leaves whole. A segment is painted once from the
+coordinates its block carries, then kept with the rows it took.
 
 Segments are laid in render order. A named position is `SegId { idx, piece }`. A row after each
 segment is a gap; the gap belongs to the segment's tail.
@@ -261,8 +272,8 @@ opens a natural line), or `Wrapped` (it is a continuation).
   so the call and its answer are not adjacent.
 - **`Next` keeps its number** so that a rewind does not renumber anything the reader has already
   seen.
-- **The segment is the unit** because coloring depends on the whole run: a fence's syntax state and
-  a paragraph's spans cross row boundaries.
+- **The segment is the unit** because the coordinates arrive for the whole text: a range can cross a
+  row boundary, and a fenced block, a paragraph and a table are each laid and painted in one piece.
 - **Gaps belong to the segment's tail** so that laying one segment never has to look at its
   neighbor.
 - **Folding lives in the product** because it depends on width, while segments do not.
@@ -291,9 +302,9 @@ opens a natural line), or `Wrapped` (it is a continuation).
   separately.
 - The full text of a truncated result lives in `artifacts`; the front end has no way to read it, and
   a stored block carries no truncation field, only the result text's last line.
-- `write` carries no memo, so its card can only preview the new content; there is no old file to
-  diff against. An `edit` card draws its diff from the request plus one memo field, so context
-  lines outside the replaced range are not shown.
+- `write`'s memo carries the new content's coordinates and nothing else, so its card previews the
+  text that landed but has no old file to diff against. An `edit` card draws its diff from the request
+  plus one memo field, so context lines outside the replaced range are not shown.
 
 ## 4. Config fields
 
@@ -305,5 +316,4 @@ opens a natural line), or `Wrapped` (it is a continuation).
 | `config.ui.tui.zone.main.history.scrollHeight` | rows one wheel notch walks |
 | `config.ui.tui.zone.main.history.overscan` | blocks kept in hand past the edge the reader moves toward |
 | `config.ui.tui.zone.main.history.todoFold` | task-list folding policy |
-| `config.server.agent.tools.shell` | the shell backend whose syntax the shell cards highlight with |
 | `config.ui.lang` | the language a compaction banner's figures read in |

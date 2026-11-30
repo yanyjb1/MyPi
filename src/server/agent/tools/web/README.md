@@ -17,6 +17,15 @@ The browser, the tabs, the providers and the HTML conversion live in `src/browse
 Every operation is dispatched by the domain, so the browser's lifecycle, the tab pool, the search engines, the site rules and the output shapes are in `src/browser/README.md`.
 The browser keys and the site rules are read by the configuration loader once and handed to the domain as a `Setup`; this tool passes it on and reads no file.
 
+### The memo
+
+An `eval` call answers its script's own coordinates beside the page's reply:
+`{"spans": [[line, from, to, ink], …]}`, each entry on the script text's own 1-based line, its two
+edges UTF-16 units and half-open, and `ink` one of `comment`, `keyword`, `function`, `string`,
+`number`, `type`, `operator` or `punctuation`. The suffix alone names the language: the script is
+stained as a `.js` file, and a script its language stains nowhere carries no memo. Every other
+operation carries none, because a page, a click and a screenshot have no code to paint.
+
 ## 2. Design intent
 
 - **A verb, not a browser.** The tool layer maps arguments, and the domain decides when a browser starts, how many tabs exist and when they are reclaimed.

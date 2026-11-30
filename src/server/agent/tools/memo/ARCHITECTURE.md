@@ -21,6 +21,8 @@
 - `context` depends on `Source::history` and `Source::block`, and on `Export::dir()` for an answer
   past ten rows or three blocks.
 - All three are consumed by the engine and the registry like every tool.
+- `memo` depends on `fs/lang` for a note's coordinates: the one constructor stains the body as a `.md`
+  text, on the body's own 1-based lines, and the answer rides a write's memo and `show`'s.
 - Kept in step with `contract::output::MemoOp`: the effect a write names and the operation the
   loop applies are one enum.
 
@@ -30,5 +32,7 @@
    operation starts in `ops` and is replayed there.
 2. `memo`'s write effect and `contract::output::MemoOp`: the tool names the operation, the loop
    applies it; neither side may carry a second vocabulary.
-3. `context`'s export name and `Export::dir()`: the name carries the session and the parameters, so
+3. A note's body and the coordinates a card paints it with: a write's memo and `show`'s `spans` are
+   built from the same text, and a body either of them leaves empty is drawn plain.
+4. `context`'s export name and `Export::dir()`: the name carries the session and the parameters, so
    one session overwrites its own file and no two sessions collide.

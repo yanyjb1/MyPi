@@ -13,11 +13,12 @@ What each file holds, who calls it, and what it depends on. Current state only.
 | `look.rs` | where the reader stands: one slot, one round, one round's first block | private |
 | `wire.rs` | frame dispatch: content to the local section, the checklist to its product, config to each part | private |
 | `row.rs` | `Row`, `Run`, `Ink`, `Lead`, and how a color slot becomes a terminal style | private |
+| `spans.rs` | `Spans`: a memo's per-line coordinates read into colors, and the one place a line is painted from them | private |
 | `markdown.rs` | markdown to runs: headings, lists, quotes, inline emphasis | private |
 | `display.rs` | laid rows to screen lines | private |
 | `banner.rs` | the wordmark a draft draws: a pixel grid rendered as half-blocks, and the gradient its body runs through | private |
 | `local/` | `section` (`Local`, `Idx`), `slot` (`Slot`, `SlotKind`, `Held`, `Level`, `Life`), `content` (`Block`, `ItemOk`, `Kind`), `mutable`, `immutable`, `handover`, `fetch` | private |
-| `product/` | `products` (`Product`, `Shape`, `Phase`, the derivation), `segment` (source to segments), `text` (a text block's closed segments and its open tail), `compact` (a compaction's banners, its folded summary and what the round measured), `natural`, `fold`, `opts`, `notice`, `user`, `table`, `todo`, `pin`, `card` | private |
+| `product/` | `products` (`Product`, `Shape`, `Phase`, the derivation), `segment` (source to segments, each carrying its block's coordinate table and the 1-based line it starts at), `text` (a text block's closed segments and its open tail), `compact` (a compaction's banners, its folded summary and what the round measured), `natural`, `fold`, `opts`, `notice`, `user`, `table`, `todo`, `pin`, `card` | private |
 | `product/pin/` | `esc` (the running label's row), `sweep` (the accent band over that label) | private |
 | `product/card/` | `frame` (dispatch, the card frame, the text and argument helpers), `tool` (the renderer contract and the family table), `state` (the three phases and their colors), `partial` (fields of arguments still arriving), one file per tool family | private |
 | `prefetch/` | `run` (the laid segments), `range` (the start and the budget), `segment` (`SegId`, `Laid`), `trim`, `walk`, `color` | private |
@@ -83,7 +84,7 @@ finished round holds with what its banners read.
 ## Must stay in sync
 
 1. `local::content::Kind` and `product::products::of`: a new block kind needs a product.
-2. `product::segment::Kind` and `prefetch::color`: a new segment kind needs a painter.
+2. `product::segment::Kind` and `prefetch::color`: a new segment kind needs a way to lay its rows.
 3. The config key names and `zone::CONFIG_KEYS` plus `wire::read_config`.
 4. `SlotKind` and `Local::shape`: a new slot kind needs a shape.
 5. A tool's memo shape and its `product/card/` file: the renderer draws what the memo carries, or
@@ -118,6 +119,10 @@ finished round holds with what its banners read.
     never closes its row, and one that closes never clears it, unless the two move together.
 18. `product::of`'s `Phase` and `Local::prepare`: a position drawn inside a compaction round must
     be told so, and a summary laid as rows must drop its product on every piece.
+
+19. `spans::Spans` and every card that shows source: the one paint entry reads the memo's coordinates
+    against the text's own 1-based lines, so a result the backend left unnumbered draws plain and no
+    card works out an ink of its own.
 
 ## Not wired
 

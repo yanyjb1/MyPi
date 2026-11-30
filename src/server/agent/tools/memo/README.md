@@ -20,6 +20,19 @@ database handle.
 A memo write returns placeholder text and one `Memo` effect; the loop lands it in the same commit
 as the result block, so the tool itself never stores a note. Reads go through `Source::memo`.
 
+### The note's coordinates
+
+A `memo` answer that carries a note's body carries that body's coordinates too, because a note is a
+`.md` text and its fences are the only lines an ink covers:
+`{"spans": [[line, from, to, ink], …]}`, each entry on the body's own 1-based line, its two edges
+UTF-16 units and half-open, and `ink` one of `comment`, `keyword`, `function`, `string`, `number`,
+`type`, `operator` or `punctuation`.
+
+A write (`add`, `mod`) puts them in the result's memo: the body as it will read back, and a `del`
+has no body to paint. `show` puts them in the same object that already carries the note, as an extra
+`spans` key beside its `content`. The two list answers carry none: `history` and `list` answer rows
+already laid as tables, not one body a reader scrolls.
+
 ### todo
 
 | field | value |
