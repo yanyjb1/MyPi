@@ -4,8 +4,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::platform::proc;
 use crate::platform::stop::Stop;
@@ -19,17 +18,14 @@ pub(crate) struct Ran {
     pub(crate) code: Option<i32>,
     pub(crate) out: String,
     pub(crate) err: String,
-    // Whether the deadline killed it.
-    pub(crate) timed_out: bool,
     // Whether the turn's stop killed it.
     pub(crate) stopped: bool,
 }
 
-// Run one child to its end, or kill its whole group when the deadline passes or the turn is stopped. The caller blocks on the child's exit alone; the deadline and the stop each end that wait by killing the tree, so nothing here looks twice.
+// Run one child to its end, or kill its whole group when the turn is stopped. The caller blocks on the child's exit alone; the stop ends that wait by killing the tree, so nothing here looks twice.
 pub(crate) fn run(
     mut cmd: Command,
     input: Option<&[u8]>,
-    limit: Option<Duration>,
     stop: &Arc<Stop>,
 ) -> std::io::Result<Ran> {
     cmd.stdin(if input.is_some() {
@@ -54,32 +50,18 @@ pub(crate) fn run(
     let out = drain(process.take_stdout().expect("stdout is piped"));
     let err = drain(process.take_stderr().expect("stderr is piped"));
 
-    // Which side ended the tree: `0` the child itself, `1` the deadline, `2` the turn's stop.
-    let killed = Arc::new(AtomicU8::new(0));
+    // Whether the turn's stop ended the tree.
+    let killed = Arc::new(AtomicBool::new(false));
     // A stop kills the tree; the blocked wait below returns the moment the leader has gone.
     let hook = {
         let process = process.clone();
         let killed = killed.clone();
         stop.on_stop(move || {
-            killed.store(2, Ordering::SeqCst);
+            killed.store(true, Ordering::SeqCst);
             process.stop();
         })
     };
-    // The deadline waits on its own bell: the channel goes quiet for good the moment the child ends first.
-    let (ended, left) = std::sync::mpsc::channel::<()>();
-    if let Some(limit) = limit {
-        let process = process.clone();
-        let killed = killed.clone();
-        let _ = std::thread::Builder::new()
-            .name("mypi-gate-deadline".into())
-            .spawn(move || {
-                if left.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                    killed.store(1, Ordering::SeqCst);
-                    process.stop();
-                }
-            });
-    }
-    // The one wait: the child's own exit. The deadline and the stop end it by killing the tree.
+    // The one wait: the child's own exit. The stop ends it by killing the tree.
     let status = match process.wait() {
         Ok(status) => Some(status),
         Err(e) => {
@@ -88,16 +70,12 @@ pub(crate) fn run(
             return Err(e);
         }
     };
-    drop(ended);
     drop(hook);
-    let timed_out = killed.load(Ordering::SeqCst) == 1;
-    let stopped = killed.load(Ordering::SeqCst) == 2;
     Ok(Ran {
         code: status.and_then(|status| status.code()),
         out: out.join().unwrap_or_default(),
         err: err.join().unwrap_or_default(),
-        timed_out,
-        stopped,
+        stopped: killed.load(Ordering::SeqCst),
     })
 }
 

@@ -1,9 +1,8 @@
-// The shell parser: the text's own shell under `-n`, under a deadline, asked for its verdict alone. It judges a text and never rewrites it.
+// The shell parser: the text's own shell under `-n`, asked for its verdict alone. It judges a text and never rewrites it.
 
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use super::check::program;
 use crate::platform::stop::Stop;
@@ -12,13 +11,10 @@ use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
 use super::outline::dialect;
 
-// How long one parser round trip may take before its tree is killed.
-const LIMIT: Duration = Duration::from_secs(5);
-
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
 
-// Whether one text parses. A verdict the shell reached is remembered; a timeout or a missing shell says nothing about the text and must not outlive the moment. The dialect follows the text's own shebang, so its hash alone names the question.
+// Whether one text parses. A verdict the shell reached is remembered; a missing shell says nothing about the text and must not outlive the moment. The dialect follows the text's own shebang, so its hash alone names the question.
 pub(crate) fn format(text: &str, _path: &Path, stop: &Arc<Stop>) -> Outcome {
     let key = hash(text);
     if let Some(hit) = remembered(key) {
@@ -39,9 +35,8 @@ fn judge(text: &str, stop: &Arc<Stop>) -> Outcome {
     };
     let mut cmd = Command::new(bin);
     cmd.arg("-n");
-    match gate::run(cmd, Some(text.as_bytes()), Some(LIMIT), stop) {
+    match gate::run(cmd, Some(text.as_bytes()), stop) {
         Ok(ran) if ran.stopped => Outcome::Stopped,
-        Ok(ran) if ran.timed_out => Outcome::Parsed,
         Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
         Ok(ran) => Outcome::Unparsed(parse(&ran.err)),
         Err(_) => Outcome::Parsed,

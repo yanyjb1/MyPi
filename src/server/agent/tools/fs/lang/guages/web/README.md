@@ -13,7 +13,7 @@ The web as one language: pages, stylesheets and scripts, read and edited togethe
 - Relations: `#id` and `.class` answered from all three kinds at once — the page's tags, the stylesheet's rules, and any name a script wraps in quotes, so a compound or descendant selector counts; `Class.method` and a lone name answered inside scripts.
 - Parser: `biome format`, driven on stdin, and read for its verdict alone. Each kind is handed over with its own formatter switched on — `--html-formatter-enabled`, `--css-formatter-enabled`, `--javascript-formatter-enabled` — since a repository may leave its formatters off, and a formatter that is off reads no text at all. What it lays out is thrown away, so a written file keeps the lines the model sent.
 - Checker: `biome lint --reporter=json`, over the files a batch wrote, run at the page root. Every finding is a warning, never an error. A pass that read none of the written files is unchecked, never clean.
-- Formatter: at a commit, `biome format` on the same text under the same deadline, and the file keeps what it has unless the repository's own formatter is on. The switch that starts a formatter belongs to the parser alone.
+- Formatter: at a commit, `biome format` on the same text, and the file keeps what it has unless the repository's own formatter is on. The switch that starts a formatter belongs to the parser alone.
 - Tests: none.
 
 ## 2. Design intent

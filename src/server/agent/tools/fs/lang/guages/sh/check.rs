@@ -55,7 +55,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         for file in &files {
             cmd.arg(file);
         }
-        let Ok(answer) = gate::run(cmd, None, None, stop) else {
+        let Ok(answer) = gate::run(cmd, None, stop) else {
             return Check::Unchecked("shellcheck could not be run".to_string());
         };
         if answer.stopped {

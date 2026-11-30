@@ -88,7 +88,7 @@ The parser is a judge, never a layout: it says whether the merged text parses, a
 |---|---|
 | the text parses | every block lands as it was sent |
 | the text does not parse | each block is tried on its own, and only the blocks the parser blames are left out; the rest of the batch still lands |
-| the parser is not installed, or did not answer in time | no verdict is reached against the text, so nothing is left out |
+| the parser is not installed | no verdict is reached against the text, so nothing is left out |
 | the turn is stopped | nothing is written at all |
 
 A block left out is reported under its own item with the parser's words, and counts as a refusal.

@@ -1,17 +1,13 @@
-// The Rust parser: rustfmt under a deadline, with the edition the nearest manifest names. It judges a text and never rewrites it.
+// The Rust parser: rustfmt, with the edition the nearest manifest names. It judges a text and never rewrites it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
-
-// How long one parser round trip may take before its tree is killed.
-const LIMIT: Duration = Duration::from_secs(5);
 
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
@@ -19,7 +15,7 @@ const CACHE: usize = 32;
 // The edition an older manifest still accepts.
 const DEFAULT_EDITION: &str = "2021";
 
-// Whether one text parses. A verdict rustfmt reached is remembered; a timeout or a missing binary says nothing about the text and must not outlive the moment.
+// Whether one text parses. A verdict rustfmt reached is remembered; a missing binary says nothing about the text and must not outlive the moment.
 pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let edition = edition(path);
     let key = (edition.clone(), hash(text));
@@ -99,10 +95,8 @@ fn judge(text: &str, edition: &str, stop: &Arc<Stop>) -> Outcome {
     let bin = gate::beside("rustfmt");
     let mut cmd = Command::new(&bin);
     cmd.args(["--edition", edition, "--emit", "stdout", "--quiet"]);
-    match gate::run(cmd, Some(text.as_bytes()), Some(LIMIT), stop) {
+    match gate::run(cmd, Some(text.as_bytes()), stop) {
         Ok(ran) if ran.stopped => Outcome::Stopped,
-        // A parser that never answered is no judge: nothing is known, so nothing is refused.
-        Ok(ran) if ran.timed_out => Outcome::Parsed,
         Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
         Ok(ran) => Outcome::Unparsed(parse(&ran.err)),
         Err(_) => Outcome::Parsed,

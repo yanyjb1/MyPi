@@ -127,7 +127,7 @@ fn typed(root: &Path, stop: &Arc<Stop>) -> Ran {
     cmd.args(["check", "--output-format=sarif", "--no-progress"])
         .arg(".")
         .current_dir(root);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Ran::Failed("ty did not run".to_string());
     };
     if ran.stopped {
@@ -223,7 +223,7 @@ fn linted(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Ran {
     cmd.args(["check", "--output-format=json", "--no-cache", "--quiet"])
         .args(&files)
         .current_dir(root);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Ran::Failed("ruff did not run".to_string());
     };
     if ran.stopped {

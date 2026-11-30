@@ -177,7 +177,7 @@ fn run(root: &Path, _files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> V
     };
     let mut cmd = Command::new(bin);
     cmd.arg("-").args(&targets).current_dir(root);
-    let ran = match gate::run(cmd, Some(DRIVER.as_bytes()), None, stop) {
+    let ran = match gate::run(cmd, Some(DRIVER.as_bytes()), stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran,
         Err(_) => return Verdict::Unchecked("Rscript did not run".to_string()),

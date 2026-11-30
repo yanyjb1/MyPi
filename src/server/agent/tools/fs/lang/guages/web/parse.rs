@@ -1,17 +1,13 @@
-// The web parser: one biome round trip on a text, under a deadline, and the verdict read off it. It judges a text and never rewrites it.
+// The web parser: one biome round trip on a text, and the verdict read off it. It judges a text and never rewrites it.
 
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use super::outline::kind;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
-
-// How long one biome round trip may take before its tree is killed.
-const LIMIT: Duration = Duration::from_secs(10);
 
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
@@ -43,7 +39,7 @@ pub(super) fn round(
     if let Some(switch) = switch {
         cmd.arg(switch);
     }
-    gate::run(cmd, Some(text.as_bytes()), Some(LIMIT), stop).ok()
+    gate::run(cmd, Some(text.as_bytes()), stop).ok()
 }
 
 // The switch that turns biome's formatter on for this kind. A repository may leave its formatters off, and a formatter that is off answers nothing about the text: it hands the text back as it came, whatever the text holds.
@@ -63,7 +59,7 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     if ran.stopped {
         return Outcome::Stopped;
     }
-    if ran.timed_out || ran.code == Some(0) {
+    if ran.code == Some(0) {
         return Outcome::Parsed;
     }
     Outcome::Unparsed(parse(&ran.err))

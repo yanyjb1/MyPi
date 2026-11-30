@@ -20,9 +20,6 @@ pub(crate) const CHECKER: Checker = Checker {
     run,
 };
 
-// One file's turn may take this long before its tree is killed: a translation unit is smaller than a crate but a header chain is not.
-const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
-
 // The directory holding the compile database this file's project was built with; a project without one is never checked, because no compiler was ever told how to read it.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
     let root = path.parent()?;
@@ -59,14 +56,14 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     for file in touched {
         let mut cmd = Command::new(&bin);
         cmd.arg("-p").arg(root).arg(file);
-        let Ok(one) = gate::run(cmd, None, Some(LIMIT), stop) else {
+        let Ok(one) = gate::run(cmd, None, stop) else {
             continue;
         };
         if one.stopped {
             return Check::Unchecked("the turn was stopped".to_string());
         }
         // A file the database has no command for was never looked at: the tool skipping it is not a clean verdict.
-        if one.timed_out || skipped(&one.err) {
+        if skipped(&one.err) {
             continue;
         }
         ran = true;

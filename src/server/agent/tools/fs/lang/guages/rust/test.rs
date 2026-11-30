@@ -170,7 +170,7 @@ fn one(
         .arg("--list")
         .current_dir(root);
     // The list step compiles the test target, so a test that does not compile fails here.
-    let listed = match gate::run(cmd, None, None, stop) {
+    let listed = match gate::run(cmd, None, stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran.out,
         Err(_) => return Verdict::Unchecked("cargo did not run".to_string()),
@@ -216,7 +216,7 @@ fn one(
         .arg("--exact")
         .args(&fulls)
         .current_dir(root);
-    let run = match gate::run(cmd, None, None, stop) {
+    let run = match gate::run(cmd, None, stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran,
         Err(_) => return Verdict::Unchecked("cargo did not run".to_string()),

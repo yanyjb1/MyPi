@@ -54,7 +54,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     cmd.args(["check", "--output-format=json", "--no-cache", "--quiet"])
         .args(&files)
         .current_dir(root);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Check::Unchecked("ruff did not run".to_string());
     };
     if ran.stopped {

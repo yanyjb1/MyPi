@@ -147,7 +147,7 @@ fn one(
     };
     let mut cmd = Command::new(&bin);
     cmd.args(["test", "-list", ".*"]).arg(".").current_dir(dir);
-    let listed = match gate::run(cmd, None, None, stop) {
+    let listed = match gate::run(cmd, None, stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran,
         Err(_) => return Verdict::Unchecked("go did not run".to_string()),
@@ -182,7 +182,7 @@ fn one(
     cmd.args(["test", "-run", &anchored(&known), "-v", "-count=1"])
         .arg(".")
         .current_dir(dir);
-    let ran = match gate::run(cmd, None, None, stop) {
+    let ran = match gate::run(cmd, None, stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran,
         Err(_) => return Verdict::Unchecked("go did not run".to_string()),

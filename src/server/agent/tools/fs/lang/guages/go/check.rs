@@ -132,7 +132,7 @@ fn build(root: &Path, dir: &Path, stop: &Arc<Stop>) -> Ran {
     cmd.args(["build", "-o", discard()])
         .arg(".")
         .current_dir(dir);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Ran::Gone;
     };
     if ran.stopped {
@@ -148,7 +148,7 @@ fn vet(root: &Path, dir: &Path, stop: &Arc<Stop>) -> Ran {
     };
     let mut cmd = Command::new(bin);
     cmd.args(["vet", "-json"]).arg(".").current_dir(dir);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Ran::Gone;
     };
     if ran.stopped {

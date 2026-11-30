@@ -1,17 +1,13 @@
-// The CP parser: clang's own front end run as a syntax judge under a deadline. It judges a text and never rewrites it.
+// The CP parser: clang's own front end run as a syntax judge. It judges a text and never rewrites it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
-
-// How long one parser round trip may take.
-const LIMIT: Duration = Duration::from_secs(20);
 
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
@@ -19,7 +15,7 @@ const CACHE: usize = 32;
 // The standard a lone text is read under, when nothing in the project says better.
 const STANDARD: &str = "-std=c++20";
 
-// Whether one text parses. A verdict clang reached is remembered; a timeout, a missing binary and a header the text was never given say nothing about the text and must not outlive the moment. A verdict judges this text in this place, so the place is part of what is kept.
+// Whether one text parses. A verdict clang reached is remembered; a missing binary and a header the text was never given say nothing about the text and must not outlive the moment. A verdict judges this text in this place, so the place is part of what is kept.
 pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let half = language(path);
     let key = (half.to_string(), path.to_path_buf(), hash(text));
@@ -62,9 +58,8 @@ fn judge(text: &str, path: &Path, half: &str, stop: &Arc<Stop>) -> Outcome {
     }
     cmd.arg("-");
 
-    match gate::run(cmd, Some(text.as_bytes()), Some(LIMIT), stop) {
+    match gate::run(cmd, Some(text.as_bytes()), stop) {
         Ok(ran) if ran.stopped => Outcome::Stopped,
-        Ok(ran) if ran.timed_out => Outcome::Parsed,
         Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
         Ok(ran) => match first(&ran.err) {
             // A text that cannot reach a header was never given a fair reading: the parser says nothing about the text itself.

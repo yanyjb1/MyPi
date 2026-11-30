@@ -8,8 +8,8 @@ context and report skeleton they share.
 - A session gets `edit` or `splice`, never both; naming both keeps `splice`.
 - Every written file joins the batch's audit: one check per unit after the last write, and one test
   run for any test the batch declared.
-- Every external program runs through the process gate: one child leads its own group, and a
-  deadline or the turn's stop kills the whole tree.
+- Every external program runs through the process gate: one child leads its own group, and the turn's
+  stop kills the whole tree.
 
 - A session holding only the file tools — `read`, `grep`, `edit` or `splice`, and `write`, with
   nothing that could run a command — gains a commit. `write` queues one by writing

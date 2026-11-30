@@ -52,7 +52,7 @@ Suffixes point at languages. A file whose suffix meets none is a table where eve
 
 **A batch tests only what it wrote.** The language names the tests a line range declares; the shared side asks the checker's own list for their full paths and runs those alone, and a name that list does not carry is reported, never counted as a pass.
 
-**The process machine belongs to no language.** Starting a child, its deadline, its tree and the turn's stop are the gate's; a language supplies the command line and reads what came back. A parser that reads in process asks the gate for nothing at all.
+**The process machine belongs to no language.** Starting a child, its tree and the turn's stop are the gate's; a language supplies the command line and reads what came back. A parser that reads in process asks the gate for nothing at all. No step carries a deadline of its own: a toolchain that answers is the only thing that ends its call.
 
 **A formatter is asked once, at a commit.** A language that has one sets its own files in the project's style when the batch commits; a language without one leaves them exactly as the model wrote them. The parser still never lays a text out, so no line number moves while the model is editing.
 

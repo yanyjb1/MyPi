@@ -11,7 +11,8 @@ an ambiguous match. The text that lands is always the text as sent; the parser o
 
 The file's parser is asked whether the content parses, and the answer names the line when it does
 not; the content still lands, and the batch's check still runs — the report names the file again.
-A parser that is not installed, or did not answer in time, says nothing about the text, so the
+A parser that is not installed says nothing about the text, so the content lands with nothing to
+  |report.
 content lands with nothing to report.
 
 `write` takes no array: its payload is large enough that a batch would move the same bytes into one

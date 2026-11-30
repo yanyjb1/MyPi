@@ -128,7 +128,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
     cmd.args(&ids)
         .args(["--tb=short", "-q", "--no-header", "-p", "no:cacheprovider"])
         .current_dir(root);
-    let ran = match gate::run(cmd, None, None, stop) {
+    let ran = match gate::run(cmd, None, stop) {
         Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
         Ok(ran) => ran,
         Err(_) => return Verdict::Unchecked("pytest did not run".to_string()),

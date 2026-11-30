@@ -10,7 +10,7 @@
 ## Relations
 
 - Depends on `fs/lang` for the parser and checker the file's language answers, and for the coordinates of the text it wrote: the one constructor stains the content under the real target path's suffix, on the new text's own 1-based lines, and the answer rides the result's memo. A delete and a commit message carry none.
-- Depends on `fs/gate` for the parser and checker processes, their deadlines and the group a stop kills.
+- Depends on `fs/gate` for the parser and checker processes and the group a stop kills.
 - Depends on `workspace` for the licensed zones, the per-path write lock and atomic writes.
 - Hands its written shell to the batch's audit like every written call; the diagnostics land under the answer as a source seam, once.
 - Consumed by the engine and the registry like every tool.

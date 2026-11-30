@@ -1,9 +1,8 @@
-// The notebook parser: ruff under a deadline, and what the notebook's own JSON says. It judges a text and never rewrites it.
+// The notebook parser: ruff, and what the notebook's own JSON says. It judges a text and never rewrites it.
 
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
 use super::check::program;
 use super::outline;
@@ -11,13 +10,10 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
-// How long one parser round trip may take before its tree is killed.
-const LIMIT: Duration = Duration::from_secs(5);
-
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
 
-// Whether one text parses. A verdict ruff reached is remembered; a timeout or a missing binary says nothing about the text and must not outlive the moment.
+// Whether one text parses. A verdict ruff reached is remembered; a missing binary says nothing about the text and must not outlive the moment.
 pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let key = hash(text);
     if let Some(hit) = remembered(&key) {
@@ -38,9 +34,8 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     };
     let mut cmd = Command::new(&bin);
     cmd.args(["format", "--stdin-filename"]).arg(path).arg("-");
-    match gate::run(cmd, Some(text.as_bytes()), Some(LIMIT), stop) {
+    match gate::run(cmd, Some(text.as_bytes()), stop) {
         Ok(ran) if ran.stopped => Outcome::Stopped,
-        Ok(ran) if ran.timed_out => Outcome::Parsed,
         Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
         Ok(ran) => Outcome::Unparsed(parse(&ran.err, path, text)),
         Err(_) => Outcome::Parsed,

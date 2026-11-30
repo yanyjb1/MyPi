@@ -63,7 +63,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
 
 // One lint pass and the faults its report holds; the reason when the pass said nothing useful.
 fn report(cmd: Command, root: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, String> {
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Err("biome did not run".to_string());
     };
     if ran.stopped {

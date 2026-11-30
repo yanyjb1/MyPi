@@ -42,7 +42,7 @@ fn run(root: &Path, _touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let mut cmd = Command::new(cargo());
     cmd.args(["check", "--message-format=json", "--quiet"])
         .current_dir(root);
-    let Ok(ran) = gate::run(cmd, None, None, stop) else {
+    let Ok(ran) = gate::run(cmd, None, stop) else {
         return Check::Unchecked("cargo did not run".to_string());
     };
     if ran.stopped {
