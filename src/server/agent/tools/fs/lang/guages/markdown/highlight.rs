@@ -9,11 +9,11 @@ pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     let mut out: Vec<Stained> = Vec::new();
-    let mut fence: Option<char> = None;
+    let mut fence: Option<(char, usize)> = None;
     for (back, raw) in text.lines().enumerate() {
         let line = back + 1;
         let trimmed = raw.trim_start();
-        if let Some(mark) = fence {
+        if let Some((mark, run)) = fence {
             let width = raw.encode_utf16().count();
             if width > 0 {
                 out.push(Stained {
@@ -23,13 +23,12 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                     ink: Ink::String,
                 });
             }
-            if trimmed.starts_with(&mark.to_string().repeat(3)) {
+            if super::outline::closes(raw, mark, run) {
                 fence = None;
             }
             continue;
         }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            let mark = trimmed.chars().next().unwrap_or('`');
+        if let Some(open) = super::outline::fence(raw) {
             let (at, width) = crate::server::agent::tools::fs::lang::units(raw);
             let indent = raw.len() - trimmed.len();
             out.push(Stained {
@@ -38,7 +37,7 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                 to: width,
                 ink: Ink::Punctuation,
             });
-            fence = Some(mark);
+            fence = Some(open);
             continue;
         }
         out.extend(line_spans(line, raw));

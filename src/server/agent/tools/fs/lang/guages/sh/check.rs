@@ -10,6 +10,8 @@ use crate::server::agent::tools::fs::lang::Checker;
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
+use super::outline::SHELL;
+
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
     unit,
@@ -30,56 +32,32 @@ pub(super) fn title(root: &Path) -> String {
         .unwrap_or_default()
 }
 
-// The dialect a file is written for: a plain `.sh` is POSIX, every other suffix is read as bash, and zsh has no dialect shellcheck knows.
-pub(super) fn dialect(path: &Path) -> Option<&'static str> {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("zsh") => None,
-        Some("sh") => Some("sh"),
-        _ => Some("bash"),
-    }
-}
-
-// One directory's turn: shellcheck over every script this batch wrote into it, one pass per dialect, since it reads one dialect at a time. A batch checks once, and only the turn's stop ends it.
+// One directory's turn: shellcheck over every script this batch wrote into it, in one pass. A batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let Some(bin) = program("shellcheck") else {
         return Check::Unchecked(
             "shellcheck was found neither beside this executable nor on PATH".to_string(),
         );
     };
-    let mut ran = false;
-    let mut faults: Vec<Fault> = Vec::new();
-    let mut warns: Vec<Fault> = Vec::new();
-    for said in ["sh", "bash"] {
-        let read: Vec<&PathBuf> = touched
-            .iter()
-            .filter(|file| dialect(file) == Some(said))
-            .collect();
-        if read.is_empty() {
-            continue;
-        }
-        let mut cmd = Command::new(&bin);
-        cmd.args(["-f", "json1", "-s", said, "--"]);
-        for file in &read {
-            cmd.arg(file);
-        }
-        let Ok(answer) = gate::run(cmd, None, None, stop) else {
-            continue;
-        };
-        if answer.stopped {
-            return Check::Unchecked("the turn was stopped".to_string());
-        }
-        ran = true;
-        // An answer shellcheck could not put into its own report is one it never reached.
-        if answer.code != Some(0) && answer.out.trim().is_empty() {
-            return Check::Unchecked(failure(&answer));
-        }
-        let (errors, mut said) = reported(root, &answer.out);
-        faults.extend(errors);
-        warns.append(&mut said);
+    if touched.is_empty() {
+        return Check::Clean;
     }
-    if !ran {
-        return Check::Unchecked("shellcheck does not read zsh".to_string());
+    let mut cmd = Command::new(&bin);
+    cmd.args(["-f", "json1", "-s", SHELL, "--"]);
+    for file in touched {
+        cmd.arg(file);
     }
+    let Ok(answer) = gate::run(cmd, None, None, stop) else {
+        return Check::Unchecked("shellcheck could not be run".to_string());
+    };
+    if answer.stopped {
+        return Check::Unchecked("the turn was stopped".to_string());
+    }
+    // An answer shellcheck could not put into its own report is one it never reached.
+    if answer.code != Some(0) && answer.out.trim().is_empty() {
+        return Check::Unchecked(failure(&answer));
+    }
+    let (mut faults, mut warns) = reported(root, &answer.out);
     faults.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
     warns.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
     if faults.is_empty() && warns.is_empty() {

@@ -2,11 +2,13 @@
 // The Python sorter: which lines are key, what each piece is, and where its block ends.
 
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
 
 use super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
 // One text read by the scan: every line's code, and which lines merely continue one opened above.
+#[derive(Clone)]
 pub(crate) struct Scanned {
     // Line count unchanged; a comment and a string stand as a blank.
     pub(crate) code: Vec<String>,
@@ -114,9 +116,56 @@ impl Blank {
     }
 }
 
-// Blank one text, keeping its line count.
+// Blank one text, keeping its line count. One text is read once per process: the scan reads the text alone, and one graph query asks for the same file's text more than once.
 pub(crate) fn strip(text: &str) -> Scanned {
-    let mut blank = Blank {
+    let key = (hash(text), text.len());
+    if let Some(hit) = remembered(&key) {
+        return hit;
+    }
+    let found = blank(text);
+    remember(key, &found);
+    found
+}
+
+// How many texts this process remembers.
+const CACHE: usize = 16;
+
+// The texts this process has already read, oldest first.
+static MEMO: LazyLock<Mutex<Vec<((u64, usize), Scanned)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn remembered(key: &(u64, usize)) -> Option<Scanned> {
+    lock(&MEMO)
+        .iter()
+        .find(|(held, _)| held == key)
+        .map(|(_, found)| found.clone())
+}
+
+fn remember(key: (u64, usize), found: &Scanned) {
+    let mut held = lock(&MEMO);
+    while held.len() >= CACHE {
+        held.remove(0);
+    }
+    held.push((key, found.clone()));
+}
+
+// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
+fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    held.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+// A text's content hash.
+fn hash(text: &str) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+// One text blanked, keeping its line count.
+fn blank(text: &str) -> Scanned {
+    let mut scan = Blank {
         chars: text.chars().collect(),
         at: 0,
         line: String::new(),
@@ -127,17 +176,17 @@ pub(crate) fn strip(text: &str) -> Scanned {
         carried: Vec::new(),
         ended: text.ends_with('\n'),
     };
-    while let Some(c) = blank.peek(0) {
+    while let Some(c) = scan.peek(0) {
         if c == '\n' {
-            blank.eol();
+            scan.eol();
             continue;
         }
-        if token(&mut blank, c) {
+        if token(&mut scan, c) {
             continue;
         }
-        blank.hold(c);
+        scan.hold(c);
     }
-    blank.finish()
+    scan.finish()
 }
 
 // Python's delimiters: a `#` comment, a quoted string, a triple-quoted string, and the brackets that fold a line.

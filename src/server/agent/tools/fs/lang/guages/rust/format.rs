@@ -1,4 +1,4 @@
-// The Rust layout: rustfmt sets a text under the crate's own edition, and that answer is what a commit writes back.
+// The Rust formatter: rustfmt sets a text under the crate's own edition, and that answer is what a commit writes back.
 
 use std::path::Path;
 use std::process::Command;
@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 
-// How long one layout round trip may take before its tree is killed: longer than a verdict, since a whole file comes back.
+// How long one format round trip may take before its tree is killed: longer than a verdict, since a whole file comes back.
 const LIMIT: Duration = Duration::from_secs(10);
 
 // The text as rustfmt sets it. `None` = no rustfmt, a stopped turn, or a text rustfmt would not touch; a commit then leaves the file as it is.

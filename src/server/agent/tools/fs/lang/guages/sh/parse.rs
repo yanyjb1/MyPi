@@ -1,4 +1,4 @@
-// The shell parser: `bash -n` or `zsh -n` under a deadline, asked for its verdict alone. It judges a text and never rewrites it.
+// The shell parser: `bash -n` under a deadline, asked for its verdict alone. It judges a text and never rewrites it.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,6 +10,8 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
+use super::outline::SHELL;
+
 // How long one parser round trip may take before its tree is killed.
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -17,30 +19,21 @@ const LIMIT: Duration = Duration::from_secs(5);
 const CACHE: usize = 32;
 
 // Whether one text parses. A verdict the shell reached is remembered; a timeout or a missing shell says nothing about the text and must not outlive the moment.
-pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let key = (shell(path), hash(text));
+pub(crate) fn format(text: &str, _path: &Path, stop: &Arc<Stop>) -> Outcome {
+    let key = (SHELL, hash(text));
     if let Some(hit) = remembered(&key) {
         return hit;
     }
-    let outcome = judge(text, path, stop);
+    let outcome = judge(text, stop);
     if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
         remember(key, &outcome);
     }
     outcome
 }
 
-// The shell a file is written for: a plain `.sh` is POSIX, `.zsh` has its own grammar, and every other suffix is read as bash.
-fn shell(path: &Path) -> &'static str {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("zsh") => "zsh",
-        Some("sh") => "sh",
-        _ => "bash",
-    }
-}
-
 // One parser round trip, the text handed down its stdin. A shell never prints what it parsed, so its output is thrown away unread.
-fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let Some(bin) = program(shell(path)) else {
+fn judge(text: &str, stop: &Arc<Stop>) -> Outcome {
+    let Some(bin) = program(SHELL) else {
         // No parser to ask is no verdict against the text.
         return Outcome::Parsed;
     };

@@ -329,15 +329,16 @@ fn up_line(base: &Path, edge: &Edge) -> String {
     view::clip(line)
 }
 
-// The walk's own account.
+// The walk's own account. A page's unit is its file, so its parent directory is never a unit and `no_above` says nothing here; only `complete` or a budget stop says how far the walk got.
 fn scan_line(around: &Around) -> String {
     let boundary = &around.boundary;
-    let up = if boundary.no_above {
-        "none (this is the web root)"
-    } else if boundary.complete {
-        "web root (complete)"
+    let up = if boundary.complete {
+        "web root (complete)".to_string()
     } else {
-        "budget"
+        match &boundary.stop {
+            Some(dir) => format!("{} (budget)", view::rel(&around.base, dir)),
+            None => "stopped".to_string(),
+        }
     };
     format!(
         "[scan: up→{up} | down→what this file names | {}, {} files]",

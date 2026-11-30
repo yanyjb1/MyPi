@@ -1,4 +1,4 @@
-// The Python layout: ruff sets a text under the name it would have on disk, and that answer is what a commit writes back.
+// The Python formatter: ruff sets a text under the name it would have on disk, and that answer is what a commit writes back.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +9,7 @@ use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 
-// How long one layout round trip may take before its tree is killed.
+// How long one format round trip may take before its tree is killed.
 const LIMIT: Duration = Duration::from_secs(10);
 
 // The text as ruff sets it. `None` = no ruff, a stopped turn, or a text ruff refused; a commit then leaves the file as it is.

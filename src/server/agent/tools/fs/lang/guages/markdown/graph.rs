@@ -239,7 +239,6 @@ pub(super) fn read(path: &Path, text: &str) -> Vec<Ref> {
     out
 }
 
-// The code spans on one line whose text names a file of a kind this build sorts.
 // One line with every code span's own text blanked. A backtick with no partner leaves the rest of the line alone.
 fn blank(line: &str) -> String {
     let mut out = String::with_capacity(line.len());

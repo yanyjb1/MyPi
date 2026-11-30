@@ -1,4 +1,4 @@
-// The web layout: biome sets a page, a stylesheet or a script as the repository itself configures it, and that answer is what a commit writes back.
+// The web formatter: biome sets a page, a stylesheet or a script as the repository itself configures it, and that answer is what a commit writes back.
 
 use std::path::Path;
 use std::sync::Arc;

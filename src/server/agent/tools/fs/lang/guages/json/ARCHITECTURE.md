@@ -6,7 +6,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no layout |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no formatter |
 | `outline.rs` | the line table and the bracket scan: one piece per container, its label `container` and the key it answers to, and where each container opens and closes |
 | `parse.rs` | the parser: one `serde_json` verdict on a text, and the line and column it names when the text does not parse |
 | `highlight.rs` | the stainer: quoted strings, numbers, the three literals and the document's own marks; a document has no comments |
@@ -15,7 +15,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 - Registered in `lang`'s language list; no tool names it.
 - Its parser runs in process, so it asks the shared process gate for nothing and holds no child of its own.
-- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no layout.
+- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no formatter.
 
 ## Must stay in step
 

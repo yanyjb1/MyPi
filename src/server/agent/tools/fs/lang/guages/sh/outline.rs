@@ -517,6 +517,9 @@ fn heredoc(blank: &mut Blank) {
 // The suffixes this sorter answers to: a POSIX script, and the two shells that read its language as a superset.
 pub(crate) const SUFFIXES: &[&str] = &["sh", "bash", "zsh"];
 
+// The shell every script is handed to: bash reads the POSIX language and the two shells that extend it, so one name serves all three suffixes.
+pub(super) const SHELL: &str = "bash";
+
 // A function at least this long hands out key lines inside its body.
 const LONG: usize = 15;
 

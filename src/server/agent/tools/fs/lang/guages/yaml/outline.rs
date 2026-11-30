@@ -19,14 +19,17 @@ pub(crate) enum Kind {
     Item,
 }
 
-// How a line reads: its indentation in spaces, and what it opens. A tab counts as eight, which no YAML document may use for indentation but which keeps a broken line's shape legible.
+// How a line reads: its indentation in spaces, and what it opens. YAML forbids a tab in indentation and its parser refuses such a document whole, so a line carrying one opens nothing and no shape is guessed for it.
 pub(crate) fn read(line: &str) -> (usize, Kind) {
-    let indent = line
+    let lead = line
         .chars()
         .take_while(|one| *one == ' ' || *one == '\t')
-        .map(|one| if one == '\t' { 8 } else { 1 })
-        .sum();
-    let text = line.trim_start();
+        .count();
+    let indent = line.chars().take_while(|one| *one == ' ').count();
+    if lead > indent {
+        return (indent, Kind::Idle);
+    }
+    let text = &line[lead..];
     if text.is_empty()
         || text.starts_with('#')
         || text.starts_with("---")
@@ -172,12 +175,9 @@ pub(crate) fn scalar(raw: &[&str], open: usize, indent: usize) -> usize {
     at.saturating_sub(1)
 }
 
-// How far one line is indented, a tab counting as eight.
+// How far one line is indented, in spaces; a tab opens no indented block.
 fn indent_of(line: &str) -> usize {
-    line.chars()
-        .take_while(|one| *one == ' ' || *one == '\t')
-        .map(|one| if one == '\t' { 8 } else { 1 })
-        .sum()
+    line.chars().take_while(|one| *one == ' ').count()
 }
 
 // One file's line table.

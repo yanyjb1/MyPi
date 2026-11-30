@@ -43,7 +43,7 @@ pub(crate) struct ModuleGraph {
 // One text's turn through the parser a language names: whether it parses, and what the parser said when it does not. The text is never rewritten.
 pub(crate) type Parser = fn(&str, &Path, &Arc<Stop>) -> Outcome;
 
-// One file's turn through the layout a language names: the text as its own formatter would set it, or `None` when the formatter refused or was never found. Called once, at a commit.
+// One file's turn through the formatter a language names: the text as its own formatter would set it, or `None` when the formatter refused or was never found. Called once, at a commit.
 pub(crate) type Formatter = fn(&str, &Path, &Arc<Stop>) -> Option<String>;
 
 // What every language owes the tools: the files that mark its projects, the suffixes it answers to, its table, the answers about a piece, and the external tools it knows how to drive.

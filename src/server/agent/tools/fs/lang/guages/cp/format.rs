@@ -1,4 +1,4 @@
-// The CP layout: clang-format sets a text, but only where the project states its own style. Without a `.clang-format` above the file, clang-format falls back to LLVM's, and a commit must not restyle a project that never asked for that.
+// The CP formatter: clang-format sets a text, but only where the project states its own style. Without a `.clang-format` above the file, clang-format falls back to LLVM's, and a commit must not restyle a project that never asked for that.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,7 +9,7 @@ use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 
-// How long one layout round trip may take before its tree is killed.
+// How long one format round trip may take before its tree is killed.
 const LIMIT: Duration = Duration::from_secs(20);
 
 // The style file clang-format looks for above a source, nearest first.

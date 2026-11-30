@@ -1,4 +1,4 @@
-// The YAML language: its sorter, its own scan, its parser and its own stains. A document has no graph, no checker and no layout.
+// The YAML language: its sorter, its own scan, its parser and its own stains. A document has no graph, no checker and no formatter.
 
 use crate::server::agent::tools::fs::lang::Language;
 

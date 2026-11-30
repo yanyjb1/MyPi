@@ -70,7 +70,6 @@ fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
     }
 }
 
-// `A.b` where `b` is declared on the type `A`: the methods Go writes outside the type, and the fields its own body holds.
 // `A.b` where `b` is declared on the type `A`: the methods Go writes outside the type, and the fields its own body holds. A type and its methods need not share a file, so where `A` is found and which of its members `b` names are two separate passes over the whole module.
 fn type_rows(
     sources: &[Source],

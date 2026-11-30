@@ -282,7 +282,6 @@ pub(super) fn declares_modules(text: &str) -> bool {
 }
 
 // `pub mod x;` lines: the 0-based line, the name, and the visibility as written.
-// `pub mod x;` lines: the 0-based line, the name, and the visibility as written.
 fn declarations(text: &str) -> Vec<(usize, (String, String))> {
     let mut out = Vec::new();
     let code = code_of(text);
@@ -362,7 +361,6 @@ fn exportable(table: &Table, at: usize) -> bool {
 }
 
 // The `pub use` statements, each on one line.
-// The `pub use` statements, each on one line.
 fn re_exports(text: &str) -> Vec<String> {
     let code = code_of(text);
     let mut out = Vec::new();
@@ -385,7 +383,6 @@ fn re_exports(text: &str) -> Vec<String> {
     out
 }
 
-// Every `use` statement: its 1-based start line, the paths it names, and whether it forwards.
 // Every `use` statement: its 1-based start line, the paths it names, and whether it forwards.
 fn uses(text: &str) -> Vec<(usize, Vec<Vec<String>>, bool)> {
     let code = code_of(text);

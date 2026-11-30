@@ -25,12 +25,9 @@ types and namespaces, C++ the half with them — so a header never has to say wh
   directory and the standard a lone text is read under. It is read for its verdict alone, so the
   written file keeps the lines the model sent. A verdict judges one text in one place, so a parser's
   answer is kept against the file it was given for, never against its text alone.
-  directory and the standard a lone text is read under. It is read for its verdict alone, so the
-  written file keeps the lines the model sent.
 - Checker: `clang-check -p` over the files a batch wrote, one translation unit each; a report names
   the project by the directory that describes its build. A file the database holds no command for
   was never read, so it is reported as unchecked rather than clean.
-  the project by the directory that describes its build.
 - Tests: none. CP carries no test framework of its own.
 
 ### Relations output
@@ -68,7 +65,8 @@ A lone name prints `[x-ray] A`: every declaration of `A`, the scopes it stands i
   unreported: a missing header is the world's fault, and a text is judged only as far as the world let
   the parser reach. The checker is the second opinion, and it reads the file from disk.
 - `clang-format` is not used as a parser: it reflows text without building a syntax tree, so it
-  accepts what does not compile. Whole-file layout is not part of this language.
+  accepts what does not compile. It is the commit's formatter alone, and only where the project
+  states a style of its own.
 
 ## 4. Config fields
 

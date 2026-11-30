@@ -48,7 +48,6 @@ pub(super) fn edition(path: &Path) -> String {
     found
 }
 
-// The edition of the crate rooted at `dir`, one entry per ancestor until a manifest appears.
 // The edition of the crate rooted at `dir`: the nearest manifest that names one, following an inherited `edition.workspace` up to the workspace root.
 fn edition_at(dir: &Path) -> String {
     for at in dir.ancestors() {
@@ -66,7 +65,6 @@ fn edition_at(dir: &Path) -> String {
     DEFAULT_EDITION.to_string()
 }
 
-// The first `edition = "…"` in a manifest.
 // The edition a manifest names, or none when it inherits one from the workspace (`edition.workspace = true`).
 fn edition_of(manifest: &str) -> Option<String> {
     for line in manifest.lines() {

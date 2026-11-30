@@ -6,7 +6,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 | file | holds |
 |---|---|
-| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no layout |
+| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no formatter |
 | `outline.rs` | the tag scan and the line table: where each element opens, where it closes, what anchor it answers to, where a tag's `>` is found past a quoted attribute, how comments, CDATA sections and declarations are stepped over, and one piece per element, its label `element` and the tag or `tag#id` it answers to |
 | `parse.rs` | the parser: one `quick-xml` pass over a text, the mismatched tag it names, and the open tags it counts at the document's end |
 | `highlight.rs` | the stainer: comments, CDATA bodies, declarations, tag and attribute names, quoted values and entities |
@@ -15,7 +15,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 - Registered in `lang`'s language list; no tool names it.
 - Its parser runs in process, so it asks the shared process gate for nothing and holds no child of its own.
-- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no layout.
+- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no formatter.
 
 ## Must stay in step
 
