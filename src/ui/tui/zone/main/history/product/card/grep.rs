@@ -5,11 +5,11 @@ use serde_json::Value;
 use super::super::super::row::{Lead, Row, Run};
 use super::super::super::spans::Spans;
 use super::{
-    Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, file_spans, partial, spans_by_path,
+    Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial, spans_by_path,
 };
 use crate::ui::tui::theme::fixed;
 
-/// The gap between a row's columns and its text.
+// The gap between a row's columns and its text.
 const GAP: &str = "  ";
 
 pub(crate) struct Grep;
@@ -70,17 +70,17 @@ fn counts(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// What follows the query on the head row. The split is on the last `": "`, since the query itself
-/// may hold one.
+// What follows the query on the head row: the split is on the last `": "`, since the query may hold one.
 fn head_stats(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("grep \"")?;
     rest.rsplit_once("\": ").map(|(_, stats)| stats)
 }
 
-/// Every row of the answer but its head, each painted from the coordinates of the file it sits in.
+// Every row of the answer but its head, each painted from the coordinates of the file it sits in.
 fn rows(text: &str, details: Option<&Value>) -> Vec<Row> {
     let table = spans_by_path(details);
     let mut current: Option<&Spans> = None;
+    let mut next: Option<usize> = None;
     let mut head = true;
     let mut out = Vec::new();
     for line in text.lines() {
@@ -93,16 +93,38 @@ fn rows(text: &str, details: Option<&Value>) -> Vec<Row> {
                 continue;
             }
         }
-        if let Some(path) = line.strip_prefix("==> ") {
-            current = file_spans(&table, path.trim());
+        if let Some(spans) = file_of(line, &table) {
+            current = Some(spans);
+            next = None;
         }
-        out.push(row(line, current));
+        let at = source_line(line, &mut next);
+        out.push(row(line, current, at));
     }
     out
 }
 
-/// One row, colored by what it holds.
-fn row(line: &str, spans: Option<&Spans>) -> Row {
+// The 1-based line of a source row: its own gutter number, or the line it follows when the gutter holds none.
+fn source_line(line: &str, next: &mut Option<usize>) -> Option<usize> {
+    let (head, _) = barred(line)?;
+    let at = line_number(&head).or(*next)?;
+    *next = Some(at + 1);
+    Some(at)
+}
+
+// The file a block's own header names: a path the memo holds, spelled the way the answer spells it.
+fn file_of<'a>(line: &str, table: &'a [(String, Spans)]) -> Option<&'a Spans> {
+    let head = line.split(':').next()?;
+    if head.starts_with(' ') || !head.contains('/') {
+        return None;
+    }
+    table
+        .iter()
+        .find(|(held, _)| held.ends_with(head))
+        .map(|(_, spans)| spans)
+}
+
+// One row, colored by what it holds.
+fn row(line: &str, spans: Option<&Spans>, at: Option<usize>) -> Row {
     if let Some(rest) = line.trim_start().strip_prefix('[') {
         return notice(line, rest);
     }
@@ -119,7 +141,6 @@ fn row(line: &str, spans: Option<&Spans>) -> Row {
         return Row::of(Lead::None, vec![Run::fixed(line.to_string(), fixed::DIM)]);
     }
     if let Some((head, body)) = barred(line) {
-        let at = line_number(&head);
         return columns(Run::fixed(head, fixed::DIM), body, spans.zip(at));
     }
     if let Some((head, body)) = spaced(line) {
@@ -138,7 +159,7 @@ fn row(line: &str, spans: Option<&Spans>) -> Row {
     Row::of(Lead::None, vec![Run::plain(line.to_string())])
 }
 
-/// A bracketed row: a section's own title, a scope warning, or what a cap left out.
+// A bracketed row: a section's own title, a scope warning, or what a cap left out.
 fn notice(line: &str, rest: &str) -> Row {
     let titled = ["[type] ", "[module] ", "[x-ray] ", "[hits] "]
         .iter()
@@ -158,9 +179,7 @@ fn notice(line: &str, rest: &str) -> Row {
     Row::of(Lead::None, vec![Run::fixed(line.to_string(), ink)])
 }
 
-/// A source row: the gutter of line numbers before its bar, and the line itself after it. The
-/// skeleton puts a space on each side of its bar; a hit's own line puts none, so the source keeps
-/// its indentation.
+// A source row: the gutter of line numbers before its bar, and the line itself after it; a skeleton row puts a space on each side of its bar and a hit's own line puts none, so the source keeps its indentation.
 fn barred(line: &str) -> Option<(String, &str)> {
     let (head, tail) = line.split_at(line.find('|')?);
     if !head
@@ -179,14 +198,14 @@ fn barred(line: &str) -> Option<(String, &str)> {
     }
 }
 
-/// Whether a column names a file: its last segment carries an extension.
+// Whether a column names a file: its last segment carries an extension.
 fn names_file(head: &str) -> bool {
     let name = head.rsplit(['/', '\\']).next().unwrap_or(head);
     name.rsplit_once('.')
         .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
 }
 
-/// The file line a hit row's gutter names, taken from the last run of digits it holds.
+// The file line a hit row's gutter names, taken from the last run of digits it holds.
 fn line_number(head: &str) -> Option<usize> {
     let digits = head
         .rsplit(|ch: char| !ch.is_ascii_digit())
@@ -195,8 +214,7 @@ fn line_number(head: &str) -> Option<usize> {
     digits.parse().ok()
 }
 
-/// An indented row in two columns: a path and its signature, a span and its signature, a file and
-/// its count. The left column is what says so: a file's path or a span.
+// An indented row in two columns: a path and its signature, a span and its signature, a file and its count; the left column is what says so.
 fn spaced(line: &str) -> Option<(&str, &str)> {
     let indent = line.len() - line.trim_start().len();
     if indent == 0 {
@@ -211,7 +229,7 @@ fn spaced(line: &str) -> Option<(&str, &str)> {
     Some((&line[..end], line[end..].trim_start_matches(' ')))
 }
 
-/// The columns before a row's text, then the text in its own colors.
+// The columns before a row's text, then the text in its own colors.
 fn columns(head: Run, body: &str, at: Option<(&Spans, usize)>) -> Row {
     if body.is_empty() {
         return Row::of(Lead::None, vec![head]);

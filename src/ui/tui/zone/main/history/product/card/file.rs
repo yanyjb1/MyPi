@@ -5,10 +5,12 @@ use serde_json::Value;
 
 use super::super::super::row::{Ink, Lead, Row, Run};
 use super::super::super::spans::Spans;
-use super::frame::{GUTTER_MIN, file_spans, markdown_numbered, spans_by_path, spans_of};
+use super::frame::{
+    GUTTER_MIN, expand_tabs, file_spans, glyphs, markdown_numbered, spans_by_path, spans_of,
+};
 use super::{
-    State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, expand_tabs, head, indentation, one_line,
-    partial, path_of, relativize,
+    State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, head, one_line, partial, path_of,
+    relativize,
 };
 use crate::ui::tui::theme::fixed;
 
@@ -138,7 +140,7 @@ pub(crate) fn read_body(o: ToolOutcome<'_>) -> Vec<Row> {
         let parsed = line
             .trim_start()
             .split_once('\t')
-            .and_then(|(n, text)| n.parse::<usize>().ok().map(|n| (n, expand_tabs(text))));
+            .and_then(|(n, text)| n.parse::<usize>().ok().map(|n| (n, text.to_string())));
         match parsed {
             Some((n, text)) => numbered.push((n, text)),
             None => {
@@ -164,19 +166,26 @@ fn flush_numbered(numbered: &mut Vec<(usize, String)>, spans: Option<&Spans>, ou
     for (n, text) in numbered.drain(..) {
         let mut runs = vec![Run::fixed(format!("{n:>width$}│"), fixed::DIM)];
         match spans {
-            Some(spans) => runs.extend(spans.paint(&text, n)),
-            None => runs.push(Run::plain(text)),
+            Some(spans) => {
+                let lead = text.len() - text.trim_start_matches([' ', '\t']).len();
+                if lead > 0 {
+                    let head = glyphs(&text[..lead]);
+                    runs.push(Run::with(head, Some(Ink::Fixed(fixed::DIM)), Modifier::DIM));
+                }
+                runs.extend(after_lead(spans.paint(&text, n), lead));
+            }
+            None => runs.push(Run::plain(expand_tabs(&text))),
         }
         out.push(Row::of(Lead::None, runs));
     }
 }
 
-/// How a written file's content is drawn, decided by the suffix the path carries.
+// How a written file's content is drawn, decided by the suffix the path carries.
 enum Body {
-    /// A document: the conversation's own markdown rendering, numbered by source line.
+    // A document: the conversation's own markdown rendering, numbered by source line.
     Markdown,
 
-    /// Source: colored line by line, never wrapped.
+    // Source: colored line by line, never wrapped.
     Code,
 }
 
@@ -199,7 +208,7 @@ pub(crate) fn write_preview(b: &ToolBlock<'_>) -> Vec<Row> {
     }
 }
 
-/// Source: colored line by line, its own width the reader's business.
+// Source: colored line by line, its own width the reader's business.
 fn code_preview(content: &str, spans: &Spans) -> Vec<Row> {
     let lines: Vec<&str> = content.lines().collect();
     let total = lines.len();
@@ -207,16 +216,41 @@ fn code_preview(content: &str, spans: &Spans) -> Vec<Row> {
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let mut runs = vec![Run::fixed(format!("{:>gutter$} ", i + 1), fixed::DIM)];
-        let (glyphs, body) = indentation(line);
-        if !glyphs.is_empty() {
-            runs.push(Run::with(
-                glyphs,
-                Some(Ink::Fixed(fixed::DIM)),
-                Modifier::DIM,
-            ));
+        let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
+        if lead > 0 {
+            let head = glyphs(&line[..lead]);
+            runs.push(Run::with(head, Some(Ink::Fixed(fixed::DIM)), Modifier::DIM));
         }
-        runs.extend(spans.paint(&body, i + 1));
+        runs.extend(after_lead(spans.paint(line, i + 1), lead));
         out.push(Row::of(Lead::None, runs));
     }
     out
+}
+
+// The runs left once the line's first `lead` bytes, drawn as indentation glyphs, have been dropped.
+fn after_lead(runs: Vec<Run>, lead: usize) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::new();
+    let mut left = lead;
+    for mut run in runs {
+        if left > 0 {
+            let take = left.min(run.text.len());
+            left -= take;
+            if take == run.text.len() {
+                continue;
+            }
+            run.text = run.text[take..].to_string();
+        }
+        out.push(run);
+    }
+    tabwise(out)
+}
+
+// A tab takes three columns, and the coordinates cut the line before it widens.
+fn tabwise(runs: Vec<Run>) -> Vec<Run> {
+    runs.into_iter()
+        .map(|mut run| {
+            run.text = expand_tabs(&run.text);
+            run
+        })
+        .collect()
 }

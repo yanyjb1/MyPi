@@ -272,14 +272,19 @@ const TAB_MARK: &str = " → ";
 pub(crate) fn indentation(text: &str) -> (String, String) {
     let lead = text.len() - text.trim_start_matches([' ', '\t']).len();
     let (head, rest) = text.split_at(lead);
-    let mut glyphs = String::new();
-    for ch in head.chars() {
+    (glyphs(head), expand_tabs(rest))
+}
+
+// The indentation's own glyphs: one `·` per space, a three-column arrow per tab.
+pub(super) fn glyphs(lead: &str) -> String {
+    let mut out = String::new();
+    for ch in lead.chars() {
         match ch {
-            '\t' => glyphs.push_str(TAB_MARK),
-            _ => glyphs.push_str(g::INDENT),
+            '\t' => out.push_str(TAB_MARK),
+            _ => out.push_str(g::INDENT),
         }
     }
-    (glyphs, expand_tabs(rest))
+    out
 }
 
 // The sign and the line number, right-aligned together, then the bar.
