@@ -75,9 +75,23 @@ function notch(round, angle, span) {
   return tick;
 }
 
+// A minor dial tick between two round notches, shown only while the ring is awake.
+function minorNotch(angle) {
+  const [x1, y1] = point(angle, R + 2);
+  const [x2, y2] = point(angle, R - 5);
+  const tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  tick.setAttribute("class", "tick minor");
+  tick.setAttribute("x1", x1);
+  tick.setAttribute("y1", y1);
+  tick.setAttribute("x2", x2);
+  tick.setAttribute("y2", y2);
+  tick.setAttribute("vector-effect", "non-scaling-stroke");
+  return tick;
+}
+
 // The ring in the svg's own units: the centre every line is hung from, and the room a line has.
-const LENGTH = 58;
-const FONT = 10.5;
+const LENGTH = 52;
+const FONT = 12;
 const TAIL = "…";
 
 // Widths are measured in em, never in pixels and never assumed: an em is the same in the drawing's units whatever
@@ -142,21 +156,22 @@ function remember(turn, text) {
 // radius whichever words they carry.
 function line(round, offset, text, isSelected) {
   const k = offset || 0;
-  // Strictly horizontal: vertical alignment around CY = 100.
-  const y = CY + k * 20;
-  // Stepwise rightward indent: the middle is farthest left, the edges indent rightward.
-  const indent = Math.abs(k) * 16;
-  const x = 16 + indent;
+  // Strictly horizontal: generous vertical spacing around CY = 100.
+  const y = CY + k * 27;
+  // Stepwise rightward indent following the outer arc with breathing room from the ticks.
+  const indent = Math.abs(k) * 11;
+  const x = 22 + indent;
   const display = text || (round.compact ? "compact" : "turn " + round.turn);
 
   const node = document.createElementNS("http://www.w3.org/2000/svg", "text");
   node.setAttribute("class", "word");
   node.setAttribute("x", x);
-  node.setAttribute("y", y + 3);
+  node.setAttribute("y", y + 4);
   node.setAttribute("text-anchor", "start");
   node.setAttribute("font-size", FONT);
   node.dataset.turn = String(round.turn);
   node.dataset.on = isSelected ? "1" : "0";
+  node.dataset.dist = String(Math.abs(k));
   node.textContent = fitted(display);
   node.title = display;
   node.addEventListener("click", (event) => {
@@ -266,9 +281,15 @@ function paint() {
     const angle = MID - k * STEP;
     box.append(notch(round, angle, active ? 16 : 10));
     items.push({ round, offset: k, isSelected: k === 0 });
+    if (active && k < SPAN && list[here + k + 1]) {
+      for (let s = 1; s <= 4; s += 1) {
+        box.append(minorNotch(MID - (k + s / 5) * STEP));
+      }
+    }
   }
   // The selected notch stays lit.
   for (const tick of box.children) {
+    if (!tick.dataset.turn) continue;
     tick.dataset.on = Number(tick.dataset.turn) === list[here].turn ? "1" : "0";
   }
   if (active && held) label(at("dial-words"), held, items, paint, dir, here);

@@ -98,10 +98,13 @@
 				<nav id="dial-wrap" data-state="inactive" data-on="0" aria-label="rounds of this session">
 					<svg id="dial" viewBox="0 0 100 200" aria-hidden="true">
 						<path id="dial-track-outer" class="dial-arc outer" d="M99 4A96 96 0 0 0 99 196" vector-effect="non-scaling-stroke" />
+						<path id="dial-track-bezel" class="dial-bezel" d="M99 22A78 78 0 0 0 99 178" vector-effect="non-scaling-stroke" />
 						<path id="dial-track-inner" class="dial-pie inner" d="M99 36A64 64 0 0 0 99 164Z" vector-effect="non-scaling-stroke" />
 						<g id="dial-ticks"></g>
+						<polygon id="dial-reticle" points="0,97.5 4.5,100 0,102.5" />
 						<g id="dial-words"></g>
-						<circle id="dial-hub" cx="99" cy="100" r="2.4" vector-effect="non-scaling-stroke" />
+						<circle id="dial-hub-ring" cx="99" cy="100" r="5.5" vector-effect="non-scaling-stroke" />
+						<circle id="dial-hub" cx="99" cy="100" r="2.2" vector-effect="non-scaling-stroke" />
 					</svg>
 				</nav>
 			</div>
@@ -150,12 +153,12 @@
 						<span class="deck-acts">
 							<button type="button" class="btn primary" id="send" aria-label="send">
 								<svg viewBox="0 0 16 16" aria-hidden="true">
-									<path d="M13.5 2.5L2.5 7.4l4.6 1.5 1.5 4.6z" />
+									<path d="M8 12.5V3.5M4.2 7.3L8 3.5l3.8 3.8" />
 								</svg>
 							</button>
 							<button type="button" class="btn danger" id="stop" aria-label="stop" hidden>
 								<svg viewBox="0 0 16 16" aria-hidden="true">
-									<rect x="5" y="5" width="6" height="6" rx="1.2" />
+									<rect x="5" y="5" width="6" height="6" rx="0.5" />
 								</svg>
 							</button>
 						</span>

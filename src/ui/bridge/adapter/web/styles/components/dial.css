@@ -23,6 +23,12 @@
     transform: translateY(-50%) scale(1.8);
   }
 
+  @media (max-width: 70.999rem) {
+    #dial-wrap {
+      top: calc(50% + 3.65rem);
+    }
+  }
+
   #dial {
     display: block;
     height: 100%;
@@ -60,15 +66,28 @@
   #dial-words text {
     font-family: var(--font);
     font-weight: 500;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.015em;
     fill: rgb(var(--ink));
     pointer-events: auto;
-    transition: fill 120ms ease;
+    transition: fill 120ms ease, opacity 140ms ease;
+  }
+
+  #dial-words text[data-dist="1"] {
+    opacity: 0.72;
+  }
+
+  #dial-words text[data-dist="2"] {
+    opacity: 0.42;
   }
 
   #dial-words text[data-on="1"],
   #dial-words text:hover {
+    opacity: 1;
     fill: rgb(var(--accent));
+  }
+
+  #dial-words text[data-on="1"] {
+    font-weight: 600;
   }
 
   /* Silver in both lights: bright enough to find at a glance, quiet enough to ignore. */
@@ -83,8 +102,9 @@
   }
 
   .dial-arc.outer {
-    stroke-width: 1.2;
-    opacity: 0.18;
+    stroke: rgb(var(--silver) / 0.55);
+    stroke-width: 1.5;
+    opacity: 0.72;
   }
 
   /* The inner pie: a very faint semicircle that reads as the ring's floor rather than as a shape of its own. */
@@ -120,6 +140,43 @@
     stroke: none;
   }
 
+  .dial-bezel {
+    fill: none;
+    stroke: rgb(var(--silver) / 0.22);
+    stroke-width: 0.75;
+    stroke-dasharray: 1.5 3.5;
+    opacity: 0;
+    transition: opacity 180ms ease;
+  }
+
+  #dial-reticle {
+    fill: rgb(var(--accent));
+    stroke: none;
+    opacity: 0;
+    transition: opacity 180ms ease;
+  }
+
+  #dial-hub-ring {
+    fill: none;
+    stroke: rgb(var(--silver) / 0.35);
+    stroke-width: 0.9;
+    opacity: 0;
+    transition: opacity 180ms ease, stroke 180ms ease;
+  }
+
+  #dial-wrap[data-on="1"] .dial-bezel {
+    opacity: 0.55;
+  }
+
+  #dial-wrap[data-on="1"] #dial-reticle {
+    opacity: 0.9;
+  }
+
+  #dial-wrap[data-on="1"] #dial-hub-ring {
+    opacity: 0.75;
+    stroke: rgb(var(--accent) / 0.45);
+  }
+
   #dial .tick {
     stroke: rgb(var(--silver));
     stroke-width: 1.2;
@@ -127,6 +184,13 @@
     transition:
       stroke 120ms ease,
       stroke-width 120ms ease;
+  }
+
+  #dial .tick.minor {
+    stroke: rgb(var(--silver) / 0.45);
+    stroke-width: 0.9;
+    cursor: default;
+    pointer-events: none;
   }
 
   #dial .tick[data-on="1"] {

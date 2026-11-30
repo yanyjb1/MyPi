@@ -104,7 +104,71 @@
        its rounds: the words stand beside the ring, never under it. The composer below is a sibling row, not a child
        of this column, so it takes the same strip from `composer.css` and its box ends where the rounds end. */
     #main {
-      --gutter: calc(var(--dial-gutter) * 0.6);
+      position: relative;
+      --gutter: 5rem;
+    }
+
+    #main::before {
+      content: "";
+      position: absolute;
+      top: var(--head-h);
+      right: 0;
+      bottom: 0;
+      width: var(--gutter);
+      background-color: rgb(var(--ink-4) / 0.52);
+      -webkit-mask-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 260 A420 420 0 0 1 14 0' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 260 A350 350 0 0 1 26 0' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 260 A290 290 0 0 1 38 0' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 260 A240 240 0 0 1 50 0' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 65 A360 360 0 0 0 80 135' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 0 A420 420 0 0 0 14 260' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 0 A350 350 0 0 0 26 260' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 0 A290 290 0 0 0 38 260' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 0 A240 240 0 0 0 50 260' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 195 A360 360 0 0 1 80 125' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
+      mask-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 260 A420 420 0 0 1 14 0' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 260 A350 350 0 0 1 26 0' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 260 A290 290 0 0 1 38 0' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 260 A240 240 0 0 1 50 0' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 65 A360 360 0 0 0 80 135' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 0 A420 420 0 0 0 14 260' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 0 A350 350 0 0 0 26 260' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 0 A290 290 0 0 0 38 260' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 0 A240 240 0 0 0 50 260' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 195 A360 360 0 0 1 80 125' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
+      -webkit-mask-position: right top, right bottom;
+      mask-position: right top, right bottom;
+      -webkit-mask-size: 80px 260px, 80px 260px;
+      mask-size: 80px 260px, 80px 260px;
+      -webkit-mask-repeat: no-repeat, no-repeat;
+      mask-repeat: no-repeat, no-repeat;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #main::after {
+      content: "";
+      position: absolute;
+      top: var(--head-h);
+      right: 0;
+      bottom: 0;
+      width: var(--gutter);
+      border-left: 1px solid rgb(var(--line-2));
+      background-color: rgb(var(--layer-1) / 0.35);
+      background-image:
+        repeating-linear-gradient(
+          to bottom,
+          rgb(var(--ink-4) / 0.34) 0,
+          rgb(var(--ink-4) / 0.34) 1px,
+          transparent 1px,
+          transparent 10mm
+        ),
+        repeating-linear-gradient(
+          to bottom,
+          rgb(var(--ink-4) / 0.2) 0,
+          rgb(var(--ink-4) / 0.2) 1px,
+          transparent 1px,
+          transparent 5mm
+        ),
+        repeating-linear-gradient(
+          to bottom,
+          rgb(var(--ink-4) / 0.11) 0,
+          rgb(var(--ink-4) / 0.11) 1px,
+          transparent 1px,
+          transparent 1mm
+        );
+      background-size: 11px 100%, 7px 100%, 4px 100%;
+      background-position: left top;
+      background-repeat: no-repeat;
+      box-shadow: -8px 0 18px rgb(var(--sink));
+      pointer-events: none;
+      z-index: 0;
     }
 
     #chat-wrap {
@@ -136,8 +200,8 @@
       max-height: 78dvh;
       padding-bottom: env(safe-area-inset-bottom);
       border-top: 1px solid rgb(var(--line-2));
-      border-top-left-radius: 1rem;
-      border-top-right-radius: 1rem;
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
       box-shadow: 0 -12px 32px rgb(var(--sink-2));
       transform: translateY(100%);
       visibility: hidden;
