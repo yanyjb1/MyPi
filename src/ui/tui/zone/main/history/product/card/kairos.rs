@@ -1,63 +1,47 @@
-//! kairos: one line per call, a tree for `list`, a card for `result`.
+// kairos: a card per started task, one line per inquiry.
 
 use serde_json::Value;
 
 use super::super::super::row::{Lead, Row, Run};
+use super::super::super::spans::Spans;
+use super::frame::frame as panel;
 use super::tree;
 use super::{
-    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_under, head, item_error,
-    output_lines, partial,
+    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_under, head, one_line,
+    output_lines, partial, spans_of,
 };
 use crate::ui::tui::theme::fixed;
 
-/// The one-line form; `result` has none.
-pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
-    let op = arg_str(args, "type")?;
+// The one-line forms; a starting call draws a card per task, and `result` takes the plain card.
+pub(crate) fn inline(b: &ToolBlock<'_>) -> Option<Vec<Row>> {
+    let op = arg_str(b.args, "type")?;
     if op == "result" {
         return None;
     }
-    let state = State::of(result);
+    if starts(&op) {
+        return Some(cards(b, &op));
+    }
+    let state = State::of(b.result);
     let label = |name: &str| head(state, name);
     let mut out = Vec::new();
     match op.as_str() {
-        "now" | "after" | "every" => {
-            let tasks = partial::items(args, "tasks");
-            if tasks.is_empty() {
-                out.push(Row::of(Lead::None, label("Kairos-Escrow")));
-            }
-            for (index, item) in tasks.iter().enumerate() {
-                let content = partial::field(item, "content").unwrap_or_default();
-                let line = if op == "now" {
-                    format!(
-                        "escrowed {content} (timeout: {})",
-                        partial::field(item, "timeout").unwrap_or_default()
-                    )
-                } else {
-                    format!("escrowed {content}, {op} {}", at(result, index))
-                };
-                let mut runs = head(State::of_item(result, index), "Kairos-Escrow");
-                runs.push(Run::fixed(format!(": {line}"), fixed::MUTED));
-                out.push(Row::of(Lead::None, runs));
-                out.extend(item_error(result, index));
-            }
-        }
         "list" => {
             out.push(Row::of(Lead::None, label("Kairos-Inquiry")));
-            out.extend(listing(result));
-            out.extend(error_under(result));
+            out.extend(listing(b.result));
+            out.extend(error_under(b.result));
         }
         "status" => {
             let mut runs = label("Kairos-Inquiry");
-            runs.push(Run::fixed(format!(": {}", status(result)), fixed::MUTED));
+            runs.push(Run::fixed(format!(": {}", status(b.result)), fixed::MUTED));
             out.push(Row::of(Lead::None, runs));
-            out.extend(error_under(result));
+            out.extend(error_under(b.result));
         }
         _ => {
-            let id = arg_str(args, "id").unwrap_or_default();
+            let id = arg_str(b.args, "id").unwrap_or_default();
             let mut runs = label("Kairos-Rescind");
             runs.push(Run::fixed(format!(": {id} canceled"), fixed::MUTED));
             out.push(Row::of(Lead::None, runs));
-            out.extend(error_under(result));
+            out.extend(error_under(b.result));
         }
     }
     Some(out)
@@ -67,10 +51,12 @@ pub(crate) struct Payload;
 
 impl ToolRenderer for Payload {
     fn title(&self, b: &ToolBlock<'_>) -> Option<String> {
-        Some(format!(
-            "result of {}",
-            arg_str(b.args, "id").unwrap_or_default()
-        ))
+        (op(b.args) == "result").then(|| {
+            format!(
+                "result of {}",
+                arg_str(b.args, "id").unwrap_or_default()
+            )
+        })
     }
 
     fn call_body(&self, _b: &ToolBlock<'_>) -> Vec<Row> {
@@ -85,14 +71,129 @@ impl ToolRenderer for Payload {
     }
 }
 
-fn at(result: Option<ToolOutcome<'_>>, index: usize) -> String {
-    result
-        .and_then(|o| o.details)
-        .and_then(|d| d.get(index))
-        .and_then(|d| d.get("at"))
-        .and_then(Value::as_str)
+// One card per task: the task's own command below the header, its receipt under a seam.
+fn cards(b: &ToolBlock<'_>, op: &str) -> Vec<Row> {
+    let tasks = partial::items(b.args, "tasks");
+    if tasks.is_empty() {
+        return vec![Row::of(Lead::None, head(State::of(b.result), "Kairos"))];
+    }
+    let mut out = Vec::new();
+    for (index, item) in tasks.iter().enumerate() {
+        let state = State::of_item(b.result, index);
+        let mut runs = head(state, "Kairos");
+        if index == 0 && let Some(intent) = b.intent.filter(|one| !one.trim().is_empty()) {
+            runs.push(Run::fixed(format!(": {}", one_line(intent)), fixed::MUTED));
+        }
+        let mut sections = vec![Section {
+            label: None,
+            lines: body(item, b.result, index),
+        }];
+        let tail = receipt(item, op, b.result, index);
+        if !tail.is_empty() {
+            sections.push(Section {
+                label: None,
+                lines: tail,
+            });
+        }
+        out.extend(panel(
+            Row::of(Lead::None, runs),
+            state.edge(),
+            state.bg(),
+            sections,
+            b.expanded,
+            b.result.is_none_or(|o| o.ok.is_none()),
+            b.budget,
+            b.width,
+        ));
+    }
+    out
+}
+
+// One task's content: a command in the shell's own colors, a wake text plain.
+fn body(item: &Value, result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row> {
+    let content = partial::field(item, "content").unwrap_or_default();
+    if content.trim().is_empty() {
+        return Vec::new();
+    }
+    let spans = match command(item) {
+        true => spans_of(receipt_of(result, index).and_then(|one| one.get("memo"))),
+        false => Spans::default(),
+    };
+    content
+        .lines()
+        .enumerate()
+        .map(|(at, line)| {
+            let mut runs = Vec::new();
+            if at == 0 && command(item) {
+                runs.push(Run::fixed("$ ", fixed::DIM));
+            }
+            runs.extend(spans.paint(line, at + 1));
+            Row::of(Lead::None, runs)
+        })
+        .collect()
+}
+
+// What the receipt said of one task: its id, its kind, and when it is due.
+fn receipt(
+    item: &Value,
+    op: &str,
+    result: Option<ToolOutcome<'_>>,
+    index: usize,
+) -> Vec<Row> {
+    let Some(id) = id_of(result, index) else {
+        return match result.and_then(|o| o.items.get(index)) {
+            Some(one) if one.ok => Vec::new(),
+            _ => error_under(result),
+        };
+    };
+    let mut runs = vec![Run::fixed(format!("→ {id}"), fixed::TOOL_PATH)];
+    runs.push(Run::fixed(
+        format!(" {}", partial::field(item, "kind").unwrap_or_else(|| "command".into())),
+        fixed::MUTED,
+    ));
+    if op != "now" && let Some(stamp) = at(result, index) {
+        runs.push(Run::fixed(format!(" {stamp}"), fixed::DIM));
+    }
+    if let Some(timeout) = partial::field(item, "timeout").filter(|one| !one.is_empty()) {
+        runs.push(Run::fixed(format!(" timeout {timeout}"), fixed::DIM));
+    }
+    vec![Row::of(Lead::None, runs)]
+}
+
+// The operation a call named.
+fn op(args: &str) -> String {
+    arg_str(args, "type").unwrap_or_default()
+}
+
+// Whether an operation starts tasks rather than asking about them.
+fn starts(op: &str) -> bool {
+    matches!(op, "now" | "after" | "every")
+}
+
+// A task runs a shell command unless it says otherwise.
+fn command(item: &Value) -> bool {
+    partial::field(item, "kind").is_none_or(|kind| kind == "command")
+}
+
+// One task's receipt in the answer, when the answer carried one.
+fn receipt_of<'a>(result: Option<ToolOutcome<'a>>, index: usize) -> Option<&'a Value> {
+    result?
+        .details?
+        .as_array()?
+        .get(index)
+        .filter(|one| !one.is_null())
+}
+
+// The id a task's receipt named.
+fn id_of(result: Option<ToolOutcome<'_>>, index: usize) -> Option<String> {
+    Some(receipt_of(result, index)?.get("id")?.as_str()?.to_string())
+}
+
+fn at(result: Option<ToolOutcome<'_>>, index: usize) -> Option<String> {
+    receipt_of(result, index)?
+        .get("at")?
+        .as_str()
         .map(str::to_string)
-        .unwrap_or_default()
 }
 
 fn status(result: Option<ToolOutcome<'_>>) -> String {

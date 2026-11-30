@@ -13,7 +13,7 @@ use super::super::fold::breaks;
 use super::super::opts::Opts;
 use super::super::segment;
 use super::fold;
-use super::tool::{ToolBlock, ToolOutcome};
+use super::tool::{Section, ToolBlock, ToolOutcome};
 use super::{alias, draft, file, kairos, mcp, partial, task, todo, web};
 use crate::ui::tui::text::{bytes, display_width, glyphs as g, take_width};
 use crate::ui::tui::theme::fixed;
@@ -45,12 +45,6 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         out.extend(task::block(args, outcome, opts.cwd));
         return done(out, block);
     }
-    if name == "kairos"
-        && let Some(rows) = kairos::inline(args, outcome)
-    {
-        out.extend(rows);
-        return done(out, block);
-    }
     if name == "mcp"
         && let Some(rows) = mcp::inline(args, outcome)
     {
@@ -69,16 +63,21 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         out.extend(rows);
         return done(out, block);
     }
+    let tool = ToolBlock {
+        name,
+        args,
+        intent: block.intent.as_deref(),
+        result: outcome,
+        expanded: opts.tool,
+        budget: opts.fold,
+        width,
+    };
+    if name == "kairos" && let Some(rows) = kairos::inline(&tool) {
+        out.extend(rows);
+        return done(out, block);
+    }
     out.extend(card(
-        ToolBlock {
-            name,
-            args,
-            intent: block.intent.as_deref(),
-            result: outcome,
-            expanded: opts.tool,
-            budget: opts.fold,
-            width,
-        },
+        tool,
         outcome.is_none_or(|o| o.ok.is_none()),
         opts.fold,
         width,
@@ -164,11 +163,25 @@ pub(super) fn wrap_rows(rows: Vec<Row>, width: usize) -> Vec<Row> {
 fn card(block: ToolBlock<'_>, tail: bool, budget: usize, width: usize) -> Vec<Row> {
     let edge = block.edge();
     let bg = block.bg();
-    let mut out = vec![card_edge_labeled(edge, bg, width, block.header())];
-    let mut sections = block.sections();
+    let header = block.header();
+    frame(header, edge, bg, block.sections(), block.expanded, tail, budget, width)
+}
+
+// One card's rows: a labeled header, every section folded to its budget, the closing edge.
+pub(super) fn frame(
+    header: Row,
+    edge: Ink,
+    bg: Ink,
+    mut sections: Vec<Section>,
+    expanded: bool,
+    tail: bool,
+    budget: usize,
+    width: usize,
+) -> Vec<Row> {
+    let mut out = vec![card_edge_labeled(edge, bg, width, header)];
     for (index, section) in sections.iter_mut().enumerate() {
         let rows = std::mem::take(&mut section.lines);
-        section.lines = fold::fold(rows, budget, block.expanded, tail && index > 0);
+        section.lines = fold::fold(rows, budget, expanded, tail && index > 0);
     }
     for (i, section) in sections.into_iter().enumerate() {
         if i > 0 || section.label.is_some() {
