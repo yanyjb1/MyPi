@@ -156,12 +156,14 @@ pub(crate) struct Stained {
     pub(crate) ink: Ink,
 }
 
-// How one language stains its own text: the whole text, and the path when a language covering several kinds reads the kind from the name.
+// The runs of one text a reader draws as code: 1-based first and last line, inclusive.
+pub(crate) type Runs = fn(&str) -> Vec<(usize, usize)>;
+
+// How one language stains its own text
 pub(crate) struct Highlight {
     pub(crate) scan: fn(&str, &Path) -> Vec<Stained>,
 
-    // The runs of a text a reader draws as code, its prose being the reader's own business; `None` when every line of this language is code.
-    pub(crate) runs: Option<fn(&str) -> Vec<(usize, usize)>>,
+    pub(crate) runs: Option<Runs>,
 }
 
 impl Ink {

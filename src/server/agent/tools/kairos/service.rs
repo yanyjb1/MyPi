@@ -1,5 +1,7 @@
 // The `kairos` tool face: map one operation to a batch of command or text jobs.
 
+use std::path::Path;
+
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -9,6 +11,7 @@ use crate::server::agent::request::contract::ItemOk;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::job::{JobHost, JobRunner, JobSpec, Schedule, Status};
 use crate::server::agent::tools::contract::output::ToolOutput;
+use crate::server::agent::tools::fs::lang::code_memo;
 use crate::server::agent::tools::spec::{Args, Item};
 
 use super::command::{Command, CommandRunner};
@@ -93,9 +96,11 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<Val
         },
     };
 
+    let mut coords = None;
     let spec = match kind.as_str() {
         "command" => {
             let content = item.text("content")?;
+            coords = code_memo(Path::new("command.sh"), &content);
             let command = Command::prepare(env, &content)?;
             let runner: Arc<dyn JobRunner> =
                 Arc::new(CommandRunner::new(command, env.shell.backend.clone()));
@@ -127,11 +132,15 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<Val
         _ => unreachable!("Item::choice validates kind"),
     };
     let receipt = jobs.start(spec)?;
-    Ok(json!({
+    let mut value = json!({
         "id": &receipt.id,
         "kind": kind,
         "at": receipt.at,
-    }))
+    });
+    if let Some(coords) = coords {
+        value["memo"] = serde_json::from_str(&coords)?;
+    }
+    Ok(value)
 }
 
 fn timeout(item: &Item) -> Result<Option<std::time::Duration>> {

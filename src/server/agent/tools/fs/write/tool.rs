@@ -144,7 +144,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             }],
         });
     }
-    Ok(ToolOutput::text(text))
+    // The spans follow the text as it landed, under the name the file's language reads.
+    let memo = lang::code_memo(&p, &content)
+        .and_then(|painted| serde_json::from_str::<serde_json::Value>(&painted).ok());
+    let mut out = ToolOutput::text(text);
+    out.memo = memo;
+    Ok(out)
 }
 
 // The commit message is the workspace root's own name and nothing else, and only where no shell could have committed on its own.

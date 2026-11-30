@@ -1,11 +1,14 @@
 // The `shell` tool: raw text through the gate, then one shell line.
 
+use std::path::Path;
+
 use anyhow::Result;
 
 use super::{admit, runner};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
+use crate::server::agent::tools::fs::lang::code_memo;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 
@@ -50,7 +53,10 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
         None => text,
     };
     // A stop is the front door's to report; a deadline has no one else to speak for it.
-    let out = ToolOutput::text(text);
+    let mut out = ToolOutput::text(text);
+    if let Some(coords) = code_memo(Path::new("command.sh"), &command) {
+        out.memo = serde_json::from_str(&coords).ok();
+    }
     Ok(match exit.killed && !exit.canceled {
         true => out.failure(format!("timed out after {}s", exit.timeout_secs)),
         false => out,

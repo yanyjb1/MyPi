@@ -1,5 +1,7 @@
 //! The `memo` tool: named notes. Reads both scopes; writes current only.
 
+use std::path::Path;
+
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
@@ -7,6 +9,7 @@ use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::{Effect, MemoOp, ToolOutput};
 use crate::server::agent::tools::contract::view::CallRecord;
 use crate::server::agent::tools::contract::view::{MemoReadOp, MemoScope, MemoView};
+use crate::server::agent::tools::fs::lang;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 
@@ -77,14 +80,19 @@ fn write(scope: MemoScope, op: &str, args: &Args, has_content: bool) -> Result<T
     } else {
         MemoOp::Delete
     };
-    Ok(
-        ToolOutput::text(format!("memo {op}: {name}")).effect(Effect::Memo {
-            op: memo_op,
-            name,
-            content,
-            ts: String::new(),
-        }),
-    )
+    // The spans colour the body as it will read back, under the note's name.
+    let memo = content
+        .as_deref()
+        .and_then(|body| lang::code_memo(Path::new("note.md"), body))
+        .and_then(|painted| serde_json::from_str::<Value>(&painted).ok());
+    let mut out = ToolOutput::text(format!("memo {op}: {name}")).effect(Effect::Memo {
+        op: memo_op,
+        name,
+        content,
+        ts: String::new(),
+    });
+    out.memo = memo;
+    Ok(out)
 }
 
 /// A read goes through the loop's port; the tool never opens the store.
@@ -104,7 +112,18 @@ fn read(env: &Env, scope: MemoScope, op: &str, args: &Args) -> Result<ToolOutput
         .source
         .memo(env.session)
         .read(env.session, scope, read_op, name.as_deref())?;
-    let (text, memo) = render(view);
+    let (text, mut memo) = render(view);
+    // A single note's answer carries its body: the spans join that same object.
+    let body = memo
+        .get("content")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if let (Value::Object(fields), Some(body)) = (&mut memo, body)
+        && let Some(painted) = lang::code_memo(Path::new("note.md"), &body)
+        && let Ok(spans) = serde_json::from_str(&painted)
+    {
+        fields.insert("spans".to_string(), spans);
+    }
     Ok(ToolOutput::with_memo(text, memo))
 }
 

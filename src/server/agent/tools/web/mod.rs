@@ -1,10 +1,13 @@
 // The `web` tool: map a call's arguments into the domain's input, and hand the result back.
 
+use std::path::Path;
+
 use anyhow::Result;
 
 use super::contract::env::Env;
 use super::contract::output::ToolOutput;
 use super::contract::view::CallRecord;
+use super::fs::lang;
 use super::spec::{Args, Kind, Param, Tool, ToolProgress};
 use super::summary;
 
@@ -74,6 +77,15 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         "scroll" => Some(serde_json::Value::from(args.int(PIXELS)?)),
         _ => args.opt_str(VALUE)?.map(serde_json::Value::from),
     };
+    // Only an eval script has code for the spans to colour.
+    let memo: Option<serde_json::Value> = if kind.as_str() == "eval" {
+        args.opt_str(VALUE)?
+            .filter(|script| !script.is_empty())
+            .and_then(|script| lang::code_memo(Path::new("eval.js"), &script))
+            .and_then(|painted| serde_json::from_str(&painted).ok())
+    } else {
+        None
+    };
     let a = crate::browser::WebArgs {
         op: kind,
         url: args.opt_str(URL)?,
@@ -86,7 +98,9 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         full_page: args.flag(FULL_PAGE)?,
     };
     let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
-    Ok(ToolOutput::text(text))
+    let mut out = ToolOutput::text(text);
+    out.memo = memo;
+    Ok(out)
 }
 
 // One line for a history listing: the operation and the argument that locates it.
