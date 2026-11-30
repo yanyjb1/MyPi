@@ -10,7 +10,7 @@ use crate::server::agent::tools::fs::lang::Checker;
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
-use super::outline::SHELL;
+use super::outline::{self, Dialect};
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {
@@ -32,7 +32,7 @@ pub(super) fn title(root: &Path) -> String {
         .unwrap_or_default()
 }
 
-// One directory's turn: shellcheck over every script this batch wrote into it, in one pass. A batch checks once, and only the turn's stop ends it.
+// One directory's turn: shellcheck over every script this batch wrote into it, one pass per dialect the texts ask for. A batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let Some(bin) = program("shellcheck") else {
         return Check::Unchecked(
@@ -42,28 +42,57 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     if touched.is_empty() {
         return Check::Clean;
     }
-    let mut cmd = Command::new(&bin);
-    cmd.args(["-f", "json1", "-s", SHELL, "--"]);
-    for file in touched {
-        cmd.arg(file);
+    let mut faults: Vec<Fault> = Vec::new();
+    let mut warns: Vec<Fault> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    for (dialect, files) in groups(touched) {
+        let Some(name) = dialect.shellcheck() else {
+            notes.push(format!("shellcheck reads no {}", dialect.interpreter()));
+            continue;
+        };
+        let mut cmd = Command::new(&bin);
+        cmd.args(["-f", "json1", "-s", name, "--"]);
+        for file in &files {
+            cmd.arg(file);
+        }
+        let Ok(answer) = gate::run(cmd, None, None, stop) else {
+            return Check::Unchecked("shellcheck could not be run".to_string());
+        };
+        if answer.stopped {
+            return Check::Unchecked("the turn was stopped".to_string());
+        }
+        // An answer shellcheck could not put into its own report is one it never reached.
+        if answer.code != Some(0) && answer.out.trim().is_empty() {
+            return Check::Unchecked(failure(&answer));
+        }
+        let (found, said) = reported(root, &answer.out);
+        faults.extend(found);
+        warns.extend(said);
     }
-    let Ok(answer) = gate::run(cmd, None, None, stop) else {
-        return Check::Unchecked("shellcheck could not be run".to_string());
-    };
-    if answer.stopped {
-        return Check::Unchecked("the turn was stopped".to_string());
-    }
-    // An answer shellcheck could not put into its own report is one it never reached.
-    if answer.code != Some(0) && answer.out.trim().is_empty() {
-        return Check::Unchecked(failure(&answer));
-    }
-    let (mut faults, mut warns) = reported(root, &answer.out);
     faults.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
     warns.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
-    if faults.is_empty() && warns.is_empty() {
-        return Check::Clean;
+    if !faults.is_empty() || !warns.is_empty() {
+        return Check::Faults { faults, warns };
     }
-    Check::Faults { faults, warns }
+    if !notes.is_empty() {
+        return Check::Unchecked(notes.join("; "));
+    }
+    Check::Clean
+}
+
+// The batch's scripts cut by the dialect each one asks for: shellcheck reads one dialect a turn, and one folder mixes them.
+fn groups(touched: &[PathBuf]) -> Vec<(Dialect, Vec<PathBuf>)> {
+    let mut out: Vec<(Dialect, Vec<PathBuf>)> = Vec::new();
+    for file in touched {
+        // A script this batch wrote is read whole, and its dialect stands on the first line.
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let dialect = outline::dialect(&text);
+        match out.iter_mut().find(|(held, _)| *held == dialect) {
+            Some((_, files)) => files.push(file.clone()),
+            None => out.push((dialect, vec![file.clone()])),
+        }
+    }
+    out
 }
 
 // What a shellcheck that reported nothing said about itself.
@@ -81,7 +110,8 @@ fn failure(ran: &gate::Ran) -> String {
 }
 
 fn code(ran: &gate::Ran) -> String {
-    ran.code.map_or_else(|| "a signal".to_string(), |code| code.to_string())
+    ran.code
+        .map_or_else(|| "a signal".to_string(), |code| code.to_string())
 }
 
 // The errors and the warnings of one report: every finding, at the position it names.
@@ -105,7 +135,10 @@ fn reported(root: &Path, out: &str) -> (Vec<Fault>, Vec<Fault>) {
             .get("line")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(1) as usize;
-        let level = one.get("level").and_then(|l| l.as_str()).unwrap_or("warning");
+        let level = one
+            .get("level")
+            .and_then(|l| l.as_str())
+            .unwrap_or("warning");
         let list = if level == "error" {
             &mut faults
         } else {

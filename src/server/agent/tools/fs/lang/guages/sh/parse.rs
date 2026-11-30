@@ -1,4 +1,4 @@
-// The shell parser: `bash -n` under a deadline, asked for its verdict alone. It judges a text and never rewrites it.
+// The shell parser: the text's own shell under `-n`, under a deadline, asked for its verdict alone. It judges a text and never rewrites it.
 
 use std::path::Path;
 use std::process::Command;
@@ -10,7 +10,7 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
-use super::outline::SHELL;
+use super::outline::dialect;
 
 // How long one parser round trip may take before its tree is killed.
 const LIMIT: Duration = Duration::from_secs(5);
@@ -18,10 +18,10 @@ const LIMIT: Duration = Duration::from_secs(5);
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
 
-// Whether one text parses. A verdict the shell reached is remembered; a timeout or a missing shell says nothing about the text and must not outlive the moment.
+// Whether one text parses. A verdict the shell reached is remembered; a timeout or a missing shell says nothing about the text and must not outlive the moment. The dialect follows the text's own shebang, so its hash alone names the question.
 pub(crate) fn format(text: &str, _path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let key = (SHELL, hash(text));
-    if let Some(hit) = remembered(&key) {
+    let key = hash(text);
+    if let Some(hit) = remembered(key) {
         return hit;
     }
     let outcome = judge(text, stop);
@@ -33,7 +33,7 @@ pub(crate) fn format(text: &str, _path: &Path, stop: &Arc<Stop>) -> Outcome {
 
 // One parser round trip, the text handed down its stdin. A shell never prints what it parsed, so its output is thrown away unread.
 fn judge(text: &str, stop: &Arc<Stop>) -> Outcome {
-    let Some(bin) = program(SHELL) else {
+    let Some(bin) = program(dialect(text).interpreter()) else {
         // No parser to ask is no verdict against the text.
         return Outcome::Parsed;
     };
@@ -93,19 +93,17 @@ fn spot(text: &str) -> Option<(String, usize, String)> {
     Some((before.trim().to_string(), digits.parse().ok()?, rest))
 }
 
-type Key = (&'static str, u64);
-
 // The verdicts this process has already reached, oldest first.
-static MEMO: LazyLock<Mutex<Vec<(Key, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static MEMO: LazyLock<Mutex<Vec<(u64, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-fn remembered(key: &Key) -> Option<Outcome> {
+fn remembered(key: u64) -> Option<Outcome> {
     lock(&MEMO)
         .iter()
-        .find(|(held, _)| held == key)
+        .find(|(held, _)| *held == key)
         .map(|(_, outcome)| outcome.clone())
 }
 
-fn remember(key: Key, outcome: &Outcome) {
+fn remember(key: u64, outcome: &Outcome) {
     let mut held = lock(&MEMO);
     while held.len() >= CACHE {
         held.remove(0);

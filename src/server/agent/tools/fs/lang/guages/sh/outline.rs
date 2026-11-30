@@ -53,6 +53,8 @@ struct Blank {
     ended: bool,
     // The heredocs owed from the next line, in the order their `<<` named them: the delimiter, and whether `<<-` strips its tabs.
     pending: Vec<(String, bool)>,
+    // The stack depth a substitution inside a double quote returns to: at it, the string resumes.
+    resume: Option<usize>,
 }
 
 impl Blank {
@@ -106,6 +108,22 @@ impl Blank {
 
     fn begin(&mut self, ink: Ink) {
         self.open = Some((self.out.len(), self.col, ink));
+    }
+
+    // A substitution inside a double quote is no string: its own span starts here, and the string resumes once the stack falls back to `depth`.
+    fn mark(&mut self, depth: usize) {
+        self.end();
+        self.begin(Ink::Keyword);
+        self.resume = Some(depth);
+    }
+
+    // The substitution ends: its own span closes and the string it sat in starts again.
+    fn unmark(&mut self) {
+        self.end();
+        if self.at < self.chars.len() {
+            self.begin(Ink::String);
+        }
+        self.resume = None;
     }
 
     // The literal ends here, on the line it reached.
@@ -188,14 +206,33 @@ impl Blank {
                         stack.pop();
                     }
                     '$' if self.peek(1) == Some('(') => {
+                        self.mark(stack.len() + 1);
                         self.skip(2);
                         stack.push(Kind::Code(')'));
                     }
                     '$' if self.peek(1) == Some('{') => {
+                        self.mark(stack.len() + 1);
                         self.skip(2);
                         stack.push(Kind::Braced);
                     }
+                    '$' => {
+                        // A bare variable runs to its last name char, and `$?` and `$1` are one char wide.
+                        self.mark(stack.len());
+                        self.cut();
+                        let from = self.at;
+                        while self
+                            .peek(0)
+                            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        {
+                            self.cut();
+                        }
+                        if self.at == from {
+                            self.cut();
+                        }
+                        self.unmark();
+                    }
                     '`' => {
+                        self.mark(stack.len() + 1);
                         self.cut();
                         stack.push(Kind::Code('`'));
                     }
@@ -232,6 +269,12 @@ impl Blank {
                     }
                     _ => self.cut(),
                 },
+            }
+            // A substitution inside a double quote has ended: the string it sat in resumes here.
+            if let Some(depth) = self.resume
+                && stack.len() < depth
+            {
+                self.unmark();
             }
         }
     }
@@ -288,6 +331,7 @@ pub(super) fn read(text: &str) -> Read {
         open: None,
         ended: text.ends_with('\n'),
         pending: Vec::new(),
+        resume: None,
     };
     while let Some(c) = blank.peek(0) {
         if c == '\n' {
@@ -420,10 +464,7 @@ fn close(stack: &mut Vec<Block>, out: &mut Vec<Block>, kinds: &[&str], at: usize
 
 // Whether the word leaves the line at a command's head, so the word after it is read as one.
 fn keeps(word: &str) -> bool {
-    matches!(
-        word,
-        "then" | "do" | "else" | "elif" | "in" | "!" | "time"
-    )
+    matches!(word, "then" | "do" | "else" | "elif" | "in" | "!" | "time")
 }
 
 // The shell's delimiters: a comment, the quotes, an escape, arithmetic, and a heredoc's `<<`.
@@ -514,11 +555,71 @@ fn heredoc(blank: &mut Blank) {
     }
 }
 
-// The suffixes this sorter answers to: a POSIX script, and the two shells that read its language as a superset.
+// The suffixes this sorter answers to: a POSIX script, and the two shells whose structure it reads alike.
 pub(crate) const SUFFIXES: &[&str] = &["sh", "bash", "zsh"];
 
-// The shell every script is handed to: bash reads the POSIX language and the two shells that extend it, so one name serves all three suffixes.
-pub(super) const SHELL: &str = "bash";
+// The dialect a text asks for: the interpreter its own first line names, and POSIX where a script claims none. A suffix names no dialect, since most `.sh` files are bash in fact.
+pub(super) fn dialect(text: &str) -> Dialect {
+    let head = text.lines().next().unwrap_or("").trim_start();
+    let Some(rest) = head.strip_prefix("#!") else {
+        return Dialect::Sh;
+    };
+    match interpreter(rest.split_whitespace()) {
+        "bash" => Dialect::Bash,
+        "zsh" => Dialect::Zsh,
+        _ => Dialect::Sh,
+    }
+}
+
+// The interpreter a shebang names: its first word that is no flag, with `env` and the flags it carries stepped over.
+fn interpreter<'a>(words: impl Iterator<Item = &'a str>) -> &'a str {
+    let mut behind = false;
+    for word in words.filter(|word| !word.starts_with('-')) {
+        let name = word.rsplit('/').next().unwrap_or(word);
+        if behind || name != "env" {
+            return name;
+        }
+        behind = true;
+    }
+    ""
+}
+
+// The three dialects a shell text may ask for. They are no chain of supersets: each reads most of the others' scripts, and none of them reads all.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dialect {
+    Sh,
+    Bash,
+    Zsh,
+}
+
+impl Dialect {
+    // The program that reads this dialect.
+    pub(super) fn interpreter(self) -> &'static str {
+        match self {
+            Dialect::Sh => "sh",
+            Dialect::Bash => "bash",
+            Dialect::Zsh => "zsh",
+        }
+    }
+
+    // The dialect's own name under shfmt.
+    pub(super) fn shfmt(self) -> &'static str {
+        match self {
+            Dialect::Sh => "posix",
+            Dialect::Bash => "bash",
+            Dialect::Zsh => "zsh",
+        }
+    }
+
+    // The dialect's own name under shellcheck; `None` for the one it has no dialect for.
+    pub(super) fn shellcheck(self) -> Option<&'static str> {
+        match self {
+            Dialect::Sh => Some("sh"),
+            Dialect::Bash => Some("bash"),
+            Dialect::Zsh => None,
+        }
+    }
+}
 
 // A function at least this long hands out key lines inside its body.
 const LONG: usize = 15;
@@ -565,7 +666,9 @@ fn hats(raw: &[&str], read: &Read, table: &mut Table) {
             .iter()
             .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
             && read.code.get(at).is_none_or(|code| code.trim().is_empty())
-            && raw.get(at).is_some_and(|line| line.trim_start().starts_with('#'))
+            && raw
+                .get(at)
+                .is_some_and(|line| line.trim_start().starts_with('#'))
     };
     let mut at = 0;
     while at < n {
