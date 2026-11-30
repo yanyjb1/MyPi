@@ -109,7 +109,7 @@ impl Painter {
         let (line, from) = (self.line, self.col);
         while self.at < self.chars.len() {
             let ch = self.chars[self.at];
-            if ch.is_alphanumeric() || ch == '_' || ch == '-' {
+            if ch.is_alphanumeric() || "_-:".contains(ch) {
                 self.eat(1);
             } else {
                 break;
