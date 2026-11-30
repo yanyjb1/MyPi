@@ -50,7 +50,7 @@ that starts after a blank line, a comment or an attribute; failing that, the nea
 lines never end an item, and an item's own closing brace belongs to it. The front end renders the
 excerpt, signs the changed lines, and paints the rest.
 
-`spans` is the excerpt's own text stained by the file's language: one `[line, from, to, ink]` entry per span, the two edges in UTF-16 units on that line and half-open. The changed lines themselves carry no spans — a diff is the front end's to paint.
+`spans` is the excerpt's own text stained by the file's language: one `[line, from, to, ink]` entry per span, on the file's own 1-based line, the two edges in UTF-16 units on that line and half-open. The changed lines themselves carry no spans — a diff is the front end's to paint.
 
 ## 2. Design intent
 

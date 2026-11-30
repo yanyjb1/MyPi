@@ -18,9 +18,15 @@ A language answers one line table for one file and declares what else it can do.
 - whether it has a formatter, and how to ask it for a text set in the project's own style; only a commit asks, and a language without one keeps its files as the model wrote them;
 - whether it has a checker, and how to find and run the unit a file belongs to;
 - whether it has tests, how to find the tests a change wrote, and how to run those alone;
-- what name a fence or a file calls it by, and how it stains its own text.
+- what name a fence or a file calls it by, how it stains its own text, and which of its lines are code;
 
-**Stains.** A language that knows its syntax stains a whole text into spans: one line, two UTF-16 edges on that line, half-open, and one of eight inks — comment, keyword, function, string, number, type, operator, punctuation. Variables and whitespace are never named, so a front end paints only what an ink covers. A comment or a string crossing lines ends its span on the line it opened and starts a new one below, so every span belongs to exactly one line. A language without syntax leaves the slot empty and every span list is empty. A fenced body inside a document belongs to the language its info string names; the language holding the fence hands the name over and the registry asks, so no language ever names another.
+**Stains.** A language that knows its syntax stains a whole text into spans: one line, two UTF-16 edges on that line, half-open, and one of eight inks — comment, keyword, function, string, number, type, operator, punctuation. Variables and whitespace are never named, and no ninth ink stands for a variable, so a front end paints only what an ink covers. A comment or a string crossing lines ends its span on the line it opened and starts a new one below, so every span belongs to exactly one line. A language without syntax leaves the slot empty and every span list is empty.
+
+**The code runs.** A language also says which of its lines a reader draws as code. A language that leaves that slot empty — every one but Markdown — stains its whole text, so every span it produced reaches the consumer. Markdown fills it, so the lines its fences occupy are the only ones that carry coordinates and a prose line carries none.
+
+**One constructor.** `lang::code_memo` is the only member that builds a memo: it takes a path and a text, stains the text with the language the path's suffix names, keeps the spans inside the code runs and drops the rest, and answers `{"spans": [[line, from, to, ink], …]}` on the text's own 1-based lines, or nothing when nothing is worth staining. A tool that hands over a whole text asks for this and never assembles the list itself.
+
+**A fence belongs to Markdown.** Markdown recognizes its own fence, cuts the body, asks the language the info string names, and shifts that language's line numbers back into the whole document. The shared layer knows nothing of fences, and two fences never know each other.
 
 A **stamp** is one of four: open, close, single, plain. A **label** is the head's template with the names cut out (`fn`, `impl a for b`); an **exact** is the head's own text (`impl Display for Env`, `## Design intent`). A consumer never reparses a header.
 

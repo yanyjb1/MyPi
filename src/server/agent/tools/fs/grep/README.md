@@ -51,7 +51,7 @@ The `grep` tool: one query over every source tree the workspace's languages clai
 
 ### The memo
 
-An answer that showed a sorted file's lines carries `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, its two edges in UTF-16 units and half-open. The header, the relation sections, the census and the footer carry no spans.
+An answer that showed a sorted file's lines carries `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, numbered by that file's own 1-based lines, its two edges in UTF-16 units and half-open. The header, the relation sections, the census and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all.
 
 ## 2. Design intent
 

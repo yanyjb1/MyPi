@@ -10,13 +10,13 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `tool.rs` | the tool's face: the parameter table, the batch-aware run (authorisation, one merged write per file, one answer per call, the file's one item outcome, the audit's later half), the merged snapshot and the flattening of every call's items |
 | `edit.rs` | one range: its snapshot coordinates, its block, the macros it fills, the ranges it cuts, the anchor and overlap rules, the reverse-order splice and the whole-line write `final` reuses |
 | `fmt.rs` | the language's parser through the gate: the merged text handed over once as a judge, and the blocks it blames when it refuses |
-| `receipt.rs` | the answer: the verdict line, one block per range, the word a refused range carries, the segment memo and the footer's shared report |
+| `receipt.rs` | the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report |
 
 ## What it talks to
 
 - **The tool environment**: the workspace and its per-path write lock, the read stamps, the batch, the turn's stop and the shells.
 - **The call view**: the one-line history summary.
-- **`fs::lang`**: the line table, the parser and the checker.
+- **`fs::lang`**: the line table, the parser, the checker and the stains each context line carries.
 - **`fs::fault`**: the handover by which the compiler's faults reach the answer of the call whose lines they hit.
 - **`fs::workspace`**: atomic writes and the per-path write lock.
 - **`fs::change`**: the block's lines and the receipt `final` reuses.

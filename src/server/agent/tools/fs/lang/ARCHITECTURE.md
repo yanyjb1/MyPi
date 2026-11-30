@@ -7,7 +7,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | file | holds |
 |---|---|
 | `mod.rs` | module declarations and the registry's re-exports |
-| `registry.rs` | the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, and the questions a tool asks |
+| `registry.rs` | the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks |
 | `graph/` | the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language |
 | `table.rs` | one file's line table: stamps, paired lines, labels and the queries over them |
 | `verdict.rs` | what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts |
@@ -16,7 +16,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `guages/python/` | Python's declaration and its own knowledge |
 | `guages/notebook/` | the notebook's declaration and its own knowledge: the cell scan, one piece per cell, the ruff parser and checker, and no graph |
 | `guages/web/` | the web's declaration and its own knowledge: one sorter per file kind, the page-rooted graph, the three-way anchor index, the biome parser and checker |
-| `guages/markdown/` | Markdown's declaration and its own knowledge: the sorter, the reference scan, the note graph and the narration |
+| `guages/markdown/` | Markdown's declaration and its own knowledge: the sorter, the fence staining that hands each body to the language it names, the reference scan, the note graph and the narration |
 | `guages/cp/` | CP's declaration and its own knowledge: one domain for both halves, the file-per-unit graph, includes resolved through the compile database, and the clang parser and checker |
 |- `guages/go/` | Go's declaration and its own knowledge: one package per directory, the module-rooted graph, the brace-paired sorter, and the gofmt parser, the build and vet checker, and the test run |
 | `guages/r/` | R's declaration and its own knowledge: the file's own level as pieces, a lone name's declarations, the air parser and the testthat run; no graph and no checker |
@@ -48,4 +48,5 @@ Every language directory keeps at most nine files: `mod.rs` (its declaration), `
 6. A test's reach — its first attribute to its closing line — is derived for the test alone and never written back into the table, so no other reader sees it.
 7. A sorter is handed the file's path with its text: a language covering several file kinds chooses its own grammar by the name, and a single-kind language ignores it.
 8. A stainer produces spans in UTF-16 units, one line each; a consumer that paints must not recount a line's units on its own, and a language's stainer never consults another language's.
-9. A fence's body is stained by the language its info string names, and the registry is what asks: a language hands over the name and the first body line, and gets spans back in the whole text's own line numbers.
+9. A fence's body is stained by the language its info string names, and Markdown is what asks: it reads the info string, cuts the body, calls that language and shifts its line numbers back into the whole document. The shared layer carries no fence knowledge, and two fences never consult each other.
+10. A language's code runs and its stains agree: a language that names no run stains its whole text, so the constructor keeps every span; Markdown names its fences, so only a fenced line reaches a consumer.

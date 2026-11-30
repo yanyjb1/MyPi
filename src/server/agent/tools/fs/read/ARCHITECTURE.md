@@ -16,7 +16,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - **The tool environment**: the workspace, the read stamps, whether `splice` is allowed, vision and the persistent documents.
 - **The call view**: the one-line history summary.
 - **The workspace**: the canonical path form every comparison uses.
-- **`lang`**: the line table, the graph facts a language supplies and the source-tree answer.
+- **`lang`**: the line table, the graph facts a language supplies, the source-tree answer and the stains each file's own language prints, kept to the lines the answer drew.
 - **`lang::graph`**: one file's neighbourhood, printed by its language or by the machine's default.
 - **The platform clock**: the local stamp a listing prints.
 - **`splice`**: the gate that decides whether a body carries line numbers.
@@ -26,3 +26,4 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 1. Read's caps and the engine: the front door skips measuring for `read` because the tool cuts its own files; remove either half and a single-line file reaches the context whole.
 2. The directory verdict and the persistent-documents config: a configured stem is compared exactly, so a name the config upper-cases still matches nothing on disk written lower case.
+3. A span's line, a body's gutter and `splice`'s anchors agree: all three count the file's own lines from one, so a window, a fold or an item that shifts one of them shifts all three.

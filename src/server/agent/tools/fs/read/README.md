@@ -29,7 +29,7 @@ call named.
 
 ### The memo
 
-A call that showed a sorted file's own lines answers `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, its two edges in UTF-16 units and half-open. The gutter, the module view and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all. Item mode stains the lines of the pieces it drew.
+A call that showed a sorted file's own lines answers `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, numbered by that file's own 1-based lines, its two edges in UTF-16 units and half-open. The gutter, the module view and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all. Item mode stains the lines of the pieces it drew.
 
 ### A file's body
 
