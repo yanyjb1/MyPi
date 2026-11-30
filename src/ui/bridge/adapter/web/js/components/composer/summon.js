@@ -1,5 +1,4 @@
-// The slash words the composer answers: each one runs inside the page, never leaves as text, and declares the
-// arguments its own position completes.
+// The slash words the composer answers: each one runs inside the page, never leaves as text, and declares the arguments its own position completes.
 
 import { fresh } from "../chat/list.js";
 import {
@@ -72,5 +71,6 @@ word("pools", [], () => pools());
 word("usage", [], () => openPanel("usage"));
 word("memo", [], () => openPanel("memo"));
 word("citations", [], () => openPanel("citation"));
+word("hub", [], () => openPanel("hub"));
 
 export { table };

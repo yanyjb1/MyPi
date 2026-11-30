@@ -1,9 +1,9 @@
-// The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the
-// engine the model is picked on. Each widget redraws itself alone; the box above them is `input.js`'s business.
+// The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the engine the model is picked on; each widget redraws itself alone, and the box above them is `input.js`'s business.
 
 import { at, build } from "../../core/template.js";
 import { compact, contextWindow, rungs, setRung, switchModel } from "../../core/api.js";
 import { address, announce, slot, state } from "../../core/store.js";
+import { back } from "../chat/list.js";
 import { money } from "../../core/format.js";
 
 const CIRCUMFERENCE = 56.5; // 2 * PI * 9 ≈ 56.55
@@ -44,8 +44,7 @@ function updateEffort(held) {
   const capable = list.length >= 2;
   btn.hidden = !capable;
   if (divider) divider.hidden = !capable;
-  // The capsule itself reads the same fact, so a model with no effort is a capsule with no sleeve for one: the
-  // hidden button alone left the capsule as wide as the widest model name, with nothing inside that width.
+  // The capsule itself reads the same fact, so a model with no effort is a capsule with no sleeve for one: the hidden button alone left the capsule as wide as the widest model name, with nothing inside that width.
   const capsule = at("engine-capsule");
   if (capsule) capsule.dataset.effort = capable ? "1" : "0";
   if (!capable) return;
@@ -73,8 +72,12 @@ function cycleEffort(delta = 1) {
 // The model picker: one option a model, the one in force selected.
 function models(picked) {
   const box = at("model");
-  box.replaceChildren();
   const list = (state.pools && state.pools.models) || [];
+  // A picker is rebuilt only when the models themselves changed: rebuilding one under a finger shuts its open list and rolls it back to the top.
+  const stamp = (picked || "") + "|" + list.map((one) => one.address).join(",");
+  if (box.dataset.stamp === stamp) return;
+  box.dataset.stamp = stamp;
+  box.replaceChildren();
   if (!list.length) {
     const one = build("tpl-option");
     one.textContent = "no models";
@@ -98,7 +101,25 @@ function models(picked) {
   box.value = picked || list[0].address;
 }
 
+// The box or the notice, whichever this conversation earns: one slot, and this side puts one of the two in it. A conversation a task call spawned takes no messages, so it shows the words and the way back instead of a box that could not send.
+function standing() {
+  const box = at("composer");
+  const readonly = box.querySelector(".readonly");
+  const spawned = Boolean(state.session && state.session.under);
+  const boxed = at("deck");
+  boxed.hidden = spawned;
+  at("queue").hidden = spawned;
+  if (spawned && !readonly) {
+    const notice = build("tpl-readonly");
+    notice.querySelector(".back").addEventListener("click", back);
+    box.append(notice);
+  } else if (!spawned && readonly) {
+    readonly.remove();
+  }
+}
+
 export function draw() {
+  standing();
   const held = state.session;
   const field = at("cwd");
   if (field.readOnly) {

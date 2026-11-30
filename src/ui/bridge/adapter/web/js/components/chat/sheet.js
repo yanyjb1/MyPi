@@ -155,7 +155,13 @@ function gap(held, round) {
   const asked = async () => {
     if (node.dataset.asked === "1") return;
     node.dataset.asked = "1";
-    await blocks(held.id, round.ranges || []);
+    try {
+      await blocks(held.id, round.ranges || []);
+    } catch {
+      // A read that did not land leaves the round askable: a mark that stayed would leave this round blank for good.
+      delete node.dataset.asked;
+      return;
+    }
     held.view.delete(round.turn);
     draw();
   };

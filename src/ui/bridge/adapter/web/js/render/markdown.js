@@ -36,11 +36,10 @@ function splitFrom(source, base) {
   const out = [];
   let index = 0;
   let pos = base;
-  const span = (from, to) => {
-    let sum = 0;
-    for (let i = from; i < to; i += 1) sum += rows[i].length;
-    return sum;
-  };
+  // Where each row starts, counted once: a run's length is then a subtraction rather than a walk over every row before it.
+  const starts = [0];
+  for (const row of rows) starts.push(starts[starts.length - 1] + row.length);
+  const span = (from, to) => starts[to] - starts[from];
 
   while (index < rows.length) {
     const line = rows[index];

@@ -108,7 +108,7 @@
 
 			<section id="composer">
 				<div class="queue" id="queue"></div>
-				<div class="deck">
+				<div class="deck" id="deck">
 					<div id="complete-menu" class="popover" hidden></div>
 					<!-- biome-ignore lint/a11y/useSemanticElements: the composer keeps file chips inside its box, and a textarea cannot hold them -->
 					<div id="say" contenteditable="plaintext-only" role="textbox" aria-multiline="true" tabindex="0" data-placeholder="say something…" spellcheck="false"></div>
@@ -186,6 +186,11 @@
 					<span data-ref="time" hidden></span>
 					<span data-ref="live" hidden></span>
 				</span>
+				<button type="button" class="tri" aria-expanded="false" aria-label="open the conversations this session spawned" hidden>
+					<svg viewBox="0 0 16 16" aria-hidden="true">
+						<path d="M6 4l4 4-4 4" />
+					</svg>
+				</button>
 				<span class="acts">
 					<button type="button" class="icon rename" title="rename this session" aria-label="rename this session">
 						<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -300,6 +305,13 @@
 				<button class="btn primary" type="button" data-ref="yes"></button>
 				<button class="btn" type="button" data-ref="no">cancel</button>
 			</dialog>
+		</template>
+
+		<template id="tpl-readonly">
+			<div class="readonly">
+				<span class="said">this conversation takes no messages</span>
+				<button type="button" class="btn back">back to the session</button>
+			</div>
 		</template>
 
 		<script type="module" src="/js/main.js"></script>

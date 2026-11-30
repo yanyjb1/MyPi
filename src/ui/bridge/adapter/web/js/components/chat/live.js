@@ -4,7 +4,8 @@
 import { build, text } from "../../core/template.js";
 import { state } from "../../core/store.js";
 import { Text, numberPills, paint } from "../../render/markdown.js";
-import { card } from "../../render/tools.js";
+import { card, headline } from "../../render/tools.js";
+import { elapsed } from "../../core/format.js";
 import { noteLine } from "./note.js";
 
 // A piece's node, built once and kept.
@@ -73,10 +74,24 @@ function sync(item, isTail) {
     // A thought stands open while the round runs and folds away once it lands, as it always has.
     if (item.type === "thinking") view.node.open = state.streaming;
   } else if (item.type === "tool") {
-    if (!view.node || view.rev !== item.rev) {
-      const made = card(item.name, item.args, item.intent, item.status, item.result, item.took, item.note);
-      if (view.node) view.node.replaceWith(made);
-      view.node = made;
+    // A running call is one head's worth of type: its arguments stream in by the thousand, and laying the whole card again per piece is a page's work each time.
+    if (!view.node) {
+      view.node = card(item.name, item.args, item.intent, item.status, item.result, item.took, item.note);
+      view.rev = item.rev;
+    } else if (view.rev !== item.rev) {
+      text(view.node, "name", item.name || "tool");
+      const line = headline(item.name, item.args, item.intent, item.note);
+      text(view.node, "intent", line ? ": " + line : "");
+      text(view.node, "took", item.took ? elapsed(item.took) : "");
+      text(view.node, "state", item.status === "running" ? "running" : item.status === "failed" ? "err" : "ok");
+      // The call has landed: the card is laid whole once more, so its detail says what came back.
+      if (item.status !== "running") {
+        const made = card(item.name, item.args, item.intent, item.status, item.result, item.took, "");
+        const detail = view.node.querySelector('[data-ref="detail"]');
+        if (detail && !detail.hidden) made.querySelector('[data-ref="detail"]').hidden = false;
+        view.node.replaceWith(made);
+        view.node = made;
+      }
       view.rev = item.rev;
     }
   }

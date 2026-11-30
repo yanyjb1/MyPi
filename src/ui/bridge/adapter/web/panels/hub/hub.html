@@ -1,0 +1,41 @@
+<!-- The hub drawer's own markup: the body the host lays down, then every shape its drawing clones. -->
+
+<div class="hub">
+	<div class="hub-summary">
+		<span class="dot" data-status="done"></span>
+		<span class="said"></span>
+	</div>
+	<div class="hub-list"></div>
+</div>
+
+<template id="tpl-hub-card">
+	<section class="hub-card" data-status="done" data-open="0" data-id="">
+		<button class="head" type="button">
+			<span class="dot" data-status="done"></span>
+			<span class="meta">
+				<span class="name" data-ref="name"></span>
+				<span class="preview" data-ref="preview"></span>
+			</span>
+			<span class="right">
+				<span class="tag" data-ref="tag"></span>
+				<span class="chev">▾</span>
+			</span>
+		</button>
+		<div class="drawer" hidden>
+			<div class="stream"></div>
+			<div class="foot">
+				<span class="count" data-ref="count"></span>
+				<button class="jump" type="button"></button>
+			</div>
+		</div>
+	</section>
+</template>
+
+<template id="tpl-hub-line">
+	<button class="line" type="button">
+		<span class="dot" data-status="done"></span>
+		<span class="role" data-ref="role"></span>
+		<span class="sep">·</span>
+		<span class="said" data-ref="said"></span>
+	</button>
+</template>

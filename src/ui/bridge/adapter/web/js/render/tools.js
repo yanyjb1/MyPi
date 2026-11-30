@@ -75,13 +75,18 @@ function answered(detail, said, tone) {
   detail.append(part);
 }
 
+// The one line a card folds to: the model's own word for the call, what it is doing now, or what it was asked.
+export function headline(name, args, intent, progress) {
+  return intent || progress || note(name, args, "");
+}
+
 // A card is the same wherever it stands: laid once, folded until it is clicked, and opened again by a click.
 export function card(name, args, intent, status, result, took, progress) {
   const node = build("tpl-tool");
   node.dataset.state = status || "running";
   text(node, "name", name || "tool");
   // The model's own word for the call, and what it asked when it said nothing.
-  const line = intent || progress || note(name, args, "");
+  const line = headline(name, args, intent, progress);
   text(node, "intent", line ? ": " + line : "");
   text(node, "took", took ? elapsed(took) : "");
   text(node, "state", status === "running" ? "running" : status === "failed" ? "err" : "ok");

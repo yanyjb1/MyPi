@@ -11,6 +11,22 @@
     background: transparent;
   }
 
+  /* The notice a conversation that takes no messages stands in the box's place: one slot, two contents, and this side decides which. */
+  .readonly {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    max-width: var(--reading);
+    margin: 0 auto;
+    padding: 0.45rem 0.7rem;
+    border: 1px solid rgb(var(--accent) / 0.35);
+    border-radius: 8px;
+    background: rgb(var(--accent) / 0.08);
+    font-size: 12px;
+    color: rgb(var(--ink-2));
+  }
+
   /* The queue stands over the box as its own small list, and never changes the box's height: it scrolls inside a
      ceiling of its own, so one queued line and ten of them leave the compose box exactly where it was. */
   .queue {

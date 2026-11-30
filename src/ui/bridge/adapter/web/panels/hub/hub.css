@@ -1,0 +1,265 @@
+/* The hub drawer: the count over a card per spawned conversation, and inside an open card the blocks that one wrote. */
+
+@layer components {
+  .hub {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .hub-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    background: rgb(var(--sink));
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-3));
+  }
+
+  .hub .dot {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: rgb(var(--ink-4) / 0.55);
+  }
+
+  .hub .dot[data-status="running"],
+  .hub .dot[data-status="ok"] {
+    background: rgb(var(--success));
+  }
+
+  .hub .dot[data-status="error"] {
+    background: rgb(var(--danger));
+  }
+
+  .hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .hub-card {
+    border: 1px solid rgb(var(--line));
+    border-radius: 7px;
+    background: rgb(var(--card));
+    overflow: hidden;
+  }
+
+  .hub-card[data-status="running"] {
+    border-color: rgb(var(--success) / 0.3);
+  }
+
+  .hub-card[data-open="1"] {
+    border-color: rgb(var(--line-2));
+    background: rgb(var(--raise));
+  }
+
+  .hub-card .head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    padding: 0.55rem 0.6rem;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .hub-card .head:hover {
+    background: rgb(var(--hover));
+  }
+
+  .hub-card .meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .hub-card .name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: rgb(var(--ink));
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .hub-card .preview {
+    font-size: 11.5px;
+    color: rgb(var(--ink-4));
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .hub-card .right {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: rgb(var(--ink-4));
+  }
+
+  .hub-card .tag {
+    padding: 0.05rem 0.3rem;
+    border-radius: 3px;
+    background: rgb(var(--sink));
+  }
+
+  .hub-card[data-status="running"] .tag {
+    color: rgb(var(--success));
+    background: rgb(var(--success) / 0.12);
+  }
+
+  .hub-card .chev {
+    font-size: 10px;
+    transition: transform 140ms ease;
+  }
+
+  .hub-card[data-open="1"] .chev {
+    transform: rotate(180deg);
+  }
+
+  /* The open card's body: a fixed band that scrolls on its own, so a long stream never grows the drawer. */
+  .hub-card .drawer {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid rgb(var(--line));
+    background: rgb(var(--sink));
+  }
+
+  .hub-card .drawer[hidden] {
+    display: none;
+  }
+
+  .hub-card .stream {
+    height: 11rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0.35rem 0.45rem;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .hub-card .line {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.22rem 0.35rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.35;
+    text-align: left;
+    cursor: default;
+    min-width: 0;
+  }
+
+  .hub-card .line:hover {
+    background: rgb(var(--hover));
+  }
+
+  /* A screen with no hover has nowhere to read a title, so a tap there opens the whole line under it. */
+  @media (hover: none), (pointer: coarse) {
+    .hub-card .line {
+      cursor: pointer;
+    }
+
+    /* The line whose whole text stands open under it, so a finger knows which one it tapped. */
+    .hub-card .line[data-open="1"] {
+      background: rgb(var(--hover-2));
+    }
+  }
+
+  .hub-card .line .role {
+    flex: none;
+    color: rgb(var(--ink-3));
+  }
+
+  .hub-card .line .sep {
+    flex: none;
+    color: rgb(var(--ink-4));
+  }
+
+  .hub-card .line .said {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: rgb(var(--ink-2));
+    font-family: var(--font);
+  }
+
+  /* The whole line a finger tapped up: a box of its own under the line, shut by tapping that line again. Neither it nor the line it answers to may be squeezed by the column they stand in. */
+  .hub-card .whole {
+    flex: none;
+    min-height: 2.5rem;
+    max-height: 9rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    margin: 0.15rem 0.35rem 0.3rem 1.15rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid rgb(var(--line-2));
+    border-radius: 6px;
+    background: rgb(var(--layer-2));
+    box-shadow: inset 0 1px 0 rgb(var(--silver) / 0.06);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: rgb(var(--ink-2));
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .hub-card .whole[hidden] {
+    display: none;
+  }
+
+  /* Written at a size a finger can read it at, which leaves it more room for the same reason. */
+  @media (hover: none), (pointer: coarse) {
+    .hub-card .whole {
+      max-height: 14rem;
+      font-size: 12.5px;
+    }
+  }
+
+  .hub-card .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.3rem 0.55rem;
+    border-top: 1px solid rgb(var(--line));
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+  }
+
+  .hub-card .jump {
+    border: 0;
+    background: none;
+    padding: 0.1rem 0.2rem;
+    color: rgb(var(--accent));
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .hub-card .jump:hover {
+    text-decoration: underline;
+  }
+}

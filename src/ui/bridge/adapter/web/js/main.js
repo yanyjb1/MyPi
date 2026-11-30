@@ -1,5 +1,4 @@
-// The page's boot: register the panels, wire the controls, ask the first rows, and redraw once. Everything below is
-// one region's own entry point; nothing here knows what a region holds.
+// The page's boot: register the panels, wire the controls, ask the first rows, and redraw once. Everything below is one region's own entry point; nothing here knows what a region holds.
 
 import { at } from "./core/template.js";
 import { closePanel, kept, watch as watchState } from "./core/store.js";
@@ -18,15 +17,17 @@ import { draw as drawPanels, PanelRegistry, toggle as togglePanel } from "./comp
 import { register as registerUsage } from "../panels/usage/usage.js";
 import { register as registerMemo } from "../panels/memo/memo.js";
 import * as citation from "../panels/citation/citation.js";
+import { register as registerHub } from "../panels/hub/hub.js";
 
 registerUsage(PanelRegistry);
 registerMemo(PanelRegistry);
 citation.register(PanelRegistry);
+registerHub(PanelRegistry);
 
 // A burst of stream pieces moves the tail once: the redraw waits for the frame, not for every piece.
 let pending = null;
 
-// A piece moves the tail, a bill moves the ring and the drawer, and the rest of a change moves the page.
+// A change names the part of the page it moves, and only that part is rebuilt: a piece the tail, a bill the ring and the drawer, a landed read the transcript, the list the rail.
 function paint(reason) {
   if (reason === "bill") {
     capsule.draw();
@@ -37,15 +38,38 @@ function paint(reason) {
     sheet.tail();
     return;
   }
+  // A transcript that gained rows moves itself and the ring beside it: the list and the capsule under the box are not its change.
+  if (reason === "sheet") {
+    head();
+    sheet.draw();
+    dial.draw();
+    return;
+  }
+  // The list of sessions moves alone, with the title over the transcript.
+  if (reason === "rail") {
+    rail.draw();
+    head();
+    rail.load();
+    return;
+  }
+  if (reason === "capsule") {
+    capsule.draw();
+    return;
+  }
+  if (reason === "panel") {
+    drawPanels();
+    return;
+  }
   rail.draw();
   head();
   capsule.draw();
   sheet.draw();
   drawPanels();
   dial.draw();
+  rail.load();
 }
 
-// A stream piece moves the tail alone; everything else is a whole page's worth of change.
+// The frames are waited on: a burst of pieces is one tail, and a burst of anything else is one change.
 function draw(reason) {
   if (reason !== "tail") {
     if (pending) {
@@ -73,9 +97,7 @@ dial.wire();
 theme.boot();
 theme.wire();
 
-// Three columns need a reading column between them. Narrower than that, the middle keeps the width and the two
-// drawers come in over it, one at a time, asked for by their own chevrons: a drawer the page left open shuts on the
-// way in, so the narrow window never opens on a panel covering what the reader was reading.
+// Three columns need a reading column between them. Narrower than that, the middle keeps the width and the two drawers come in over it, one at a time, asked for by their own chevrons: a drawer the page left open shuts on the way in, so the narrow window never opens on a panel covering what the reader was reading.
 const roomy = matchMedia("(min-width: 71rem)");
 function fold() {
   if (roomy.matches) return;

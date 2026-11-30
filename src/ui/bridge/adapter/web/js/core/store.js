@@ -1,5 +1,4 @@
-// What the page knows: every conversation visited, the one on screen, the draft, and the panel. A change says how
-// much of the page it moves, and the page answers its watchers with that one word.
+// What the page knows: every conversation visited, the one on screen, the draft, and the panel. A change says how much of the page it moves, and the page answers its watchers with that one word.
 
 import { at } from "./template.js";
 
@@ -15,6 +14,12 @@ export const state = {
   follow: null,
   pinned: true,
   byId: new Map(),
+  // The conversations each listed session spawned, by that session's id: a structural cache, kept whole.
+  spawned: new Map(),
+  // The rail rows whose spawned conversations stand open.
+  expanded: new Set(),
+  // The conversation handed to the door to keep while one it spawned is on screen.
+  kept: null,
 };
 
 const watchers = new Set();
@@ -49,6 +54,8 @@ export function blank(id) {
     effort: "auto",
     usage: null,
     queued: [],
+    // The conversation a task call spawned this one from; `null` for a session the user started.
+    under: null,
   };
 }
 
@@ -81,19 +88,19 @@ export function dismiss() {
 export function openPanel(tab) {
   state.panel.open = true;
   if (tab) state.panel.tab = tab;
-  announce();
+  announce("panel");
 }
 
 export function closePanel() {
   state.panel.open = false;
-  announce();
+  announce("panel");
 }
 
 // Another conversation: the drawer's owner spoke about rows that are gone, so it is put away whole.
 export function dropPanel() {
   state.panel.open = false;
   state.panel.tab = null;
-  announce();
+  announce("panel");
 }
 
 // The model this page is about to speak for, as `<provider>:<model>`.
@@ -114,8 +121,7 @@ export function cwd() {
   return box ? box.value.trim() : "";
 }
 
-// The conversation this tab last stood in, kept in the tab's own storage: a reload comes back to it, while a second
-// tab opens on a draft of its own, because it brings no storage with it.
+// The conversation this tab last stood in, kept in the tab's own storage: a reload comes back to it, while a second tab opens on a draft of its own, because it brings no storage with it.
 const KEPT = "mypi.session";
 
 export function keep(id) {

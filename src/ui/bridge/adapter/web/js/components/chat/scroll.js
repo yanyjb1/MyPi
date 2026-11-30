@@ -29,28 +29,37 @@ function checkPrefetch(held, isTop) {
 export function follow() {
   const chat = at("chat");
   let lastScrollTop = chat.scrollTop;
+  // A scroll says where the reader is many times a second, and reading every round's place is a layout of the whole column: the work waits for the frame and happens once.
+  let queued = 0;
   chat.addEventListener("scroll", () => {
-    const held = state.session;
-    if (!held || moved()) return;
+    if (!state.session || moved()) return;
     const isUp = chat.scrollTop < lastScrollTop;
     lastScrollTop = chat.scrollTop;
-    state.pinned = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
-    const seen = head(chat);
-    if (seen != null) held.anchor = seen;
+    if (queued) return;
+    queued = requestAnimationFrame(() => {
+      queued = 0;
+      const held = state.session;
+      if (!held || !held.heads) return;
+      state.pinned = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
+      const seen = head(chat);
+      if (seen != null) held.anchor = seen;
 
-    if (isUp && chat.scrollTop < 480) checkPrefetch(held, true);
-    else if (!isUp && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 480) checkPrefetch(held, false);
+      if (isUp && chat.scrollTop < 480) checkPrefetch(held, true);
+      else if (!isUp && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 480) {
+        checkPrefetch(held, false);
+      }
 
-    if (chat.scrollTop < 96 && atEdge(held, "top")) {
-      grow(held, "top");
-      draw();
-      return;
-    }
-    // The newest page grows only for a reader who is already at the bottom, so a frame never pulls one back.
-    if (state.pinned && atEdge(held, "bottom")) {
-      grow(held, "bottom");
-      draw();
-    }
+      if (chat.scrollTop < 96 && atEdge(held, "top")) {
+        grow(held, "top");
+        draw();
+        return;
+      }
+      // The newest page grows only for a reader who is already at the bottom, so a frame never pulls one back.
+      if (state.pinned && atEdge(held, "bottom")) {
+        grow(held, "bottom");
+        draw();
+      }
+    });
   });
 
   // A page step of the reader's own, held to one a moment so a held key does not run away.

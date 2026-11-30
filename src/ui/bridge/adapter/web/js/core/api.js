@@ -1,33 +1,23 @@
-// The door: the one socket that carries every question and the one conversation followed, and every read and write
-// the page makes of the server — each answer landing in the store as the page's own state.
+// The door: the socket every question goes through, and one of its own for each conversation the page follows, so every answer and every frame lands in the store as the page's own state.
 
 import { address, announce, ensure, failed, keep, state } from "./store.js";
 
 // The name the page answers to; a browser may not set a head on a socket, so the name is said as its sub-protocol.
 const ADAPTER = "webui";
 
-// The ladder a broken socket is dialled again on, how long a dial waits for the handshake, and how long a question
-// waits for its answer before the door is called silent.
+// The ladder a broken socket is dialled again on, how long a dial waits for the handshake, and how long a question waits for its answer before the door is called silent.
 const LATER = [500, 1000, 2000, 4000, 8000];
 const HANDSHAKE = 5000;
 const PATIENCE = 35_000;
 
-// The socket, the dial in flight, and the turn a question's id is taken from.
+// The socket questions go on, the dial in flight, and the turn a question's id is taken from.
 let link = null;
 let dialing = null;
 let seq = 0;
 // Questions waiting for an answer, by the id the door echoes back.
 const waiting = new Map();
-// The conversation this page follows, and where its frames go: both outlive a broken socket.
-let watching = null;
-let sink = null;
-// The open socket's own end, as a promise whoever follows a conversation waits on.
-let ended = Promise.resolve();
-// The door is on its way shut: a connection is what keeps a conversation alive, so it goes once nothing wants it.
-let closing = false;
 
-// The server refuses with a keyed text and the door with a code; a stream notice carries that same shape, so this is
-// also how a notice becomes a line.
+// The server refuses with a keyed text and the door with a code; a stream notice carries that same shape, so this is also how a notice becomes a line.
 export function reason(bad) {
   if (!bad) return "refused";
   if (bad.text) return bad.text;
@@ -53,7 +43,6 @@ async function ask(kind, name, payload = {}) {
     const timer = setTimeout(() => {
       waiting.delete(id);
       reject(new Refused("silent", `no answer to ${kind}/${name}`));
-      settle();
     }, PATIENCE);
     waiting.set(id, { resolve, reject, timer });
     try {
@@ -66,18 +55,18 @@ async function ask(kind, name, payload = {}) {
   });
 }
 
-// The one socket, dialled once however many ask for it at the same moment.
+// The socket questions go on, dialled once however many ask for it at the same moment.
 function reach() {
   if (link && link.readyState === WebSocket.OPEN) return Promise.resolve(link);
   if (dialing) return dialing;
-  closing = false;
-  dialing = dial().finally(() => {
+  dialing = socket(onAsk).finally(() => {
     dialing = null;
   });
   return dialing;
 }
 
-function dial() {
+// One socket, its handshake timed, and whoever asked for it taken the moment it opens.
+function socket(take) {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return new Promise((resolve, reject) => {
     let ws;
@@ -102,8 +91,7 @@ function dial() {
       if (settled) return;
       settled = true;
       clearTimeout(late);
-      link = ws;
-      attend(ws);
+      take(ws);
       resolve(ws);
     });
     ws.addEventListener("error", () => giveUp("the bridge closed the socket"));
@@ -111,26 +99,9 @@ function dial() {
   });
 }
 
-// Nothing follows a conversation and nothing waits on a reply any more: the socket goes, and with it the reason the
-// server had to keep that conversation. The check waits one turn of the event loop, so a page moving from one
-// conversation to the next keeps the socket it already has rather than shaking hands again.
-function shut() {
-  closing = true;
-  setTimeout(settle, 0);
-}
-
-function settle() {
-  if (!closing || watching !== null || waiting.size) return;
-  closing = false;
-  const ws = link;
-  link = null;
-  if (ws) ws.close();
-}
-
-// Every frame the socket says: one carrying an id on the ledger answers that question and nothing else, and the rest
-// belong to the conversation this page follows. A reply whose question was given up on carries an id nobody holds.
-function attend(ws) {
-  ended = new Promise((done) => ws.addEventListener("close", () => done(), { once: true }));
+// Every frame the question socket says: one carrying an id on the ledger answers that question and nothing else. A reply whose question was given up on carries an id nobody holds.
+function onAsk(ws) {
+  link = ws;
   ws.addEventListener("message", (event) => {
     let frame;
     try {
@@ -139,21 +110,17 @@ function attend(ws) {
       return;
     }
     if (!frame || typeof frame !== "object") return;
-    if (frame.id != null && waiting.has(frame.id)) {
-      const asked = waiting.get(frame.id);
-      waiting.delete(frame.id);
-      clearTimeout(asked.timer);
-      // The id is the door's own field, so the payload handed on carries none of it.
-      delete frame.id;
-      if (frame.error) {
-        asked.reject(new Refused(frame.error.code || "refused", reason(frame.error)));
-      } else {
-        asked.resolve(frame);
-      }
-      settle();
-      return;
+    if (frame.id == null || !waiting.has(frame.id)) return;
+    const asked = waiting.get(frame.id);
+    waiting.delete(frame.id);
+    clearTimeout(asked.timer);
+    // The id is the door's own field, so the payload handed on carries none of it.
+    delete frame.id;
+    if (frame.error) {
+      asked.reject(new Refused(frame.error.code || "refused", reason(frame.error)));
+    } else {
+      asked.resolve(frame);
     }
-    if (sink) sink(frame);
   });
   ws.addEventListener("close", () => {
     if (link === ws) link = null;
@@ -165,56 +132,86 @@ function attend(ws) {
   });
 }
 
+// The socket one followed conversation comes down: a socket carries one conversation, so each gets its own, and nothing but that conversation's own frames is read there.
+function onWatch(ws, session, handlers) {
+  ws.send(JSON.stringify({ kind: "subscribe", name: "watch", payload: { session } }));
+  ws.addEventListener("message", (event) => {
+    let frame;
+    try {
+      frame = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    // The watch's own reply carries the id this socket asked under; it is no frame of the conversation.
+    if (!frame || typeof frame !== "object" || frame.id != null) return;
+    handlers.frame(frame);
+  });
+}
+
+// A socket's own end, as a promise a follower waits on before dialling again.
+function endedOf(ws) {
+  return new Promise((done) => ws.addEventListener("close", () => done(), { once: true }));
+}
+
 const call = (name, payload) => ask("call", name, payload);
 const post = (name, payload) => ask("post", name, payload);
 const subscribe = (name, payload) => ask("subscribe", name, payload);
 const local = (name, payload) => ask("local", name, payload);
+const hosted = (name, payload) => ask("host", name, payload);
 
-// The two writes a message makes and the one read a jump list makes, named for what they say rather than for the
-// door they go through.
+// A conversation kept alive with nobody watching it, and given back when its watcher returns.
+export const keepAlive = (session) => hosted("attach", { session });
+export const letGo = (session) => hosted("release", { session });
+
+// The conversations one session spawned, oldest first.
+export const children = (payload) => call("children", payload);
+
+// The two writes a message makes and the one read a jump list makes, named for what they say rather than for the door they go through.
 export const mailbox = (payload) => post("mailbox", payload);
 export const opening = (payload) => subscribe("submit", payload);
 export const words = (payload) => call("blocks", payload);
+
+// One conversation's shape, read on its own: the drawer reads conversations the reader is not standing in.
+export const shape = (session) => call("init", { session });
+
+// Bodies for ranges of a conversation the reader is not standing in, read without the page's own memory.
+export const bodies = (session, ranges) => call("blocks", { session, ranges });
 
 // The notes: one door reads them, the other writes them.
 export const memosRead = (ask) => call("memo", ask);
 export const memosWrite = (ask) => post("memo", ask);
 
-// One conversation's frames. The door tells a follower everything the running round has said so far the moment it is
-// told to follow, so a broken socket or a reloaded page loses nothing; `again` is what the page clears in exchange, and
-// it runs right after the watch is sent, because that replay may land before the watch's own reply does.
+// One conversation's frames. The door tells a follower everything the running round has said so far the moment it is told to follow, so a broken socket or a reloaded page loses nothing; `again` is what the page clears in exchange, and it runs right after the watch is sent, because that replay may land before the watch's own reply does.
 export function follow(session, handlers) {
   let closed = false;
   let rung = 0;
+  // The socket this follower stands on, so stopping it shuts the door rather than leaving it talking.
+  let live = null;
 
   const stop = () => {
     closed = true;
-    sink = null;
-    if (watching === session) watching = null;
-    shut();
+    const ws = live;
+    live = null;
+    if (ws) ws.close();
   };
 
   const run = async () => {
     while (!closed) {
+      let ws = null;
       try {
-        const ws = await reach();
-        if (closed) return;
-        watching = session;
-        closing = false;
-        sink = handlers.frame;
-        ws.send(
-          JSON.stringify({
-            kind: "subscribe",
-            name: "watch",
-            payload: { session },
-          }),
-        );
+        ws = await socket((one) => onWatch(one, session, handlers));
+        if (closed) {
+          ws.close();
+          return;
+        }
+        live = ws;
         rung = 0;
         handlers.again();
-        await ended;
+        await endedOf(ws);
       } catch {
         if (closed) return;
       }
+      live = null;
       if (closed) return;
       const wait = LATER[Math.min(rung, LATER.length - 1)];
       rung += 1;
@@ -243,7 +240,7 @@ export async function refresh() {
     failed(e);
   }
   // A list nobody changed is not a page's worth of redraw: the rail polls this every few seconds.
-  if (changed) announce();
+  if (changed) announce("rail");
 }
 
 // What a list of rows says, as one string to compare.
@@ -258,7 +255,7 @@ export async function open(id) {
     const [snapshot, meta] = await Promise.all([call("init", { session: id }), call("meta", { session: id })]);
     held.meta = meta;
     held.structure = snapshot.structure || [];
-    held.blocks = new Map();
+    // The bodies already in hand stay: a conversation entered twice is not read twice.
     held.view.clear();
     held.heads = null;
     held.span = null;
@@ -267,7 +264,8 @@ export async function open(id) {
   } catch (e) {
     failed(e);
   }
-  announce();
+  // A reader standing in this conversation gets the page; one who is not gets nothing, since the drawer reads its own.
+  if (state.active === id) announce("sheet");
 }
 
 // Ranges asked for and not yet answered: two questions about the same blocks are one question.
@@ -288,14 +286,14 @@ export async function blocks(id, ranges) {
   try {
     const answer = await call("blocks", { session: id, ranges: uncached });
     for (const block of answer.blocks || []) held.blocks.set(block.id, block);
-    // A round whose own ranges meet a fetched one is laid again: it is found by sweeping the rounds once, rather
-    // than once per range.
+    // A round whose own ranges meet a fetched one is laid again: it is found by sweeping the rounds once, rather than once per range.
     for (const round of held.structure) {
       if (uncached.some(([lo, hi]) => meets(round.ranges, lo, hi))) {
         held.view.delete(round.turn);
       }
     }
-    announce();
+    // A drawer reading a conversation the reader is not standing in moves nothing of the page.
+    if (state.active === id) announce("sheet");
   } catch (e) {
     failed(e);
   } finally {
@@ -310,8 +308,7 @@ function meets(ranges, lo, hi) {
   return (ranges || []).some(([start, end]) => start <= hi && lo <= end);
 }
 
-// A bill asked for while an earlier one is still on its way: the answer in flight settles both, since a lap's quote
-// arrives far faster than the ledger takes to read.
+// A bill asked for while an earlier one is still on its way: the answer in flight settles both, since a lap's quote arrives far faster than the ledger takes to read.
 const bills = new Map();
 
 export async function bill(id) {
@@ -333,7 +330,7 @@ export async function bill(id) {
 export async function pools(where) {
   try {
     state.pools = await call("pools", where ? { cwd: where } : {});
-    announce();
+    announce("capsule");
   } catch (e) {
     failed(e);
   }
@@ -406,7 +403,7 @@ function header(name, content, onto) {
   })
     .then(() => {
       held.meta = { ...held.meta, ...onto };
-      announce();
+      announce("rail");
       if (name !== "effort") refresh();
       return true;
     })
@@ -452,7 +449,7 @@ export async function switchModel(address) {
     });
     held.meta = { ...held.meta, provider, model };
     held.effort = "auto";
-    announce();
+    announce("capsule");
   } catch (e) {
     failed(e);
   }
@@ -465,7 +462,7 @@ export function setRung(rung) {
     header("effort", { effort: rung }, { effort: rung });
   } else if (state.draft) {
     state.draft.effort = rung;
-    announce();
+    announce("capsule");
   }
 }
 
@@ -510,7 +507,7 @@ export async function entry(address) {
   } catch {
     entries.set(address, null);
   }
-  announce();
+  announce("capsule");
   return entries.get(address);
 }
 
