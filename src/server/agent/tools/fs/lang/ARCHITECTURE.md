@@ -48,3 +48,4 @@ Every language directory keeps at most nine files: `mod.rs` (its declaration), `
 6. A test's reach — its first attribute to its closing line — is derived for the test alone and never written back into the table, so no other reader sees it.
 7. A sorter is handed the file's path with its text: a language covering several file kinds chooses its own grammar by the name, and a single-kind language ignores it.
 8. A stainer produces spans in UTF-16 units, one line each; a consumer that paints must not recount a line's units on its own, and a language's stainer never consults another language's.
+9. A fence's body is stained by the language its info string names, and the registry is what asks: a language hands over the name and the first body line, and gets spans back in the whole text's own line numbers.

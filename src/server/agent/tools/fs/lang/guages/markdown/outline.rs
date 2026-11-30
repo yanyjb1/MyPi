@@ -80,7 +80,7 @@ fn fenced(raw: &[&str], table: &mut Table, open: usize, mark: char, run: usize) 
 }
 
 // The word a fence names itself with: ```` ```rust ```` reads `rust`.
-fn info(line: &str, mark: char) -> Option<String> {
+pub(super) fn info(line: &str, mark: char) -> Option<String> {
     let rest = line.trim().trim_start_matches(mark).trim();
     (!rest.is_empty()).then(|| rest.to_string())
 }

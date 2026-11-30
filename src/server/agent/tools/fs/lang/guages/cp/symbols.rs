@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::server::agent::tools::fs::lang::graph::view;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
+use crate::server::agent::tools::fs::lang::{
+    self, Line, Relation, Row, Source, SymbolIndex, Table,
+};
 
 // How CP's relations read: C++'s `::`, the only separator both halves of the language share.
 pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };

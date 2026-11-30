@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::server::agent::tools::fs::lang::graph::view;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
+use crate::server::agent::tools::fs::lang::{
+    self, Line, Relation, Row, Source, SymbolIndex, Table,
+};
 
 // How Python's relations read: a module or a class, named by a dot.
 pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };

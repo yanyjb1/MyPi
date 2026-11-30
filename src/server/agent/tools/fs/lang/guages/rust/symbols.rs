@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use super::graph::{strip_attrs, strip_vis};
 use crate::server::agent::tools::fs::lang::graph::view;
-use crate::server::agent::tools::fs::lang::{self, Line, Relation, Row, Source, SymbolIndex, Table};
+use crate::server::agent::tools::fs::lang::{
+    self, Line, Relation, Row, Source, SymbolIndex, Table,
+};
 
 // How Rust's relations read: a namespace or a type, indexed by `::`.
 pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };

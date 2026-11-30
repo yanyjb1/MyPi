@@ -1,48 +1,102 @@
 // The Markdown language's own staining: headings, quote and list marks, emphasis, links, code and its fences.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained};
+use crate::server::agent::tools::fs::lang::{self, Highlight, Ink, Stained, units};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
+    let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<Stained> = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    for (back, raw) in text.lines().enumerate() {
-        let line = back + 1;
-        let trimmed = raw.trim_start();
-        if let Some((mark, run)) = fence {
-            let width = raw.encode_utf16().count();
-            if width > 0 {
+    let mut fence: Option<Open> = None;
+    for (at, line) in raw.iter().enumerate() {
+        let number = at + 1;
+        if fence.is_some() {
+            let open = fence.as_ref().expect("an open fence");
+            if super::outline::closes(line, open.mark, open.run) {
+                let open = fence.take().expect("an open fence");
+                out.extend(open.stains(&raw[open.from..at]));
+                let (begins, width) = units(line);
+                let indent = line.len() - line.trim_start().len();
                 out.push(Stained {
-                    line,
-                    from: 0,
+                    line: number,
+                    from: begins[indent],
                     to: width,
-                    ink: Ink::String,
+                    ink: Ink::Punctuation,
                 });
-            }
-            if super::outline::closes(raw, mark, run) {
-                fence = None;
             }
             continue;
         }
-        if let Some(open) = super::outline::fence(raw) {
-            let (at, width) = crate::server::agent::tools::fs::lang::units(raw);
-            let indent = raw.len() - trimmed.len();
+        if let Some((mark, run)) = super::outline::fence(line) {
+            let (begins, width) = units(line);
+            let indent = line.len() - line.trim_start().len();
             out.push(Stained {
-                line,
-                from: at[indent],
+                line: number,
+                from: begins[indent],
                 to: width,
                 ink: Ink::Punctuation,
             });
-            fence = Some(open);
+            fence = Some(Open {
+                mark,
+                run,
+                line: number,
+                from: at + 1,
+                name: super::outline::info(line, mark),
+            });
             continue;
         }
-        out.extend(line_spans(line, raw));
+        out.extend(line_spans(number, line));
+    }
+    if let Some(open) = fence {
+        out.extend(open.stains(&raw[open.from.min(raw.len())..]));
     }
     out
+}
+
+// One open fence: its mark, its run, the line it opened on, the first body line, and the language its head named.
+struct Open {
+    mark: char,
+    run: usize,
+    line: usize,
+    from: usize,
+    name: Option<String>,
+}
+
+impl Open {
+    // The body's stains, asked of the language the fence named, in the whole text's own line numbers; nothing when the fence named none, when no language answers to that name, when the named one knows no syntax, or when it is this language itself, since a document inside a document ends there.
+    fn stains(&self, lines: &[&str]) -> Vec<Stained> {
+        let Some(name) = self.name.as_deref() else {
+            return Vec::new();
+        };
+        let Some(inner) = lang::named(name) else {
+            return Vec::new();
+        };
+        if std::ptr::eq(inner, &super::LANGUAGE) {
+            return Vec::new();
+        }
+        let Some(highlight) = inner.highlight else {
+            return Vec::new();
+        };
+        let mut stains = (highlight.scan)(&lines.join("\n"), &fence_path(inner, name));
+        for span in &mut stains {
+            span.line += self.line;
+        }
+        stains
+    }
+}
+
+// A path carrying the word a fence wrote as its suffix, so a language over several file kinds reads the kind from the name it was given; a word naming the language alone takes its first suffix.
+fn fence_path(one: &lang::Language, name: &str) -> PathBuf {
+    let suffix = one
+        .suffixes
+        .iter()
+        .copied()
+        .find(|suffix| suffix.eq_ignore_ascii_case(name))
+        .or_else(|| one.suffixes.first().copied())
+        .unwrap_or(name);
+    PathBuf::from(format!("fence.{suffix}"))
 }
 
 fn line_spans(line: usize, raw: &str) -> Vec<Stained> {

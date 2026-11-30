@@ -325,7 +325,12 @@ fn stained_window(path: &Path, text: &str, first: usize, last: usize) -> Option<
 }
 
 // One file's neighbourhood, printed and bounded on its own.
-fn sketch(graph: &lang::ModuleGraph, loader: &Loader, path: &Path, batch: &BTreeSet<PathBuf>) -> String {
+fn sketch(
+    graph: &lang::ModuleGraph,
+    loader: &Loader,
+    path: &Path,
+    batch: &BTreeSet<PathBuf>,
+) -> String {
     let around = graph::build(graph, loader, path);
     let mut text = String::new();
     for row in graph::render(graph, &around, loader, batch) {

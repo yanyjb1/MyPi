@@ -360,8 +360,7 @@ pub(crate) fn shape<'a>(table: &Table, line: &'a Line) -> Option<&'a str> {
     (table.language()?.shape)(line)
 }
 
-// The language a fence names: its own name or one of the suffixes it claims, neither case-sensitive. No server caller yet: a fence is the front end's to resolve, and this is the one list it reads.
-#[allow(dead_code)]
+// The language a fence names: its own name or one of the suffixes it claims, neither case-sensitive.
 pub(crate) fn named(text: &str) -> Option<&'static Language> {
     LANGUAGES.iter().copied().find(|one| {
         one.name.eq_ignore_ascii_case(text)

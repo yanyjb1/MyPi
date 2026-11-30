@@ -7,6 +7,6 @@ mod types;
 pub(crate) mod view;
 
 pub(crate) use builder::{build, unit};
-pub(crate) use view::render;
 pub(crate) use loader::Loader;
 pub(crate) use types::{Around, Boundary, Child, Decl, Domain, Edge, RawEdge, Size, Unit};
+pub(crate) use view::render;
