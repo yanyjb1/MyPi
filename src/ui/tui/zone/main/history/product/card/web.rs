@@ -1,11 +1,10 @@
 //! web: one line per operation, except `eval`, whose script is its own body.
 
-use super::super::super::prefetch::color::code;
 use super::super::super::row::{Lead, Row, Run};
 use super::{
     Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_bool, arg_scalar, arg_str,
     error_body, error_under, head, non_empty_lines, one_line, output_lines, partial, short_url,
-    truncate,
+    spans_of, truncate,
 };
 use crate::ui::tui::text::glyphs as g;
 use crate::ui::tui::theme::fixed;
@@ -87,9 +86,11 @@ impl ToolRenderer for Web {
         let Some(script) = partial::text(b.args, "value") else {
             return Vec::new();
         };
+        let spans = spans_of(b.result.and_then(|o| o.details));
         script
             .lines()
-            .map(|line| code::line(line, Some("js")))
+            .enumerate()
+            .map(|(i, line)| Row::of(Lead::None, spans.paint(line, i + 1)))
             .collect()
     }
 

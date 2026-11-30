@@ -9,5 +9,4 @@ pub struct Opts<'a> {
     pub cwd: &'a str,
     pub fold: usize,
     pub lang: Lang,
-    pub shell: Option<&'static str>,
 }

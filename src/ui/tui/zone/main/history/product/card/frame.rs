@@ -1,12 +1,14 @@
 // The card itself: name dispatch, the frame primitives, and the shared text helpers.
 
+use std::sync::Arc;
+
 use ratatui::style::Modifier;
 use serde_json::Value;
 
 use super::super::super::local::content::Block;
 use super::super::super::prefetch::color;
-use super::super::super::prefetch::color::code;
 use super::super::super::row::{self, Ink, Lead, Row, Run};
+use super::super::super::spans::Spans;
 use super::super::fold::breaks;
 use super::super::opts::Opts;
 use super::super::segment;
@@ -76,7 +78,6 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
             expanded: opts.tool,
             budget: opts.fold,
             width,
-            shell: opts.shell,
         },
         outcome.is_none_or(|o| o.ok.is_none()),
         opts.fold,
@@ -106,7 +107,8 @@ pub(super) fn markdown_numbered(text: &str, width: usize) -> Vec<Row> {
     let gutter = gutter_of(text);
     let avail = width.saturating_sub(gutter + 1).max(1);
     let mut out: Vec<Row> = Vec::new();
-    for cut in segment::split_from(text, 0) {
+    let first = line_of(text, 0);
+    for cut in segment::split_from(text, 0, first, Arc::new(Spans::default())) {
         let start = line_of(text, cut.at);
         for (at, group) in color::rows_grouped(&cut.seg, avail, false)
             .into_iter()
@@ -237,19 +239,18 @@ pub(crate) fn default_call(args: &str) -> Vec<Row> {
         Value::Object(object) => object.keys().any(|key| key != "intent"),
         _ => true,
     });
-    match value {
+    let text = match value {
         Some(mut v) => {
             if let Value::Object(object) = &mut v {
                 object.remove("intent");
             }
-            let pretty = serde_json::to_string_pretty(&v).unwrap_or_else(|_| args.to_string());
-            pretty
-                .lines()
-                .map(|l| code::line(l, Some("json")))
-                .collect()
+            serde_json::to_string_pretty(&v).unwrap_or_else(|_| args.to_string())
         }
-        None => args.lines().map(|l| code::line(l, None)).collect(),
-    }
+        None => args.to_string(),
+    };
+    text.lines()
+        .map(|line| Row::of(Lead::None, vec![Run::plain(line)]))
+        .collect()
 }
 
 // The path a file tool names, on one line.
@@ -364,6 +365,42 @@ pub(crate) fn details_of(result: &Block) -> Option<Value> {
         .memo
         .as_deref()
         .and_then(|memo| serde_json::from_str(memo).ok())
+}
+
+// The coordinates a memo value carries: the list itself, or the list under `spans`.
+pub(super) fn spans_of(value: Option<&Value>) -> Spans {
+    let Some(value) = value else {
+        return Spans::default();
+    };
+    let own = Spans::from_value(value);
+    if !own.is_empty() {
+        return own;
+    }
+    value
+        .get("spans")
+        .map(Spans::from_value)
+        .unwrap_or_default()
+}
+
+// Every file's coordinates in a memo, each with the path it names.
+pub(super) fn spans_by_path(value: Option<&Value>) -> Vec<(String, Spans)> {
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    let found = Spans::by_path(value);
+    match found.is_empty() {
+        true => value.get("spans").map(Spans::by_path).unwrap_or_default(),
+        false => found,
+    }
+}
+
+// The coordinates of the file a `==> path` line names: the memo holds absolute paths, the answer
+// the model's own spelling, so either one may end the other.
+pub(super) fn file_spans<'a>(table: &'a [(String, Spans)], path: &str) -> Option<&'a Spans> {
+    table
+        .iter()
+        .find(|(held, _)| held.ends_with(path) || path.ends_with(held.as_str()))
+        .map(|(_, spans)| spans)
 }
 
 pub(crate) fn outcome_of<'a>(result: &'a Block, details: Option<&'a Value>) -> ToolOutcome<'a> {

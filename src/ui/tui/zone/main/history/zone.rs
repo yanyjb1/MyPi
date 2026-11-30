@@ -47,7 +47,6 @@ pub(super) const CONFIG_KEYS: &[&str] = &[
     "config.ui.tui.zone.main.history.scrollHeight",
     "config.ui.tui.zone.main.history.overscan",
     "config.ui.tui.zone.main.history.todoFold",
-    "config.server.agent.tools.shell",
 ];
 
 // The chat history: what the reader sees of the conversation.
@@ -87,8 +86,6 @@ pub struct HistoryZone {
     pub(super) overscan: usize,
     pub(super) placeholder: String,
     pub(super) cwd: String,
-    // The highlight language the shell backend speaks; `None` until the config answers.
-    pub(super) shell: Option<&'static str>,
     // The structural window as it last stood.
     pub(super) structure: Structure,
     // The language the banners and the numbers read in.
@@ -153,7 +150,6 @@ impl Default for HistoryZone {
             overscan: DEFAULT_OVERSCAN,
             placeholder: "thinking…".to_string(),
             cwd: String::new(),
-            shell: None,
             structure: Structure::default(),
             lang: Lang::default(),
             compacting: None,
@@ -192,7 +188,6 @@ impl HistoryZone {
             cwd,
             fold,
             lang,
-            shell,
             ..
         } = self;
         let opts = Opts {
@@ -202,7 +197,6 @@ impl HistoryZone {
             cwd: cwd.as_str(),
             fold: *fold,
             lang: *lang,
-            shell: *shell,
         };
         f(local, run, range, &opts)
     }

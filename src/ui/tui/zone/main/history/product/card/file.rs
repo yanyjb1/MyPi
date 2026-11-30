@@ -3,9 +3,9 @@
 use ratatui::style::Modifier;
 use serde_json::Value;
 
-use super::super::super::prefetch::color::code;
 use super::super::super::row::{Ink, Lead, Row, Run};
-use super::frame::{GUTTER_MIN, gutter_of, markdown_numbered, wrap_rows};
+use super::super::super::spans::Spans;
+use super::frame::{GUTTER_MIN, file_spans, markdown_numbered, spans_by_path, spans_of};
 use super::{
     State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, expand_tabs, head, indentation, one_line,
     partial, path_of, relativize,
@@ -121,11 +121,14 @@ fn read_range(item: &Value) -> Option<String> {
 }
 
 pub(crate) fn read_body(o: ToolOutcome<'_>) -> Vec<Row> {
+    let table = spans_by_path(o.details);
+    let mut current: Option<&Spans> = None;
     let mut out: Vec<Row> = Vec::new();
     let mut numbered: Vec<(usize, String)> = Vec::new();
     for line in o.text.lines() {
         if let Some(path) = line.strip_prefix("==> ") {
-            flush_numbered(&mut numbered, &mut out);
+            flush_numbered(&mut numbered, current, &mut out);
+            current = file_spans(&table, path.trim());
             out.push(Row::of(
                 Lead::None,
                 vec![Run::fixed(format!("==> {path}"), fixed::TOOL_PATH)],
@@ -139,16 +142,16 @@ pub(crate) fn read_body(o: ToolOutcome<'_>) -> Vec<Row> {
         match parsed {
             Some((n, text)) => numbered.push((n, text)),
             None => {
-                flush_numbered(&mut numbered, &mut out);
+                flush_numbered(&mut numbered, current, &mut out);
                 out.push(Row::of(Lead::None, vec![Run::fixed(line, fixed::MUTED)]));
             }
         }
     }
-    flush_numbered(&mut numbered, &mut out);
+    flush_numbered(&mut numbered, current, &mut out);
     out
 }
 
-fn flush_numbered(numbered: &mut Vec<(usize, String)>, out: &mut Vec<Row>) {
+fn flush_numbered(numbered: &mut Vec<(usize, String)>, spans: Option<&Spans>, out: &mut Vec<Row>) {
     if numbered.is_empty() {
         return;
     }
@@ -160,32 +163,27 @@ fn flush_numbered(numbered: &mut Vec<(usize, String)>, out: &mut Vec<Row>) {
         .max(GUTTER_MIN);
     for (n, text) in numbered.drain(..) {
         let mut runs = vec![Run::fixed(format!("{n:>width$}│"), fixed::DIM)];
-        let hl = code::line(&text, None);
-        if hl.runs.is_empty() {
-            runs.push(Run::plain(text));
-        } else {
-            runs.extend(hl.runs);
+        match spans {
+            Some(spans) => runs.extend(spans.paint(&text, n)),
+            None => runs.push(Run::plain(text)),
         }
         out.push(Row::of(Lead::None, runs));
     }
 }
 
-/// How a written file's content is drawn, decided by the path it names.
+/// How a written file's content is drawn, decided by the suffix the path carries.
 enum Body {
     /// A document: the conversation's own markdown rendering, numbered by source line.
     Markdown,
-    /// Plain text: numbered, indentation kept, long lines continued.
-    Text,
+
     /// Source: colored line by line, never wrapped.
     Code,
 }
 
 fn body_of(path: &str) -> Body {
-    // The alias table answers with a row's first spelling, so markdown comes back as `md`.
-    match code::language_for_path(path) {
-        Some("md") => Body::Markdown,
-        Some(_) => Body::Code,
-        None => Body::Text,
+    match path.ends_with(".md") {
+        true => Body::Markdown,
+        false => Body::Code,
     }
 }
 
@@ -197,34 +195,12 @@ pub(crate) fn write_preview(b: &ToolBlock<'_>) -> Vec<Row> {
     let path = partial::text(b.args, "path").unwrap_or_default();
     match body_of(&path) {
         Body::Markdown => markdown_numbered(&content, b.inner_width()),
-        Body::Text => text_preview(&content, b.inner_width()),
-        Body::Code => code_preview(&content, &path),
+        Body::Code => code_preview(&content, &spans_of(b.result.and_then(|o| o.details))),
     }
-}
-
-/// Plain text: every source line numbered, its indentation kept, long lines continued.
-fn text_preview(content: &str, width: usize) -> Vec<Row> {
-    let gutter = gutter_of(content);
-    let mut out: Vec<Row> = Vec::new();
-    for (i, line) in content.lines().enumerate() {
-        let mut runs = vec![Run::fixed(format!("{:>gutter$} ", i + 1), fixed::DIM)];
-        let (glyphs, body) = indentation(line);
-        if !glyphs.is_empty() {
-            runs.push(Run::with(
-                glyphs,
-                Some(Ink::Fixed(fixed::DIM)),
-                Modifier::DIM,
-            ));
-        }
-        runs.push(Run::plain(body));
-        out.push(Row::of(Lead::None, runs));
-    }
-    wrap_rows(out, width)
 }
 
 /// Source: colored line by line, its own width the reader's business.
-fn code_preview(content: &str, path: &str) -> Vec<Row> {
-    let lang = code::language_for_path(path);
+fn code_preview(content: &str, spans: &Spans) -> Vec<Row> {
     let lines: Vec<&str> = content.lines().collect();
     let total = lines.len();
     let gutter = total.to_string().len().max(GUTTER_MIN);
@@ -239,12 +215,7 @@ fn code_preview(content: &str, path: &str) -> Vec<Row> {
                 Modifier::DIM,
             ));
         }
-        let painted = code::line(&body, lang);
-        if painted.runs.is_empty() {
-            runs.push(Run::plain(body));
-        } else {
-            runs.extend(painted.runs);
-        }
+        runs.extend(spans.paint(&body, i + 1));
         out.push(Row::of(Lead::None, runs));
     }
     out

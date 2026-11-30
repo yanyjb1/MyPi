@@ -3,6 +3,10 @@
 //! Boundaries are decided on source lines. Blank lines belong to no segment: the gap between
 //! two segments is the prefetch layer's business.
 
+use std::sync::Arc;
+
+use super::super::spans::Spans;
+
 /// What a run of source lines is, and therefore how it is painted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -22,10 +26,12 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub kind: Kind,
+    /// The backend's colors for this block, by line.
+    pub spans: std::sync::Arc<Spans>,
+    /// The 1-based line this segment starts at in the block's whole text.
+    pub first: usize,
     /// The source as it stood, newlines included.
     pub source: String,
-    /// The fence's language, for a code segment.
-    pub lang: Option<String>,
 }
 
 /// One segment and the byte it starts at in the block's source.
@@ -36,7 +42,7 @@ pub struct Cut {
 }
 
 /// Split one block's text into segments, in source order. `text` starts at byte `base`.
-pub fn split_from(text: &str, base: usize) -> Vec<Cut> {
+pub fn split_from(text: &str, base: usize, first: usize, spans: Arc<Spans>) -> Vec<Cut> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut out: Vec<Cut> = Vec::new();
     let mut at = 0usize;
@@ -48,7 +54,7 @@ pub fn split_from(text: &str, base: usize) -> Vec<Cut> {
             at += 1;
             continue;
         }
-        if let Some((lang, opener)) = fence(line) {
+        if let Some(opener) = fence(line) {
             let (end, closed) = fence_end(&lines, at + 1, opener);
             let stop = if closed { end + 1 } else { lines.len() };
             let source = lines[at..stop].concat();
@@ -56,8 +62,9 @@ pub fn split_from(text: &str, base: usize) -> Vec<Cut> {
                 at: pos,
                 seg: Segment {
                     kind: Kind::Code,
+                    first: first + at,
+                    spans: spans.clone(),
                     source,
-                    lang,
                 },
             });
             pos += lines[at..stop].iter().map(|line| line.len()).sum::<usize>();
@@ -74,8 +81,9 @@ pub fn split_from(text: &str, base: usize) -> Vec<Cut> {
                 at: pos,
                 seg: Segment {
                     kind: Kind::Table,
+                    first: first + at,
+                    spans: spans.clone(),
                     source,
-                    lang: None,
                 },
             });
             pos += lines[at..end].iter().map(|line| line.len()).sum::<usize>();
@@ -98,8 +106,9 @@ pub fn split_from(text: &str, base: usize) -> Vec<Cut> {
             at: pos,
             seg: Segment {
                 kind,
+                first: first + at,
+                spans: spans.clone(),
                 source,
-                lang: None,
             },
         });
         pos += lines[at..end].iter().map(|line| line.len()).sum::<usize>();
@@ -123,22 +132,12 @@ fn same(kind: Kind, lines: &[&str], at: usize) -> bool {
     }
 }
 
-/// A fence opener: the marker and its language.
-fn fence(line: &str) -> Option<(Option<String>, &'static str)> {
+/// A fence opener: its marker.
+fn fence(line: &str) -> Option<&'static str> {
     let trimmed = line.trim_start();
-    for marker in ["```", "~~~"] {
-        if let Some(rest) = trimmed.strip_prefix(marker) {
-            let lang = rest
-                .split([' ', ',', '{'])
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let lang = (!lang.is_empty()).then_some(lang);
-            return Some((lang, marker));
-        }
-    }
-    None
+    ["```", "~~~"]
+        .into_iter()
+        .find(|marker| trimmed.starts_with(*marker))
 }
 
 /// Where the fence closes: the index, and whether a closer was found.

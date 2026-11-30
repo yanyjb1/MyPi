@@ -11,6 +11,7 @@ pub(crate) mod markdown;
 pub(crate) mod prefetch;
 pub(crate) mod product;
 pub(crate) mod row;
+pub(crate) mod spans;
 pub(crate) mod wire;
 pub(crate) mod zone;
 

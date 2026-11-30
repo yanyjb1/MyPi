@@ -5,9 +5,8 @@
 use crate::ui::tui::zone::main::history::product::fold;
 use crate::ui::tui::zone::main::history::product::segment::{Kind, Segment};
 use crate::ui::tui::zone::main::history::product::table;
-use crate::ui::tui::zone::main::history::row::{self, Row};
+use crate::ui::tui::zone::main::history::row::{self, Lead, Row};
 
-pub(crate) mod code;
 pub(crate) mod prose;
 
 /// One segment's rows at this width. `thinking` is a text block's chain styling.
@@ -23,7 +22,7 @@ pub fn rows(seg: &Segment, width: usize, thinking: bool) -> Vec<Row> {
 pub fn rows_grouped(seg: &Segment, width: usize, thinking: bool) -> Vec<Vec<Row>> {
     match seg.kind {
         Kind::Table => vec![table::rows(seg, width)],
-        Kind::Code => code::rows_grouped(seg, width),
+        Kind::Code => code_rows(seg, width),
         _ => prose::rows_grouped(seg, width, thinking),
     }
 }
@@ -33,4 +32,17 @@ pub fn fold_row(row: Row, width: usize) -> Vec<Row> {
     let text: String = row.runs.iter().map(|run| run.text.as_str()).collect();
     let avail = width.saturating_sub(row.lead.width()).max(1);
     row::split(&row.runs, &fold::breaks(&text, avail), row.lead)
+}
+
+/// A code segment's lines: each one painted from its own line of the block's spans.
+fn code_rows(seg: &Segment, width: usize) -> Vec<Vec<Row>> {
+    let source = seg.source.strip_suffix('\n').unwrap_or(&seg.source);
+    source
+        .split('\n')
+        .enumerate()
+        .map(|(at, line)| {
+            let row = Row::of(Lead::First, seg.spans.paint(line, seg.first + at));
+            fold_row(row, width)
+        })
+        .collect()
 }

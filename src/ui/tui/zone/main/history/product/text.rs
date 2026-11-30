@@ -1,7 +1,10 @@
 //! Text blocks: a block's segments, and the one row a folded chain shows instead.
 
+use std::sync::Arc;
+
 use super::super::local::content::{Block, Kind as BlockKind};
 use super::super::row::{Ink, Lead, Row};
+use super::super::spans::Spans;
 use super::opts::Opts;
 use super::products::Product;
 use super::segment::{self, Segment};
@@ -15,14 +18,17 @@ pub struct Text {
     segs: Vec<Segment>,
     /// The byte the tail starts at: the point the next append re-splits from.
     tail_from: usize,
+    /// The block's colors, carried to every segment the splits make.
+    spans: Arc<Spans>,
 }
 
 impl Text {
-    pub fn new(text: &str) -> Text {
-        let cuts = segment::split_from(text, 0);
+    pub fn new(text: &str, spans: Arc<Spans>) -> Text {
+        let cuts = segment::split_from(text, 0, 1, Arc::clone(&spans));
         Text {
             tail_from: cuts.last().map_or(0, |cut| cut.at),
             segs: cuts.into_iter().map(|cut| cut.seg).collect(),
+            spans,
         }
     }
 
@@ -31,7 +37,13 @@ impl Text {
         if text.len() <= self.tail_from {
             return;
         }
-        let cuts = segment::split_from(&text[self.tail_from..], self.tail_from);
+        let first = text[..self.tail_from].matches('\n').count() + 1;
+        let cuts = segment::split_from(
+            &text[self.tail_from..],
+            self.tail_from,
+            first,
+            Arc::clone(&self.spans),
+        );
         if cuts.is_empty() {
             return;
         }
@@ -68,5 +80,5 @@ pub fn product(block: &Block, opts: &Opts) -> Product {
         .as_deref()
         .or(block.text.as_deref())
         .unwrap_or_default();
-    Product::Text(Text::new(text))
+    Product::Text(Text::new(text, Arc::new(Spans::of(block.memo.as_deref()))))
 }

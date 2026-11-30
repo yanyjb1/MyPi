@@ -5,11 +5,11 @@ use std::ops::Range;
 use ratatui::style::Modifier;
 use serde_json::Value;
 
-use super::super::super::prefetch::color::code;
 use super::super::super::row::{Ink, Lead, Row, Run};
+use super::super::super::spans::Spans;
 use super::{
     Excerpt, GUTTER_MIN, Numbered, Section, ToolBlock, ToolOutcome, ToolRenderer, ToolView, gutter,
-    indentation, output_lines, partial, path_of,
+    indentation, output_lines, partial, path_of, spans_of,
 };
 use crate::ui::tui::theme::fixed;
 
@@ -88,7 +88,7 @@ fn splice_streaming(b: &ToolBlock<'_>) -> Vec<Row> {
 }
 
 // A splice's memo: one segment per range, drawn top to bottom by the line each one names. A segment is the file around the change, then the lines that went and the lines that stand there now; one that named no range carries nought and comes first.
-fn segments(b: &ToolBlock<'_>, details: &Value) -> Option<Vec<Row>> {
+fn segments(details: &Value) -> Option<Vec<Row>> {
     let mut list: Vec<&Value> = details.get("segments")?.as_array()?.iter().collect();
     if list.is_empty() {
         return None;
@@ -115,17 +115,16 @@ fn segments(b: &ToolBlock<'_>, details: &Value) -> Option<Vec<Row>> {
         .to_string()
         .len()
         .max(GUTTER_MIN);
-    let lang = path_of(b).as_deref().and_then(code::language_for_path);
-    let mut painter = code::Painter::new(lang);
     let mut rows: Vec<Row> = Vec::new();
     for (at, seg) in list.into_iter().enumerate() {
         if at > 0 {
             rows.push(seam());
         }
         let mut next = None;
+        let spans = spans_of(Some(seg));
         if let Some(lines) = run(seg, "before") {
             next = lines.last().and_then(|line| line.at).map(|at| at + 1);
-            rows.extend(context_rows(&mut painter, &lines, width));
+            rows.extend(context_rows(&lines, width, &spans));
         }
         let deletions = change(seg, "old");
         let insertions = change(seg, "new");
@@ -166,7 +165,7 @@ fn segments(b: &ToolBlock<'_>, details: &Value) -> Option<Vec<Row>> {
             {
                 rows.push(seam());
             }
-            rows.extend(context_rows(&mut painter, &lines, width));
+            rows.extend(context_rows(&lines, width, &spans));
         }
     }
     Some(rows)
@@ -199,18 +198,14 @@ fn paired(list: &[Value]) -> Option<Vec<Numbered>> {
         .collect()
 }
 
-// The lines around a change: numbered by their own place, painted by the file's language.
-fn context_rows(painter: &mut code::Painter, lines: &[Numbered], width: usize) -> Vec<Row> {
+// The lines around a change: numbered by their own place, painted by its own coordinates.
+fn context_rows(lines: &[Numbered], width: usize, spans: &Spans) -> Vec<Row> {
     lines
         .iter()
         .map(|line| {
             let mut runs = vec![Run::fixed(gutter(' ', line.at, width), fixed::DIM)];
-            for run in painter.runs(&line.text) {
-                runs.push(run);
-            }
-            if runs.len() == 1 {
-                runs.push(Run::plain(line.text.clone()));
-            }
+            let at = line.at.unwrap_or(0);
+            runs.extend(spans.paint(&line.text, at));
             Row::of(Lead::None, runs)
         })
         .collect()
@@ -269,13 +264,13 @@ fn diff_row(
     Row::of(Lead::None, runs)
 }
 
-// One unchanged line of the item: its old number, and the text painted by its language.
-fn context_row(painter: &mut code::Painter, at: usize, text: &str, width: usize) -> Row {
+// One unchanged line of the item: its old number, and the text painted by its coordinates.
+fn context_row(at: usize, text: &str, width: usize, spans: &Spans) -> Row {
     let mut runs = vec![Run::fixed(
         gutter(' ', Some(at), width),
         fixed::DIFF_CONTEXT,
     )];
-    for mut run in painter.runs(text) {
+    for mut run in spans.paint(text, at) {
         run.attrs |= Modifier::DIM;
         runs.push(run);
     }
@@ -318,7 +313,7 @@ fn changed_spans(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
 }
 
 fn edit_result(b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Row> {
-    if let Some(rows) = o.details.and_then(|details| segments(b, details)) {
+    if let Some(rows) = o.details.and_then(segments) {
         return rows;
     }
     if o.ok == Some(false) {
@@ -401,8 +396,8 @@ fn item_rows(
         suf += 1;
     }
 
-    let lang = path_of(b).as_deref().and_then(code::language_for_path);
-    let mut painter = code::Painter::new(lang);
+    let details = b.result.and_then(|o| o.details);
+    let spans = spans_of(details.and_then(|d| d.get("excerpt")));
     let width = before
         .iter()
         .chain(after.iter())
@@ -415,7 +410,7 @@ fn item_rows(
     let mut rows: Vec<Row> = Vec::with_capacity(before.len() + after.len());
 
     for (at, line) in &before[..pre] {
-        rows.push(context_row(&mut painter, *at, line, width));
+        rows.push(context_row(*at, line, width, &spans));
     }
 
     let removed = &before[pre..before.len() - suf];
@@ -439,7 +434,7 @@ fn item_rows(
 
     for (at, line) in &before[before.len() - suf..] {
         let number = (*at as isize + delta).max(1) as usize;
-        rows.push(context_row(&mut painter, number, line, width));
+        rows.push(context_row(number, line, width, &spans));
     }
     if rows.is_empty() {
         rows.push(Row::text(

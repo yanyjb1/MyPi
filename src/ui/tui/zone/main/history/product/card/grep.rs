@@ -1,8 +1,12 @@
 //! grep: the query and its counts in the header, the answer's own sections below it.
 
-use super::super::super::prefetch::color::code;
+use serde_json::Value;
+
 use super::super::super::row::{Lead, Row, Run};
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial};
+use super::super::super::spans::Spans;
+use super::{
+    Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, file_spans, partial, spans_by_path,
+};
 use crate::ui::tui::theme::fixed;
 
 /// The gap between a row's columns and its text.
@@ -44,7 +48,7 @@ impl ToolRenderer for Grep {
         }
         vec![Section {
             label: None,
-            lines: rows(o.text),
+            lines: rows(o.text, o.details),
         }]
     }
 }
@@ -73,8 +77,10 @@ fn head_stats(line: &str) -> Option<&str> {
     rest.rsplit_once("\": ").map(|(_, stats)| stats)
 }
 
-/// Every row of the answer but its head.
-fn rows(text: &str) -> Vec<Row> {
+/// Every row of the answer but its head, each painted from the coordinates of the file it sits in.
+fn rows(text: &str, details: Option<&Value>) -> Vec<Row> {
+    let table = spans_by_path(details);
+    let mut current: Option<&Spans> = None;
     let mut head = true;
     let mut out = Vec::new();
     for line in text.lines() {
@@ -87,13 +93,16 @@ fn rows(text: &str) -> Vec<Row> {
                 continue;
             }
         }
-        out.push(row(line));
+        if let Some(path) = line.strip_prefix("==> ") {
+            current = file_spans(&table, path.trim());
+        }
+        out.push(row(line, current));
     }
     out
 }
 
 /// One row, colored by what it holds.
-fn row(line: &str) -> Row {
+fn row(line: &str, spans: Option<&Spans>) -> Row {
     if let Some(rest) = line.trim_start().strip_prefix('[') {
         return notice(line, rest);
     }
@@ -110,14 +119,15 @@ fn row(line: &str) -> Row {
         return Row::of(Lead::None, vec![Run::fixed(line.to_string(), fixed::DIM)]);
     }
     if let Some((head, body)) = barred(line) {
-        return columns(Run::fixed(head, fixed::DIM), body);
+        let at = line_number(&head);
+        return columns(Run::fixed(head, fixed::DIM), body, spans.zip(at));
     }
     if let Some((head, body)) = spaced(line) {
-        let ink = match head.contains(".rs") {
+        let ink = match names_file(head) {
             true => fixed::TOOL_PATH,
             false => fixed::DIM,
         };
-        return columns(Run::fixed(head.to_string(), ink), body);
+        return columns(Run::fixed(head.to_string(), ink), body, None);
     }
     if line.starts_with("src/") {
         return Row::of(
@@ -169,8 +179,24 @@ fn barred(line: &str) -> Option<(String, &str)> {
     }
 }
 
+/// Whether a column names a file: its last segment carries an extension.
+fn names_file(head: &str) -> bool {
+    let name = head.rsplit(['/', '\\']).next().unwrap_or(head);
+    name.rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
+}
+
+/// The file line a hit row's gutter names, taken from the last run of digits it holds.
+fn line_number(head: &str) -> Option<usize> {
+    let digits = head
+        .rsplit(|ch: char| !ch.is_ascii_digit())
+        .next()
+        .filter(|digits| !digits.is_empty())?;
+    digits.parse().ok()
+}
+
 /// An indented row in two columns: a path and its signature, a span and its signature, a file and
-/// its count. The left column is what says so: a `.rs` path or a span.
+/// its count. The left column is what says so: a file's path or a span.
 fn spaced(line: &str) -> Option<(&str, &str)> {
     let indent = line.len() - line.trim_start().len();
     if indent == 0 {
@@ -178,7 +204,7 @@ fn spaced(line: &str) -> Option<(&str, &str)> {
     }
     let (head, _) = line[indent..].split_once(GAP)?;
     let span = head.chars().all(|c| c == '.' || c.is_ascii_digit());
-    if !span && !head.contains(".rs") {
+    if !span && !names_file(head) {
         return None;
     }
     let end = indent + head.len();
@@ -186,16 +212,14 @@ fn spaced(line: &str) -> Option<(&str, &str)> {
 }
 
 /// The columns before a row's text, then the text in its own colors.
-fn columns(head: Run, body: &str) -> Row {
+fn columns(head: Run, body: &str, at: Option<(&Spans, usize)>) -> Row {
     if body.is_empty() {
         return Row::of(Lead::None, vec![head]);
     }
     let mut runs = vec![head, Run::fixed(GAP, fixed::DIM)];
-    let colored = code::line(body, Some("rs"));
-    if colored.runs.is_empty() {
-        runs.push(Run::plain(body.to_string()));
-    } else {
-        runs.extend(colored.runs);
+    match at {
+        Some((spans, line)) => runs.extend(spans.paint(body, line)),
+        None => runs.push(Run::plain(body.to_string())),
     }
     Row::of(Lead::None, runs)
 }
