@@ -138,6 +138,7 @@ pub fn land_compaction(
     usage: Usage,
     borrows: &[crate::server::agent::r#loop::turn::ask::Borrow],
 ) -> Result<()> {
+    let memo = super::blocks::prose(&text);
     let mut rows = vec![
         Row::Block {
             turn: Ref::Known(turn),
@@ -153,6 +154,7 @@ pub fn land_compaction(
             block: NewBlock {
                 kind: BlockKind::Assistant,
                 content: Some(text),
+                memo,
                 ts: Some(crate::platform::time::now_stamp()),
                 usage_total: Some(usage.prompt + usage.completion),
                 usage_prompt: Some(usage.prompt),

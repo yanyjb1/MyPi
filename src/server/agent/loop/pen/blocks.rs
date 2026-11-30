@@ -1,11 +1,13 @@
 //! The request half's block write end: one lap's blocks and their artifacts, landed together.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Result;
 
 use crate::server::agent::request::contract::{Artifact, Block, BlockSink, Kind};
+use crate::server::agent::tools::fs::lang;
 use crate::server::storage::{BlockKind, Landed, NewBlock, Ref, Row, Submit, Writer};
 
 /// One turn's block writer. Rows are held until the lap ends, so effects can join the same commit.
@@ -117,6 +119,11 @@ impl BlockSink for Pen {
 
 /// The request half's block as a storage row.
 fn land(block: Block) -> NewBlock {
+    let memo = if matches!(block.kind, Kind::Assistant | Kind::Reasoning) && block.memo.is_none() {
+        block.content.as_deref().and_then(prose)
+    } else {
+        block.memo
+    };
     NewBlock {
         kind: kind(block.kind),
         content: block.content,
@@ -138,7 +145,7 @@ fn land(block: Block) -> NewBlock {
             .ok
             .map(|items| serde_json::to_value(&items).expect("item outcomes always serialize")),
         result: block.result,
-        memo: block.memo,
+        memo,
         duration_ms: block.duration_ms.map(|ms| ms as i64),
         ts: block.ts,
         images: block
@@ -154,4 +161,36 @@ fn kind(kind: Kind) -> BlockKind {
         Kind::ToolRequest => BlockKind::ToolRequest,
         Kind::ToolResult => BlockKind::ToolResult,
     }
+}
+
+/// The fenced code inside one piece of prose, stained as a memo payload.
+pub(super) fn prose(text: &str) -> Option<String> {
+    let one = lang::named("markdown")?;
+    let path = Path::new("prose.md");
+    let table = (one.table)(path, text);
+    let mut fences: Vec<(usize, usize)> = Vec::new();
+    for (at, line) in table.pieces() {
+        if (one.shape)(line) != Some("fence") {
+            continue;
+        }
+        let end = table.end(at).unwrap_or(at);
+        fences.push((at + 1, end + 1));
+    }
+    if fences.is_empty() {
+        return None;
+    }
+    let highlight = (one.highlight)?;
+    let stained: Vec<lang::Stained> = (highlight.scan)(text, path)
+        .into_iter()
+        .filter(|stain| {
+            fences
+                .iter()
+                .any(|(first, last)| (*first..=*last).contains(&stain.line))
+        })
+        .collect();
+    if stained.is_empty() {
+        return None;
+    }
+    let memo = serde_json::json!({ "spans": lang::spans(&stained) });
+    Some(serde_json::to_string(&memo).expect("stains always serialize"))
 }
