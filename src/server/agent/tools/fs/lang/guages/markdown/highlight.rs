@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use crate::server::agent::tools::fs::lang::{self, Highlight, Ink, Stained, units};
 
 // Where the registry finds this language's stains.
-pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
+pub(crate) static HIGHLIGHT: Highlight = Highlight {
+    scan,
+    runs: Some(runs),
+};
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     let raw: Vec<&str> = text.lines().collect();
@@ -51,6 +54,31 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     }
     if let Some(open) = fence {
         out.extend(open.stains(&raw[open.from.min(raw.len())..]));
+    }
+    out
+}
+
+// The lines this text draws as code, fences and their bodies, at their own 1-based numbers.
+fn runs(text: &str) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let mut open: Option<(char, usize)> = None;
+    let mut from = 1usize;
+    for (at, line) in text.lines().enumerate() {
+        let number = at + 1;
+        if let Some((mark, run)) = open {
+            if super::outline::closes(line, mark, run) {
+                out.push((from, number));
+                open = None;
+            }
+            continue;
+        }
+        if let Some((mark, run)) = super::outline::fence(line) {
+            from = number;
+            open = Some((mark, run));
+        }
+    }
+    if open.is_some() {
+        out.push((from, text.lines().count()));
     }
     out
 }

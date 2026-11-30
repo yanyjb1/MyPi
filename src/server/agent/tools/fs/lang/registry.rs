@@ -159,6 +159,9 @@ pub(crate) struct Stained {
 // How one language stains its own text: the whole text, and the path when a language covering several kinds reads the kind from the name.
 pub(crate) struct Highlight {
     pub(crate) scan: fn(&str, &Path) -> Vec<Stained>,
+
+    // The runs of a text a reader draws as code, its prose being the reader's own business; `None` when every line of this language is code.
+    pub(crate) runs: Option<fn(&str) -> Vec<(usize, usize)>>,
 }
 
 impl Ink {
@@ -377,4 +380,22 @@ pub(crate) fn stains(path: &Path, text: &str) -> Vec<Stained> {
         Some(highlight) => (highlight.scan)(text, path),
         None => Vec::new(),
     }
+}
+
+// The memo payload a text's own stains make: every span when its language keeps every line as code, otherwise only the spans inside the runs that language hands over as code. One shape for every tool, and `None` where nothing is worth staining.
+pub(crate) fn code_memo(path: &Path, text: &str) -> Option<String> {
+    let highlight = owner(path)?.highlight?;
+    let mut stains = (highlight.scan)(text, path);
+    if let Some(runs) = highlight.runs {
+        let code = runs(text);
+        stains.retain(|span| {
+            code.iter()
+                .any(|(first, last)| (*first..=*last).contains(&span.line))
+        });
+    }
+    if stains.is_empty() {
+        return None;
+    }
+    let memo = json!({ "spans": spans(&stains) });
+    Some(serde_json::to_string(&memo).expect("a memo of spans always serializes"))
 }

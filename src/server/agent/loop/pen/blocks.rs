@@ -165,32 +165,5 @@ fn kind(kind: Kind) -> BlockKind {
 
 /// The fenced code inside one piece of prose, stained as a memo payload.
 pub(super) fn prose(text: &str) -> Option<String> {
-    let one = lang::named("markdown")?;
-    let path = Path::new("prose.md");
-    let table = (one.table)(path, text);
-    let mut fences: Vec<(usize, usize)> = Vec::new();
-    for (at, line) in table.pieces() {
-        if (one.shape)(line) != Some("fence") {
-            continue;
-        }
-        let end = table.end(at).unwrap_or(at);
-        fences.push((at + 1, end + 1));
-    }
-    if fences.is_empty() {
-        return None;
-    }
-    let highlight = (one.highlight)?;
-    let stained: Vec<lang::Stained> = (highlight.scan)(text, path)
-        .into_iter()
-        .filter(|stain| {
-            fences
-                .iter()
-                .any(|(first, last)| (*first..=*last).contains(&stain.line))
-        })
-        .collect();
-    if stained.is_empty() {
-        return None;
-    }
-    let memo = serde_json::json!({ "spans": lang::spans(&stained) });
-    Some(serde_json::to_string(&memo).expect("stains always serialize"))
+    lang::code_memo(Path::new("prose.md"), text)
 }

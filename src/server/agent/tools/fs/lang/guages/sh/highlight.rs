@@ -6,7 +6,7 @@ use super::outline::{self, Lit};
 use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
 
 // Where the registry finds this language's stains.
-pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
+pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
 // The words the shell reserves. A builtin is a command like any other, and paints as one.
 const KEYWORDS: &[&str] = &[

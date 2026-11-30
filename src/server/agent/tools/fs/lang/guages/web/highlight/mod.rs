@@ -9,7 +9,7 @@ mod html;
 mod js;
 
 // Where the registry finds this group's stains.
-pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
+pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
 fn scan(text: &str, path: &Path) -> Vec<Stained> {
     match super::outline::kind(path) {

@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained};
 
 // Where the registry finds this language's stains.
-pub(crate) static HIGHLIGHT: Highlight = Highlight { scan };
+pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
 // The bare words a document may hold.
 const LITERALS: &[&str] = &["false", "inf", "nan", "true"];
