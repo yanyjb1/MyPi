@@ -17,6 +17,8 @@
   pool and the wakes live in `loop/job`.
 - Depends on `shell` for `admit` and the guard, so a job only exists for a command that
   already passed.
+- Depends on `fs/lang` for a command receipt's coordinates: the command text is stained under a `.sh`
+  suffix and the answer joins that receipt's own `memo` key; a `text` receipt joins none.
 - Depends on `Source::jobs` for the session's `JobHost`; the loop attaches it when it books the
   session.
 - Answers through the engine and the registry like every tool.

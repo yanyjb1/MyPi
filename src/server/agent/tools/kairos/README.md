@@ -37,6 +37,12 @@ after aliases and `#ref` are resolved.
 `now`, `after` and `every` answer the receipts they started. The history summary names the
 operation; a `kairos` call's own parameters are the interesting part.
 
+A `command` receipt carries the admitted command line's coordinates under its own `memo` key:
+`{"spans": [[line, from, to, ink], …]}`, where `line` is the command text's own 1-based line, `from`
+and `to` a half-open UTF-16 range on it, and `ink` one of `comment`, `keyword`, `function`, `string`,
+`number`, `type`, `operator`, `punctuation`. A `text` receipt carries none, because a note has no code
+to paint.
+
 A task that runs a session of its own carries that session's `label`, the stem of its answer file.
 `status` also counts the round trips it has billed: one per block carrying a usage stamp, which is
 the only figure that says what a subagent has actually cost.

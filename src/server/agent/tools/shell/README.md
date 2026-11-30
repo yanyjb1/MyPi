@@ -35,6 +35,14 @@ The command itself runs in the session's shell (`Env.shell.backend`): `bash` or 
 
 `shell` takes no array. A command's own deadline is the session's `shellTimeout`; a command that runs past it reports `timed out after Ns` through `ToolOutput::failure`, which is not a stop.
 
+### The memo
+
+The `shell` tool answers the command line's own coordinates beside its output:
+`{"spans": [[line, from, to, ink], …]}`, each entry on the command text's own 1-based line, its two
+edges UTF-16 units and half-open, and `ink` one of `comment`, `keyword`, `function`, `string`,
+`number`, `type`, `operator` or `punctuation`. The suffix alone names the language and the chosen
+backend takes no part in it; a command its language stains nowhere carries no memo.
+
 ### alias
 
 | field | value |
@@ -69,3 +77,4 @@ The command itself runs in the session's shell (`Env.shell.backend`): `bash` or 
 | `config.server.agent.tools.aliases` | user aliases as `name=command`; every session reads them, nothing shadows them |
 
 The backend is detected once at first start and written back here; every later start reads the name.
+It is never handed to a front end: a card paints what the result's own memo carries.

@@ -16,7 +16,8 @@
 
 - Depends on `platform::shell` for the session's backend, the one-shot argument shape and how each backend emits UTF-8, on `platform::proc` for the process group, and on `platform::stop` for the stop action.
 - Depends on `contract::env` for `ShellEnv` (timeout, backend) and `Aliases`.
-- The chosen backend is detected once at first start and written back to `config.server.agent.tools.shell`; later starts read the name instead of probing.
+- The chosen backend is detected once at first start and written back to `config.server.agent.tools.shell`; later starts read the name instead of probing, and no front end is handed it.
+- Depends on `fs/lang` for the command line's coordinates: the one constructor stains the command text under a `.sh` suffix, and the answer rides the result's memo.
 - `admit` and `guard` are shared with `kairos`: every job command goes through the same admission and the same classifier.
 - The runner is the only live view of a command: output reaches `ToolProgress` as the pipe hands it over, with no timer and no block size in between.
 - `alias add` runs the guard on the command it stores, so the same classifier has two callers.
