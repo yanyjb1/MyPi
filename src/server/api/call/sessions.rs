@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
 use crate::server::storage::Reader;
-use crate::server::storage::query::{Cond, Order, Query, Sheet, Val};
+use crate::server::storage::query::{Cond, Query, Sheet, Val};
 
 pub(crate) fn answer(api: &Api, under: Option<&str>) -> Result<Value, Refuse> {
     let reader = Reader::open(api.db())?;
@@ -81,52 +81,12 @@ fn extras(reader: &Reader, row: Value) -> Result<Value, Refuse> {
 // One session's figures, read from its own listed rounds.
 pub(crate) fn stats(reader: &Reader, session: i64) -> Result<Stats, Refuse> {
     let ranges = reader.ranges(session)?;
-    let mut stats = Stats {
-        first_user: None,
-        bytes: 0,
-        last_ts: None,
-        rounds: reader.list(session)?.len() as i64,
-        memos: 0,
-    };
-    if ranges.is_empty() {
-        return Ok(stats);
-    }
-
-    let blocks = reader.query(
-        &Query::new(Sheet::Blocks)
-            .columns(&["kind", "content", "text", "result", "ts"])
-            .filter(vec![Cond::Within("id", ranges.clone())])
-            .order("id", Order::Asc),
-    )?;
-    for block in &blocks {
-        if stats.first_user.is_none() && block["kind"].as_str() == Some("user") {
-            let body = block["content"]
-                .as_str()
-                .or_else(|| block["text"].as_str())
-                .filter(|text| !text.trim().is_empty());
-            stats.first_user = body.map(str::to_string);
-        }
-        for key in ["content", "text", "result"] {
-            if let Some(text) = block[key].as_str() {
-                stats.bytes += text.len() as i64;
-            }
-        }
-        if let Some(ts) = block["ts"].as_str() {
-            stats.last_ts = Some(ts.to_string());
-        }
-    }
-
-    let named = reader.query(
-        &Query::new(Sheet::Memos)
-            .columns(&["name"])
-            .filter(vec![Cond::Within("anchor", ranges)]),
-    )?;
-    let mut names: HashSet<&str> = HashSet::new();
-    for memo in &named {
-        if let Some(name) = memo["name"].as_str() {
-            names.insert(name);
-        }
-    }
-    stats.memos = names.len() as i64;
-    Ok(stats)
+    let (first_user, bytes, last_ts, rounds, memos) = reader.session_stats(session, &ranges)?;
+    Ok(Stats {
+        first_user,
+        bytes,
+        last_ts,
+        rounds,
+        memos,
+    })
 }

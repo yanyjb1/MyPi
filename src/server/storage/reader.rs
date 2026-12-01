@@ -104,6 +104,77 @@ impl Reader {
         Ok(out)
     }
 
+    /// One session's list figures as SQL aggregates: first user text, byte volume, last ts, round and memo counts.
+    pub fn session_stats(
+        &self,
+        session: i64,
+        ranges: &[[i64; 2]],
+    ) -> Result<(Option<String>, i64, Option<String>, i64, i64)> {
+        let rounds: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM session_turns WHERE session_id = ?1",
+            [session],
+            |r| r.get(0),
+        )?;
+        if ranges.is_empty() {
+            return Ok((None, 0, None, rounds, 0));
+        }
+        // Each interval binds two ids; the balanced OR keeps deep sessions under SQLite's expression cap.
+        let block_terms: Vec<String> = ranges
+            .iter()
+            .map(|_| "block_id BETWEEN ? AND ?".to_string())
+            .collect();
+        let any_block = any_of(&block_terms);
+        let memo_terms: Vec<String> = ranges
+            .iter()
+            .map(|_| "anchor BETWEEN ? AND ?".to_string())
+            .collect();
+        let any_memo = any_of(&memo_terms);
+        let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(ranges.len() * 2);
+        for [lo, hi] in ranges {
+            params.push(rusqlite::types::Value::Integer(*lo));
+            params.push(rusqlite::types::Value::Integer(*hi));
+        }
+        let bytes: i64 = self.conn.query_row(
+            &format!(
+                "SELECT COALESCE(SUM(COALESCE(LENGTH(CAST(content AS BLOB)),0)+COALESCE(LENGTH(CAST(text AS BLOB)),0)+COALESCE(LENGTH(CAST(result AS BLOB)),0)),0) FROM blocks WHERE {any_block}"
+            ),
+            rusqlite::params_from_iter(params.iter()),
+            |r| r.get(0),
+        )?;
+        let last_ts: Option<String> = self
+            .conn
+            .query_row(
+                &format!("SELECT ts FROM blocks WHERE ({any_block}) AND ts IS NOT NULL ORDER BY block_id DESC LIMIT 1"),
+                rusqlite::params_from_iter(params.iter()),
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT content, text FROM blocks WHERE ({any_block}) AND type = 'user' ORDER BY block_id ASC"
+        ))?;
+        let found = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+            ))
+        })?;
+        let mut first_user = None;
+        for row in found {
+            let (content, text) = row?;
+            let body = content.or(text).filter(|said| !said.trim().is_empty());
+            if let Some(body) = body {
+                first_user = Some(body);
+                break;
+            }
+        }
+        let memos: i64 = self.conn.query_row(
+            &format!("SELECT COUNT(DISTINCT name) FROM memos WHERE {any_memo}"),
+            rusqlite::params_from_iter(params.iter()),
+            |r| r.get(0),
+        )?;
+        Ok((first_user, bytes, last_ts, rounds, memos))
+    }
+
     /// One round's block intervals, in order.
     pub fn turn_ranges(&self, turn_id: i64) -> Result<Vec<[i64; 2]>> {
         let mut stmt = self.conn.prepare(&format!(

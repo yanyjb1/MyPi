@@ -46,7 +46,7 @@ describes the code as it stands.
 | `Writer::close()` | merges the log into the database, closes the connection, ends the writer thread |
 | `Reader::open(path)` | opens the read connection; every query lives behind it |
 | `Reader::query(plan)` | one read plan: sheet, columns, conditions, order, limit; rows out as JSON |
-| `Reader::sessions / session / list / turns / turn / ranges / turn_ranges / request / blocks / block / artifact / artifacts_by_ref / memos / aliases` | the named reads, decoded: rows out as JSON; `ranges` is every block interval a session's list covers, `turn_ranges` one round's |
+| `Reader::sessions / session / list / turns / turn / ranges / turn_ranges / request / blocks / block / artifact / artifacts_by_ref / memos / aliases / session_stats` | the named reads, decoded: rows out as JSON; `ranges` is every block interval a session's list covers, `turn_ranges` one round's, `session_stats` a session's list figures as SQL aggregates over those intervals |
 | `Submit`, `Row`, `Ref`, `Table` | one submission, its rows, how a row names another row's id, and what `delete_rows` may remove |
 | `Target`, `Cut` | rewind input and result |
 | `shape::*`, `decode::*` | values and the row decoders, internal to the reader |
