@@ -18,8 +18,10 @@ export const state = {
   spawned: new Map(),
   // The rail rows whose spawned conversations stand open.
   expanded: new Set(),
-  // The conversation handed to the door to keep while one it spawned is on screen.
-  kept: null,
+  // The two global folds, both closed to start: a block reads its own target when it is built.
+  fold: { tools: false, think: false },
+  // The sessions hosted to keep alive, keyed by session id, valued by whether that session is running now.
+  hosted: new Map(),
 };
 
 const watchers = new Set();
@@ -58,6 +60,12 @@ export function blank(id) {
     queued: [],
     // The conversation a task call spawned this one from; `null` for a session the user started.
     under: null,
+    // A compaction round this page opened and is still writing: before/after are its context figures when measured.
+    compact: null,
+    // The compaction round this page is watching run now, `{turn, before, after}`; null when none is running.
+    compacting: null,
+    // Each landed compaction round's measured figures, by turn, so its banner can still say them.
+    marks: new Map(),
   };
 }
 

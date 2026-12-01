@@ -204,6 +204,7 @@ function card(c) {
   const family = familyOf(c.name);
   const node = build("tpl-tool");
   node.dataset.state = c.status;
+  node.open = state.fold.tools;
   head(node, c);
   const body = ref(node, "detail");
   const asked = family.head ? family.head(c) : genericHead(c);

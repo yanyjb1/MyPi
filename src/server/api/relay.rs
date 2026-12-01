@@ -189,6 +189,11 @@ impl Relay {
             let said = json!({"signal": "user", "text": opening});
             self.deliver(session, Frame::new("stream", "signal", said), Some(viewer));
         }
+        // A compaction opens with no words of the user's: the other watchers are told it is running so they can mark the round live.
+        if opened_by == "compact" {
+            let said = json!({"signal": "compact", "turn": turn});
+            self.deliver(session, Frame::new("stream", "signal", said), Some(viewer));
+        }
     }
 
     // Remember who is waiting for the slot, or forget it when the slot is cleared.

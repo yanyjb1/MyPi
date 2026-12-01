@@ -349,4 +349,79 @@
     transform: rotate(45deg);
     transition: transform 220ms ease;
   }
+
+  /* The title and its lamp on one line: the lamp stands only while the row is hosted. */
+  .sessions > li.row .title-wrap {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    min-width: 0;
+  }
+
+  .sessions > li.row .title-wrap .title {
+    min-width: 0;
+  }
+
+  .host-lamp {
+    flex: none;
+    display: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .sessions > li.row[data-hosted="1"] .host-lamp {
+    display: inline-block;
+  }
+
+  .sessions > li.row[data-hosted="1"][data-host-state="idle"] .host-lamp {
+    border: 1.5px solid rgb(var(--accent) / 0.65);
+    background: transparent;
+  }
+
+  .sessions > li.row[data-hosted="1"][data-host-state="running"] .host-lamp {
+    background: rgb(var(--accent));
+    box-shadow: 0 0 0 0 rgb(var(--accent) / 0.55);
+    animation: host-pulse 1.5s ease-out infinite;
+  }
+
+  @keyframes host-pulse {
+    0% {
+      box-shadow: 0 0 0 0 rgb(var(--accent) / 0.55);
+    }
+    70% {
+      box-shadow: 0 0 0 5px rgb(var(--accent) / 0);
+    }
+    100% {
+      box-shadow: 0 0 0 0 rgb(var(--accent) / 0);
+    }
+  }
+
+  .host-tag {
+    display: none;
+  }
+
+  .sessions > li.row[data-hosted="1"] .host-tag {
+    display: inline;
+  }
+
+  .sessions > li.row[data-hosted="1"][data-host-state="running"] .host-tag {
+    color: rgb(var(--accent));
+  }
+
+  /* The pin is the one act a hosted row shows with nobody hovering it; the other two wait for the cursor. */
+  .sessions > li.row[data-hosted="1"] .acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sessions > li.row[data-hosted="1"]:not(:hover):not(:focus-within) .acts .icon:not(.host-pin) {
+    display: none;
+  }
+
+  .sessions > li.row[data-hosted="1"] .acts .icon.host-pin {
+    color: rgb(var(--accent));
+  }
 }

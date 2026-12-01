@@ -75,6 +75,8 @@ fn kind(name: &str) -> Option<&'static str> {
         Some("text/css; charset=utf-8")
     } else if name.ends_with(".js") {
         Some("text/javascript; charset=utf-8")
+    } else if name.ends_with(".json") {
+        Some("application/json; charset=utf-8")
     } else {
         None
     }

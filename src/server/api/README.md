@@ -171,6 +171,7 @@ turn's first frame, always — not usually.
 | notice | `stream` | `notice` | `session`, `text` |
 | slot taken | `stream` | `signal` | `signal: mailbox`, and `text` for every watcher but the writer |
 | turn opened | `stream` | `signal` | `signal: user`, `text` |
+| compaction opened | `stream` | `signal` | `signal: compact`, `turn` |
 
 - `kind` in a live payload is one of `text`, `thinking`, `arguments`, `boundary`, `tool_start`,
   `tool_progress`, `tool_end`, `wake`. A `wake` piece is one job's reminder and keeps its own block.
@@ -191,6 +192,10 @@ turn's first frame, always — not usually.
   that absence is how a front end knows the words are its own to echo. A turn opened from the slot
   on an idle session names `mailbox`; a letter taken into a running turn keeps that turn's opener.
   A turn a job woke names `wake`.
+
+- A compaction opens with no words of the user's, so the other front ends are told the round is running
+  as `signal: compact` with its `turn`: the issuer, which already knows, is skipped. Live output,
+  notices and structure go to everyone watching.
 - The buffer belongs to the session, holds everything this turn said, and is handed to a connection
   that starts watching mid-turn. It is emptied when the round structure goes out, and dropped when
   the last watcher leaves.

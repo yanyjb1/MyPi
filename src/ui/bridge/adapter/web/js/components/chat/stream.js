@@ -24,6 +24,14 @@ export function absorb(held, frame) {
     else if (payload.signal === "name") refresh();
     else if (payload.signal === "model" || payload.signal === "cwd") {
       open(held.id);
+    } else if (payload.signal === "compact") {
+      // Another front end opened a compaction: mark the round live and take the context as it stands before it folds.
+      held.compacting = { turn: payload.turn, before: null, after: null };
+      announce();
+      bill(held.id).then(() => {
+        const live = held.compacting;
+        if (live && live.turn === payload.turn && held.usage) live.before = held.usage.context;
+      });
     } else if (payload.signal === "user" || payload.signal === "mailbox") {
       // The api treats the writer as the issuer, so this page's own letter comes back wordless: its words are the
       // queue's.
@@ -49,7 +57,7 @@ export function absorb(held, frame) {
     announce();
     return;
   }
-  // The first piece of a round is not only the tail: it arms the composer's stop too.
+  // The first piece of a round arms the composer's stop, so the page is laid whole; every piece after it moves the tail alone.
   announce(piece(held, payload) ? "all" : "tail");
 }
 
@@ -173,9 +181,11 @@ function newest(said) {
 
 // The round closed: its rows come from storage now, so the live pieces go and the ranges are asked for.
 function closed(held, payload) {
+  const comp = held.compacting;
   held.busy = false;
   held.liveTurn = null;
   held.live = [];
+  held.compacting = null;
   const round = {
     turn: payload.turn,
     ranges: payload.ranges,
@@ -186,5 +196,17 @@ function closed(held, payload) {
   const at = held.structure.findIndex((one) => one.turn === round.turn);
   if (at >= 0) held.structure[at] = round;
   else held.structure.push(round);
+  // A compaction keeps the figures this page measured: the context before, and the estimate it leaves once billed.
+  if (payload.compact) {
+    const mark = { before: comp && comp.turn === payload.turn ? comp.before : null, after: null };
+    held.marks.set(payload.turn, mark);
+    bill(held.id).then(() => {
+      if (held.usage && held.usage.context) {
+        mark.after = held.usage.context;
+        held.view.delete(payload.turn);
+        if (state.active === held.id) announce("sheet");
+      }
+    });
+  }
   blocks(held.id, round.ranges);
 }

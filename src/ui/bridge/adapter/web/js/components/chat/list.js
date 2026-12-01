@@ -1,6 +1,6 @@
 // Entering a conversation and starting one: the stream first, then the rows, so no frame lands before its shape. A draft is nothing the server knows about until its first word, which is why it is made here too.
 
-import { bill, create, follow, keepAlive, letGo, open, windowed } from "../../core/api.js";
+import { bill, create, follow, letGo, open, windowed } from "../../core/api.js";
 import { at, clear } from "../../core/template.js";
 import { announce, dropPanel, ensure, keep, slot, state } from "../../core/store.js";
 import { send } from "../composer/talk.js";
@@ -8,7 +8,11 @@ import { absorb, forget } from "./stream.js";
 
 export async function enter(id, from = null) {
   if (!id) return null;
-  await hold(from);
+  // Viewing a hosted session takes it back from the door; its lamps and pin belong to the rail.
+  if (state.hosted.has(id)) {
+    state.hosted.delete(id);
+    await letGo(id);
+  }
   if (state.follow) state.follow.close();
   if (state.active !== id) dropPanel();
   const held = ensure(id);
@@ -41,15 +45,7 @@ export async function enter(id, from = null) {
   return id;
 }
 
-// A spawned conversation is read with the one that spawned it booked, because the page follows one conversation at a time and a conversation nobody holds is let go with its workers. Going back hands that one back.
-async function hold(from) {
-  const wanted = from ? from.id : null;
-  if (state.kept === wanted) return;
-  const was = state.kept;
-  state.kept = wanted;
-  if (was) await letGo(was);
-  if (wanted) await keepAlive(wanted);
-}
+// A spawned conversation is read with the one that spawned it held by nobody, so it is not let go with its workers.
 
 // The round a conversation was saying, dropped whole: the socket replays it from its first frame, so every piece laid here before belongs to a copy that is about to be written again.
 function reset(held) {
@@ -57,6 +53,8 @@ function reset(held) {
   held.liveNode = null;
   held.busy = false;
   held.liveTurn = null;
+  // The replay says a compaction's round anew, so any in-flight compaction mark is dropped with the pieces.
+  held.compacting = null;
   forget();
 }
 

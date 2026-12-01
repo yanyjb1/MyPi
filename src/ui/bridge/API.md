@@ -86,10 +86,10 @@ starts following, so a receipt always closes what the front end has actually see
 A tool's name arrives on `tool_start` and nowhere else; pair it with `tool_end` by `call_id`.
 `text` is the unit that opens and closes: `boundary` ends it, so a block of prose never spans one.
 
-Signals name a write that landed: `signal: "model"` with the address, `"cwd"` with the path,
-`"name"`, `"effort"`, `"rewind"` with `turn`/`block`/`cut`, `"user"` and `"mailbox"` with the
-opening words. A signal skips the front end that issued the write; live output, notices and the
-receipt go to everyone watching.
+|Signals name a write that landed: `signal: "model"` with the address, `"cwd"` with the path, `"name"`,
+|`"effort"`, `"rewind"` with `turn`/`block`/`cut`, `"user"` and `"mailbox"` with the opening words,
+|and `"compact"` with `turn` when another front end opens a compaction. A signal skips the front end
+|that issued the write; live output, notices and the receipt go to everyone watching.
 
 ## 4. Reads
 

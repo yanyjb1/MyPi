@@ -94,24 +94,12 @@
     gap: 0.5rem;
     padding: 0.85rem 0;
     border-bottom: 1px solid rgb(var(--line));
+    /* A thought opening inside a round reflows only that round, not the whole transcript. */
+    contain: layout style;
   }
 
   .turn:last-child {
     border-bottom: 0;
-  }
-
-  .who {
-    display: flex;
-    gap: 0.5rem;
-    font-family: var(--mono);
-    font-size: 11px;
-    line-height: 16px;
-    letter-spacing: 0.02em;
-    color: rgb(var(--ink-4));
-  }
-
-  .who .accent {
-    color: rgb(var(--accent));
   }
 
   /* A round whose body has not been read: one quiet line, and a click reads it. */
@@ -511,4 +499,58 @@
     border-color: rgb(var(--line-2) / 0.6);
   }
 
+  /* A compaction round: two thin rules bracket the summary, no side frames — a banner, not a box. */
+  .turn.compaction {
+    gap: 0.35rem;
+  }
+
+  .compact-banner {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 18px;
+    color: rgb(var(--ink-4));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-top: 1px solid rgb(var(--line));
+    border-bottom: 1px solid rgb(var(--line));
+    padding: 0.05rem 0.35rem;
+  }
+
+  .compact-fold {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .compact-bar {
+    align-self: flex-start;
+    padding: 0.08rem 0.45rem;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: rgb(var(--ink-3));
+    font-family: var(--mono);
+    font-size: 11.5px;
+    cursor: pointer;
+    transition:
+      background 120ms ease,
+      color 120ms ease;
+  }
+
+  .compact-bar:hover {
+    background: rgb(var(--hover));
+    color: rgb(var(--ink));
+  }
+
+  .compact-fold[data-open="0"] .compact-body {
+    display: none;
+  }
+
+  .compact-fold[data-open="1"] .compact-bar {
+    color: rgb(var(--ink-2));
+  }
+
+  .compact-body {
+    padding: 0.2rem 0.1rem 0.2rem 0.35rem;
+  }
 }

@@ -163,6 +163,9 @@ const hosted = (name, payload) => ask("host", name, payload);
 export const keepAlive = (session) => hosted("attach", { session });
 export const letGo = (session) => hosted("release", { session });
 
+// The door's own list of kept sessions: each `{session, turn}`, the turn being null while the session runs nothing.
+export const hostList = () => hosted("list", {});
+
 // The conversations one session spawned, oldest first.
 export const children = (payload) => call("children", payload);
 
@@ -491,7 +494,18 @@ export function compact(focus) {
   }
   const payload = { session: held.id };
   if (focus && focus.trim()) payload.focus = focus.trim();
-  subscribe("compact", payload).catch(failed);
+  // The issuer is not told by the stream: it marks the round its own turn number names, and takes the context before it folds.
+  subscribe("compact", payload)
+    .then((reply) => {
+      held.compacting = { turn: reply.turn, before: null, after: null };
+      announce();
+      bill(held.id).then(() => {
+        if (held.compacting && held.compacting.turn === reply.turn && held.usage) {
+          held.compacting.before = held.usage.context;
+        }
+      });
+    })
+    .catch(failed);
 }
 
 // The model table this page reads for context size and thinking rungs, and the one address it asks about.

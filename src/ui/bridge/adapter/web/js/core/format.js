@@ -16,6 +16,25 @@ export function tokens(count) {
   return String(value);
 }
 
+// The compaction banner's figure: one decimal and a capital suffix, marking an estimate with a leading tilde.
+export function tally(count, estimate = false) {
+  const value = Number(count) || 0;
+  const scale = [
+    [1_000_000_000_000, "T"],
+    [1_000_000_000, "B"],
+    [1_000_000, "M"],
+    [1_000, "K"],
+  ];
+  let said = String(value);
+  for (const [size, suffix] of scale) {
+    if (value >= size) {
+      said = (value / size).toFixed(1) + suffix;
+      break;
+    }
+  }
+  return (estimate ? "~" : "") + said;
+}
+
 export function money(value, currency = "cny") {
   const amount = Number(value) || 0;
   if (!amount) return "";

@@ -4,6 +4,7 @@
 import { build, text } from "../../core/template.js";
 import { body, paintCodes } from "../../render/markdown.js";
 import { memo as readMemo, plain as spansOf } from "../../render/spans.js";
+import { state } from "../../core/store.js";
 
 // One block's fenced code painted by the block's own memo; a block with no memo stays plain.
 function codes(root, block) {
@@ -27,9 +28,24 @@ export function proseBox(source, block) {
   return codes(node, block);
 }
 
-// A thought, folded to one line until it is opened.
+// A thought, folded to one line until it is opened; its markdown is parsed the first time it opens, then kept.
+const thoughts = new WeakMap();
+
+// Build the thought's DOM from the source it was handed, once: called when it opens, never for a closed box.
+function materialize(node) {
+  const held = thoughts.get(node);
+  if (!held || held.done) return;
+  held.done = true;
+  node.querySelector('[data-ref="body"]').innerHTML = body(held.source);
+  codes(node, held.block);
+}
 export function thinkBox(source, block) {
   const node = build("tpl-think");
-  node.querySelector('[data-ref="body"]').innerHTML = body(source || "");
-  return codes(node, block);
+  thoughts.set(node, { source: source || "", block, done: false });
+  // A closed thought holds its source and nothing else: opening it mounts the DOM next frame, so a click answers before the parse does.
+  node.addEventListener("toggle", () => {
+    if (node.open) requestAnimationFrame(() => materialize(node));
+  });
+  if (state.fold.think) materialize(node);
+  return node;
 }

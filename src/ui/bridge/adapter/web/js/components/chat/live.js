@@ -2,7 +2,6 @@
 // from a template the shell carries; a stream frame only ever re-reads what it already has.
 
 import { build, ref } from "../../core/template.js";
-import { state } from "../../core/store.js";
 import { Text, body, numberPills, paint } from "../../render/markdown.js";
 import { restate, view } from "../../render/tools.js";
 import { noteLine } from "./note.js";
@@ -23,10 +22,11 @@ function viewOf(item) {
     }
     case "thinking": {
       const inner = build("tpl-think");
+      // A running thought shows as it grows; the reader may fold it, and no arriving piece reopens it.
+      inner.open = true;
       return {
         node: unit(inner, { copy: "" }),
         host: ref(inner, "body"),
-        fold: inner,
         parts: new Text(""),
         chunks: [],
       };
@@ -78,8 +78,6 @@ function sync(item, isTail) {
       piece.cursor = isTail;
       piece.host.classList.toggle("cursor", isTail);
     }
-    // A thought stands open while the round runs and folds away once it lands, as it always has.
-    if (item.type === "thinking") piece.fold.open = state.streaming;
   } else if (item.type === "tool") {
     // A running call is one head's worth of type: its arguments stream in by the thousand, and laying the whole card
     // again for each of them is a page's work each time.

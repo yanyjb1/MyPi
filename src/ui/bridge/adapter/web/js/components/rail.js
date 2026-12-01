@@ -2,7 +2,7 @@
 
 import { at, build, clear, text } from "../core/template.js";
 import { state } from "../core/store.js";
-import { children, refresh, remove, rename } from "../core/api.js";
+import { children, hostList, keepAlive, letGo, refresh, remove, rename } from "../core/api.js";
 import { enter, fresh } from "./chat/list.js";
 import { short } from "../core/format.js";
 
@@ -145,6 +145,27 @@ export function draw() {
     text(node, "time", row.last_ts ? short(String(row.last_ts).replace("T", " "), 16) : "");
     text(node, "live", running ? "running" : "");
 
+    // The pin hosts this session to keep it alive with nobody watching it, and takes it back the same way.
+    const hosted = state.hosted.has(row.id);
+    const hot = state.hosted.get(row.id);
+    node.dataset.hosted = hosted ? "1" : "0";
+    if (hosted) node.dataset.hostState = hot ? "running" : "idle";
+    text(node, "hostTag", hosted ? (hot ? "· running" : "· hosted") : "");
+    const pin = node.querySelector(".host-pin");
+    pin.title = hosted ? "stop hosting this session" : "host this session";
+    pin.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (hosted) {
+        state.hosted.delete(row.id);
+        draw();
+        await letGo(row.id);
+      } else {
+        state.hosted.set(row.id, false);
+        draw();
+        await keepAlive(row.id);
+      }
+    });
+
     // The fold stands only on a row with something to open, and a row with nothing keeps the same box as a blank so every title starts on one line.
     const known = state.spawned.get(row.id);
     const branch = known || [];
@@ -200,4 +221,23 @@ export function wire() {
     if (document.visibilityState !== "visible") return;
     refresh().then(load);
   }, 15_000);
+  // The kept sessions' lamps: a light poll of the door's own list, only while the tab is in front and something is hosted.
+  setInterval(async () => {
+    if (document.visibilityState !== "visible" || !state.hosted.size) return;
+    try {
+      const answer = await hostList();
+      let changed = false;
+      for (const { session, turn } of answer.sessions || []) {
+        if (!state.hosted.has(session)) continue;
+        const running = turn != null;
+        if (state.hosted.get(session) !== running) {
+          state.hosted.set(session, running);
+          changed = true;
+        }
+      }
+      if (changed) draw();
+    } catch {
+      // A poll that missed changes no lamp: the next one asks again.
+    }
+  }, 3000);
 }

@@ -1,6 +1,8 @@
 // The page's boot: register the panels, wire the controls, ask the first rows, and redraw once. Everything below is one region's own entry point; nothing here knows what a region holds.
 
 import { at } from "./core/template.js";
+import { load as loadKeys, wire as wireKeys } from "./core/keymap.js";
+import { toggleThink, toggleTools } from "./core/fold.js";
 import { closePanel, kept, watch as watchState } from "./core/store.js";
 import { interrupt, refresh, remove } from "./core/api.js";
 import * as theme from "./core/theme.js";
@@ -98,6 +100,8 @@ dial.wire();
 theme.boot();
 theme.wire();
 wireUnits();
+// The two global shortcuts come from the file, so a reader may rebind them; the default is closed to start.
+loadKeys().then((bindings) => wireKeys(bindings, { tools: toggleTools, think: toggleThink }));
 
 // Three columns need a reading column between them. Narrower than that, the middle keeps the width and the two drawers come in over it, one at a time, asked for by their own chevrons: a drawer the page left open shuts on the way in, so the narrow window never opens on a panel covering what the reader was reading.
 const roomy = matchMedia("(min-width: 71rem)");

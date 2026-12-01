@@ -13,7 +13,32 @@
 		</script>
 		<meta name="theme-color" content="#151517" />
 		<title>mypi</title>
+		<link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='36 -1 28 28' fill='none'%3E%3Cpath d='M38.2 11.0C39.2 8.4 41.6 7.7 45.0 8.1C48.8 8.6 53.0 8.7 57.5 6.6' stroke='%23f9fafb' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M44.5 8.5C43.7 13.2 42.3 17.2 40.0 19.5' stroke='%23f9fafb' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M51.2 8.5L49.6 16.5C49.2 18.5 50.3 19.5 52.3 18.9C53.8 18.5 55.0 17.4 55.8 16.1' stroke='%23f9fafb' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M60.2 2.4L61.0 4.1L62.7 4.9L61.0 5.7L60.2 7.4L59.4 5.7L57.7 4.9L59.4 4.1Z' fill='%235686fe'/%3E%3C/svg%3E" />
 		<link rel="stylesheet" href="/styles/main.css" />
+		<script>
+			(() => {
+				const syncIcon = () => {
+					const link = document.getElementById("favicon");
+					if (!link) return;
+					const cs = getComputedStyle(document.documentElement);
+					const rgb = (v, fallback) => {
+						const raw = cs.getPropertyValue(v).trim();
+						return raw ? `rgb(${raw.split("/")[0].trim()})` : fallback;
+					};
+					const ink = rgb("--ink", "#f9fafb");
+					const accent = rgb("--accent", "#5686fe");
+					const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="36 -1 28 28" fill="none"><path d="M38.2 11.0C39.2 8.4 41.6 7.7 45.0 8.1C48.8 8.6 53.0 8.7 57.5 6.6" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M44.5 8.5C43.7 13.2 42.3 17.2 40.0 19.5" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M51.2 8.5L49.6 16.5C49.2 18.5 50.3 19.5 52.3 18.9C53.8 18.5 55.0 17.4 55.8 16.1" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M60.2 2.4L61.0 4.1L62.7 4.9L61.0 5.7L60.2 7.4L59.4 5.7L57.7 4.9L59.4 4.1Z" fill="${accent}"/></svg>`;
+					link.href = "data:image/svg+xml," + encodeURIComponent(svg);
+				};
+				window.addEventListener("DOMContentLoaded", () => {
+					syncIcon();
+					new MutationObserver(syncIcon).observe(document.documentElement, {
+						attributes: true,
+						attributeFilter: ["data-theme", "style"],
+					});
+				});
+			})();
+		</script>
 	</head>
 	<body data-rail="open" data-panel="closed">
 		<div id="backdrop"></div>
@@ -182,12 +207,16 @@
 
 		<template id="tpl-rail-item">
 			<li data-id="" data-on="0" data-live="0">
-				<span class="title" data-ref="title"></span>
+				<span class="title-wrap">
+					<span class="host-lamp" aria-hidden="true"></span>
+					<span class="title" data-ref="title"></span>
+				</span>
 				<span class="meta">
 					<span data-ref="id"></span>
 					<span data-ref="rounds" hidden></span>
 					<span data-ref="time" hidden></span>
 					<span data-ref="live" hidden></span>
+					<span class="host-tag" data-ref="hostTag"></span>
 				</span>
 				<button type="button" class="tri" aria-expanded="false" aria-label="open the conversations this session spawned" hidden>
 					<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -195,6 +224,12 @@
 					</svg>
 				</button>
 				<span class="acts">
+					<button type="button" class="icon host-pin" title="host this session" aria-label="host this session">
+						<svg viewBox="0 0 16 16" aria-hidden="true">
+							<path d="M9.5 2.5L13.5 6.5L11.5 8.5L11 11.5L4.5 5L7.5 4.5Z" />
+							<path d="M7.5 8.5L3 13" />
+						</svg>
+					</button>
 					<button type="button" class="icon rename" title="rename this session" aria-label="rename this session">
 						<svg viewBox="0 0 16 16" aria-hidden="true">
 							<path d="M10.6 2.4l3 3L6 13l-3.6.7.7-3.6z" />
@@ -211,9 +246,6 @@
 
 		<template id="tpl-turn">
 			<section class="turn" data-turn="">
-				<div class="who" data-ref="who" hidden>
-					<span class="accent">compaction</span>
-				</div>
 			</section>
 		</template>
 
@@ -271,7 +303,11 @@
 		<template id="tpl-tool">
 			<details class="tool-card" data-state="running">
 				<summary class="tool-head">
-					<span class="dot"></span>
+					<span class="dot">
+						<svg viewBox="0 0 10 10" aria-hidden="true">
+							<path d="M3.2 1.8 L6.8 5 L3.2 8.2" />
+						</svg>
+					</span>
 					<span class="tool-name" data-ref="name"></span>
 					<span class="tool-intent" data-ref="intent"></span>
 					<span class="tool-meta" data-ref="meta">

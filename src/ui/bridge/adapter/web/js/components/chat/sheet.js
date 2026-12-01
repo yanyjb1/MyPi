@@ -4,7 +4,8 @@
 import { at, build, clear } from "../../core/template.js";
 import { dismiss, state } from "../../core/store.js";
 import { blocks } from "../../core/api.js";
-import { numberPills } from "../../render/markdown.js";
+import { numberPills, body } from "../../render/markdown.js";
+import { tally } from "../../core/format.js";
 import { view } from "../../render/tools.js";
 import { youBox, proseBox, thinkBox } from "./body.js";
 import { unit } from "./unit.js";
@@ -143,16 +144,99 @@ export function spoken(held, round) {
   return String(block.content || block.text || "");
 }
 
-// One round as it stands: a compaction says so, then every block it owns, oldest first.
+// One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
 export function turnNode(held, round) {
+  if (round.compact) return compactNode(held, round);
   const turn = build("tpl-turn");
   turn.dataset.turn = String(round.turn);
-  if (round.compact) turn.querySelector('[data-ref="who"]').hidden = false;
   for (const { block, paired } of blocksOf(held, round)) {
     const laid = blockView(block, paired);
     if (laid) turn.append(laid);
   }
   // The model's numbers stand as it wrote them until the whole round is laid: only then is every address seen.
+  numberPills(turn);
+  return turn;
+}
+
+// A compaction round: an opening banner, the summary folded to one bar, then the closing banner with the figures.
+function compactNode(held, round) {
+  const turn = build("tpl-turn");
+  turn.dataset.turn = String(round.turn);
+  turn.classList.add("compaction");
+  const mark = held.marks.get(round.turn) || {};
+  const top = banner("compaction started");
+  top.hidden = !mark.before;
+  const bottom = banner(closeLabel(mark));
+  bottom.classList.add("closing");
+  turn.append(top, summaryOf(held, round), bottom);
+  numberPills(turn);
+  return turn;
+}
+
+// One horizontal banner a side of the round wears: a bare label row, drawn only when it has a word.
+function banner(text) {
+  const row = document.createElement("div");
+  row.className = "compact-banner";
+  row.textContent = text || "";
+  return row;
+}
+
+// `compacted`, with the two figures when this page measured them: the context before and the estimate it left.
+function closeLabel(mark) {
+  if (mark.before && mark.after) return `compacted · ${tally(mark.before)} -> ${tally(mark.after, true)}`;
+  if (mark.after) return `compacted · ${tally(mark.after, true)}`;
+  return "compacted";
+}
+
+// The summary: one horizontal bar when folded, the markdown laid under it when opened.
+function summaryOf(held, round) {
+  const fold = document.createElement("div");
+  fold.className = "compact-fold";
+  fold.dataset.open = state.fold.tools ? "1" : "0";
+  const bar = document.createElement("button");
+  bar.type = "button";
+  bar.className = "compact-bar";
+  bar.textContent = "summary";
+  const said = document.createElement("div");
+  said.className = "compact-body md";
+  said.append(textOf(round, held));
+  bar.addEventListener("click", () => {
+    fold.dataset.open = fold.dataset.open === "1" ? "0" : "1";
+  });
+  fold.append(bar, said);
+  return fold;
+}
+
+// The summary's own words: the round's assistant block, its user block being the instruction that drew it.
+function textOf(round, held) {
+  let said = "";
+  for (const { block } of blocksOf(held, round)) {
+    if (block.kind === "assistant") {
+      said = block.content || block.text || "";
+      break;
+    }
+  }
+  const box = document.createElement("div");
+  box.innerHTML = body(said);
+  return box;
+}
+
+// The running compaction's strip: an opening banner and the summary as it arrives, no figures until it closes.
+function liveCompact(held) {
+  const turn = build("tpl-turn");
+  turn.classList.add("compaction", "live");
+  turn.append(banner("compaction started"));
+  const said = document.createElement("div");
+  said.className = "compact-body md";
+  const box = document.createElement("div");
+  box.innerHTML = body(
+    held.live
+      .filter((item) => item.type === "text")
+      .map((item) => item.text)
+      .join(""),
+  );
+  said.append(box);
+  turn.append(said);
   numberPills(turn);
   return turn;
 }
@@ -207,6 +291,8 @@ export function draw() {
   }
   const rounds = slice(held).filter((round) => !saying(held, round));
   for (const round of rounds) {
+    // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
+    if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;
     let node = held.view.get(round.turn);
     if (!node) {
       node = loaded(held, round) ? turnNode(held, round) : gap(held, round);
@@ -220,8 +306,8 @@ export function draw() {
     node: held.view.get(round.turn),
   }));
   if (held.live.length) {
-    // The live round keeps its own nodes: only what grew is laid again.
-    sheet.append(liveTurn(held));
+    // A compaction writes no ordinary stream: its running round is a banner around the summary as it stands.
+    sheet.append(held.compacting ? liveCompact(held) : liveTurn(held));
   }
   held.refusalNode = null;
   if (state.refusal) {
@@ -260,10 +346,13 @@ export function tail() {
     held.liveNode = null;
     return;
   }
-  const node = liveTurn(held);
-  // The live round stands above the one refusal, wherever the refusal is: a refusal that arrived over a running
-  // round does not put the round under it.
-  if (node.parentNode !== sheet) {
+  const node = held.compacting ? liveCompact(held) : liveTurn(held);
+  if (held.compacting) {
+    // The strip is laid whole each frame: it is replaced, not grown a piece at a time like an ordinary round.
+    const old = sheet.querySelector(".turn.compaction.live");
+    if (old && old.parentNode === sheet) sheet.replaceChild(node, old);
+    else sheet.append(node);
+  } else if (node.parentNode !== sheet) {
     const anchor = held.refusalNode;
     sheet.insertBefore(node, anchor && anchor.parentNode === sheet ? anchor : null);
   }
