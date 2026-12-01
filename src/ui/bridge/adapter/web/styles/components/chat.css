@@ -1,5 +1,5 @@
-/* The middle column: the conversation's head, then the transcript under it — a round, its blocks, a tool card, and
-   the bodies a message is said with. */
+/* The middle column: the conversation's head, then the transcript under it — a round, its blocks, a tool call, and the
+   bodies a message is said with. */
 
 @layer components {
   /* The middle head opens at the brand's own band, so the three columns break on one line. */
@@ -128,13 +128,106 @@
     color: rgb(var(--ink-2));
   }
 
-  /* What the reader said, set apart from what the model said. */
-  .you {
-    white-space: pre-wrap;
-    word-break: break-word;
-    padding-left: 0.75rem;
-    border-left: 2px solid rgb(var(--accent) / 0.5);
+  /* One block and the quiet acts under it: copy what it says, or cut the conversation back to it. */
+  .unit {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .unit-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    margin-top: 0.3rem;
+    min-height: 18px;
+  }
+
+  /* `hidden` loses to the flex rule above, so it has to be said here too. */
+  .unit-foot[hidden] {
+    display: none;
+  }
+
+  .unit-act {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.12rem 0.32rem;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: transparent;
+    color: rgb(var(--ink-4));
+    opacity: 0.38;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      opacity 120ms ease,
+      color 120ms ease,
+      background 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .unit:hover .unit-act,
+  .unit-act:focus-visible {
+    opacity: 0.65;
+  }
+
+  .unit-act:hover,
+  .unit-act:focus-visible {
+    opacity: 1;
     color: rgb(var(--ink));
+    background: rgb(var(--hover));
+    border-color: rgb(var(--line));
+    outline: none;
+  }
+
+  .unit-act.rewind:hover {
+    color: rgb(var(--accent));
+    border-color: rgb(var(--accent) / 0.35);
+  }
+
+  .unit-act.done {
+    opacity: 1;
+    color: rgb(var(--success));
+  }
+
+  .unit-act svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+  }
+
+  /* What the reader said: a line of accent on the left, the faintest wash under it, and the words as markdown. */
+  .you-box {
+    padding: 0.6rem 0.85rem;
+    border-left: 3px solid rgb(var(--accent));
+    border-radius: 0 2px 2px 0;
+    background: rgb(var(--accent) / 0.045);
+    color: rgb(var(--ink));
+  }
+
+  .you-label {
+    margin-bottom: 0.3rem;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgb(var(--accent));
+    user-select: none;
+  }
+
+  /* The context a wrapper put around the words: present, and never in the way of them. */
+  .you-box .wrap {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 18px;
+    color: rgb(var(--ink-4));
   }
 
   .md {
@@ -150,21 +243,21 @@
   }
 
   .md p {
-    margin: 0.5rem 0;
+    margin: 0.6rem 0;
   }
 
   /* A heading says how far it leads: the three levels step down in size. */
   .md h1,
   .md h2,
   .md h3 {
-    margin: 1.1rem 0 0.45rem;
+    margin: 1.15rem 0 0.45rem;
     font-weight: 600;
     line-height: 1.35;
     color: rgb(var(--ink));
   }
 
   .md h1 {
-    font-size: 16px;
+    font-size: 16.5px;
   }
 
   .md h2 {
@@ -176,15 +269,15 @@
     color: rgb(var(--ink-2));
   }
 
-  /* A quote sits in the same margin as the reader's own line, so the two read as one voice set apart. */
+  /* A quote sits in a thin grey line, so it never reads as the reader's own accent line. */
   .md blockquote {
-    margin: 0.5rem 0;
-    padding-left: 0.75rem;
+    margin: 0.65rem 0;
+    padding: 0.1rem 0 0.1rem 0.8rem;
     border-left: 2px solid rgb(var(--line-2));
     color: rgb(var(--ink-3));
   }
 
-  /* The reset takes every marker away; a body puts its own back, in the accent the ring's ticks are drawn in. */
+  /* The reset takes every marker away; a body puts its own back, quiet enough to belong to the words. */
   .md ul,
   .md ol {
     margin: 0.5rem 0;
@@ -200,11 +293,11 @@
   }
 
   .md li {
-    margin: 0.15rem 0;
+    margin: 0.2rem 0;
   }
 
   .md li::marker {
-    color: rgb(var(--accent));
+    color: rgb(var(--ink-4));
   }
 
   .md ul ul,
@@ -214,24 +307,23 @@
     margin: 0.15rem 0;
   }
 
-  .md pre {
-    overflow-x: auto;
-    padding: 0.5rem 0.65rem;
-    border: 1px solid rgb(var(--line));
-    border-radius: 2px;
-    background: rgb(var(--sink));
-  }
-
-  .md code {
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-
-  /* Inline code sits in a box of its own, and a block's code gives that box back to its pre. */
+  /* Inline code sits in a box of its own; a block's code gives that box back to its frame. */
   .md :not(pre) > code {
-    padding: 0.1rem 0.3rem;
+    padding: 0.1rem 0.32rem;
     border-radius: 2px;
-    background: rgb(var(--sink));
+    background: rgb(var(--layer-2));
+    color: rgb(var(--ink-2));
+    font-family: var(--mono);
+    font-size: 12.5px;
+  }
+
+  .md pre {
+    margin: 0;
+    padding: 0.65rem 0.75rem;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
     color: rgb(var(--ink-2));
   }
 
@@ -239,6 +331,53 @@
     padding: 0;
     background: none;
     color: inherit;
+    font-size: inherit;
+  }
+
+  /* A fenced block: one sharp frame, its language in a bar, and the copy that bar carries. */
+  .code-block {
+    margin: 0.7rem 0;
+    border: 1px solid rgb(var(--line));
+    border-radius: 2px;
+    background: rgb(var(--sink));
+    overflow: hidden;
+  }
+
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem 0.65rem;
+    border-bottom: 1px solid rgb(var(--line));
+    background: rgb(var(--raise));
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+    user-select: none;
+  }
+
+  .code-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.08rem 0.35rem;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: transparent;
+    color: rgb(var(--ink-3));
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .code-copy:hover {
+    color: rgb(var(--ink));
+    background: rgb(var(--hover));
+    border-color: rgb(var(--line));
+  }
+
+  .code-copy.done {
+    color: rgb(var(--success));
   }
 
   .md a {
@@ -267,7 +406,6 @@
       color 120ms ease;
   }
 
-  /* The pill the reader pressed keeps the floor while it holds the keyboard: no other state has to be kept. */
   .cite-pill:hover,
   .cite-pill:focus {
     border-color: rgb(var(--accent) / 0.75);
@@ -305,98 +443,195 @@
     color: rgb(var(--accent));
   }
 
-  /* A thinking block: one line while it is folded, the whole of it when it is opened. */
+  /* A thought: one line while it is folded, the whole of it when it is opened, on a dashed rail of its own. */
   details.think {
-    border-left: 2px solid rgb(var(--line-2));
-    padding: 0.25rem 0.6rem;
-    margin: 0.35rem 0;
-    background: transparent;
+    margin: 0.1rem 0;
   }
 
-  details.think summary.think-head {
-    cursor: pointer;
+  details.think > summary.think-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.15rem 0.45rem 0.15rem 0.25rem;
+    border-radius: 2px;
     font-family: var(--mono);
-    font-size: 11px;
-    line-height: 16px;
+    font-size: 11.5px;
+    line-height: 18px;
     color: rgb(var(--ink-4));
+    cursor: pointer;
     list-style: none;
     user-select: none;
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
+    transition:
+      color 120ms ease,
+      background 120ms ease;
   }
 
-  details.think summary::-webkit-details-marker {
+  details.think > summary.think-head::-webkit-details-marker {
     display: none;
   }
 
-  details.think summary::before {
-    content: "▸ ";
-    color: rgb(var(--ink-4));
-    font-size: 10px;
+  details.think > summary.think-head:hover {
+    color: rgb(var(--ink-2));
+    background: rgb(var(--hover));
   }
 
-  details[open].think summary::before {
-    content: "▾ ";
+  details.think > summary.think-head::before {
+    content: "▸";
+    width: 10px;
+    font-size: 10px;
+    text-align: center;
+    color: rgb(var(--ink-4));
+  }
+
+  details.think[open] > summary.think-head::before {
+    content: "▾";
   }
 
   details.think .think-body {
-    margin-top: 0.35rem;
+    margin: 0.35rem 0 0.2rem 0.3rem;
+    padding: 0.15rem 0 0.15rem 0.8rem;
+    border-left: 1px dashed rgb(var(--line-2));
     color: rgb(var(--ink-4));
     font-size: 12.5px;
-    line-height: 20px;
+    line-height: 1.6;
   }
 
+  /* A thought never outshouts the body it explains. */
   details.think .think-body p,
-  details.think .think-body code {
+  details.think .think-body li {
     color: rgb(var(--ink-4));
   }
 
-  /* Tool card: the head is what the call asked for, the detail is what it was given. */
-  .tool-card {
+  details.think .think-body :not(pre) > code {
+    color: rgb(var(--ink-3));
+    background: rgb(var(--sink));
+  }
+
+  details.think .think-body .code-block {
+    border-color: rgb(var(--line-2) / 0.6);
+  }
+
+  /* Tool form one: one line, no frame, nothing to unfold. */
+  .tool-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.12rem 0.25rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgb(var(--ink-4));
+  }
+
+  .tool-line .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    background: rgb(var(--ink-4));
+  }
+
+  .tool-line[data-state="done"] .dot {
+    background: rgb(var(--success) / 0.8);
+  }
+
+  .tool-line[data-state="failed"] .dot {
+    background: rgb(var(--danger));
+  }
+
+  .tool-line[data-state="running"] .dot {
+    background: rgb(var(--accent));
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .tool-line .t-name {
+    flex: none;
+    color: rgb(var(--ink-3));
+  }
+
+  .tool-line .t-intent {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgb(var(--ink-4));
+  }
+
+  .tool-line .t-took {
+    flex: none;
+    font-size: 11px;
+    color: rgb(var(--ink-4) / 0.75);
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* Tool form two: a card whose head says what was asked and whose body says what came back. */
+  details.tool-card {
     border: 1px solid rgb(var(--line));
     border-radius: 2px;
-    background: rgb(var(--card));
-    margin: 0.35rem 0;
+    background: rgb(var(--raise));
     font-family: var(--mono);
     font-size: 12px;
     overflow: hidden;
   }
 
-  .tool-head {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.35rem 0.55rem;
-    cursor: pointer;
-    user-select: none;
-    background: rgb(var(--hover) / 0.4);
+  details.tool-card[data-state="failed"] {
+    border-color: rgb(var(--danger) / 0.35);
   }
 
-  .tool-head:hover {
+  details.tool-card > summary.tool-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.42rem 0.65rem;
+    background: rgb(var(--layer-1) / 0.55);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background 120ms ease;
+  }
+
+  details.tool-card > summary.tool-head::-webkit-details-marker {
+    display: none;
+  }
+
+  details.tool-card > summary.tool-head:hover {
     background: rgb(var(--hover));
   }
 
   .tool-head .dot {
-    font-size: 8px;
-    line-height: 1;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 1px;
   }
 
-  .tool-card[data-state="running"] .dot {
-    color: rgb(var(--accent));
+  details.tool-card[data-state="running"] .dot {
+    background: rgb(var(--accent));
+    animation: pulse 1.2s ease-in-out infinite;
   }
 
-  .tool-card[data-state="done"] .dot {
-    color: rgb(var(--success));
+  details.tool-card[data-state="done"] .dot {
+    background: rgb(var(--success));
   }
 
-  .tool-card[data-state="failed"] .dot {
-    color: rgb(var(--danger));
+  details.tool-card[data-state="failed"] .dot {
+    background: rgb(var(--danger));
   }
 
   .tool-head .tool-name {
-    color: rgb(var(--ink-2));
-    font-weight: 500;
+    flex: none;
+    color: rgb(var(--ink));
+    font-weight: 600;
   }
 
   .tool-head .tool-intent {
@@ -411,79 +646,86 @@
   .tool-head .tool-meta {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
-    color: rgb(var(--ink-4));
+    gap: 0.5rem;
+    flex: none;
     font-size: 11px;
+    color: rgb(var(--ink-4));
   }
 
   .tool-head .state-tag {
-    padding: 0.05rem 0.3rem;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid rgb(var(--line));
     border-radius: 2px;
     background: rgb(var(--sink));
   }
 
-  .tool-head .tool-toggle {
-    background: none;
-    border: none;
+  details.tool-card[data-state="failed"] .state-tag {
+    color: rgb(var(--danger));
+    border-color: rgb(var(--danger) / 0.35);
+  }
+
+  .tool-head .caret {
+    width: 10px;
+    font-size: 10px;
+    text-align: center;
     color: rgb(var(--ink-4));
-    cursor: pointer;
-    padding: 0;
-    font-size: 10px;
   }
 
-  .tool-detail {
-    padding: 0.4rem 0.55rem;
+  details.tool-card[open] .tool-head .caret {
+    transform: rotate(90deg);
+  }
+
+  /* What the card was asked and what it answered: two flat blocks, each carrying its own copy. */
+  .tool-body {
     border-top: 1px solid rgb(var(--line));
-    background: rgb(var(--sink) / 0.5);
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
+    background: rgb(var(--sink));
   }
 
-  .tool-part .part-label {
+  .tool-part {
+    padding: 0.5rem 0.65rem;
+  }
+
+  .tool-part + .tool-part {
+    border-top: 1px dashed rgb(var(--line-2));
+  }
+
+  .tool-part.is-error {
+    border-left: 2px solid rgb(var(--danger));
+    background: rgb(var(--danger) / 0.04);
+  }
+
+  .tool-part-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.3rem;
+  }
+
+  .tool-part-label {
     font-size: 10px;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: rgb(var(--ink-4));
-    margin-bottom: 0.2rem;
+    user-select: none;
   }
 
-  .tool-part .args {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.15rem 0.5rem;
+  .tool-part.is-error .tool-part-label {
+    color: rgb(var(--danger));
   }
 
-  .tool-part .args .k {
-    color: rgb(var(--ink-4));
-  }
-
-  /* An argument's value keeps its own lines: a JSON body laid out as JSON reads as JSON only while its newlines
-     survive, and the column scrolls sideways rather than wrapping a table into a paragraph. */
-  .tool-part .args .v {
-    overflow-wrap: anywhere;
-    color: rgb(var(--ink-2));
-    white-space: pre-wrap;
+  .tool-part-pre {
+    margin: 0;
+    max-height: 18rem;
+    overflow: auto;
     font-family: var(--mono);
     font-size: 11.5px;
-    line-height: 17px;
-    max-height: 22rem;
-    overflow: auto;
-  }
-
-  /* A whole result, the length the tool gave it: the box scrolls inside the card, nothing is cut out of it. */
-  .tool-part .out {
-    margin: 0;
-    overflow: auto;
-    font-size: 11.5px;
-    line-height: 17px;
-    color: rgb(var(--ink-3));
+    line-height: 1.55;
+    color: rgb(var(--ink-2));
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 24rem;
   }
 
-  .tool-part .out[data-tone="failed"] {
+  .tool-part.is-error .tool-part-pre {
     color: rgb(var(--danger));
   }
 }

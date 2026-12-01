@@ -225,11 +225,33 @@
 			<section class="turn live"></section>
 		</template>
 
+		<template id="tpl-unit">
+			<div class="unit">
+				<div data-ref="body"></div>
+				<div class="unit-foot" data-ref="foot" hidden></div>
+			</div>
+		</template>
+
+		<template id="tpl-act-copy">
+			<button type="button" class="unit-act copy" title="copy the markdown" aria-label="copy">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" /><path d="M3 11V3h8" /></svg>
+				<span>copy</span>
+			</button>
+		</template>
+
+		<template id="tpl-act-rewind">
+			<button type="button" class="unit-act rewind" title="rewind to this block" aria-label="rewind">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 10L2 7l3-3" /><path d="M2 7h8a3.5 3.5 0 0 1 0 7H8" /></svg>
+				<span>rewind</span>
+			</button>
+		</template>
+
 		<template id="tpl-you">
-			<div class="you">
-				<span class="wrap" data-ref="prefix" hidden></span>
-				<span data-ref="said"></span>
-				<span class="wrap" data-ref="suffix" hidden></span>
+			<div class="you-box md">
+				<div class="you-label">you</div>
+				<div class="wrap" data-ref="prefix" hidden></div>
+				<div data-ref="body"></div>
+				<div class="wrap" data-ref="suffix" hidden></div>
 			</div>
 		</template>
 
@@ -242,37 +264,43 @@
 				<summary class="think-head">
 					<span class="label">thinking</span>
 				</summary>
-				<div class="body md think-body" data-ref="body"></div>
+				<div class="think-body md" data-ref="body"></div>
 			</details>
 		</template>
 
 		<template id="tpl-tool">
-			<div class="tool-card" data-state="running">
-				<div class="tool-head">
-					<span class="dot">●</span>
+			<details class="tool-card" data-state="running">
+				<summary class="tool-head">
+					<span class="dot"></span>
 					<span class="tool-name" data-ref="name"></span>
 					<span class="tool-intent" data-ref="intent"></span>
 					<span class="tool-meta">
 						<span class="took" data-ref="took" hidden></span>
 						<span class="state-tag" data-ref="state"></span>
-						<button type="button" class="icon tool-toggle" title="toggle details" aria-label="toggle details">▾</button>
+						<span class="caret" aria-hidden="true">▸</span>
 					</span>
-				</div>
-				<div class="tool-detail" data-ref="detail" hidden></div>
+				</summary>
+				<div class="tool-body" data-ref="detail"></div>
+			</details>
+		</template>
+
+		<template id="tpl-tool-line">
+			<div class="tool-line" data-state="running">
+				<span class="dot"></span>
+				<span class="t-name" data-ref="name"></span>
+				<span class="t-intent" data-ref="intent"></span>
+				<span class="t-took" data-ref="took" hidden></span>
 			</div>
 		</template>
 
 		<template id="tpl-tool-part">
 			<div class="tool-part">
-				<div class="part-label" data-ref="label"></div>
-				<div class="args" data-ref="args"></div>
-				<pre class="out" data-ref="out"></pre>
+				<div class="tool-part-head">
+					<span class="tool-part-label" data-ref="label"></span>
+					<button type="button" class="code-copy"><span>copy</span></button>
+				</div>
+				<pre class="tool-part-pre" data-ref="out"></pre>
 			</div>
-		</template>
-
-		<template id="tpl-tool-arg">
-			<span class="k"></span>
-			<span class="v"></span>
 		</template>
 
 		<template id="tpl-note">

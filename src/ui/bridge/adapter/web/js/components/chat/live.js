@@ -1,35 +1,34 @@
 // The running round's own pieces: each node built once, and only the piece that grew laid again. Every piece comes
 // from a template the shell carries; a stream frame only ever re-reads what it already has.
 
-import { build, text } from "../../core/template.js";
+import { build, ref } from "../../core/template.js";
 import { state } from "../../core/store.js";
-import { Text, numberPills, paint } from "../../render/markdown.js";
-import { card, headline } from "../../render/tools.js";
-import { elapsed } from "../../core/format.js";
+import { Text, body, numberPills, paint } from "../../render/markdown.js";
+import { restate, view } from "../../render/tools.js";
 import { noteLine } from "./note.js";
+import { source, unit } from "./unit.js";
 
-// A piece's node, built once and kept.
+// A piece's node, built once and kept. A running piece has no block id yet, so it offers copy alone: there is nothing
+// below it in the conversation for a rewind to cut.
 function viewOf(item) {
   switch (item.type) {
     case "user": {
-      const node = build("tpl-you");
-      text(node, "said", item.text);
-      return { node };
+      const inner = build("tpl-you");
+      ref(inner, "body").innerHTML = body(item.text || "");
+      return { node: unit(inner, { copy: item.text || "" }) };
     }
-    case "text":
-      return {
-        node: build("tpl-prose"),
-        parts: new Text(""),
-        chunks: [],
-        cursor: false,
-      };
+    case "text": {
+      const inner = build("tpl-prose");
+      return { node: unit(inner, { copy: "" }), host: inner, parts: new Text(""), chunks: [], cursor: false };
+    }
     case "thinking": {
-      const node = build("tpl-think");
+      const inner = build("tpl-think");
       return {
-        node,
+        node: unit(inner, { copy: "" }),
+        host: ref(inner, "body"),
+        fold: inner,
         parts: new Text(""),
         chunks: [],
-        host: node.querySelector('[data-ref="body"]'),
       };
     }
     case "break":
@@ -43,8 +42,8 @@ function viewOf(item) {
   }
 }
 
-// Paint a growing text into its host: the settled runs stay, the open tail alone is replaced. The host is the
-// element the paragraph margins apply to, so a run laid into a box would lose them: it is laid here instead.
+// Paint a growing text into its host: the settled runs stay, the open tail alone is replaced. The host is the element
+// the paragraph margins apply to, so a run laid into a box would lose them: it is laid here instead.
 function paintInto(host, parts, chunks) {
   const tail = parts.tailIndex();
   for (let i = chunks.length - 1; i >= tail; i -= 1) {
@@ -60,42 +59,45 @@ function paintInto(host, parts, chunks) {
   }
 }
 
+// The shape one live call takes, laid whole.
+const callOf = (item) => view(item.name, item.args, item.intent, item.status, item.result, item.took, item.note);
+
+// The card or line a unit holds.
+const shapeOf = (node) => node.querySelector(".tool-card, .tool-line");
+
 // One piece brought up to date; `isTail` is the run the cursor sits on.
 function sync(item, isTail) {
-  const view = item.view || (item.view = viewOf(item));
+  const piece = item.view || (item.view = viewOf(item));
   if (item.type === "text" || item.type === "thinking") {
-    if (view.parts.grow(item.text || "")) {
-      paintInto(view.host || view.node, view.parts, view.chunks);
+    if (piece.parts.grow(item.text || "")) {
+      paintInto(piece.host, piece.parts, piece.chunks);
+      source(piece.node, item.text || "");
     }
-    if (item.type === "text" && isTail !== view.cursor) {
-      view.cursor = isTail;
-      view.node.classList.toggle("cursor", isTail);
+    if (item.type === "text" && isTail !== piece.cursor) {
+      piece.cursor = isTail;
+      piece.host.classList.toggle("cursor", isTail);
     }
     // A thought stands open while the round runs and folds away once it lands, as it always has.
-    if (item.type === "thinking") view.node.open = state.streaming;
+    if (item.type === "thinking") piece.fold.open = state.streaming;
   } else if (item.type === "tool") {
-    // A running call is one head's worth of type: its arguments stream in by the thousand, and laying the whole card again per piece is a page's work each time.
-    if (!view.node) {
-      view.node = card(item.name, item.args, item.intent, item.status, item.result, item.took, item.note);
-      view.rev = item.rev;
-    } else if (view.rev !== item.rev) {
-      text(view.node, "name", item.name || "tool");
-      const line = headline(item.name, item.args, item.intent, item.note);
-      text(view.node, "intent", line ? ": " + line : "");
-      text(view.node, "took", item.took ? elapsed(item.took) : "");
-      text(view.node, "state", item.status === "running" ? "running" : item.status === "failed" ? "err" : "ok");
-      // The call has landed: the card is laid whole once more, so its detail says what came back.
+    // A running call is one head's worth of type: its arguments stream in by the thousand, and laying the whole card
+    // again for each of them is a page's work each time.
+    if (!piece.node) {
+      piece.node = unit(callOf(item), {});
+      piece.rev = item.rev;
+    } else if (piece.rev !== item.rev) {
+      const was = shapeOf(piece.node);
+      if (was) restate(was, item.name, item.intent, item.status, item.took, item.note);
+      // The call has landed: the whole shape is laid once more, so its body says what came back.
       if (item.status !== "running") {
-        const made = card(item.name, item.args, item.intent, item.status, item.result, item.took, "");
-        const detail = view.node.querySelector('[data-ref="detail"]');
-        if (detail && !detail.hidden) made.querySelector('[data-ref="detail"]').hidden = false;
-        view.node.replaceWith(made);
-        view.node = made;
+        const made = callOf(item);
+        made.open = !!was && was.open;
+        piece.node.replaceChildren(made);
       }
-      view.rev = item.rev;
+      piece.rev = item.rev;
     }
   }
-  return view.node;
+  return piece.node;
 }
 
 // The live pieces: the round being said now, before it lands as blocks.

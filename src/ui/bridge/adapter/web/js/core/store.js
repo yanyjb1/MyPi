@@ -44,6 +44,8 @@ export function blank(id) {
     view: new Map(),
     heads: null,
     refusalNode: null,
+    // Where the last rewind left the conversation, said under the transcript until the next round opens.
+    rewound: null,
     span: null,
     anchor: null,
     asking: new Set(),

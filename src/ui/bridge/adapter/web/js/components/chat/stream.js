@@ -72,6 +72,8 @@ export function forget() {
 function piece(held, payload) {
   const started = !held.busy;
   held.busy = true;
+  // A new round is what a rewind's own line was waiting for: the conversation moved on.
+  if (started) held.rewound = null;
   state.streaming = true;
   const last = held.live[held.live.length - 1];
   // A running text is laid a piece at a time, so a carriage return is folded away here, once, rather than wherever
@@ -124,7 +126,8 @@ function piece(held, payload) {
     case "tool_progress": {
       const at = byCall(held, payload.call_id);
       if (at) {
-        at.note = text;
+        // A progress piece is an increment, and the head has one row: what the call printed last is what stands there.
+        at.note = newest(at.note + text);
         at.rev += 1;
       }
       break;
@@ -154,6 +157,16 @@ const calls = new Map();
 
 function byCall(held, id) {
   return calls.get(held.id + ":" + id) || null;
+}
+
+// The last line of what a call has printed so far: a running shell hands its output over as increments, and the head
+// carries one row of it.
+function newest(said) {
+  const rows = String(said).replace(/\r\n?/g, "\n").split("\n");
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (rows[i].trim()) return rows[i].trim();
+  }
+  return "";
 }
 
 // The round closed: its rows come from storage now, so the live pieces go and the ranges are asked for.

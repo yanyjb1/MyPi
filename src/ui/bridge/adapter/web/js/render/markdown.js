@@ -201,11 +201,17 @@ function link(all, label, href) {
   return '<a href="' + href + '" target="_blank" rel="noreferrer">' + label + "</a>";
 }
 
-// One round's pills, each number said once: the first place an address stands keeps the number the model gave it, and
-// every later visit to that same page wears it too, so the prose and the drawer can never count differently.
+// The numbers each root has already given out: a growing round numbers the pill it just added, never the whole of what it holds.
+const counted = new WeakMap();
+
 export function numberPills(root) {
-  const seen = new Map();
-  for (const pill of root.querySelectorAll(".cite-pill")) {
+  let seen = counted.get(root);
+  if (!seen) {
+    seen = new Map();
+    counted.set(root, seen);
+  }
+  for (const pill of root.querySelectorAll(".cite-pill:not([data-counted])")) {
+    pill.dataset.counted = "1";
     const url = pill.dataset.url;
     if (seen.has(url)) {
       pill.dataset.cite = seen.get(url);
@@ -308,8 +314,13 @@ function quoted(source) {
 function fenced(seg) {
   const rows = lines(seg.source);
   const said = rows.slice(1, rows.length > 1 && rows[rows.length - 1].trim() ? rows.length - 1 : rows.length);
-  const lang = seg.lang ? ' data-lang="' + esc(seg.lang) + '"' : "";
-  return "<pre" + lang + "><code>" + esc(said.join("\n")) + "</code></pre>";
+  return (
+    '<div class="code-block"><div class="code-head"><span>' +
+    esc(seg.lang || "") +
+    '</span><button type="button" class="code-copy"><span>copy</span></button></div><pre><code>' +
+    esc(said.join("\n")) +
+    "</code></pre></div>"
+  );
 }
 
 function table(source) {

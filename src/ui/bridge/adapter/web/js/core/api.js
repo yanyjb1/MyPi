@@ -436,6 +436,16 @@ export function move(path) {
     .catch(() => false);
 }
 
+// Cut the conversation back to one block. The page has already cut itself; this is the write that makes it the
+// conversation's own truth, and its answer is only the receipt that it landed.
+export function rewind(session, turn, block) {
+  return post("meta", {
+    name: "rewind",
+    session,
+    content: { session, turn, block },
+  });
+}
+
 export async function switchModel(address) {
   const held = state.session;
   if (!held) return;

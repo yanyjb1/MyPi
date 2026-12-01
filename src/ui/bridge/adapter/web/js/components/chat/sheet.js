@@ -1,14 +1,16 @@
 // The transcript: one page of rounds, the live tail, and the one refusal. A page is laid whole, and a stream frame
 // then touches the tail alone.
 
-import { at, build, clear, text } from "../../core/template.js";
+import { at, build, clear } from "../../core/template.js";
 import { dismiss, state } from "../../core/store.js";
 import { blocks } from "../../core/api.js";
-import { body, numberPills } from "../../render/markdown.js";
-import { card } from "../../render/tools.js";
+import { numberPills } from "../../render/markdown.js";
+import { view } from "../../render/tools.js";
+import { youBox, proseBox, thinkBox } from "./body.js";
+import { unit } from "./unit.js";
+import { noteLine } from "./note.js";
 import { loaded, slice, trim, watched } from "./window.js";
 import { liveTurn } from "./live.js";
-import { noteLine } from "./note.js";
 
 let trimTimer = 0;
 
@@ -25,28 +27,45 @@ export function settle(chat, where) {
   });
 }
 
-// The reader's own line: the prefix, the words, and the suffix a wrapper put around them.
+// The reader's own line: the words as markdown in their own box, the context around them, and the action row under it.
 function you(block) {
-  const node = build("tpl-you");
-  text(node, "prefix", block.prefix);
-  text(node, "said", block.content || block.text);
-  text(node, "suffix", block.suffix);
+  const node = unit(youBox(block), {
+    copy: String(block.content || block.text || ""),
+    turn: block.turn,
+    block: block.id,
+  });
   return node;
 }
 
 // A block whose body is markdown, laid as HTML wherever it stands.
-function prose(source) {
-  const node = build("tpl-prose");
-  node.innerHTML = body(source || "");
-  return node;
+function prose(block) {
+  const said = block.content || block.text || "";
+  return unit(proseBox(said), { copy: said, turn: block.turn, block: block.id });
 }
 
 // A thinking block, rendered in muted prose and folded to one line.
-function thinking(source) {
-  const node = build("tpl-think");
-  node.querySelector('[data-ref="body"]').innerHTML = body(source || "");
-  if (state.streaming) node.open = true;
+function thinking(block) {
+  const said = block.content || block.text || "";
+  const node = unit(thinkBox(said), { copy: said, turn: block.turn, block: block.id });
+  if (state.streaming) node.querySelector("details").open = true;
   return node;
+}
+
+// One tool call, as the shape its own name takes, and the result that answered it when the call has landed. The card is
+// what a rewind keeps whole, so it stops at that result; a call still running stops at its own request.
+function tool(block, answer) {
+  const items = answer && Array.isArray(answer.ok) ? answer.ok : [];
+  const failed = items.some((item) => item && item.ok === false);
+  const call = view(
+    block.name,
+    block.args,
+    block.intent,
+    answer ? (failed ? "failed" : "done") : "running",
+    answer ? answer.result : "",
+    answer ? answer.duration_ms : 0,
+    "",
+  );
+  return unit(call, { turn: block.turn, block: answer ? answer.id : block.id });
 }
 
 // One landed block: a request with its result, or one of the message bodies.
@@ -57,53 +76,41 @@ function blockView(block, paired) {
     case "wake":
       return noteLine("notice", "wake", block.text || block.content);
     case "assistant":
-      return prose(block.content || block.text);
+      return prose(block);
     case "reasoning":
-      return thinking(block.content || block.text);
+      return thinking(block);
     case "todo":
       return null;
-    case "tool_request": {
-      const items = paired && Array.isArray(paired.ok) ? paired.ok : [];
-      const failed = items.some((item) => item && item.ok === false);
-      return card(
-        block.name,
-        block.args,
-        block.intent,
-        paired ? (failed ? "failed" : "done") : "running",
-        paired ? paired.result : "",
-        paired ? paired.duration_ms : 0,
-        "",
-      );
-    }
-    case "tool_result": {
-      if (paired) return null;
-      const items = Array.isArray(block.ok) ? block.ok : [];
-      const failed = items.some((item) => item && item.ok === false);
-      return card(block.name, {}, "", failed ? "failed" : "done", block.result, block.duration_ms, "");
-    }
+    case "tool_request":
+      return tool(block, paired);
+    case "tool_result":
+      // The result stands inside the card its own request lays.
+      return null;
     default:
-      return prose(String(block.content || block.text || ""));
+      return unit(proseBox(String(block.content || block.text || "")), { turn: block.turn, block: block.id });
   }
 }
 
-// The blocks of one round, oldest first, with each tool result paired to its request.
+// The blocks of one round, oldest first, each tool request carrying the result that answered it. Every block learns the
+// round it belongs to here, since a rewind names the round as well as the block.
 function blocksOf(held, round) {
   const found = [];
+
   for (const [lo, hi] of round.ranges || []) {
     for (let id = lo; id <= hi; id += 1) {
       const block = held.blocks.get(id);
-      if (block) found.push(block);
+      if (block) found.push({ ...block, turn: round.turn });
     }
   }
-  const requests = new Map();
+  const answers = new Map();
   for (const block of found) {
-    if (block.kind === "tool_request" && block.call_id) {
-      requests.set(block.call_id, block);
+    if (block.kind === "tool_result" && block.call_id) {
+      answers.set(block.call_id, block);
     }
   }
   return found.map((block) => {
-    if (block.kind === "tool_result" && block.call_id && requests.has(block.call_id)) {
-      return { block, paired: requests.get(block.call_id) };
+    if (block.kind === "tool_request" && block.call_id && answers.has(block.call_id)) {
+      return { block, paired: answers.get(block.call_id) };
     }
     return { block, paired: null };
   });
@@ -140,8 +147,8 @@ export function turnNode(held, round) {
   turn.dataset.turn = String(round.turn);
   if (round.compact) turn.querySelector('[data-ref="who"]').hidden = false;
   for (const { block, paired } of blocksOf(held, round)) {
-    const view = blockView(block, paired);
-    if (view) turn.append(view);
+    const laid = blockView(block, paired);
+    if (laid) turn.append(laid);
   }
   // The model's numbers stand as it wrote them until the whole round is laid: only then is every address seen.
   numberPills(turn);
@@ -180,7 +187,8 @@ function saying(held, round) {
   return newest === round && spoken(held, round) === opening.text;
 }
 
-// One page: the rounds of the span from the node cache, the live tail under them, the one refusal.
+// One page: the rounds of the span from the node cache, the live tail under them, the one refusal, and where a rewind
+// left the conversation.
 export function draw() {
   const chat = at("chat");
   const held = state.session;
@@ -189,8 +197,6 @@ export function draw() {
   const top = chat.scrollTop;
   const pinned = state.pinned;
   const sheet = clear(at("sheet"));
-  // Every node this page lays down is new: the live round's own nodes go with the page it was drawn on.
-  held.liveNode = null;
   if (!held.structure.length && !held.live.length) {
     const empty = document.createElement("div");
     empty.className = "empty";
@@ -211,10 +217,8 @@ export function draw() {
     turn: round.turn,
     node: held.view.get(round.turn),
   }));
-
   if (held.live.length) {
-    // This page builds every node again, so each live piece builds its own again with it.
-    for (const item of held.live) item.view = null;
+    // The live round keeps its own nodes: only what grew is laid again.
     sheet.append(liveTurn(held));
   }
   held.refusalNode = null;
@@ -228,6 +232,8 @@ export function draw() {
     sheet.append(line);
     held.refusalNode = line;
   }
+  // Where the cut left the conversation: one line under the transcript, gone as soon as a round opens.
+  if (held.rewound) sheet.append(noteLine("notice", "rewind", held.rewound));
   scheduleTrim(held);
   if (pinned) settle(chat, chat.scrollHeight);
   else if (chat.scrollHeight > kept) {

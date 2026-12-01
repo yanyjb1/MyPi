@@ -61,7 +61,10 @@
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    transition:
+      background 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
   }
 
   .btn-new-session:hover {
@@ -277,7 +280,9 @@
     font-size: 12px;
     text-align: left;
     cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
+    transition:
+      background 120ms ease,
+      color 120ms ease;
   }
 
   .subs .sub:hover {

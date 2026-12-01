@@ -40,11 +40,6 @@ export function build(id) {
   return clone(id).firstElementChild;
 }
 
-// One clone, as every element its template holds: a row of a grid, a pair of spans, a line and its parts.
-export function parts(id) {
-  return [...clone(id).children];
-}
-
 // A panel's own markup, by the address it lives at; a second ask for it is the first one's answer.
 export function fetchTemplate(url) {
   if (!fetched.has(url)) {

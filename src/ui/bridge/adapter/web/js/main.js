@@ -11,6 +11,7 @@ import { keys, submit } from "./components/composer/keys.js";
 import { send } from "./components/composer/talk.js";
 import { enter, fresh, head } from "./components/chat/list.js";
 import * as sheet from "./components/chat/sheet.js";
+import { wire as wireUnits } from "./components/chat/unit.js";
 import { follow, latest } from "./components/chat/scroll.js";
 import * as dial from "./components/dial.js";
 import { draw as drawPanels, PanelRegistry, toggle as togglePanel } from "./components/panels.js";
@@ -96,6 +97,7 @@ follow();
 dial.wire();
 theme.boot();
 theme.wire();
+wireUnits();
 
 // Three columns need a reading column between them. Narrower than that, the middle keeps the width and the two drawers come in over it, one at a time, asked for by their own chevrons: a drawer the page left open shuts on the way in, so the narrow window never opens on a panel covering what the reader was reading.
 const roomy = matchMedia("(min-width: 71rem)");

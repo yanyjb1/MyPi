@@ -69,7 +69,9 @@
     letter-spacing: 0.015em;
     fill: rgb(var(--ink));
     pointer-events: auto;
-    transition: fill 120ms ease, opacity 140ms ease;
+    transition:
+      fill 120ms ease,
+      opacity 140ms ease;
   }
 
   #dial-words text[data-dist="1"] {
@@ -161,7 +163,9 @@
     stroke: rgb(var(--silver) / 0.35);
     stroke-width: 0.9;
     opacity: 0;
-    transition: opacity 180ms ease, stroke 180ms ease;
+    transition:
+      opacity 180ms ease,
+      stroke 180ms ease;
   }
 
   #dial-wrap[data-on="1"] .dial-bezel {
