@@ -1,0 +1,13 @@
+{
+  "name": "dracula",
+  "colors": {
+    "comment": "#96a8dd",
+    "keyword": "#ff7cc7",
+    "function": "#50FA7B",
+    "string": "#F1FA8C",
+    "number": "#c096fc",
+    "type": "#8BE9FD",
+    "operator": "#ff7cc7",
+    "punctuation": "#F8F8F2"
+  }
+}

@@ -13,7 +13,7 @@ What each file holds, who calls it, and what it depends on. Current state only.
 | `look.rs` | where the reader stands: one slot, one round, one round's first block | private |
 | `wire.rs` | frame dispatch: content to the local section, the checklist to its product, config to each part | private |
 | `row.rs` | `Row`, `Run`, `Ink`, `Lead`, and how a color slot becomes a terminal style | private |
-| `spans.rs` | `Spans`: a memo's per-line coordinates read into colors, and the one place a line is painted from them | private |
+| `spans.rs` | `Spans`: a memo's per-line coordinates read into colors through the zone's syntax palette, and the one place a line is painted from them | private |
 | `markdown.rs` | markdown to runs: headings, lists, quotes, inline emphasis | private |
 | `display.rs` | laid rows to screen lines | private |
 | `banner.rs` | the wordmark a draft draws: a pixel grid rendered as half-blocks, and the gradient its body runs through | private |
@@ -85,7 +85,8 @@ finished round holds with what its banners read.
 
 1. `local::content::Kind` and `product::products::of`: a new block kind needs a product.
 2. `product::segment::Kind` and `prefetch::color`: a new segment kind needs a way to lay its rows.
-3. The config key names and `zone::CONFIG_KEYS` plus `wire::read_config`.
+3. The config key names and `zone::CONFIG_KEYS` plus `wire::read_config`, the syntax palette
+   among them: those two decide what a key reaches, not the server.
 4. `SlotKind` and `Local::shape`: a new slot kind needs a shape.
 5. A tool's memo shape and its `product/card/` file: the renderer draws what the memo carries, or
    the result text when the tool hands back no memo.

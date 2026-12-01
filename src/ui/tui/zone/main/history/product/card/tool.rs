@@ -10,6 +10,7 @@ use super::state::State;
 use super::{context, draft, edit, fallback, file, grep, kairos, mcp, memo, search, shell, web};
 use crate::ui::tui::text::duration;
 use crate::ui::tui::text::glyphs as g;
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 // What a paired result says about the call.
@@ -50,6 +51,7 @@ pub(crate) struct ToolBlock<'a> {
     // Rows a head or a tail may take before it folds.
     pub budget: usize,
     pub width: usize,
+    pub syntax: &'a Syntax,
 }
 
 impl ToolBlock<'_> {

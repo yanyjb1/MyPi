@@ -10,7 +10,7 @@ pub(crate) struct Shell;
 
 impl ToolRenderer for Shell {
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
-        let spans = spans_of(b.result.and_then(|o| o.details));
+        let spans = spans_of(b.result.and_then(|o| o.details), b.syntax);
         wrap_rows(shell_call(b.args, &spans), b.inner_width())
     }
 }

@@ -1,4 +1,6 @@
-//! One frame in: content to the local section, structure to its bookkeeping.
+// One frame in: content to the local section, structure to its bookkeeping.
+
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -13,9 +15,10 @@ use super::zone::HistoryZone;
 
 use crate::ui::tui::TodoFold;
 use crate::ui::tui::lang::Lang;
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::{Frame, Shout, Structure, name};
 
-/// One frame, decided by its class and name.
+// One frame, decided by its class and name.
 pub(super) fn read_frame(zone: &mut HistoryZone, frame: &Frame) {
     match (frame.kind.as_str(), frame.name.as_str()) {
         ("stream", _) => read_stream(zone, frame),
@@ -43,7 +46,7 @@ pub(super) fn read_frame(zone: &mut HistoryZone, frame: &Frame) {
     }
 }
 
-/// The server's opening word: what the configuration had to say at load, as transcript lines.
+// The server's opening word: what the configuration had to say at load, as transcript lines.
 fn read_opened(zone: &mut HistoryZone, content: &Value) {
     let Some(notices) = content.get("notices").and_then(Value::as_array) else {
         return;
@@ -84,8 +87,7 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
             if field == Some("rewind") {
                 zone.pin.clear();
                 zone.tick = 0;
-                // The cut rewrote the rounds: whatever a round was waiting on names rows the
-                // session no longer has, and nothing may stay exempt from the budget for them.
+                // The cut rewrote the rounds: whatever a round was waiting on names rows the session no longer has, and nothing may stay exempt from the budget for them.
                 zone.pending = None;
                 zone.asking.clear();
                 zone.ask_init();
@@ -109,7 +111,7 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
     }
 }
 
-/// One piece: the model grows by an append, and the position it touched is marked.
+// One piece: the model grows by an append, and the position it touched is marked.
 fn piece(zone: &mut HistoryZone, content: &Value) {
     zone.tick += 1;
     if !zone.busy {
@@ -221,7 +223,7 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
     zone.shouts.push(Shout::new(name::TICK, json!({})));
 }
 
-/// A todo result answers with the whole list: the panel takes it.
+// A todo result answers with the whole list: the panel takes it.
 fn take_todo_memo(zone: &mut HistoryZone, call: &str, memo: &str) {
     let name = zone
         .local
@@ -241,7 +243,7 @@ fn take_todo_memo(zone: &mut HistoryZone, call: &str, memo: &str) {
     take_todo(zone, &items);
 }
 
-/// A tool that moved the session: the cards after it relativize from the new directory.
+// A tool that moved the session: the cards after it relativize from the new directory.
 fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     let Some(memo) = memo.and_then(|memo| serde_json::from_str::<Value>(memo).ok()) else {
         return;
@@ -260,7 +262,7 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     ));
 }
 
-/// A round closed: the running turn's blocks take their numbers.
+// A round closed: the running turn's blocks take their numbers.
 fn closed(zone: &mut HistoryZone, content: &Value) {
     let ranges = content
         .get("ranges")
@@ -289,8 +291,7 @@ fn closed(zone: &mut HistoryZone, content: &Value) {
             }
             zone.ask_init();
         } else {
-            // The running turn does not line up with the receipt: the receipt is the truth, so
-            // its rows are fetched and handed over once they are all in hand.
+            // The running turn does not line up with the receipt: the receipt is the truth, so its rows are fetched and handed over once they are all in hand.
             zone.pending = Some(ranges.clone());
             zone.local.reserve(&ranges);
             ask_blocks(zone, &ranges);
@@ -303,22 +304,20 @@ fn closed(zone: &mut HistoryZone, content: &Value) {
         .unwrap_or(false);
     zone.pin.clear();
     zone.compact_closed(compact, &ranges);
-    // The receipt is the fact: the round is over, so the idle call goes out whether or not this
-    // zone ever saw a piece — a front end that opened the round never told this zone it was busy.
+    // The receipt is the fact: the round is over, so the idle call goes out whether or not this zone ever saw a piece — a front end that opened the round never told this zone it was busy.
     if zone.pending.is_none() {
         zone.busy = false;
         zone.shouts
             .push(Shout::new(name::BUSY, json!({"on": false})));
     }
-    // The running region lives exactly as long as one round: once the receipt has landed and
-    // nothing is owed by the backend, it must be empty.
+    // The running region lives exactly as long as one round: once the receipt has landed and nothing is owed by the backend, it must be empty.
     debug_assert!(
         zone.pending.is_some() || zone.local.running().entries().is_empty(),
         "the running region outlived its round"
     );
 }
 
-/// Whether this turn holds a call that failed: its reason lives in the stored row alone.
+// Whether this turn holds a call that failed: its reason lives in the stored row alone.
 fn has_failure(zone: &HistoryZone) -> bool {
     zone.local
         .running()
@@ -336,8 +335,7 @@ fn has_failure(zone: &HistoryZone) -> bool {
         })
 }
 
-/// Ask for a receipt's rows. One round is one request: its rows arrive together, so the
-/// handover it feeds is one event. Every range asked for is noted so the draw does not ask again.
+// Ask for a receipt's rows. One round is one request: its rows arrive together, so the handover it feeds is one event. Every range asked for is noted so the draw does not ask again.
 fn ask_blocks(zone: &mut HistoryZone, ranges: &[[i64; 2]]) {
     if ranges.is_empty() {
         return;
@@ -348,11 +346,7 @@ fn ask_blocks(zone: &mut HistoryZone, ranges: &[[i64; 2]]) {
     zone.want_blocks(ranges);
 }
 
-/// Finish a waiting close once the receipt's rows are all in hand.
-///
-/// `asking` is the one record of what is still owed: `take_blocks` drops a range from it the
-/// moment every id of that range has its content, so the round is done when none of its ranges
-/// is left there.
+// Finish a waiting close once the receipt's rows are all in hand. `asking` is the one record of what is still owed: `take_blocks` drops a range from it the moment every id of that range has its content, so the round is done when none of its ranges is left there.
 fn settle_pending(zone: &mut HistoryZone) {
     let ready = zone
         .pending
@@ -371,7 +365,7 @@ fn settle_pending(zone: &mut HistoryZone) {
     zone.ask_init();
 }
 
-/// Decode a `blocks` array: every row carries its id and takes the slot that id owns.
+// Decode a `blocks` array: every row carries its id and takes the slot that id owns.
 fn take_blocks(zone: &mut HistoryZone, rows: &Value) {
     let Some(items) = rows.as_array() else {
         return;
@@ -393,16 +387,14 @@ fn take_blocks(zone: &mut HistoryZone, rows: &Value) {
             }
         }
     }
-    // A range whose blocks are all in hand is no longer waiting: it stops exempting content.
-    // This runs before the wait is judged, because `asking` is what judges it.
+    // A range whose blocks are all in hand is no longer waiting: it stops exempting content. This runs before the wait is judged, because `asking` is what judges it.
     zone.asking
         .retain(|[lo, hi]| !(*lo..=*hi).all(|id| zone.local.has(id)));
     settle_pending(zone);
     zone.settle_focus();
 }
 
-/// The context figure. Every asker of `usage` reads the same session, so any answer settles it;
-/// what the ask was for decides which end of a compaction it names.
+// The context figure. Every asker of `usage` reads the same session, so any answer settles it; what the ask was for decides which end of a compaction it names.
 fn read_usage(zone: &mut HistoryZone, content: &Value) {
     let Some(ask) = zone.ask.take() else {
         return;
@@ -432,7 +424,7 @@ fn read_usage(zone: &mut HistoryZone, content: &Value) {
     }
 }
 
-/// The checklist, as one flat list.
+// The checklist, as one flat list.
 fn take_todo(zone: &mut HistoryZone, value: &Value) {
     if value.is_null() {
         zone.todo.clear();
@@ -454,7 +446,7 @@ fn take_todo(zone: &mut HistoryZone, value: &Value) {
     zone.todo_panel.changed();
 }
 
-/// One config answer: the keys this zone reads.
+// One config answer: the keys this zone reads.
 fn read_config(zone: &mut HistoryZone, content: &Value) {
     let Some(key) = content.get("key").and_then(Value::as_str) else {
         return;
@@ -475,6 +467,13 @@ fn read_config(zone: &mut HistoryZone, content: &Value) {
         "config.ui.tui.zone.main.history.focusLine" => {
             if let Some(n) = number {
                 zone.focus_line = usize::try_from(n).unwrap_or(usize::MAX);
+            }
+        }
+        "config.ui.tui.theme.syntax" => {
+            if let Some(path) = content.get("value").and_then(Value::as_str) {
+                zone.syntax = Syntax::load(Path::new(path));
+                zone.local.drop_products();
+                zone.run.clear();
             }
         }
         "config.ui.tui.zone.main.history.cardFoldBudget" => {
@@ -513,7 +512,7 @@ fn read_config(zone: &mut HistoryZone, content: &Value) {
     }
 }
 
-/// The structural window arrived.
+// The structural window arrived.
 pub(super) fn apply_structure(zone: &mut HistoryZone, snapshot: &Structure) {
     zone.settle_dirty();
     zone.structure = snapshot.clone();
@@ -533,7 +532,7 @@ pub(super) fn apply_structure(zone: &mut HistoryZone, snapshot: &Structure) {
     zone.ensure_around();
 }
 
-/// A snapshot is authoritative: a block it does not own cannot be focused.
+// A snapshot is authoritative: a block it does not own cannot be focused.
 fn drop_stale_focus(zone: &mut HistoryZone) {
     let stale = match zone.pending_focus {
         Some(Target::Block { id, .. }) => !zone.structure.owns(id),
@@ -549,7 +548,7 @@ fn drop_stale_focus(zone: &mut HistoryZone) {
     }
 }
 
-/// Lay the whole structure out as the past, newest block at -1.
+// Lay the whole structure out as the past, newest block at -1.
 fn lay_out(zone: &mut HistoryZone) {
     if zone.structure.turns().next().is_none() {
         return;
@@ -568,7 +567,7 @@ fn lay_out(zone: &mut HistoryZone) {
     zone.range.follow();
 }
 
-/// Slots whose blocks the conversation no longer owns go dark, and their content with them.
+// Slots whose blocks the conversation no longer owns go dark, and their content with them.
 fn drop_unowned(zone: &mut HistoryZone) {
     let gone = zone.local.unowned(|id| zone.structure.owns(id));
     for idx in &gone {
@@ -585,7 +584,7 @@ fn drop_unowned(zone: &mut HistoryZone) {
     }
 }
 
-/// A frame's ranges: `[[lo, hi], …]`.
+// A frame's ranges: `[[lo, hi], …]`.
 fn ranges_of(value: &Value) -> Option<Vec<[i64; 2]>> {
     let mut out = Vec::new();
     for item in value.as_array()? {

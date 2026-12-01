@@ -1,10 +1,11 @@
-//! Configuration: the key table, the two files, profiles, and the values they carry.
+// Configuration: the key table, the two files, profiles, and the values they carry.
 
 pub mod paths;
 pub mod profile;
 pub mod prompts;
 #[cfg(feature = "browser")]
 pub mod rules;
+pub mod themes;
 
 mod load;
 mod model;

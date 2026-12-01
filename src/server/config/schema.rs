@@ -63,6 +63,7 @@ keys! {
     KEY_CONFIG_UI_TUI_INPUT_AUTO_PREPARE = "config", "ui.tui.zone.main.input", "autoPrepare", Bool, DefaultValue::Bool(false), "Prepend the workspace preparation to a session's first message and to the first message after a compaction.", true;
     KEY_CONFIG_UI_TUI_RESERVED_USAGE_ALIGN = "config", "ui.tui.zone.main.reserved", "usageAlign", Text, DefaultValue::Text("center"), "Horizontal placement of the usage panel's block: left, center or right.", true;
     KEY_CONFIG_UI_TUI_TREE_CHERISH = "config", "ui.tui.zone.tree", "cherishYourWords", Bool, DefaultValue::Bool(false), "Keep Enter away from rewind: the tree's Enter and Shift+Enter swap when true.", true;
+    KEY_CONFIG_UI_TUI_THEME_SYNTAX = "config", "ui.tui.theme", "syntax", Text, DefaultValue::Text("titanium"), "Syntax palette: a name under the themes folder, or a path to a palette file.", true;
 
     PATTERN_MODELS_PROVIDER_BASE_URL = "models", "provider.<name>", "baseUrl", Text, DefaultValue::Null, "Request root; must be http(s).", true;
     PATTERN_MODELS_PROVIDER_API = "models", "provider.<name>", "api", Text, DefaultValue::Null, "Wire protocol name; the legal set comes from req.", true;

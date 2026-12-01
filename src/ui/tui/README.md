@@ -58,20 +58,20 @@ decides itself whether to read anything out of it.
 
 ### Colors
 
-Two kinds of color, nothing between them:
+Three kinds of color, nothing between them:
 
-| kind | where it comes from |
-|---|---|
-| accent | one color, picked at startup, replaced on rename, carried by a `local / accent` frame |
-| fixed | `theme::fixed`, constants that never change |
+1. accent — one color, picked at startup, replaced on rename, carried by a `local / accent` frame.
+2. fixed — `theme::fixed`, constants that never change.
+3. syntax — `theme::Syntax`, the eight inks code is painted with; the defaults are titanium, and the palette file `config.ui.tui.theme.syntax` names replaces any subset of them.
 
 The accent is worn by exactly five things: a running tool card's border, the input box's top and
 bottom edges, the user card's left bar, the statusline capsule and model name, and the tree's user
 node. Everything else is fixed. A tool card's border is accent while running, grey when it
 succeeded, red when it failed.
 
-A row carries color slots, not colors (`history::line::Ink`); the palette is resolved when the row
-is painted, so a color change costs one repaint and nothing else.
+A row carries color slots, not colors (`history::row::Ink`); the palette is resolved when the row
+is painted, so a color change costs one repaint and nothing else. A palette that will not read, or
+a token it leaves out, keeps the default.
 
 ### The loop
 
@@ -103,6 +103,7 @@ A failed draw ends the loop; nothing tries to draw again.
 
 ## 4. Config fields
 
-None of this domain's colors come from config: the accent is picked at startup and replaced on
-rename. The keys this domain reads are listed per area — `zone/main/history/README.md`,
+The accent is picked at startup and replaced on rename, never read from a key. The syntax inks
+are: `config.ui.tui.theme.syntax`, a name under the themes folder or a path to a palette file. The
+rest of the keys this domain reads are listed per area — `zone/main/history/README.md`,
 `zone/main/input/README.md`, `zone/main/reserved/README.md`.

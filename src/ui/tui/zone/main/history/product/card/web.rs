@@ -1,4 +1,4 @@
-//! web: one line per operation, except `eval`, whose script is its own body.
+// web: one line per operation, except `eval`, whose script is its own body.
 
 use super::super::super::row::{Lead, Row, Run};
 use super::{
@@ -9,7 +9,7 @@ use super::{
 use crate::ui::tui::text::glyphs as g;
 use crate::ui::tui::theme::fixed;
 
-/// The one-line form every operation but `eval` takes.
+// The one-line form every operation but `eval` takes.
 pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
     let op = op_of(args);
     // A script is a body, not a label: `eval` opens the card and shows the code.
@@ -74,7 +74,7 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
     Some(out)
 }
 
-/// `eval` alone opens a card: the script in the body, its answer below.
+// `eval` alone opens a card: the script in the body, its answer below.
 pub(crate) struct Web;
 
 impl ToolRenderer for Web {
@@ -86,7 +86,7 @@ impl ToolRenderer for Web {
         let Some(script) = partial::text(b.args, "value") else {
             return Vec::new();
         };
-        let spans = spans_of(b.result.and_then(|o| o.details));
+        let spans = spans_of(b.result.and_then(|o| o.details), b.syntax);
         script
             .lines()
             .enumerate()

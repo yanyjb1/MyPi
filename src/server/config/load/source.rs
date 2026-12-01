@@ -10,6 +10,7 @@ use super::super::profile;
 use super::super::registry;
 #[cfg(feature = "browser")]
 use super::super::rules;
+use super::super::themes;
 use super::super::write;
 use super::types::Layers;
 
@@ -87,6 +88,7 @@ pub(super) fn bootstrap(
     };
     #[cfg(feature = "browser")]
     rules::install(root)?;
+    themes::install(root)?;
     let config = root.join(paths::CONFIG_FILE);
     if paths.config_files().is_empty() {
         let text = registry::template();

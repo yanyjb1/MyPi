@@ -1,10 +1,11 @@
-//! grep: the query and its counts in the header, the answer's own sections below it.
+// grep: the query and its counts in the header, the answer's own sections below it.
 
 use serde_json::Value;
 
 use super::super::super::row::{Lead, Row, Run};
 use super::super::super::spans::Spans;
 use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial, spans_by_path};
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 // The gap between a row's columns and its text.
@@ -32,12 +33,12 @@ impl ToolRenderer for Grep {
         Vec::new()
     }
 
-    /// The head row's counts stand in for a line total.
+    // The head row's counts stand in for a line total.
     fn result_measure(&self, _o: ToolOutcome<'_>) -> Option<String> {
         None
     }
 
-    fn result_sections(&self, _b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
+    fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
         if o.ok == Some(false) {
             return vec![Section {
                 label: None,
@@ -46,7 +47,7 @@ impl ToolRenderer for Grep {
         }
         vec![Section {
             label: None,
-            lines: rows(o.text, o.details),
+            lines: rows(o.text, o.details, b.syntax),
         }]
     }
 }
@@ -75,8 +76,8 @@ fn head_stats(line: &str) -> Option<&str> {
 }
 
 // Every row of the answer but its head, each painted from the coordinates of the file it sits in.
-fn rows(text: &str, details: Option<&Value>) -> Vec<Row> {
-    let table = spans_by_path(details);
+fn rows(text: &str, details: Option<&Value>, syntax: &Syntax) -> Vec<Row> {
+    let table = spans_by_path(details, syntax);
     let mut current: Option<&Spans> = None;
     let mut next: Option<usize> = None;
     let mut head = true;

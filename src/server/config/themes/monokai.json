@@ -1,0 +1,13 @@
+{
+  "name": "monokai",
+  "colors": {
+    "comment": "#aaa591",
+    "keyword": "#ff7a98",
+    "function": "#a6e22e",
+    "string": "#e6db74",
+    "number": "#b791ff",
+    "type": "#66d9ef",
+    "operator": "#ff7a98",
+    "punctuation": "#f8f8f2"
+  }
+}

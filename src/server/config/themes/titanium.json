@@ -1,0 +1,13 @@
+{
+  "name": "titanium",
+  "colors": {
+    "comment": "#8d94a3",
+    "keyword": "#00b4ff",
+    "function": "#00ff88",
+    "string": "#dcbe73",
+    "number": "#ffb347",
+    "type": "#00b4ff",
+    "operator": "#00b4ff",
+    "punctuation": "#9ca3b0"
+  }
+}

@@ -10,6 +10,7 @@ use super::{
     Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_under, head, one_line,
     output_lines, partial, spans_of,
 };
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 // The one-line forms; a starting call draws a card per task, and `result` takes the plain card.
@@ -84,7 +85,7 @@ fn cards(b: &ToolBlock<'_>, op: &str) -> Vec<Row> {
         }
         let mut sections = vec![Section {
             label: None,
-            lines: body(item, b.result, index),
+            lines: body(item, b.result, index, b.syntax),
         }];
         let tail = receipt(item, op, b.result, index);
         if !tail.is_empty() {
@@ -108,13 +109,16 @@ fn cards(b: &ToolBlock<'_>, op: &str) -> Vec<Row> {
 }
 
 // One task's content: a command in the shell's own colors, a wake text plain.
-fn body(item: &Value, result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row> {
+fn body(item: &Value, result: Option<ToolOutcome<'_>>, index: usize, syntax: &Syntax) -> Vec<Row> {
     let content = partial::field(item, "content").unwrap_or_default();
     if content.trim().is_empty() {
         return Vec::new();
     }
     let spans = match command(item) {
-        true => spans_of(receipt_of(result, index).and_then(|one| one.get("memo"))),
+        true => spans_of(
+            receipt_of(result, index).and_then(|one| one.get("memo")),
+            syntax,
+        ),
         false => Spans::default(),
     };
     content

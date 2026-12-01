@@ -1,34 +1,34 @@
-//! A memo's color spans: the backend's per-line UTF-16 ranges, and the runs they paint.
+// A memo's color spans: the backend's per-line UTF-16 ranges, and the runs they paint.
 
 use std::collections::BTreeMap;
 
 use ratatui::style::Color;
 use serde_json::Value;
 
-use crate::ui::tui::theme::fixed;
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::main::history::row::Run;
 
-/// One memo's colored ranges, by 1-based line: half-open UTF-16 bounds and the ink color.
+// One memo's colored ranges, by 1-based line: half-open UTF-16 bounds and the ink color.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spans {
     lines: BTreeMap<usize, Vec<(usize, usize, Color)>>,
 }
 
 impl Spans {
-    /// A memo's spans; a missing or unreadable memo is an empty table.
-    pub fn of(memo: Option<&str>) -> Spans {
+    // A memo's spans; a missing or unreadable memo is an empty table.
+    pub fn of(memo: Option<&str>, syntax: &Syntax) -> Spans {
         memo.and_then(|memo| serde_json::from_str::<Value>(memo).ok())
-            .map_or_else(Spans::default, |value| Spans::from_value(&value))
+            .map_or_else(Spans::default, |value| Spans::from_value(&value, syntax))
     }
 
-    /// The spans under a value's `spans` key; one bad entry is skipped, not the whole table.
-    pub fn from_value(value: &Value) -> Spans {
+    // The spans under a value's `spans` key; one bad entry is skipped, not the whole table.
+    pub fn from_value(value: &Value, syntax: &Syntax) -> Spans {
         let mut spans = Spans::default();
         let Some(items) = value.get("spans").and_then(Value::as_array) else {
             return spans;
         };
         for item in items {
-            let Some((line, from, to, ink)) = range_of(item) else {
+            let Some((line, from, to, ink)) = range_of(item, syntax) else {
                 continue;
             };
             spans.lines.entry(line).or_default().push((from, to, ink));
@@ -36,8 +36,8 @@ impl Spans {
         spans
     }
 
-    /// A multi-file shape, one `path` per entry: the entries gathered under each path.
-    pub fn by_path(value: &Value) -> Vec<(String, Spans)> {
+    // A multi-file shape, one `path` per entry: the entries gathered under each path.
+    pub fn by_path(value: &Value, syntax: &Syntax) -> Vec<(String, Spans)> {
         let mut out: Vec<(String, Spans)> = Vec::new();
         let Some(items) = value.as_array() else {
             return out;
@@ -46,7 +46,7 @@ impl Spans {
             let Some(path) = item.get("path").and_then(Value::as_str) else {
                 continue;
             };
-            let spans = Spans::from_value(item);
+            let spans = Spans::from_value(item, syntax);
             match out.iter_mut().find(|(name, _)| name == path) {
                 Some((_, group)) => {
                     for (line, ranges) in spans.lines {
@@ -59,12 +59,12 @@ impl Spans {
         out
     }
 
-    /// Whether the memo carried no spans at all.
+    // Whether the memo carried no spans at all.
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
 
-    /// One line's runs: the spanned ranges painted, everything else plain.
+    // One line's runs: the spanned ranges painted, everything else plain.
     pub fn paint(&self, text: &str, line: usize) -> Vec<Run> {
         let Some(spans) = self.lines.get(&line) else {
             return vec![Run::plain(text)];
@@ -93,8 +93,8 @@ impl Spans {
     }
 }
 
-/// One `[line, from, to, ink]` item, or nothing when any field is off.
-fn range_of(item: &Value) -> Option<(usize, usize, usize, Color)> {
+// One `[line, from, to, ink]` item, or nothing when any field is off.
+fn range_of(item: &Value, syntax: &Syntax) -> Option<(usize, usize, usize, Color)> {
     let [line, from, to, ink] = item.as_array()?.as_slice() else {
         return None;
     };
@@ -102,26 +102,11 @@ fn range_of(item: &Value) -> Option<(usize, usize, usize, Color)> {
         usize::try_from(line.as_u64()?).ok()?,
         usize::try_from(from.as_u64()?).ok()?,
         usize::try_from(to.as_u64()?).ok()?,
-        color_of(ink.as_str()?)?,
+        syntax.color(ink.as_str()?)?,
     ))
 }
 
-/// The color an ink word names.
-fn color_of(word: &str) -> Option<Color> {
-    Some(match word {
-        "comment" => fixed::SYN_COMMENT,
-        "keyword" => fixed::SYN_KEYWORD,
-        "function" => fixed::SYN_FUNCTION,
-        "string" => fixed::SYN_STRING,
-        "number" => fixed::SYN_NUMBER,
-        "type" => fixed::SYN_TYPE,
-        "operator" => fixed::SYN_OPERATOR,
-        "punctuation" => fixed::SYN_PUNCTUATION,
-        _ => return None,
-    })
-}
-
-/// Every UTF-16 unit of the line pointed at the byte its char starts at, the end included.
+// Every UTF-16 unit of the line pointed at the byte its char starts at, the end included.
 fn units(text: &str) -> Vec<usize> {
     let mut map = Vec::with_capacity(text.len() + 1);
     for (at, ch) in text.char_indices() {
@@ -133,7 +118,7 @@ fn units(text: &str) -> Vec<usize> {
     map
 }
 
-/// The byte a UTF-16 unit falls on; past the line is the line's end.
+// The byte a UTF-16 unit falls on; past the line is the line's end.
 fn byte(map: &[usize], unit: usize) -> usize {
     match map.get(unit).or_else(|| map.last()) {
         Some(at) => *at,
@@ -141,7 +126,7 @@ fn byte(map: &[usize], unit: usize) -> usize {
     }
 }
 
-/// Add one piece of the line under one ink, merging it into a neighbor of the same ink.
+// Add one piece of the line under one ink, merging it into a neighbor of the same ink.
 fn put(
     out: &mut Vec<Run>,
     buf: &mut String,
@@ -159,7 +144,7 @@ fn put(
     buf.push_str(piece);
 }
 
-/// Turn the run being gathered into a `Run`, if it holds anything.
+// Turn the run being gathered into a `Run`, if it holds anything.
 fn flush(out: &mut Vec<Run>, buf: &mut String, ink: Option<Color>) {
     if buf.is_empty() {
         return;

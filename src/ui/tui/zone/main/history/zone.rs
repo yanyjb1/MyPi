@@ -18,6 +18,7 @@ use super::super::pane::Pane;
 use crate::ui::tui::TodoFold;
 use crate::ui::tui::action::Action;
 use crate::ui::tui::theme::Accent;
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Shout, Structure, TermSize, name};
 
 // The classes the zone reads.
@@ -47,6 +48,7 @@ pub(super) const CONFIG_KEYS: &[&str] = &[
     "config.ui.tui.zone.main.history.scrollHeight",
     "config.ui.tui.zone.main.history.overscan",
     "config.ui.tui.zone.main.history.todoFold",
+    "config.ui.tui.theme.syntax",
 ];
 
 // The chat history: what the reader sees of the conversation.
@@ -90,6 +92,8 @@ pub struct HistoryZone {
     pub(super) structure: Structure,
     // The language the banners and the numbers read in.
     pub(super) lang: Lang,
+    // The inks code is painted with; titanium until the configured palette answers.
+    pub(super) syntax: Syntax,
     // The compaction the server took: its clock, while it runs.
     pub(super) compacting: Option<Instant>,
     // The context as it stood before this compaction.
@@ -152,6 +156,7 @@ impl Default for HistoryZone {
             cwd: String::new(),
             structure: Structure::default(),
             lang: Lang::default(),
+            syntax: Syntax::default(),
             compacting: None,
             before: None,
             after: None,
@@ -188,6 +193,7 @@ impl HistoryZone {
             cwd,
             fold,
             lang,
+            syntax,
             ..
         } = self;
         let opts = Opts {
@@ -197,6 +203,7 @@ impl HistoryZone {
             cwd: cwd.as_str(),
             fold: *fold,
             lang: *lang,
+            syntax,
         };
         f(local, run, range, &opts)
     }

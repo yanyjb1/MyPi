@@ -1,4 +1,4 @@
-//! final: the draft a subagent leaves behind, prefixing the reused forms.
+// final: the draft a subagent leaves behind, prefixing the reused forms.
 
 use super::super::super::row::{Lead, Row};
 use super::{
@@ -6,7 +6,7 @@ use super::{
     output_lines,
 };
 
-/// The one-line form; only `submit` has one.
+// The one-line form; only `submit` has one.
 pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
     if arg_str(args, "type").as_deref() != Some("submit") {
         return None;
@@ -37,7 +37,7 @@ impl ToolRenderer for Draft {
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
         let lines = match arg_str(b.args, "type").as_deref() {
-            Some("read") => file::read_body(o),
+            Some("read") => file::read_body(o, b.syntax),
             Some("edit") => return edit::Edit.result_sections(b, o),
             _ => output_lines(o.text),
         };

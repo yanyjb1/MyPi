@@ -1,0 +1,13 @@
+{
+  "name": "nord",
+  "colors": {
+    "comment": "#b9c7e4",
+    "keyword": "#9cbdde",
+    "function": "#88c0d0",
+    "string": "#a7c290",
+    "number": "#d5aecd",
+    "type": "#95c2c1",
+    "operator": "#9cbdde",
+    "punctuation": "#eceff4"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "cyberpunk",
+  "colors": {
+    "comment": "#ad85cb",
+    "keyword": "#fe34ed",
+    "function": "#00dfe8",
+    "string": "#ff568e",
+    "number": "#ffd600",
+    "type": "#aa79ff",
+    "operator": "#fe34ed",
+    "punctuation": "#4cbbc0"
+  }
+}

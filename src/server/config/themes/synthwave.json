@@ -1,0 +1,13 @@
+{
+  "name": "synthwave",
+  "colors": {
+    "comment": "#a67fb5",
+    "keyword": "#f222ff",
+    "function": "#ffd319",
+    "string": "#ff901f",
+    "number": "#ef9af2",
+    "type": "#00ffff",
+    "operator": "#ff4c9d",
+    "punctuation": "#d0d0d9"
+  }
+}

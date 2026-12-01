@@ -16,6 +16,7 @@ use super::fold;
 use super::tool::{Section, ToolBlock, ToolOutcome};
 use super::{alias, draft, file, kairos, mcp, partial, task, todo, web};
 use crate::ui::tui::text::{bytes, display_width, glyphs as g, take_width};
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 // One tool exchange as rows: prose, then the card or the one-line form.
@@ -71,6 +72,7 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         expanded: opts.tool,
         budget: opts.fold,
         width,
+        syntax: opts.syntax,
     };
     if name == "kairos"
         && let Some(rows) = kairos::inline(&tool)
@@ -397,34 +399,36 @@ pub(crate) fn details_of(result: &Block) -> Option<Value> {
 }
 
 // The coordinates a memo value carries: the list itself, or the list under `spans`.
-pub(super) fn spans_of(value: Option<&Value>) -> Spans {
+pub(super) fn spans_of(value: Option<&Value>, syntax: &Syntax) -> Spans {
     let Some(value) = value else {
         return Spans::default();
     };
-    let own = Spans::from_value(value);
+    let own = Spans::from_value(value, syntax);
     if !own.is_empty() {
         return own;
     }
     value
         .get("spans")
-        .map(Spans::from_value)
+        .map(|one| Spans::from_value(one, syntax))
         .unwrap_or_default()
 }
 
 // Every file's coordinates in a memo, each with the path it names.
-pub(super) fn spans_by_path(value: Option<&Value>) -> Vec<(String, Spans)> {
+pub(super) fn spans_by_path(value: Option<&Value>, syntax: &Syntax) -> Vec<(String, Spans)> {
     let Some(value) = value else {
         return Vec::new();
     };
-    let found = Spans::by_path(value);
+    let found = Spans::by_path(value, syntax);
     match found.is_empty() {
-        true => value.get("spans").map(Spans::by_path).unwrap_or_default(),
+        true => value
+            .get("spans")
+            .map(|one| Spans::by_path(one, syntax))
+            .unwrap_or_default(),
         false => found,
     }
 }
 
-// The coordinates of the file a `==> path` line names: the memo holds absolute paths, the answer
-// the model's own spelling, so either one may end the other.
+// The coordinates of the file a `==> path` line names: the memo holds absolute paths, the answer the model's own spelling, so either one may end the other.
 pub(super) fn file_spans<'a>(table: &'a [(String, Spans)], path: &str) -> Option<&'a Spans> {
     table
         .iter()

@@ -11,6 +11,7 @@ use super::{
     Excerpt, GUTTER_MIN, Numbered, Section, ToolBlock, ToolOutcome, ToolRenderer, ToolView, gutter,
     indentation, output_lines, partial, path_of, spans_of,
 };
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 pub(crate) struct Edit;
@@ -88,7 +89,7 @@ fn splice_streaming(b: &ToolBlock<'_>) -> Vec<Row> {
 }
 
 // A splice's memo: one segment per range, drawn top to bottom by the line each one names. A segment is the file around the change, then the lines that went and the lines that stand there now; one that named no range carries nought and comes first.
-fn segments(details: &Value) -> Option<Vec<Row>> {
+fn segments(details: &Value, syntax: &Syntax) -> Option<Vec<Row>> {
     let mut list: Vec<&Value> = details.get("segments")?.as_array()?.iter().collect();
     if list.is_empty() {
         return None;
@@ -121,7 +122,7 @@ fn segments(details: &Value) -> Option<Vec<Row>> {
             rows.push(seam());
         }
         let mut next = None;
-        let spans = spans_of(Some(seg));
+        let spans = spans_of(Some(seg), syntax);
         if let Some(lines) = run(seg, "before") {
             next = lines.last().and_then(|line| line.at).map(|at| at + 1);
             rows.extend(context_rows(&lines, width, &spans));
@@ -313,7 +314,7 @@ fn changed_spans(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
 }
 
 fn edit_result(b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Row> {
-    if let Some(rows) = o.details.and_then(segments) {
+    if let Some(rows) = o.details.and_then(|one| segments(one, b.syntax)) {
         return rows;
     }
     if o.ok == Some(false) {
@@ -397,7 +398,7 @@ fn item_rows(
     }
 
     let details = b.result.and_then(|o| o.details);
-    let spans = spans_of(details.and_then(|d| d.get("excerpt")));
+    let spans = spans_of(details.and_then(|d| d.get("excerpt")), b.syntax);
     let width = before
         .iter()
         .chain(after.iter())

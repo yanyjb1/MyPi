@@ -1,4 +1,4 @@
-//! read, write and cd: the one-line forms, the numbered body, the preview.
+// read, write and cd: the one-line forms, the numbered body, the preview.
 
 use ratatui::style::Modifier;
 use serde_json::Value;
@@ -12,6 +12,7 @@ use super::{
     State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, head, one_line, partial, path_of,
     relativize,
 };
+use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 pub(crate) struct FileTools;
@@ -122,8 +123,8 @@ fn read_range(item: &Value) -> Option<String> {
     })
 }
 
-pub(crate) fn read_body(o: ToolOutcome<'_>) -> Vec<Row> {
-    let table = spans_by_path(o.details);
+pub(crate) fn read_body(o: ToolOutcome<'_>, syntax: &Syntax) -> Vec<Row> {
+    let table = spans_by_path(o.details, syntax);
     let mut current: Option<&Spans> = None;
     let mut out: Vec<Row> = Vec::new();
     let mut numbered: Vec<(usize, String)> = Vec::new();
@@ -204,7 +205,10 @@ pub(crate) fn write_preview(b: &ToolBlock<'_>) -> Vec<Row> {
     let path = partial::text(b.args, "path").unwrap_or_default();
     match body_of(&path) {
         Body::Markdown => markdown_numbered(&content, b.inner_width()),
-        Body::Code => code_preview(&content, &spans_of(b.result.and_then(|o| o.details))),
+        Body::Code => code_preview(
+            &content,
+            &spans_of(b.result.and_then(|o| o.details), b.syntax),
+        ),
     }
 }
 

@@ -1,0 +1,13 @@
+{
+  "name": "gruvbox",
+  "colors": {
+    "comment": "#b3a393",
+    "keyword": "#ff816d",
+    "function": "#b8bb26",
+    "string": "#b8bb26",
+    "number": "#dd90a5",
+    "type": "#fabd2f",
+    "operator": "#ebdbb2",
+    "punctuation": "#ebdbb2"
+  }
+}

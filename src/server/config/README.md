@@ -42,6 +42,9 @@ When an artifact is missing, it is written next to `models.yml` in the global ro
 Nothing existing is overwritten, and a directory of a profile's name in any root stops that one write, because the profile list is read per name and one built-in profile present never hides another.
 A write that fails is a notice rather than a failure, since the compiled copy answers instead, and other profiles are created by the user in the same layout.
 
+The same bootstrap seeds `themes/` beside `config.yaml`: one syntax palette file per built-in theme, written only where no file of that name stands, so an edited or replaced palette is the user's for good.
+`config.ui.tui.theme.syntax` names one of those files by bare name, and anything else is a path of its own; the front end reads the file, and a palette that will not read leaves the compiled default in force.
+
 ### Site rules
 
 `web-rules.json` is a manifest: one array whose entries are either a rule written in place or a string naming another file of rules, resolved against the manifest's own directory and written with forward slashes.
@@ -82,7 +85,7 @@ This domain owns the keys below, and consumers ask it for values.
 5. `config.server.platform` — `timezone`, `stamp.*` and `ipc`.
 6. `config.server` — `pruneOnRewind`.
 7. `config.ui` — `lang`, `session.preloadCache` and `placeholder.*`.
-8. `config.ui.tui` — `fx.usdCny`.
+8. `config.ui.tui` — `fx.usdCny`, and `theme.syntax`.
 9. `config.ui.tui.zone.main.history` — `cacheMargin`, `focusLine`, `cardFoldBudget`, `scrollHeight` and `todoFold`.
 10. `models.provider.<name>` — `baseUrl`, `api`, `apiKey`, `authHeader` and `models`.
 11. `models.model.<provider>:<id>` — `id`, `name`, `contextWindow`, `maxOutputTokens`, `vision`, `subagent`, `reasoningEfforts`, `currency` and `cost.*`.

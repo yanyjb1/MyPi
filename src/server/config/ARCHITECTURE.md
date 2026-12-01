@@ -14,6 +14,8 @@
 10. `web-rulesets/` — one set per site or site family: the rules the built-in manifest names.
 11. `write.rs` — textual `write_key` for `config.yaml`.
 12. `prompts/` — one folder per built-in profile, each holding `SYSTEM.md` and `COMPACTION.md`.
+13. `themes.rs` — the built-in syntax palettes: the folder they land in, the default's name, seeding a root, and resolving a name to a file.
+14. `themes/` — one palette file per built-in theme, compiled in and thrown out beside `config.yaml`.
 
 ## Public surface
 
@@ -30,6 +32,8 @@
 - `paths::ConfigPaths`.
 - `KEY_*` constants from `schema.rs`, and `registry::{lookup, template, model_key, provider_key}`.
 - `prompts::{system, compaction, engineer, engineer_compaction}`.
+- `themes::{DEFAULT, THEMES_SUBDIR, install, locate}`: the palette name the key falls back
+  to, the folder the files land in, the seeding, and a name resolved to a file.
 - `rules::load(paths, notices)` for the site rules in force, and `rules::install(root)` for the manifest and the sets it names written where the user can edit them; `rules::{Rule, Part}` carry no fields to their readers, since `Rules::regions`, `Part::selector` and `Part::drops` are the whole surface.
 
 ## Relationships
@@ -47,6 +51,7 @@
 4. The bootstrap seeding one directory per entry of `profile/`'s built-in table, from the compiled texts in `prompts/`.
 5. The README's key table and `schema.rs`.
 6. `Provider.protocol` and `ProtocolId`, because the file spells the protocol as text and the parsed provider carries the value.
+7. `themes/` and the `themes::PALETTES` include, plus `themes::DEFAULT` and the schema key's default: a palette shipped without a name the key can spell is a file nobody starts on.
 
 ## Not wired yet
 

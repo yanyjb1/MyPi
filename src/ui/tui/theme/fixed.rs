@@ -1,6 +1,4 @@
-//! The fixed palette: every color that is not the accent.
-//!
-//! Values come from omp's bundled `titanium` theme; the accent is the only live color.
+// The fixed palette: every color that is neither the accent nor a syntax ink. Values come from omp's bundled `titanium` theme; unlike those two, nothing here changes at runtime.
 
 use ratatui::style::Color;
 
@@ -47,16 +45,6 @@ pub const MD_LIST_BULLET: Color = rgb(0x00, 0xb4, 0xff);
 pub const DIFF_ADDED: Color = rgb(0x00, 0xff, 0x88);
 pub const DIFF_REMOVED: Color = rgb(0xff, 0x47, 0x57);
 pub const DIFF_CONTEXT: Color = rgb(0x9c, 0xa3, 0xb0);
-
-// Syntax
-pub const SYN_COMMENT: Color = rgb(0x6b, 0x72, 0x80);
-pub const SYN_KEYWORD: Color = rgb(0x00, 0xb4, 0xff);
-pub const SYN_FUNCTION: Color = rgb(0x00, 0xff, 0x88);
-pub const SYN_STRING: Color = rgb(0xd4, 0xc0, 0x90);
-pub const SYN_NUMBER: Color = rgb(0xff, 0xb3, 0x47);
-pub const SYN_TYPE: Color = rgb(0x00, 0xb4, 0xff);
-pub const SYN_OPERATOR: Color = rgb(0x00, 0xb4, 0xff);
-pub const SYN_PUNCTUATION: Color = rgb(0x9c, 0xa3, 0xb0);
 
 // Tree
 pub const TREE_ASSISTANT: Color = rgb(0x00, 0xb4, 0xff);

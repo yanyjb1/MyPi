@@ -316,4 +316,5 @@ opens a natural line), or `Wrapped` (it is a continuation).
 | `config.ui.tui.zone.main.history.scrollHeight` | rows one wheel notch walks |
 | `config.ui.tui.zone.main.history.overscan` | blocks kept in hand past the edge the reader moves toward |
 | `config.ui.tui.zone.main.history.todoFold` | task-list folding policy |
+| `config.ui.tui.theme.syntax` | the palette file code is painted from |
 | `config.ui.lang` | the language a compaction banner's figures read in |

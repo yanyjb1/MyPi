@@ -1,4 +1,4 @@
-//! Text blocks: a block's segments, and the one row a folded chain shows instead.
+// Text blocks: a block's segments, and the one row a folded chain shows instead.
 
 use std::sync::Arc;
 
@@ -10,15 +10,13 @@ use super::products::Product;
 use super::segment::{self, Segment};
 use crate::ui::tui::theme::fixed;
 
-/// A text block's segments: the closed ones, and the open tail an append resumes at.
-///
-/// A new piece only re-splits the tail; the closed segments never move again.
+// A text block's segments: the closed ones, and the open tail an append resumes at. A new piece only re-splits the tail; the closed segments never move again.
 #[derive(Default)]
 pub struct Text {
     segs: Vec<Segment>,
-    /// The byte the tail starts at: the point the next append re-splits from.
+    // The byte the tail starts at: the point the next append re-splits from.
     tail_from: usize,
-    /// The block's colors, carried to every segment the splits make.
+    // The block's colors, carried to every segment the splits make.
     spans: Arc<Spans>,
 }
 
@@ -32,7 +30,7 @@ impl Text {
         }
     }
 
-    /// One more piece landed: the tail is split again, its closed head joins the rest.
+    // One more piece landed: the tail is split again, its closed head joins the rest.
     pub fn grow(&mut self, text: &str) {
         if text.len() <= self.tail_from {
             return;
@@ -56,7 +54,7 @@ impl Text {
         &self.segs
     }
 
-    /// The open tail's position: the run lays this piece and everything after it again.
+    // The open tail's position: the run lays this piece and everything after it again.
     pub fn tail_index(&self) -> usize {
         self.segs.len().saturating_sub(1)
     }
@@ -66,7 +64,7 @@ impl Text {
     }
 }
 
-/// A text block's product: its segments, or the placeholder of a folded chain.
+// A text block's product: its segments, or the placeholder of a folded chain.
 pub fn product(block: &Block, opts: &Opts) -> Product {
     if block.kind == BlockKind::Reasoning && !opts.thinking {
         return Product::Fixed(vec![Row::text(
@@ -80,5 +78,8 @@ pub fn product(block: &Block, opts: &Opts) -> Product {
         .as_deref()
         .or(block.text.as_deref())
         .unwrap_or_default();
-    Product::Text(Text::new(text, Arc::new(Spans::of(block.memo.as_deref()))))
+    Product::Text(Text::new(
+        text,
+        Arc::new(Spans::of(block.memo.as_deref(), opts.syntax)),
+    ))
 }
