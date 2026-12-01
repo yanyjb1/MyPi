@@ -214,10 +214,23 @@ impl View for Cdp {
             .map(|_| ())
     }
 
-    fn press(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
-        let click = json!({"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, "x": x, "y": y});
-        self.wire.call("Input.dispatchMouseEvent", click, SHORT)?;
-        let up = json!({"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, "x": x, "y": y});
+    // The button goes down and stays down, so the next move is carried as a drag rather than a hover.
+    fn hold(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()> {
+        let down = json!({"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": click, "x": x, "y": y});
+        self.wire
+            .call("Input.dispatchMouseEvent", down, SHORT)
+            .map(|_| ())
+    }
+
+    fn drag_to(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
+        let moved = json!({"type": "mouseMoved", "button": "left", "buttons": 1, "x": x, "y": y});
+        self.wire
+            .call("Input.dispatchMouseEvent", moved, SHORT)
+            .map(|_| ())
+    }
+
+    fn release(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()> {
+        let up = json!({"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": click, "x": x, "y": y});
         self.wire
             .call("Input.dispatchMouseEvent", up, SHORT)
             .map(|_| ())
@@ -236,6 +249,13 @@ impl View for Cdp {
     fn insert(&mut self, text: &str) -> anyhow::Result<()> {
         self.wire
             .call("Input.insertText", json!({"text": text}), SHORT)
+            .map(|_| ())
+    }
+
+    // One character through the same call, which reads a whole cluster without spelling out a key for it.
+    fn type_char(&mut self, cluster: &str) -> anyhow::Result<()> {
+        self.wire
+            .call("Input.insertText", json!({"text": cluster}), SHORT)
             .map(|_| ())
     }
 

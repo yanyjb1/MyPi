@@ -74,12 +74,14 @@ pub fn run(
             search::run(setup, session, query, provider, args.pages, stop)
         }
         "open" => ops::open::run(setup, args, session, stop),
-        "click" | "fill" | "select" | "scroll" | "eval" => {
+        "click" | "double_click" | "drag" | "fill" | "select" | "scroll" | "eval" => {
             ops::drive::run(setup, args, session, stop)
         }
         "screenshot" => ops::screenshot::run(setup, args, session, stop),
         other => {
-            bail!("unknown op {other:?}; read|search|open|click|fill|select|scroll|eval|screenshot")
+            bail!(
+                "unknown op {other:?}; read|search|open|click|double_click|drag|fill|select|scroll|eval|screenshot"
+            )
         }
     }
 }

@@ -20,6 +20,8 @@ It is not part of the tool layer, and the only thing it takes from outside is a 
 7. `scroll` — input `value`, pixels with 600 by default; work tab; answers one status line.
 8. `eval` — input `value`, a JS expression, and `main` to leave the isolated world; work tab; answers the evaluation result.
 9. `screenshot` — input `full_page`; work tab; answers the file path and the byte count.
+10. `double_click` — input `selector`; work tab; two presses at one spot, answers one status line.
+11. `drag` — input `selector`, the element the press takes hold of, and `value`, the selector it is carried to; work tab; answers one status line.
 
 `run(setup, args, session, rules, stop)` is the whole entry: it takes one of two permits, dispatches on `op`, and returns the text the model reads.
 
@@ -59,10 +61,13 @@ A click is a real pointer event, never a page script calling `el.click()`: the b
 
 1. The target is measured in the isolated world after `scrollIntoView`, so its box is a place the pointer can reach.
 2. A press lands inside the element's own area, at a quarter in from a random edge rather than on the exact centre.
-3. The cursor walks from where it was last left to the target in a handful of steps along a small arc, each with jitter and a short pause.
-4. The press falls 50–120 ms after the cursor arrives, so it is never a zero-duration click.
-5. `fill` clicks the field, presses it with select-all, and inserts the value at once, which is how a value with characters the keyboard cannot spell still arrives.
-6. `select` opens the menu by clicking it and walks to the option with the keyboard, so the browser performs the choice.
+3. The cursor covers most of the distance early and decelerates into the target, along a small arc, with jitter and a pause that is longer at either end of the walk.
+4. About one arrival in five overshoots by a few pixels and comes back, and the last move lands on the target and rests there, so a hover style shows before the press.
+5. A press falls 50–120 ms after the cursor arrives and is held that long, so it is never a zero-duration click.
+6. `double_click` presses twice at one spot with 60–120 ms between, and the press count is reported on both kernels' own spellings: Chromium carries the count in the event, and Firefox counts from the two presses itself.
+7. `fill` clicks the field, presses it with select-all, and gives it the value; up to 50 characters arrive one cluster at a time with uneven gaps, a letter quick and a word boundary slow, and anything longer arrives at once.
+8. `drag` walks to the source, takes hold, carries the pointer along the same curve with small slips, and lets go at the destination, so a move in between carries the held button.
+9. `select` opens the menu by clicking it and walks to the option with the keyboard, so the browser performs the choice.
 
 ### Search
 

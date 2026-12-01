@@ -53,9 +53,12 @@ pub(crate) trait View: Send {
     fn shot(&mut self, full: bool, budget: Duration) -> anyhow::Result<Vec<u8>>;
     fn raise(&mut self, budget: Duration) -> anyhow::Result<()>;
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()>;
-    fn press(&mut self, x: f64, y: f64) -> anyhow::Result<()>;
+    fn hold(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()>;
+    fn drag_to(&mut self, x: f64, y: f64) -> anyhow::Result<()>;
+    fn release(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()>;
     fn wheel(&mut self, x: f64, y: f64, down: i64) -> anyhow::Result<()>;
     fn insert(&mut self, text: &str) -> anyhow::Result<()>;
+    fn type_char(&mut self, cluster: &str) -> anyhow::Result<()>;
     fn key(&mut self, key: Key) -> anyhow::Result<()>;
 }
 
@@ -110,4 +113,20 @@ impl Seat {
 // A selector as the JavaScript literal the page-side scripts expect.
 pub(crate) fn quoted(script: &str, selector: &str) -> String {
     script.replace("%SELECTOR%", &json!(selector).to_string())
+}
+
+// One key per grapheme cluster, so a composed character is not split into a base and a mark.
+pub(crate) fn clusters(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut mark = false;
+    for character in value.chars() {
+        let joining = matches!(character, '\u{200d}' | '\u{fe0f}')
+            || (0x300..=0x36f).contains(&(character as u32));
+        match (mark, out.last_mut()) {
+            (true, Some(last)) => last.push(character),
+            _ => out.push(character.to_string()),
+        }
+        mark = joining;
+    }
+    out
 }

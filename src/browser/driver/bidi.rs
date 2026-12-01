@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::wire::{Knocker, Wire};
-use super::{Key, Tab, View, World};
+use super::{Key, Tab, View, World, clusters};
 use crate::browser::url::base64_decode;
 
 const SHORT: Duration = Duration::from_secs(10);
@@ -161,9 +161,8 @@ impl View for Bidi {
 
     fn url(&mut self, budget: Duration) -> anyhow::Result<String> {
         let context = &self.context;
-        let tree = self.with(|wire| {
-            wire.call("browsingContext.getTree", json!({"root": context}), budget)
-        })?;
+        let tree = self
+            .with(|wire| wire.call("browsingContext.getTree", json!({"root": context}), budget))?;
         Ok(tree
             .pointer("/contexts/0/url")
             .and_then(Value::as_str)
@@ -237,7 +236,11 @@ impl View for Bidi {
     fn raise(&mut self, budget: Duration) -> anyhow::Result<()> {
         let context = &self.context;
         self.with(|wire| {
-            wire.call("browsingContext.activate", json!({"context": context}), budget)
+            wire.call(
+                "browsingContext.activate",
+                json!({"context": context}),
+                budget,
+            )
         })
         .map(|_| ())
     }
@@ -246,12 +249,22 @@ impl View for Bidi {
         self.pointer(json!([{"type": "pointerMove", "x": x, "y": y}]))
     }
 
-    fn press(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
+    // A hold names its spot first, so the press lands where the cursor was walked to.
+    fn hold(&mut self, x: f64, y: f64, _click: u32) -> anyhow::Result<()> {
         self.pointer(json!([
             {"type": "pointerMove", "x": x, "y": y},
             {"type": "pointerDown", "button": 0},
-            {"type": "pointerUp", "button": 0},
         ]))
+    }
+
+    // A move with the button still down is the drag itself: the pointer's own state carries the press.
+    fn drag_to(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
+        self.pointer(json!([{"type": "pointerMove", "x": x, "y": y}]))
+    }
+
+    // The button is already where the drag left it, so the release needs no coordinates.
+    fn release(&mut self, _x: f64, _y: f64, _click: u32) -> anyhow::Result<()> {
+        self.pointer(json!([{"type": "pointerUp", "button": 0}]))
     }
 
     fn wheel(&mut self, x: f64, y: f64, down: i64) -> anyhow::Result<()> {
@@ -265,13 +278,22 @@ impl View for Bidi {
     // BiDi has no insert-text command, so the text arrives as the keys a person would press.
     fn insert(&mut self, text: &str) -> anyhow::Result<()> {
         let mut keys = Vec::new();
-        for key in clusters(text) {
-            keys.push(json!({"type": "keyDown", "value": key}));
-            keys.push(json!({"type": "keyUp", "value": key}));
+        for cluster in clusters(text) {
+            keys.push(json!({"type": "keyDown", "value": cluster}));
+            keys.push(json!({"type": "keyUp", "value": cluster}));
         }
         if keys.is_empty() {
             return Ok(());
         }
+        self.actions(json!([{"type": "key", "id": "keyboard", "actions": keys}]))
+    }
+
+    // One cluster is already the unit a key press carries, so the same pair of actions answers one character.
+    fn type_char(&mut self, cluster: &str) -> anyhow::Result<()> {
+        let keys = json!([
+            {"type": "keyDown", "value": cluster},
+            {"type": "keyUp", "value": cluster},
+        ]);
         self.actions(json!([{"type": "key", "id": "keyboard", "actions": keys}]))
     }
 
@@ -291,22 +313,6 @@ impl View for Bidi {
         };
         self.actions(json!([{"type": "key", "id": "keyboard", "actions": actions}]))
     }
-}
-
-// One key per grapheme cluster, so a composed character is not split into a base and a mark.
-fn clusters(value: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut mark = false;
-    for character in value.chars() {
-        let joining = matches!(character, '\u{200d}' | '\u{fe0f}')
-            || (0x300..=0x36f).contains(&(character as u32));
-        match (mark, out.last_mut()) {
-            (true, Some(last)) => last.push(character),
-            _ => out.push(character.to_string()),
-        }
-        mark = joining;
-    }
-    out
 }
 
 // A session's socket is closed when the browser goes: the next launch opens its own.

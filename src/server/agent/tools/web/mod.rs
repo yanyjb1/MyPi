@@ -26,6 +26,8 @@ const OPS: &[&str] = &[
     "open",
     "click",
     "fill",
+    "double_click",
+    "drag",
     "select",
     "scroll",
     "eval",
@@ -65,14 +67,15 @@ const PARAMS: &[Param] = &[
 pub(crate) const TOOL: Tool = Tool {
     name: "web",
     about: "Read a URL, and drive the work tab of a real browser. `read` answers Markdown, or the \
-            DOM as a file with `raw`; `open`/`click`/`fill`/`select`/`scroll`/`eval` operate the \
-            work tab; `screenshot` writes a PNG. Files land under the system temp directory. \
-            Search → `search`.",
+            DOM as a file with `raw`; `open`/`click`/`double_click`/`drag`/`fill`/`select`/`scroll`/\
+            `eval` operate the work tab; `screenshot` writes a PNG. Files land under the system temp \
+            directory. Search → `search`.",
     fields: "type is always needed. read: url, or nothing to read the work tab as it stands; raw \
             writes the DOM to a file and answers its path. open: url, or nothing for a blank tab. \
-            click: selector. fill, select: selector and value. scroll: pixels. eval: value, the \
-            JavaScript to run. screenshot: full_page for the whole page. Tab operations run in \
-            order.",
+            click, double_click: selector. drag: selector for where the press takes hold, value for \
+            the selector it is carried to. fill, select: selector and value, the text. scroll: pixels. \
+            eval: value, the JavaScript to run. screenshot: full_page for the whole page. Tab \
+            operations run in order.",
     params: PARAMS,
     run,
     summary,
@@ -117,7 +120,16 @@ fn summary(call: &CallRecord) -> String {
     let at = match op.as_str() {
         "read" => summary::field(call, "url").unwrap_or_else(|| "page".to_string()),
         "open" => summary::field(call, "url").unwrap_or_default(),
-        "click" | "fill" | "select" => summary::field(call, "selector").unwrap_or_default(),
+        "click" | "double_click" | "fill" | "select" => {
+            summary::field(call, "selector").unwrap_or_default()
+        }
+        "drag" => match (
+            summary::field(call, "selector"),
+            summary::field(call, "value"),
+        ) {
+            (Some(from), Some(to)) => format!("{from} -> {to}"),
+            (from, to) => from.or(to).unwrap_or_default(),
+        },
         "eval" => summary::field(call, "value").unwrap_or_default(),
         _ => String::new(),
     };

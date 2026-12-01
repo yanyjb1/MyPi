@@ -22,6 +22,8 @@ pub(crate) fn run(
         let _hook = page.end_on_stop(stop);
         match op {
             "click" => page.click(&selector(args, "click")?),
+            "double_click" => page.double_click(&selector(args, "double_click")?),
+            "drag" => page.drag(&selector(args, "drag")?, &text(args, "drag")?),
             "fill" => page.fill(&selector(args, "fill")?, &text(args, "fill")?),
             "select" => page.select(&selector(args, "select")?, &text(args, "select")?),
             "scroll" => page.scroll(args.value.as_ref().and_then(Value::as_i64).unwrap_or(600)),
@@ -39,7 +41,7 @@ pub(crate) fn run(
                 })
             }
             other => Err(anyhow!(
-                "unknown op {other:?}; click|fill|select|scroll|eval"
+                "unknown op {other:?}; click|double_click|drag|fill|select|scroll|eval"
             )),
         }
     })

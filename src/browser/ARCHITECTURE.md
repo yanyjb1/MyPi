@@ -21,7 +21,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `driver/wire.rs` — the WebSocket both kernels ride: ids matched, one request in flight, `Knocker` for the stop.
 - `driver/cdp.rs` — Chromium: `/json/list`, `/json/new`, `/json/close`, the per-tab socket, the isolated world.
 - `driver/bidi.rs` — Firefox: the session socket, `browsingContext.*`, `script.evaluate`, `input.performActions`.
-- `driver/input.rs` — the pointer state machine: a remembered position, a bowed approach, a press that lingers.
+- `driver/input.rs` — the pointer state machine: a remembered position, an eased approach, the hold and release a drag rides on, and one cluster at a time for a short value.
 - `page.rs` — one tab: navigate, evaluate, DOM, the settle wait, the screenshot, the reconnect on a reset.
 - `lifecycle/mod.rs` — the process-wide state: lazy start, `seat_of`, `bring_to_front`, `shutdown`.
 - `lifecycle/idle.rs` — the activity clock and the idle decision.
@@ -35,7 +35,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `ops/mod.rs` — declares the operations.
 - `ops/read.rs` — `read`, the settle stamp, and the site-rule narrowing.
 - `ops/open.rs` — `open`.
-- `ops/drive.rs` — `click`, `fill`, `select`, `scroll`, `eval`.
+- `ops/drive.rs` — `click`, `double_click`, `drag`, `fill`, `select`, `scroll`, `eval`.
 - `ops/screenshot.rs` — `screenshot`.
 
 ### search

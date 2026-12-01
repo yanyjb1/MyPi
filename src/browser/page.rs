@@ -111,6 +111,20 @@ impl Page {
         })
     }
 
+    pub(crate) fn double_click(&self, selector: &str) -> anyhow::Result<String> {
+        self.act(|act, view| {
+            act.double_click(selector, view)?;
+            Ok("double clicked".to_string())
+        })
+    }
+
+    pub(crate) fn drag(&self, from: &str, to: &str) -> anyhow::Result<String> {
+        self.act(|act, view| {
+            act.drag(from, to, view)?;
+            Ok("dragged".to_string())
+        })
+    }
+
     pub(crate) fn scroll(&self, pixels: i64) -> anyhow::Result<String> {
         self.resilient(|view| {
             let size = view.eval(
