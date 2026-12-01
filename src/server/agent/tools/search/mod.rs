@@ -34,7 +34,7 @@ const PARAMS: &[Param] = &[
 pub(crate) const TOOL: Tool = Tool {
     name: "search",
     about: "Search the web through one engine and merge pages 1..N. The pages themselves are \
-            `web read`.",
+            `browser read`.",
     fields: "query and provider are always needed; pages merges more than the first.",
     params: PARAMS,
     run,

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::wire::{Knocker, Wire};
-use super::{Key, Tab, View, World, clusters};
+use super::{Clip, Key, Tab, View, World, clusters};
 use crate::browser::url::base64_decode;
 
 const SHORT: Duration = Duration::from_secs(10);
@@ -213,19 +213,22 @@ impl View for Bidi {
         })
     }
 
-    fn shot(&mut self, full: bool, budget: Duration) -> anyhow::Result<Vec<u8>> {
-        let origin = match full {
-            true => "document",
-            false => "viewport",
-        };
-        let context = &self.context;
-        let answer = self.with(|wire| {
-            wire.call(
-                "browsingContext.captureScreenshot",
-                json!({"context": context, "origin": origin}),
-                budget,
-            )
-        })?;
+    fn shot(
+        &mut self,
+        full: bool,
+        clip: Option<Clip>,
+        budget: Duration,
+    ) -> anyhow::Result<Vec<u8>> {
+        let mut params = json!({"context": self.context});
+        match clip {
+            Some(clip) => {
+                params["origin"] = json!("document");
+                params["clip"] = json!({"type": "box", "x": clip.x, "y": clip.y, "width": clip.width, "height": clip.height});
+            }
+            None => params["origin"] = json!(if full { "document" } else { "viewport" }),
+        }
+        let answer =
+            self.with(|wire| wire.call("browsingContext.captureScreenshot", params, budget))?;
         let data = answer
             .get("data")
             .and_then(Value::as_str)

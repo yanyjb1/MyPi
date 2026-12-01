@@ -15,7 +15,7 @@ use super::subagent;
 use crate::server::agent::request::message::ToolDef;
 
 #[cfg(feature = "browser")]
-use super::web;
+use super::browser;
 
 // Every built-in tool, in the order the model reads them.
 pub const TOOLS: &[Tool] = &[
@@ -32,7 +32,7 @@ pub const TOOLS: &[Tool] = &[
     subagent::FINAL,
     mcp::TOOL,
     #[cfg(feature = "browser")]
-    web::TOOL,
+    browser::TOOL,
     #[cfg(feature = "browser")]
     search::TOOL,
     memo_tool::TOOL,

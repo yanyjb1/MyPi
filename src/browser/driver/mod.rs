@@ -39,6 +39,15 @@ pub(crate) enum Key {
     SelectAll,
 }
 
+// A rectangle in document coordinates: what an element screenshot clips to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Clip {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+}
+
 // One page as any kernel answers for it: what the domain asks of a tab, nothing of a protocol.
 pub(crate) trait View: Send {
     fn navigate(&mut self, url: &str, budget: Duration) -> anyhow::Result<()>;
@@ -50,7 +59,8 @@ pub(crate) trait View: Send {
         budget: Duration,
     ) -> anyhow::Result<serde_json::Value>;
     fn html(&mut self, budget: Duration) -> anyhow::Result<String>;
-    fn shot(&mut self, full: bool, budget: Duration) -> anyhow::Result<Vec<u8>>;
+    fn shot(&mut self, full: bool, clip: Option<Clip>, budget: Duration)
+    -> anyhow::Result<Vec<u8>>;
     fn raise(&mut self, budget: Duration) -> anyhow::Result<()>;
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()>;
     fn hold(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()>;

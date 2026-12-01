@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::wire::{Knocker, Wire};
-use super::{Key, Tab, View, World};
+use super::{Clip, Key, Tab, View, World};
 use crate::browser::halt;
 
 const SHORT: Duration = Duration::from_secs(10);
@@ -185,11 +185,21 @@ impl View for Cdp {
         })
     }
 
-    fn shot(&mut self, full: bool, budget: Duration) -> anyhow::Result<Vec<u8>> {
-        let params = match full {
-            true => json!({"format": "png", "captureBeyondViewport": true}),
-            false => json!({"format": "png"}),
-        };
+    fn shot(
+        &mut self,
+        full: bool,
+        clip: Option<Clip>,
+        budget: Duration,
+    ) -> anyhow::Result<Vec<u8>> {
+        let mut params = json!({"format": "png"});
+        match clip {
+            Some(clip) => {
+                params["clip"] = json!({"x": clip.x, "y": clip.y, "width": clip.width, "height": clip.height, "scale": 1});
+                params["captureBeyondViewport"] = json!(true);
+            }
+            None if full => params["captureBeyondViewport"] = json!(true),
+            None => {}
+        }
         let answer = self.wire.call("Page.captureScreenshot", params, budget)?;
         let data = answer
             .get("data")

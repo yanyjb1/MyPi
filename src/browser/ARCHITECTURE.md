@@ -16,13 +16,13 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 - `process/mod.rs` — one browser handle: the free port it found, its process tree, `alive`, `stop`.
 - `process/launch.rs` — both launch argvs, the fork, the port wait, and the two-attempt kernel discovery.
-- `driver/mod.rs` — the contract: `Tab`, `World`, `Key`, `View`, `Seat`.
+- `driver/mod.rs` — the contract: `Tab`, `World`, `Key`, `View`, `Seat`, and the `Clip` box a screenshot cuts to.
 - `driver/probe.rs` — which kernel a port answers: the BiDi tab list first, then the DevTools one.
 - `driver/wire.rs` — the WebSocket both kernels ride: ids matched, one request in flight, `Knocker` for the stop.
 - `driver/cdp.rs` — Chromium: `/json/list`, `/json/new`, `/json/close`, the per-tab socket, the isolated world.
 - `driver/bidi.rs` — Firefox: the session socket, `browsingContext.*`, `script.evaluate`, `input.performActions`.
 - `driver/input.rs` — the pointer state machine: a remembered position, an eased approach, the hold and release a drag rides on, and one cluster at a time for a short value.
-- `page.rs` — one tab: navigate, evaluate, DOM, the settle wait, the screenshot, the reconnect on a reset.
+- `page.rs` — one tab: navigate, evaluate, DOM, the settle wait, the screenshot (viewport, whole page, or one element measured to a `Clip` box), the reconnect on a reset.
 - `lifecycle/mod.rs` — the process-wide state: lazy start, `seat_of`, `bring_to_front`, `shutdown`.
 - `lifecycle/idle.rs` — the activity clock and the idle decision.
 - `lifecycle/timer.rs` — the one 30-second thread: idle sweep, then tab reap.
@@ -58,7 +58,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - **`server::config`**: the value types `BrowserOptions`, `Rules` and `Part`, and nothing else; every one of them arrives as a value from the caller, so this domain opens no configuration file.
 - **`platform`**: `env::data_dir` for the default profile root, `proc::Process` for the browser's tree, and `stop::Stop` for the turn's stop signal.
 - **Crates**: `tungstenite` for the WebSocket, `ureq` for the DevTools and BiDi HTTP endpoints, `base64` for a screenshot, `url` for the addresses.
-- **Who calls it**: `server::agent::tools::web` and `server::agent::tools::search`, which call `run` for every operation, and the loop's `unbook`, which calls `close_session` so a session that ends takes its tabs with it; `main` calls `shutdown` once the IPC server returns.
+- **Who calls it**: `server::agent::tools::browser` and `server::agent::tools::search`, which call `run` for every operation, and the loop's `unbook`, which calls `close_session` so a session that ends takes its tabs with it; `main` calls `shutdown` once the IPC server returns.
 - **Knows nothing about**: the api doors, storage, the front end.
 
 ## Inside
@@ -94,7 +94,7 @@ The turn's stop reaches this domain as `platform::stop::Stop`, passed from the t
 
 ## Must stay in step
 
-1. `WebArgs` and `tools/web/mod.rs`: the tool maps the model's positional arguments into this shape, so a field added here needs a parameter there.
+1. `WebArgs` and `tools/browser/tool.rs`: the tool folds the model's `op`/`target`/`value` into this shape, so a field added here needs a place in that translation.
 2. `Setup` and `lifecycle::seat_of`: an owned browser caches the idle timeout and the bring-to-front flag at launch.
 3. `tabs::POOL` and `lifecycle`: the browser is gone after a shutdown or a relaunch, so every tab id is stale, and both paths clear the pool.
 4. `search::provider` and `search/providers/`: the static table is the only registry, and `run` refuses a name it cannot find.

@@ -21,7 +21,7 @@ Each tool's own manual lives beside its code, and this file holds only what ever
 10. `task` — `subagent/task.rs`.
 11. `final` — `subagent/final.rs`.
 12. `mcp` — `mcp/mod.rs`.
-13. `web` — `web/mod.rs`, feature `browser`.
+13. `browser` — `browser/mod.rs`, feature `browser`.
 14. `search` — `search/mod.rs`, feature `browser`.
 15. `memo` — `memo/memo/tool.rs`.
 16. `todo` — `memo/todo/tool.rs`.
@@ -37,7 +37,7 @@ Two names are settled when a child is spawned, in `loop/turn/cycle.rs`.
 - `task`'s `model` names one `provider:model` from the roster the loop copied out of `models.yml` when it was built, an unknown address is refused with the roster printed, and `list` prints it on demand; a child without `model` runs on its parent's model, and the roster is a loop-start snapshot, so models.yml edits land with the next loop like every other tool fact.
 - `final` is appended to every child's list, and the parent neither names it nor knows it exists.
 
-`web` drives the session's work tab, so its operations sit in separate calls, and `search` holds the session's search tab and names nothing else.
+`browser` drives the session's work tab, so its operations sit in separate calls, and `search` holds the session's search tab and names nothing else.
 
 ### One call
 
@@ -78,7 +78,7 @@ Each tool's parameters and their rules are in its manual, listed at the end of t
 ### Batched calls
 
 Five tools take an array where they used to take one item: `read`, `alias`, `kairos`, `mcp` and `task`.
-`edit`, `write`, `memo`, `context`, `final` and `web` stay single, because their payloads are large enough that a batch would only move the same bytes into one argument, while `splice` takes an array for a different reason: its items are ranges of one file, applied to one snapshot, so a batch is one write instead of several that would each need the file read again.
+`edit`, `write`, `memo`, `context`, `final` and `browser` stay single, because their payloads are large enough that a batch would only move the same bytes into one argument, while `splice` takes an array for a different reason: its items are ranges of one file, applied to one snapshot, so a batch is one write instead of several that would each need the file read again.
 
 - Items run in the array's order, one after another, and the answer is laid out in the same order.
 - Items are isolated, so one item's failure is written where that item would have answered and the rest still run and still answer; the call fails when any item failed, and `fail` counts them.
@@ -165,7 +165,7 @@ Where a session may stand, and the rule `cd` answers, is in `cd/README.md`.
 ### Stopping
 
 `Stop` lives in `platform::stop` as a flag plus a table of actions: `set` sets the flag and runs every action once on a thread of its own, `on_stop` registers an action and runs it at once if the signal already fired with the returned `Hook` taking it off again when dropped, `reset` clears the flag at the start of a turn, and `pause` sleeps until the flag or its deadline whichever comes first and answers whether the pause ran out, so a wait that would otherwise poll for one uses it.
-A tool that blocks registers what stopping it means: `shell` TERMs its process group and KILLs it after `platform::proc`'s grace period, the gate kills the formatter or the compiler it started, `mcp` kills the group of the server a call waits on and the next call starts that server again, and `web` and `search` end the CDP wait their page sits on and wake the pause between pages, the wait for a human to clear a verification, and the queue for a permit.
+A tool that blocks registers what stopping it means: `shell` TERMs its process group and KILLs it after `platform::proc`'s grace period, the gate kills the formatter or the compiler it started, `mcp` kills the group of the server a call waits on and the next call starts that server again, and `browser` and `search` end the CDP wait their page sits on and wake the pause between pages, the wait for a human to clear a verification, and the queue for a permit.
 A tool that finishes in microseconds registers nothing, and the front door does not pretend otherwise.
 The stop is never polled, because a wait registers what ending it means and wakes on that alone.
 
@@ -210,7 +210,7 @@ The field each one takes, and its own rules, are in `fs/edit/README.md` and `fs/
 8. `kairos` — `kairos/README.md`.
 9. `task` and `final` — `subagent/README.md`.
 10. `mcp` — `mcp/README.md`.
-11. `web` — `web/README.md`.
+11. `browser` — `browser/README.md`.
 12. `search` — `search/README.md`.
 13. `memo`, `todo` and `context` — `memo/README.md`.
 

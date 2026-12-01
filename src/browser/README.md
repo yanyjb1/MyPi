@@ -1,8 +1,8 @@
 # browser
 
-A self-contained domain for reading pages, searching, and driving a browser; the tool layer maps a call's arguments into `WebArgs` and hands it over, `web` for the work tab and `search` for searches.
+A self-contained domain for reading pages, searching, and driving a browser; the tool layer maps a call's arguments into `WebArgs` and hands it over, `browser` for the work tab and `search` for searches.
 Everything below that line, whether the kernel, the protocol, tabs, providers or HTML conversion, belongs here and nowhere else.
-It is a cargo feature, on by default, so a build without it has no `web`, no `search` and no site rules.
+It is a cargo feature, on by default, so a build without it has no `browser`, no `search` and no site rules.
 It is not part of the tool layer, and the only thing it takes from outside is a `Setup`: the launch values and the bring-to-front switch, read from the configuration by whoever calls in.
 
 ## 1. Design / Schema
@@ -19,7 +19,7 @@ It is not part of the tool layer, and the only thing it takes from outside is a 
 6. `select` — input `selector`, `value`; work tab; answers one status line.
 7. `scroll` — input `value`, pixels with 600 by default; work tab; answers one status line.
 8. `eval` — input `value`, a JS expression, and `main` to leave the isolated world; work tab; answers the evaluation result.
-9. `screenshot` — input `full_page`; work tab; answers the file path and the byte count.
+9. `screenshot` — input `full_page` (the whole page) and `selector` (clip one element); work tab; answers the file path and the byte count.
 10. `double_click` — input `selector`; work tab; two presses at one spot, answers one status line.
 11. `drag` — input `selector`, the element the press takes hold of, and `value`, the selector it is carried to; work tab; answers one status line.
 
@@ -115,7 +115,7 @@ At most two operations run at once across the process, and the third waits on a 
 
 ### Output
 
-`read` answers Markdown, or with `raw` writes the DOM to `<temp>/mypi/web/<site>-<n>.html` and answers that path; `search` answers the provider, the page range, the count and a numbered list; the rest answer a status line, except `screenshot`, which names its file and its size.
+`read` answers Markdown, or with `raw` writes the DOM to `<temp>/mypi/web/<site>-<n>.html` and answers that path; `search` answers the provider, the page range, the count and a numbered list; the rest answer a status line, except `screenshot`, which names its file and its size and, when it holds a `selector`, clips that element's box in document coordinates rather than the viewport.
 
 A read's first line says whether the page had settled (`page: settled`) or the budget ran out first (`page: read on a timeout…`), so a model holding a thin answer knows it may read again rather than assuming the page was empty.
 

@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 use super::driver::input::Act;
-use super::driver::{ACTION_TIMEOUT, Knocker, Seat, Tab, View, World};
+use super::driver::{ACTION_TIMEOUT, Clip, Knocker, Seat, Tab, View, World};
 use crate::browser::halt;
 use crate::platform::stop::{Hook, Stop};
 
@@ -76,8 +76,39 @@ impl Page {
         self.resilient(|view| view.html(ACTION_TIMEOUT))
     }
 
-    pub(crate) fn screenshot(&self, full: bool) -> anyhow::Result<Vec<u8>> {
-        self.resilient(|view| view.shot(full, NAVIGATE_TIMEOUT))
+    pub(crate) fn screenshot(&self, full: bool, selector: Option<&str>) -> anyhow::Result<Vec<u8>> {
+        let clip = match selector {
+            Some(selector) => Some(self.clip_of(selector)?),
+            None => None,
+        };
+        self.resilient(|view| view.shot(full, clip, NAVIGATE_TIMEOUT))
+    }
+
+    // An element's box in document coordinates, so a clip names the same pixels whatever the scroll.
+    fn clip_of(&self, selector: &str) -> anyhow::Result<Clip> {
+        let script = format!(
+            "(() => {{ const el = document.querySelector({selector}); \
+             if (!el) return null; const r = el.getBoundingClientRect(); \
+             return {{ x: r.left + window.scrollX, y: r.top + window.scrollY, \
+             width: r.width, height: r.height }}; }})()",
+            selector = serde_json::to_string(selector)?,
+        );
+        let value = self.eval(&script, World::Isolated)?;
+        let number = |key: &str| value.get(key).and_then(Value::as_f64);
+        let (Some(x), Some(y), Some(width), Some(height)) =
+            (number("x"), number("y"), number("width"), number("height"))
+        else {
+            anyhow::bail!("no element matches {selector}");
+        };
+        if width <= 0.0 || height <= 0.0 {
+            anyhow::bail!("the element has no area: {selector}");
+        }
+        Ok(Clip {
+            x,
+            y,
+            width,
+            height,
+        })
     }
 
     pub(crate) fn raise(&self) -> anyhow::Result<()> {

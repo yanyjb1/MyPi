@@ -39,7 +39,7 @@ Each area's own files and relations are in its architecture document.
 10. `mcp/` — `mcp`, documented in `mcp/README.md` and `mcp/ARCHITECTURE.md`.
 11. `memo/` — `memo`, `todo` and `context`, documented in `memo/README.md` and `memo/ARCHITECTURE.md`.
 12. `subagent/` — `task` and `final`, documented in `subagent/README.md` and `subagent/ARCHITECTURE.md`.
-13. `web/` — `web`, documented in `web/README.md` and `web/ARCHITECTURE.md`.
+13. `browser/` — `browser`, documented in `browser/README.md` and `browser/ARCHITECTURE.md`.
 14. `search/` — `search`, documented in `search/README.md` and `search/ARCHITECTURE.md`.
 
 ## What it talks to
@@ -48,7 +48,7 @@ Each area's own files and relations are in its architecture document.
 - **`config`**: the value types `Rules` and `BrowserOptions`, which the loop reads once and hands in through `Env`; no tool opens the file.
 - **`platform`**: `time::now_stamp` for the effect stamp and the local-time parts, `log::warn`, `env::temp_dir`, `shell::Shell` for the session's shell with its program, one-shot argument shape and stored-text path form, `proc` for process group spawn, group signal and tree teardown, and `stop::Stop` for the session's stop signal and the actions a call registers on it.
 - **`request`**: `ToolCall`, `ToolDef` and `Message` for definitions and the context window.
-- **`browser`** (feature `browser`): `Setup`, `WebArgs` and `run`, used by the `web` and `search` tools, with `shutdown` called from `main`.
+- **`browser`** (feature `browser`): `Setup`, `WebArgs` and `run`, used by the `browser` and `search` tools, with `shutdown` called from `main`.
 - **Who calls it**: `loop/turn` runs one batch at a time through `Batch::run`, `loop/turn/cycle` calls `roster` for the manuals and the child list correction, `loop/session/book` builds `Engine` from config, and `loop/session/source` builds a session's job service and MCP bridge on first use.
 - **Knows nothing about**: the api doors, the database connection, the front end, rounds and streams.
 
@@ -64,7 +64,7 @@ Engine::run
       kairos          ── Source::jobs (a JobHost) ── loop/job
       subagent/*      ── template, answer name ── Effect::Child
       mcp             ── mcp::sync ── mcp::stdio
-      web, search     ── crate::browser (feature `browser`)
+      browser, search ── crate::browser (feature `browser`)
       memo/*          ── memo, todo, context
   → effect stamping → spill → ToolOutput
 ```

@@ -19,7 +19,7 @@ pub(crate) fn run(
 ) -> Result<String> {
     tabs::with_work(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
-        let bytes = page.screenshot(args.full_page)?;
+        let bytes = page.screenshot(args.full_page, args.selector.as_deref())?;
         let site = url::site(&page.address()?);
         let path = artifact::save(&site, "png", &bytes)?;
         Ok(format!(

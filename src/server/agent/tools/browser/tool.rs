@@ -1,0 +1,169 @@
+// The `browser` tool: fold a call into three fields, then hand it to the browser domain.
+
+use std::path::Path;
+
+use anyhow::{Result, anyhow};
+use serde_json::Value;
+
+use super::super::contract::env::Env;
+use super::super::contract::output::ToolOutput;
+use super::super::contract::view::CallRecord;
+use super::super::fs::lang;
+use super::super::spec::{Args, Kind, Param, Tool, ToolProgress};
+use super::super::summary;
+
+const OP: usize = 0;
+const TARGET: usize = 1;
+const VALUE: usize = 2;
+
+// Every operation; the schema and the dispatch read this one list.
+const OPS: &[&str] = &[
+    "read",
+    "open",
+    "click",
+    "fill",
+    "double_click",
+    "drag",
+    "select",
+    "scroll",
+    "eval",
+    "screenshot",
+];
+
+const PARAMS: &[Param] = &[
+    Param::new("op", Kind::Choice(OPS), "Which operation this is."),
+    Param::new(
+        "target",
+        Kind::Text,
+        "The thing acted on: a URL for read/open, a CSS selector for click/double_click/fill/select/\
+         drag (the source to grab)/screenshot (the element to clip), and \"main\" for eval to run in \
+         the page's own world.",
+    ),
+    Param::new(
+        "value",
+        Kind::Text,
+        "The operation's payload: the text for fill/select, the destination selector for drag, the \
+         pixels for scroll (600 by default), the JavaScript for eval, and \"dom\" (or \"raw\") for read \
+         to answer the DOM file instead of Markdown.",
+    ),
+];
+
+pub(crate) const TOOL: Tool = Tool {
+    name: "browser",
+    about: "Drive the session's work tab of a real browser through one operation: read a page as \
+            Markdown or its DOM, open a URL, click, type, drag, scroll, evaluate JavaScript, or \
+            screenshot. Search lives in `search`.",
+    fields: "op is always needed; target and value depend on it. read: target is the URL (blank reads \
+             the current tab) and value \"dom\" answers the DOM file instead of Markdown. open: target \
+             is the URL (blank opens a blank tab). click, double_click, fill, select: target is the CSS \
+             selector; fill and select also take the text in value. drag: target is the source selector \
+             to grab and value is the destination selector. scroll: value is the pixels, 600 by \
+             default. eval: value is the JavaScript, and target \"main\" runs it in the page's own \
+             world instead of the isolated one. screenshot: target is the element to clip, blank for \
+             the whole page. Tab operations run in order.",
+    params: PARAMS,
+    run,
+    summary,
+};
+
+fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
+    let op = args.choice(OP)?;
+    let target = args.opt_str(TARGET)?.filter(|t| !t.trim().is_empty());
+    let value = args.opt_str(VALUE)?.filter(|v| !v.trim().is_empty());
+    let a = translate(&op, target, value)?;
+    // Only an eval script has code for the spans to colour.
+    let memo: Option<Value> = match op.as_str() {
+        "eval" => a
+            .value
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(|script| lang::code_memo(Path::new("eval.js"), script))
+            .and_then(|painted| serde_json::from_str(&painted).ok()),
+        _ => None,
+    };
+    let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
+    let mut out = ToolOutput::text(text);
+    out.memo = memo;
+    Ok(out)
+}
+
+// The three fields folded into the domain's input: only the fields an operation reads are filled.
+fn translate(
+    op: &str,
+    target: Option<String>,
+    value: Option<String>,
+) -> Result<crate::browser::WebArgs> {
+    let mut args = crate::browser::WebArgs {
+        op: op.to_string(),
+        url: None,
+        raw: false,
+        query: None,
+        provider: None,
+        pages: 1,
+        selector: None,
+        value: None,
+        full_page: false,
+        main: false,
+    };
+    // A read asks for the DOM file with "dom" (or "raw"); any other value is not part of a read.
+    if op == "read" {
+        args.raw = value.as_deref().is_some_and(|v| {
+            let v = v.trim();
+            v.eq_ignore_ascii_case("dom") || v.eq_ignore_ascii_case("raw")
+        });
+    }
+    match op {
+        "read" | "open" => args.url = target,
+        "click" | "double_click" => args.selector = target,
+        "fill" | "select" | "drag" => {
+            args.selector = target;
+            args.value = value.map(Value::from);
+        }
+        "scroll" => {
+            let pixels = match value {
+                Some(text) => text.trim().parse::<i64>().map_err(|_| {
+                    anyhow!("`scroll` needs value to be a whole number of pixels, got {text:?}")
+                })?,
+                None => 600,
+            };
+            args.value = Some(Value::from(pixels));
+        }
+        "eval" => {
+            args.main = target
+                .as_deref()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("main"));
+            args.value = value.map(Value::from);
+        }
+        "screenshot" => {
+            args.full_page = target.is_none();
+            args.selector = target;
+        }
+        other => return Err(anyhow!("unknown op {other:?}")),
+    }
+    Ok(args)
+}
+
+// One line for a history listing: the operation and the argument that locates it.
+fn summary(call: &CallRecord) -> String {
+    let op = summary::field(call, "op").unwrap_or_default();
+    let target = summary::field(call, "target").filter(|t| !t.trim().is_empty());
+    let value = summary::field(call, "value").filter(|v| !v.trim().is_empty());
+    let at = match op.as_str() {
+        "read" => target.unwrap_or_else(|| "page".to_string()),
+        "open" => target.unwrap_or_default(),
+        "click" | "double_click" | "fill" | "select" => target.unwrap_or_default(),
+        "drag" => match (target, value) {
+            (Some(from), Some(to)) => format!("{from} -> {to}"),
+            (from, to) => from.or(to).unwrap_or_default(),
+        },
+        "eval" => value.unwrap_or_default(),
+        "scroll" => value.map(|v| format!("{v}px")).unwrap_or_default(),
+        "screenshot" => target.unwrap_or_default(),
+        _ => String::new(),
+    };
+    if at.trim().is_empty() {
+        summary::flat(&op)
+    } else {
+        summary::flat(&format!("{op} {at}"))
+    }
+}

@@ -17,4 +17,4 @@ mod summary;
 pub(crate) mod workspace;
 
 #[cfg(feature = "browser")]
-pub(crate) mod web;
+pub(crate) mod browser;
