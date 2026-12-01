@@ -1,10 +1,10 @@
-// web: one line per operation, except `eval`, whose script is its own body.
+// browser: one line per operation, except `eval`, whose script is its own body.
 
 use super::super::super::row::{Lead, Row, Run};
 use super::{
-    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_bool, arg_scalar, arg_str,
-    error_body, error_under, head, non_empty_lines, one_line, output_lines, partial, short_url,
-    spans_of, truncate,
+    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_scalar, arg_str, error_body,
+    error_under, head, non_empty_lines, one_line, output_lines, partial, short_url, spans_of,
+    truncate,
 };
 use crate::ui::tui::text::glyphs as g;
 use crate::ui::tui::theme::fixed;
@@ -22,12 +22,15 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
     let mut values: Vec<String> = Vec::new();
     match op.as_str() {
         "read" => {
-            let target = arg_str(args, "url")
+            let target = arg_str(args, "target")
                 .filter(|u| !u.trim().is_empty())
                 .map(|u| short_url(&u))
                 .unwrap_or_else(|| "page".to_string());
             values.push(target);
-            if arg_bool(args, "raw") == Some(true) {
+            if arg_str(args, "value").is_some_and(|v| {
+                let v = v.trim();
+                v.eq_ignore_ascii_case("dom") || v.eq_ignore_ascii_case("raw")
+            }) {
                 meta.push("raw".to_string());
             }
             if let Some(o) = result.filter(|o| o.ok == Some(true)) {
@@ -35,23 +38,36 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
             }
         }
         "open" => {
-            if let Some(u) = arg_str(args, "url").filter(|u| !u.trim().is_empty()) {
+            if let Some(u) = arg_str(args, "target").filter(|u| !u.trim().is_empty()) {
                 values.push(short_url(&u));
             }
         }
-        "click" | "fill" | "select" => {
-            if let Some(sel) = arg_str(args, "selector").filter(|s| !s.trim().is_empty()) {
+        "click" | "double_click" | "fill" | "select" => {
+            if let Some(sel) = arg_str(args, "target").filter(|s| !s.trim().is_empty()) {
                 values.push(truncate(&one_line(&sel), 48));
+            }
+        }
+        "drag" => {
+            let end = |key: &str| {
+                arg_str(args, key)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| truncate(&one_line(&s), 32))
+            };
+            match (end("target"), end("value")) {
+                (Some(from), Some(to)) => values.push(format!("{from} -> {to}")),
+                (from, to) => values.extend(from.or(to)),
             }
         }
         "scroll" => {
             values.push(format!(
                 "{}px",
-                arg_scalar(args, "pixels").unwrap_or_else(|| "600".to_string())
+                arg_scalar(args, "value").unwrap_or_else(|| "600".to_string())
             ));
         }
         "screenshot" => {
-            if arg_bool(args, "full_page") == Some(true) {
+            if let Some(sel) = arg_str(args, "target").filter(|s| !s.trim().is_empty()) {
+                values.push(truncate(&one_line(&sel), 48));
+            } else {
                 meta.push("full page".to_string());
             }
             if let Some(o) = result.filter(|o| o.ok == Some(true))
@@ -75,11 +91,11 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
 }
 
 // `eval` alone opens a card: the script in the body, its answer below.
-pub(crate) struct Web;
+pub(crate) struct Browser;
 
-impl ToolRenderer for Web {
+impl ToolRenderer for Browser {
     fn label(&self, b: &ToolBlock<'_>) -> Option<String> {
-        (op_of(b.args) == "eval").then(|| "Web Eval".to_string())
+        (op_of(b.args) == "eval").then(|| "Browser Eval".to_string())
     }
 
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
@@ -112,13 +128,13 @@ impl ToolRenderer for Web {
 }
 
 fn op_of(args: &str) -> String {
-    arg_str(args, "type").unwrap_or_default()
+    arg_str(args, "op").unwrap_or_default()
 }
 
 fn label_of(op: &str) -> String {
     let mut chars = op.chars();
     match chars.next() {
-        Some(c) => format!("Web {}{}", c.to_uppercase(), chars.as_str()),
-        None => "Web".to_string(),
+        Some(c) => format!("Browser {}{}", c.to_uppercase(), chars.as_str()),
+        None => "Browser".to_string(),
     }
 }

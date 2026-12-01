@@ -14,7 +14,7 @@ use super::super::opts::Opts;
 use super::super::segment;
 use super::fold;
 use super::tool::{Section, ToolBlock, ToolOutcome};
-use super::{alias, draft, file, kairos, mcp, partial, task, todo, web};
+use super::{alias, browser, draft, file, kairos, mcp, partial, task, todo};
 use crate::ui::tui::text::{bytes, display_width, glyphs as g, take_width};
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
@@ -58,8 +58,8 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         out.extend(rows);
         return done(out, block);
     }
-    if name == "web"
-        && let Some(rows) = web::inline(args, outcome)
+    if name == "browser"
+        && let Some(rows) = browser::inline(args, outcome)
     {
         out.extend(rows);
         return done(out, block);

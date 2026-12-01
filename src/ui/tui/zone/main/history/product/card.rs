@@ -10,6 +10,7 @@ mod state;
 mod tool;
 
 pub(crate) mod alias;
+pub(crate) mod browser;
 pub(crate) mod context;
 pub(crate) mod draft;
 pub(crate) mod edit;
@@ -25,7 +26,6 @@ pub(crate) mod shell;
 pub(crate) mod task;
 pub(crate) mod todo;
 pub(crate) mod tree;
-pub(crate) mod web;
 
 pub(crate) use frame::*;
 pub(crate) use state::State;

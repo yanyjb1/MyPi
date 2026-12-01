@@ -118,7 +118,7 @@ finish. Only a key that is itself complete is trusted; a value cut mid-string is
 arrived.
 
 A card that shows source paints it from the result's memo alone: the command a `shell` call ran, the
-script a `web` eval ran, the lines a `read` or `grep` answer drew, the excerpt an `edit` or `splice`
+script a `browser` eval ran, the lines a `read` or `grep` answer drew, the excerpt an `edit` or `splice`
 result carries, and the content a `write` wrote. The backend supplies the coordinates, one range per
 line of that text; a card never works out a syntax of its own, and a result whose memo carries none
 draws its text plain.
