@@ -12,7 +12,7 @@ use super::super::fs::lang;
 use super::super::spec::{Args, Kind, Param, Tool, ToolProgress};
 use super::super::summary;
 
-const OP: usize = 0;
+const TYPE: usize = 0;
 const TARGET: usize = 1;
 const VALUE: usize = 2;
 
@@ -31,7 +31,7 @@ const OPS: &[&str] = &[
 ];
 
 const PARAMS: &[Param] = &[
-    Param::new("op", Kind::Choice(OPS), "Which operation this is."),
+    Param::new("type", Kind::Choice(OPS), "Which operation this is."),
     Param::new(
         "target",
         Kind::Text,
@@ -53,7 +53,7 @@ pub(crate) const TOOL: Tool = Tool {
     about: "Drive the session's work tab of a real browser through one operation: read a page as \
             Markdown or its DOM, open a URL, click, type, drag, scroll, evaluate JavaScript, or \
             screenshot. Search lives in `search`.",
-    fields: "op is always needed; target and value depend on it. read: target is the URL (blank reads \
+    fields: "type is always needed; target and value depend on it. read: target is the URL (blank reads \
              the current tab) and value \"dom\" answers the DOM file instead of Markdown. open: target \
              is the URL (blank opens a blank tab). click, double_click, fill, select: target is the CSS \
              selector; fill and select also take the text in value. drag: target is the source selector \
@@ -67,7 +67,7 @@ pub(crate) const TOOL: Tool = Tool {
 };
 
 fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
-    let op = args.choice(OP)?;
+    let op = args.choice(TYPE)?;
     let target = args.opt_str(TARGET)?.filter(|t| !t.trim().is_empty());
     let value = args.opt_str(VALUE)?.filter(|v| !v.trim().is_empty());
     let a = translate(&op, target, value)?;
@@ -145,7 +145,7 @@ fn translate(
 
 // One line for a history listing: the operation and the argument that locates it.
 fn summary(call: &CallRecord) -> String {
-    let op = summary::field(call, "op").unwrap_or_default();
+    let op = summary::field(call, "type").unwrap_or_default();
     let target = summary::field(call, "target").filter(|t| !t.trim().is_empty());
     let value = summary::field(call, "value").filter(|v| !v.trim().is_empty());
     let at = match op.as_str() {

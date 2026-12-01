@@ -14,7 +14,7 @@
 
 ## Must stay in step
 
-1. The `op` values and the domain's `op` values, which are one list under two names, so a new operation starts in both.
+1. The `type` values and the domain's `op` values, which are one list under two names, so a new operation starts in both.
 2. The three fields this entry reads and `WebArgs`, because the tool's parameter table is the only place the model learns the names, and `translate` is the only place they become the domain's richer `url`/`selector`/`value`/`full_page`/`main`.
 3. `Env::browser` and the `Setup` the domain takes, because the launch values pass through this entry untouched.
 4. The `eval` script and the coordinates its card paints: the memo is built from the `value` the call sends, on that text's own 1-based lines, so a new operation with code of its own would need a memo of its own.

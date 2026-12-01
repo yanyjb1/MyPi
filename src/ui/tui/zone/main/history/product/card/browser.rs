@@ -128,7 +128,7 @@ impl ToolRenderer for Browser {
 }
 
 fn op_of(args: &str) -> String {
-    arg_str(args, "op").unwrap_or_default()
+    arg_str(args, "type").unwrap_or_default()
 }
 
 fn label_of(op: &str) -> String {
