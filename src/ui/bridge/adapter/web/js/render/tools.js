@@ -1,21 +1,32 @@
-// The two shapes a tool call takes: one quiet line for the calls whose whole story is one row, and a framed card for
-// the rest. Which one a name gets is the same table the terminal front end reads, and only the name and the call's own
-// `type` argument decide it.
+// One tool call as the page shows it: the family table the terminal reads, one line or one framed card.
 
-import { build, text } from "../core/template.js";
-import { elapsed, resultText } from "../core/format.js";
+import { build, ref, text } from "../core/template.js";
+import { elapsed } from "../core/format.js";
+import { state } from "../core/store.js";
+import { block as paintBlock, paint as paintRow } from "./highlight.js";
+import { memo as readMemo } from "./spans.js";
+import * as file from "./tools/file.js";
+import * as edit from "./tools/edit.js";
+import * as grep from "./tools/grep.js";
+import * as shell from "./tools/shell.js";
 
-// The calls that are always one line, and the ones that are always a card.
-const ALWAYS_LINE = new Set(["todo", "read", "cd", "alias", "task"]);
-const ALWAYS_CARD = new Set(["shell", "edit", "splice", "write", "grep", "search", "context", "memo"]);
-
-// The four names whose operation decides: a listing stands on one line, and the work itself is framed.
-const BY_TYPE = {
-  mcp: { line: new Set(["list"]) },
-  final: { line: new Set(["submit"]) },
-  web: { card: new Set(["eval"]) },
-  kairos: { card: new Set(["now", "after", "every", "result"]) },
-};
+// A tool call as every renderer below reads it.
+function call(name, args, intent, status, result, took, progress, memo, items) {
+  const said = parsed(args);
+  return {
+    name: String(name || "tool"),
+    args: said,
+    raw: typeof args === "string" ? args : JSON.stringify(args || {}),
+    intent: String(intent || ""),
+    status: status || "running",
+    result: result == null ? "" : String(result),
+    took: Number(took) || 0,
+    progress: String(progress || ""),
+    memo: readMemo(memo),
+    items: Array.isArray(items) ? items : [],
+    cwd: cwdOf(),
+  };
+}
 
 // A tool call's arguments as the page reads them: the object it stands for, or the text it arrived as.
 export function parsed(raw) {
@@ -28,109 +39,194 @@ export function parsed(raw) {
   }
 }
 
-// Whether this call is one line or a card.
-export function lineForm(name, args) {
-  const rules = BY_TYPE[name];
-  if (rules) {
-    const type = args && typeof args === "object" ? args.type : null;
-    if (rules.line) return rules.line.has(type);
-    return !rules.card.has(type);
-  }
-  if (ALWAYS_LINE.has(name)) return true;
-  if (ALWAYS_CARD.has(name)) return false;
-  // A name this front end has never seen still has to be readable: the framed card says the most.
-  return false;
+function cwdOf() {
+  const held = state.session;
+  return (held && held.meta && held.meta.cwd) || "";
 }
 
-// One argument's value as the reader should see it: strings stand as they are, a string that parses as JSON is laid
-// out as JSON, and objects and lists are laid out whole rather than as their `String()`.
-function shown(value) {
-  if (typeof value === "string") {
-    const said = value.trim();
-    if (said.startsWith("{") || said.startsWith("[")) {
-      try {
-        return JSON.stringify(JSON.parse(said), null, 2);
-      } catch {
-        return value;
-      }
+// The one line the head says after the tool's name: the model's own word for the call, else the family's.
+export function headline(c) {
+  if (c.intent.trim()) return oneLine(c.intent);
+  const family = familyOf(c.name);
+  return oneLine(family.note ? family.note(c) : genericNote(c));
+}
+
+// The one line this call would say, for a surface that draws no card of its own.
+export function noteOf(name, args, intent) {
+  return headline(call(name, args, intent, "running", "", 0, "", null));
+}
+
+// The first argument that names what the call is about, for a tool the page has never seen.
+function genericNote(c) {
+  for (const key of ["path", "command", "query", "name", "url", "text", "content", "type"]) {
+    const said = c.args && c.args[key];
+    if (typeof said === "string" && said.trim()) return said;
+  }
+  return "";
+}
+
+function oneLine(said) {
+  return String(said ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Every name this page draws in its own shape; every other name takes the fallback.
+const FAMILIES = {
+  read: file,
+  cd: file,
+  write: file,
+  edit,
+  splice: edit,
+  grep,
+  shell,
+};
+
+// The family a name belongs to, or the fallback every other name takes.
+function familyOf(name) {
+  return FAMILIES[name] || FALLBACK;
+}
+
+// A name this page has never seen still has to be readable: the arguments and the answer, plain.
+const FALLBACK = { note: genericNote, head: genericHead, tail: genericTail };
+
+// Every argument as one flat block: `key: value` per line, a nested value laid out as JSON under its key.
+function genericHead(c) {
+  const pairs = Object.entries(c.args || {}).filter(([key]) => key !== "intent");
+  if (!pairs.length) return null;
+  const said = pairs
+    .map(([key, value]) => key + ": " + (typeof value === "string" ? value : JSON.stringify(value, null, 2)))
+    .join("\n");
+  return pre(said);
+}
+
+function genericTail(c) {
+  return c.result.trim() ? pre(c.result) : null;
+}
+
+// A tool's own name, or the family's own word for it.
+function labelOf(c) {
+  const family = familyOf(c.name);
+  return family.label ? family.label(c) : c.name;
+}
+
+// A `<pre>` holding one text node, so the highlight registry can address it whole.
+export function pre(said) {
+  const node = document.createElement("pre");
+  node.className = "tool-pre";
+  node.textContent = said;
+  return node;
+}
+
+// Rows of a laid-out body: one `<div>` per row, each holding a head column and its text.
+export function lines(rows) {
+  const box = document.createElement("div");
+  box.className = "tool-lines";
+
+  for (const row of rows) {
+    const node = document.createElement("div");
+    node.className = "tool-row" + (row.cls ? " " + row.cls : "");
+    if (row.head != null) {
+      const head = document.createElement("span");
+      head.className = "tool-row-head" + (row.headCls ? " " + row.headCls : "");
+      head.textContent = row.head;
+      node.append(head);
     }
-    return value;
+    const body = document.createElement("span");
+    body.className = "tool-row-body";
+    say(body, row.text == null ? "" : String(row.text), row.mark);
+    node.append(body);
+    if (row.spans) {
+      paintRow(body, row.spans.get(row.line));
+    }
+    box.append(node);
   }
-  if (value == null) return String(value);
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+  return box;
 }
 
-// The arguments as one flat block: `key: value` per line, a value that is itself many lines continuing under its key.
-function listed(args) {
-  const pairs = args && typeof args === "object" ? Object.entries(args) : [];
-  if (!pairs.length) return "";
-  return pairs.map(([k, v]) => k + ": " + shown(v)).join("\n");
+// One row's text, with the run a diff marked standing reversed.
+function say(body, text, mark) {
+  if (!mark || !(mark[1] > mark[0])) {
+    body.textContent = text;
+    return;
+  }
+  body.append(text.slice(0, mark[0]));
+  const hit = document.createElement("span");
+  hit.className = "tool-mark";
+  hit.textContent = text.slice(mark[0], mark[1]);
+  body.append(hit, text.slice(mark[1]));
 }
 
-// One part of a card: its label, and the whole of what it says. The box scrolls inside itself.
-function part(label, said, failed) {
+// A body of many lines, colored by the coordinates of the source it came from.
+export function painted(said, spans, first) {
+  const node = pre(said);
+  if (spans && spans.size) paintBlock(node, spans, first);
+  return node;
+}
+
+// A part of a card: its label, the body that says it, and the copy that takes it whole.
+export function part(label, body, copy) {
   const node = build("tpl-tool-part");
-  const head = node.querySelector('[data-ref="label"]');
-  head.textContent = failed ? "error" : label;
-  node.querySelector('[data-ref="out"]').textContent = said;
-  if (failed) node.classList.add("is-error");
+  text(node, "label", label);
+  ref(node, "out").append(body);
+  node.dataset.copy = copy == null ? "" : String(copy);
   return node;
 }
 
-// The one line a folded card shows: the model's own word for the call, or whatever the call is printing right now.
-function headline(intent, progress) {
-  return intent || progress;
+// The head every card carries: the state, the tool's name, the one line it says, and the numbers beside it.
+function head(node, c) {
+  node.dataset.state = c.status;
+  text(node, "name", labelOf(c));
+  text(node, "intent", headline(c) || c.progress);
+  const meta = ref(node, "meta");
+  for (const child of [...meta.children]) {
+    if (!child.classList.contains("caret")) child.remove();
+  }
+  const took = c.took ? elapsed(c.took) : "";
+  if (took) {
+    const span = document.createElement("span");
+    span.className = "took";
+    span.textContent = took;
+    meta.insertBefore(span, meta.firstChild);
+  }
+  const family = familyOf(c.name);
+  const more = family.meta ? family.meta(c) : [];
+  for (const word of more) {
+    const span = document.createElement("span");
+    span.className = "tool-count";
+    span.textContent = word;
+    meta.insertBefore(span, meta.firstChild);
+  }
 }
 
-// The arguments, whole.
-function detail(node, args, result, status) {
-  const body = node.querySelector('[data-ref="detail"]');
-  const asked = listed(parsed(args));
-  if (asked) body.append(part("request", asked, false));
-  if (result) body.append(part("result", resultText(result), status === "failed"));
-  return body;
-}
-
-// The head every shape carries: what the call was, and what it is doing.
-function head(node, name, intent, took, progress) {
-  text(node, "name", name || "tool");
-  text(node, "intent", headline(intent, progress));
-  text(node, "took", took ? elapsed(took) : "");
-}
-
-// One call as a card: folded until it is clicked, and opened again by a click.
-function card(name, args, intent, status, result, took, progress) {
+// One call as a card: the request above, the answer below, each part with its own copy.
+function card(c) {
+  const family = familyOf(c.name);
   const node = build("tpl-tool");
-  node.dataset.state = status || "running";
-  head(node, name, intent, took, progress);
-  text(node, "state", status === "running" ? "running" : status === "failed" ? "err" : "ok");
-  detail(node, args, result, status);
+  node.dataset.state = c.status;
+  head(node, c);
+  const body = ref(node, "detail");
+  const asked = family.head ? family.head(c) : genericHead(c);
+  if (asked) body.append(part("request", asked, c.raw));
+  const answered = family.tail ? family.tail(c) : genericTail(c);
+  if (answered) body.append(part("result", answered, c.result));
+  if (!asked && !answered) node.remove();
   return node;
 }
 
-// One call as a line: no frame, nothing to unfold, and the same four facts.
-function line(name, intent, status, took, progress) {
-  const node = build("tpl-tool-line");
-  node.dataset.state = status || "running";
-  head(node, name, intent, took, progress);
-  return node;
+// The head alone, brought up to date on a call that is still running: the arguments arrive by the thousand, and
+// laying the whole card again for each of them is a page's work each time.
+export function restate(shape, name, intent, status, took, progress, memo) {
+  const c = call(name, {}, intent, status, "", took, progress, memo);
+  if (shape.classList.contains("tool-card")) head(shape, c);
+  else text(shape, "intent", headline(c) || c.progress);
 }
 
-// The shape this call takes.
-export function view(name, args, intent, status, result, took, progress) {
-  return lineForm(name, parsed(args))
-    ? line(name, intent, status, took, progress)
-    : card(name, args, intent, status, result, took, progress);
-}
-
-// The head alone, brought up to date on a call that is still running: arguments arrive by the thousand, and laying
-// the whole card again for each of them is a page's work each time.
-export function restate(node, name, intent, status, took, progress) {
-  node.dataset.state = status || "running";
-  head(node, name, intent, took, progress);
-  text(node, "state", status === "running" ? "running" : status === "failed" ? "err" : "ok");
+// The shape this call takes: the family's own line form when it has one, else its card.
+export function view(name, args, intent, status, result, took, progress, memo, items) {
+  const c = call(name, args, intent, status, result, took, progress, memo, items);
+  const family = familyOf(c.name);
+  const drawn = family.line ? family.line(c) : null;
+  if (drawn) return drawn;
+  return card(c);
 }

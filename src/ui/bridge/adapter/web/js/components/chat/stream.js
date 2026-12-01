@@ -139,8 +139,10 @@ function piece(held, payload) {
       if (at) {
         at.status = failed ? "failed" : "done";
         at.result = payload.result || "";
+        at.memo = payload.memo || null;
         at.took = payload.duration_ms || 0;
         at.note = "";
+        at.ok = items;
         at.rev += 1;
       }
       break;

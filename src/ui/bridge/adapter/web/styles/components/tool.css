@@ -1,0 +1,361 @@
+/* One tool call as the transcript draws it: a family's own rows or the fallback card, its copy, and the colors the
+   backend's spans wear. */
+
+@layer components {
+  /* Tool form one: one line, no frame, nothing to unfold. */
+  .tool-line {
+    display: flex;
+    align-items: center;
+    gap: 0.48rem;
+    padding: 0.16rem 0.35rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgb(var(--ink-3));
+  }
+
+  .tool-line .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    background: rgb(var(--ink-4));
+  }
+
+  .tool-line[data-state="done"] .dot {
+    background: rgb(var(--success) / 0.8);
+  }
+
+  .tool-line[data-state="failed"] .dot {
+    background: rgb(var(--danger));
+  }
+
+  .tool-line[data-state="running"] .dot {
+    background: rgb(var(--accent));
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .tool-line .t-name {
+    flex: none;
+    color: rgb(var(--ink-2));
+    font-weight: 600;
+  }
+
+  .tool-line .t-intent {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgb(var(--ink-3));
+  }
+
+  .tool-line .t-took {
+    flex: none;
+    font-size: 11px;
+    color: rgb(var(--ink-4) / 0.75);
+  }
+
+  /* A row form that names several paths: one line each, nothing to unfold. */
+  .tool-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* Tool form two: compact one-line summary when folded; light 4-sided frame with border-straddling title when open. */
+  details.tool-card {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  details.tool-card > summary.tool-head {
+    display: flex;
+    align-items: center;
+    gap: 0.48rem;
+    padding: 0.16rem 0.35rem;
+    border-radius: 3px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background 120ms ease, color 120ms ease;
+  }
+
+  details.tool-card > summary.tool-head::-webkit-details-marker {
+    display: none;
+  }
+
+  details.tool-card:not([open]) > summary.tool-head:hover {
+    background: rgb(var(--hover));
+  }
+
+  details.tool-card:not([open]) > summary.tool-head:hover .caret {
+    color: rgb(var(--ink-2));
+    transform: translateX(1px);
+  }
+
+  details.tool-card[open] {
+    position: relative;
+    margin-top: 0.7rem;
+    padding-top: 0.25rem;
+    border: 1px solid rgb(var(--line-2));
+    border-radius: 3px;
+    background: rgb(var(--card));
+    overflow: visible;
+  }
+
+  details.tool-card[open][data-state="failed"] {
+    border-color: rgb(var(--danger) / 0.45);
+  }
+
+  details.tool-card[open] > summary.tool-head {
+    position: absolute;
+    top: -0.56rem;
+    left: 0.55rem;
+    z-index: 2;
+    display: inline-flex;
+    max-width: calc(100% - 1.2rem);
+    margin: 0;
+    padding: 0 0.45rem;
+    border-radius: 2px;
+    background: rgb(var(--base));
+  }
+
+  details.tool-card[open] > summary.tool-head:hover .tool-name {
+    color: rgb(var(--ink));
+  }
+
+  .tool-head .dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+  }
+
+  details.tool-card[data-state="running"] .dot {
+    background: rgb(var(--accent));
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  details.tool-card[data-state="done"] .dot {
+    background: rgb(var(--success));
+  }
+
+  details.tool-card[data-state="failed"] .dot {
+    background: rgb(var(--danger));
+  }
+
+  .tool-head .tool-name {
+    flex: none;
+    color: rgb(var(--ink-2));
+    font-weight: 600;
+  }
+
+  .tool-head .tool-intent {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgb(var(--ink-3));
+  }
+
+  .tool-head .tool-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: none;
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+  }
+
+  .tool-head .caret {
+    display: inline-block;
+    width: 10px;
+    font-size: 10px;
+    text-align: center;
+    color: rgb(var(--ink-3));
+    transition: transform 120ms ease, color 120ms ease;
+  }
+
+  details.tool-card[open] .tool-head .caret {
+    transform: rotate(90deg);
+    color: rgb(var(--ink-4));
+  }
+
+  /* What the card was asked and what it answered: tight content blocks with floating hover-only copy. */
+  .tool-body {
+    max-height: 28rem;
+    overflow-y: auto;
+  }
+
+  .tool-part {
+    position: relative;
+    padding: 0.32rem 0.65rem;
+  }
+
+  .tool-part + .tool-part {
+    border-top: 1px dashed rgb(var(--line));
+  }
+
+  .tool-part-head {
+    position: absolute;
+    top: 0.32rem;
+    right: 0.45rem;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    margin: 0;
+    pointer-events: none;
+  }
+
+  .tool-part-label {
+    display: none;
+  }
+
+  .tool-part .code-copy {
+    pointer-events: auto;
+    opacity: 0;
+    background: rgb(var(--base) / 0.85);
+    backdrop-filter: blur(4px);
+    transition: opacity 120ms ease;
+  }
+
+  .tool-part:hover .code-copy,
+  .tool-part .code-copy:focus-visible,
+  .tool-part .code-copy.done {
+    opacity: 1;
+  }
+
+  /* One flat block of text: a dump of arguments, a command, an output, a written body. */
+  .tool-pre {
+    margin: 0;
+    max-height: 22rem;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: rgb(var(--ink-2));
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* Rows a family laid itself: a gutter column, then the text of the row. */
+  .tool-lines {
+    display: flex;
+    flex-direction: column;
+    max-height: 26rem;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: rgb(var(--ink-2));
+  }
+
+  .tool-row {
+    display: flex;
+    gap: 0.4rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .tool-row-head {
+    flex: none;
+    white-space: pre;
+  }
+
+  .tool-row-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tool-row-head.dim {
+    color: rgb(var(--ink-4));
+  }
+
+  .tool-row-head.path {
+    color: rgb(var(--accent));
+  }
+
+  .tool-row-head.add,
+  .tool-row.add .tool-row-body {
+    color: rgb(var(--success));
+  }
+
+  .tool-row-head.del,
+  .tool-row.del .tool-row-body {
+    color: rgb(var(--danger));
+  }
+
+  .tool-row.path .tool-row-head,
+  .tool-row.path .tool-row-body {
+    color: rgb(var(--accent));
+  }
+
+  .tool-row.title {
+    color: rgb(var(--ink));
+    font-weight: 600;
+  }
+
+  .tool-row.warn .tool-row-body {
+    color: rgb(var(--warn));
+  }
+
+  .tool-row.err .tool-row-body {
+    color: rgb(var(--danger));
+  }
+
+  .tool-row.dim .tool-row-body,
+  .tool-row.seam .tool-row-body {
+    color: rgb(var(--ink-4));
+  }
+
+  /* The run a diff changed, standing over the rest of its line. */
+  .tool-mark {
+    background: rgb(var(--warn) / 0.22);
+    border-radius: 1px;
+  }
+
+  /* The colors the backend's own spans wear, painted through the browser's highlight registry. */
+  ::highlight(syn-comment) {
+    color: rgb(var(--syn-comment));
+  }
+
+  ::highlight(syn-keyword) {
+    color: rgb(var(--syn-keyword));
+  }
+
+  ::highlight(syn-function) {
+    color: rgb(var(--syn-function));
+  }
+
+  ::highlight(syn-string) {
+    color: rgb(var(--syn-string));
+  }
+
+  ::highlight(syn-number) {
+    color: rgb(var(--syn-number));
+  }
+
+  ::highlight(syn-type) {
+    color: rgb(var(--syn-type));
+  }
+
+  ::highlight(syn-operator) {
+    color: rgb(var(--syn-operator));
+  }
+
+  ::highlight(syn-punctuation) {
+    color: rgb(var(--syn-punctuation));
+  }
+}

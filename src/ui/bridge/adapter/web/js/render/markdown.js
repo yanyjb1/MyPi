@@ -1,6 +1,8 @@
 // A message body to HTML: one block's source is cut into the runs that paint on their own — prose, a fence, a table,
 // a quote, a list — and a settled run never parses twice.
 
+import { block as paintBlock } from "./highlight.js";
+
 export function esc(text) {
   return String(text ?? "")
     .replace(/&/g, "&amp;")
@@ -18,9 +20,9 @@ const LIST = "list";
 // has no run of its own, and the last settled run has to take it back.
 const JOINT = new Set([TEXT, LIST, QUOTE]);
 
-// Split one block's text into segments, in source order. `source` starts at character `base`, which every cut
-// carries back so an append can resume at the tail it left open.
-function splitFrom(source, base) {
+// Split one block's text into segments, in source order. `source` starts at line `first`, which every cut carries so a
+// segment knows the line its own text opens on, and at character `base`, which an append resumes from.
+function splitFrom(source, base, first) {
   const rows = [];
   let at = 0;
   while (at < source.length) {
@@ -55,6 +57,7 @@ function splitFrom(source, base) {
       out.push({
         at: pos,
         seg: {
+          first: first + index,
           kind: CODE,
           lang: opening.lang,
           source: rows.slice(index, stop).join(""),
@@ -70,6 +73,7 @@ function splitFrom(source, base) {
       out.push({
         at: pos,
         seg: {
+          first: first + index,
           kind: TABLE,
           lang: null,
           source: rows.slice(index, end).join(""),
@@ -84,7 +88,7 @@ function splitFrom(source, base) {
     while (end < rows.length && same(kind, rows, end)) end += 1;
     out.push({
       at: pos,
-      seg: { kind, lang: null, source: rows.slice(index, end).join("") },
+      seg: { first: first + index, kind, lang: null, source: rows.slice(index, end).join("") },
     });
     pos += span(index, end);
     index = end;
@@ -311,16 +315,31 @@ function quoted(source) {
   return "<blockquote>" + inline(said.join("\n")).replace(/\n/g, "<br>") + "</blockquote>";
 }
 
+// A fenced block: its language in the bar, its copy beside it, and the line it opens on, so the block's own
+// coordinates can be painted onto the code once the page stands.
 function fenced(seg) {
   const rows = lines(seg.source);
   const said = rows.slice(1, rows.length > 1 && rows[rows.length - 1].trim() ? rows.length - 1 : rows.length);
   return (
-    '<div class="code-block"><div class="code-head"><span>' +
+    '<div class="code-block" data-first="' +
+    seg.first +
+    '"><div class="code-head"><span>' +
     esc(seg.lang || "") +
     '</span><button type="button" class="code-copy"><span>copy</span></button></div><pre><code>' +
     esc(said.join("\n")) +
     "</code></pre></div>"
   );
+}
+
+// Every fenced block of a laid body, colored by the block's own memo. The fence line carries no ink, so the code
+// below it opens one line past the block's first.
+export function paintCodes(root, spans) {
+  if (!root || !spans || !spans.size) return;
+  for (const box of root.querySelectorAll(".code-block[data-first]")) {
+    const code = box.querySelector("pre > code");
+    if (!code || code.firstChild?.nodeType !== 3 || code.firstChild.nextSibling) continue;
+    paintBlock(code, spans, Number(box.dataset.first) + 1);
+  }
 }
 
 function table(source) {
@@ -355,7 +374,7 @@ export function paint(seg) {
 // A block's segments growing piece by piece: an append re-splits the open tail alone.
 export class Text {
   constructor(source = "") {
-    const cuts = splitFrom(source, 0);
+    const cuts = splitFrom(source, 0, 1);
     this.from = cuts.length ? cuts[cuts.length - 1].at : 0;
     // How much text has been read here. A piece that has said nothing new is not split again, which is what makes
     // a settled piece free: the running round re-reads only the piece it is still saying.
@@ -369,12 +388,13 @@ export class Text {
   grow(source) {
     if (source.length <= this.len) return false;
     this.len = source.length;
-    // The open tail is opened again from where it starts; everything before it stays as it stands.
+    // The open tail is opened again from where it starts, and the line it opens on rides on the run before it.
     const tail = this.tailIndex();
+    let first = this.segs[tail] ? this.segs[tail].first : 1;
     this.segs.length = tail;
     this.ats.length = tail;
     let base = this.from;
-    let cuts = splitFrom(source.slice(base), base);
+    let cuts = splitFrom(source.slice(base), base, first);
     // A run that the next one continues is one run: a line half said has no run of its own, and the settled run
     // before it has to take the whole of it back.
     while (cuts.length) {
@@ -384,9 +404,10 @@ export class Text {
       if (prev.kind !== cuts[0].seg.kind || !JOINT.has(prev.kind)) break;
       if (this.ats[last] + prev.source.length !== cuts[0].at) break;
       base = this.ats[last];
+      first = prev.first;
       this.segs.pop();
       this.ats.pop();
-      cuts = splitFrom(source.slice(base), base);
+      cuts = splitFrom(source.slice(base), base, first);
     }
     if (!cuts.length) return false;
     this.from = cuts[cuts.length - 1].at;

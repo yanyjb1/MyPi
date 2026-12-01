@@ -40,13 +40,13 @@ function you(block) {
 // A block whose body is markdown, laid as HTML wherever it stands.
 function prose(block) {
   const said = block.content || block.text || "";
-  return unit(proseBox(said), { copy: said, turn: block.turn, block: block.id });
+  return unit(proseBox(said, block), { copy: said, turn: block.turn, block: block.id });
 }
 
 // A thinking block, rendered in muted prose and folded to one line.
 function thinking(block) {
   const said = block.content || block.text || "";
-  const node = unit(thinkBox(said), { copy: said, turn: block.turn, block: block.id });
+  const node = unit(thinkBox(said, block), { copy: said, turn: block.turn, block: block.id });
   if (state.streaming) node.querySelector("details").open = true;
   return node;
 }
@@ -64,6 +64,8 @@ function tool(block, answer) {
     answer ? answer.result : "",
     answer ? answer.duration_ms : 0,
     "",
+    answer ? answer.memo : block.memo,
+    items,
   );
   return unit(call, { turn: block.turn, block: answer ? answer.id : block.id });
 }
@@ -87,7 +89,7 @@ function blockView(block, paired) {
       // The result stands inside the card its own request lays.
       return null;
     default:
-      return unit(proseBox(String(block.content || block.text || "")), { turn: block.turn, block: block.id });
+      return unit(proseBox(String(block.content || block.text || ""), block), { turn: block.turn, block: block.id });
   }
 }
 

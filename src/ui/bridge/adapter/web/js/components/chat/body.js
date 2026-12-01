@@ -1,8 +1,15 @@
 // A message body in the three shapes the transcript reads it: the reader's own box, a prose body, a folded thought.
-// Every one of them is markdown; only the frame around it differs.
+// Every one of them is markdown; only the frame around it differs, and the code inside it wears the block's colors.
 
 import { build, text } from "../../core/template.js";
-import { body } from "../../render/markdown.js";
+import { body, paintCodes } from "../../render/markdown.js";
+import { memo as readMemo, plain as spansOf } from "../../render/spans.js";
+
+// One block's fenced code painted by the block's own memo; a block with no memo stays plain.
+function codes(root, block) {
+  paintCodes(root, spansOf(readMemo(block && block.memo)));
+  return root;
+}
 
 // The reader's own line: the words as markdown, and the context a wrapper put before or behind them.
 export function youBox(block) {
@@ -14,15 +21,15 @@ export function youBox(block) {
 }
 
 // A prose body: the markdown itself, wherever it stands.
-export function proseBox(source) {
+export function proseBox(source, block) {
   const node = build("tpl-prose");
   node.innerHTML = body(source || "");
-  return node;
+  return codes(node, block);
 }
 
 // A thought, folded to one line until it is opened.
-export function thinkBox(source) {
+export function thinkBox(source, block) {
   const node = build("tpl-think");
   node.querySelector('[data-ref="body"]').innerHTML = body(source || "");
-  return node;
+  return codes(node, block);
 }

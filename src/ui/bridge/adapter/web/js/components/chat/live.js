@@ -60,7 +60,8 @@ function paintInto(host, parts, chunks) {
 }
 
 // The shape one live call takes, laid whole.
-const callOf = (item) => view(item.name, item.args, item.intent, item.status, item.result, item.took, item.note);
+const callOf = (item) =>
+  view(item.name, item.args, item.intent, item.status, item.result, item.took, item.note, item.memo, item.ok);
 
 // The card or line a unit holds.
 const shapeOf = (node) => node.querySelector(".tool-card, .tool-line");
@@ -87,7 +88,7 @@ function sync(item, isTail) {
       piece.rev = item.rev;
     } else if (piece.rev !== item.rev) {
       const was = shapeOf(piece.node);
-      if (was) restate(was, item.name, item.intent, item.status, item.took, item.note);
+      if (was) restate(was, item.name, item.intent, item.status, item.took, item.note, item.memo);
       // The call has landed: the whole shape is laid once more, so its body says what came back.
       if (item.status !== "running") {
         const made = callOf(item);

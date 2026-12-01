@@ -27,6 +27,14 @@
     --sink-2: 0 0 0 / 0.35;
     --veil: 0 0 0 / 0.5;
     --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    --syn-comment: 107 114 128;
+    --syn-keyword: 0 180 255;
+    --syn-function: 0 255 136;
+    --syn-string: 212 192 144;
+    --syn-number: 255 179 71;
+    --syn-type: 0 180 255;
+    --syn-operator: 0 180 255;
+    --syn-punctuation: 156 163 176;
   }
 
   :root[data-theme="light"] {

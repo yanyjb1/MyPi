@@ -39,9 +39,9 @@ export function wire() {
   document.addEventListener("click", (event) => {
     const code = event.target.closest(".code-copy");
     if (code) {
-      const box = code.closest(".code-block, .tool-part");
-      const pre = box && box.querySelector("pre");
-      say(pre ? pre.textContent : "", code);
+      const part = code.closest(".tool-part");
+      if (part) say(part.dataset.copy || ref(part, "out").textContent || "", code);
+      else say(code.closest(".code-block").querySelector("pre").textContent || "", code);
       return;
     }
     const act = event.target.closest(".unit-act");

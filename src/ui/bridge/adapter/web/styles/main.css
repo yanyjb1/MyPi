@@ -9,6 +9,7 @@
 @import url("04-primitives.css") layer(primitives);
 @import url("components/rail.css") layer(components);
 @import url("components/chat.css") layer(components);
+@import url("components/tool.css") layer(components);
 @import url("components/composer.css") layer(components);
 @import url("components/dial.css") layer(components);
 @import url("components/panel.css") layer(components);

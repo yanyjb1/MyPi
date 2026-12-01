@@ -3,8 +3,8 @@ import { build, clear, fetchTemplate, text } from "../../js/core/template.js";
 import { bodies, children, shape } from "../../js/core/api.js";
 import { refresh as refreshPanel } from "../../js/components/panels.js";
 import { enter } from "../../js/components/chat/list.js";
-import { note, resultText, short } from "../../js/core/format.js";
-import { parsed } from "../../js/render/tools.js";
+import { resultText, short } from "../../js/core/format.js";
+import { noteOf, parsed } from "../../js/render/tools.js";
 
 const HERE = "/panels/hub/";
 
@@ -51,7 +51,7 @@ function lines(found) {
   const out = [];
   for (const block of found) {
     if (block.kind === "tool_request") {
-      const raw = String(block.intent || note(block.name, parsed(block.args), ""));
+      const raw = String(block.intent || noteOf(block.name, parsed(block.args), ""));
       const line = {
         at: block.id,
         role: block.name || "tool",
