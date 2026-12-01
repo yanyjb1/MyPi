@@ -1,4 +1,4 @@
-// Launch argv and the wait for a DevTools port.
+// Launch argv for either kernel, and the wait until the debugging port answers.
 
 use anyhow::{Context as _, anyhow};
 use std::path::{Path, PathBuf};
@@ -7,23 +7,49 @@ use std::time::{Duration, Instant};
 
 use crate::platform::proc::{Origin, Process};
 
-use super::super::devtools::Client;
-use super::Browser;
+use super::super::driver::Seat;
+use super::{Browser, port_alive};
 use crate::server::config::BrowserOptions;
+
+// How long a launched browser gets to open its port before it is called a failure.
+const PORT_WAIT: Duration = Duration::from_secs(15);
 
 pub(super) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Browser> {
     let exe = executable(cfg)?;
     std::fs::create_dir_all(profile)
         .with_context(|| format!("creating browser profile dir {}", profile.display()))?;
-    let mut cmd = command(&exe, profile, cfg);
+    // The binary names no kernel, so the first launch's own protocol answers which it is: a binary the Chromium flags suit opens a DevTools endpoint, and any other kernel falls to its own.
+    match attempt(&exe, &chromium_args(profile), cfg) {
+        Ok(browser) => Ok(browser),
+        Err(chromium) => match attempt(&exe, &gecko_args(profile), cfg) {
+            Ok(browser) => Ok(browser),
+            Err(gecko) => anyhow::bail!(
+                "{} answered neither kernel (chromium flags: {chromium}; gecko flags: {gecko})",
+                exe.display()
+            ),
+        },
+    }
+}
+
+// One launch and one probe: the port must open, and the browser must name a protocol it speaks.
+fn attempt(exe: &Path, args: &[String], cfg: &BrowserOptions) -> anyhow::Result<Browser> {
+    let port = super::free_port()?;
+    let mut argv: Vec<String> = args
+        .iter()
+        .map(|arg| arg.replace("%PORT%", &port.to_string()))
+        .collect();
+    argv.extend(cfg.extra_args.iter().cloned());
+    let mut cmd = Command::new(exe);
+    cmd.args(&argv)
+        .arg("about:blank")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let process = Process::spawn(Origin::Browser, &mut cmd)
         .map_err(|e| anyhow!("spawning the browser: {e}"))?;
-    match wait_for_devtools(profile, &process) {
-        Ok(port) => Ok(Browser {
-            process: Some(process),
-            port,
-            attached: false,
-        }),
+    wait_for_port(port, &process).inspect_err(|_| process.stop())?;
+    match Seat::probe(port) {
+        Ok(seat) => Ok(Browser::new(process, seat)),
         Err(e) => {
             process.stop();
             Err(e)
@@ -34,49 +60,45 @@ pub(super) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Bro
 fn executable(cfg: &BrowserOptions) -> anyhow::Result<PathBuf> {
     cfg.bin
         .as_deref()
-        .filter(|b| !b.as_os_str().is_empty())
+        .filter(|bin| !bin.as_os_str().is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| anyhow!("browser.bin is empty; set config.server.agent.tools.browser.bin"))
 }
 
-fn command(exe: &Path, profile: &Path, cfg: &BrowserOptions) -> Command {
-    let mut cmd = Command::new(exe);
-    cmd.args([
-        &format!("--user-data-dir={}", profile.display()),
-        "--remote-debugging-port=0",
-        "--remote-debugging-address=127.0.0.1",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-blink-features=AutomationControlled",
-    ]);
-    if let Some(ua) = cfg.user_agent.as_deref() {
-        cmd.arg(format!("--user-agent={ua}"));
-    }
-    cmd.args(&cfg.extra_args)
-        .arg("about:blank")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    cmd
+// A headed Chromium-family browser on a profile of its own, with nothing a fingerprint reads as a crawler: no headless, no muted audio, no disabled GPU, and no flag that only claims to hide automation.
+fn chromium_args(profile: &Path) -> Vec<String> {
+    vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--remote-debugging-port=%PORT%".to_string(),
+        "--remote-debugging-address=127.0.0.1".to_string(),
+        "--no-first-run".to_string(),
+        "--no-default-browser-check".to_string(),
+    ]
 }
 
-// DevToolsActivePort appears once the WS endpoint is listening; an early exit means a bad binary or a profile another process holds.
-fn wait_for_devtools(profile: &Path, process: &Process) -> anyhow::Result<u16> {
-    let port_file = profile.join("DevToolsActivePort");
-    let deadline = Instant::now() + Duration::from_secs(15);
+// Firefox 129 and later opens WebDriver BiDi on a port by itself, with no driver binary.
+fn gecko_args(profile: &Path) -> Vec<String> {
+    vec![
+        "-profile".to_string(),
+        profile.display().to_string(),
+        "-no-remote".to_string(),
+        "--remote-debugging-port".to_string(),
+        "%PORT%".to_string(),
+    ]
+}
+
+// The port is the launch's own; a process that exits first is a bad binary or a held profile.
+fn wait_for_port(port: u16, process: &Process) -> anyhow::Result<()> {
+    let deadline = Instant::now() + PORT_WAIT;
     loop {
-        if let Ok(first) = std::fs::read_to_string(&port_file)
-            && let Some(line) = first.lines().next()
-            && let Ok(port) = line.trim().parse::<u16>()
-            && Client::port_alive(port)
-        {
-            return Ok(port);
+        if port_alive(port) {
+            return Ok(());
         }
         if process.try_wait()?.is_some() {
-            anyhow::bail!("browser exited before opening DevTools port");
+            anyhow::bail!("the browser exited before opening its debugging port");
         }
         if Instant::now() > deadline {
-            anyhow::bail!("timeout waiting for DevToolsActivePort");
+            anyhow::bail!("timeout waiting for the debugging port");
         }
         std::thread::sleep(Duration::from_millis(100));
     }

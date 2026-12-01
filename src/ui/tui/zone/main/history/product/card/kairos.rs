@@ -51,12 +51,8 @@ pub(crate) struct Payload;
 
 impl ToolRenderer for Payload {
     fn title(&self, b: &ToolBlock<'_>) -> Option<String> {
-        (op(b.args) == "result").then(|| {
-            format!(
-                "result of {}",
-                arg_str(b.args, "id").unwrap_or_default()
-            )
-        })
+        (op(b.args) == "result")
+            .then(|| format!("result of {}", arg_str(b.args, "id").unwrap_or_default()))
     }
 
     fn call_body(&self, _b: &ToolBlock<'_>) -> Vec<Row> {
@@ -81,7 +77,9 @@ fn cards(b: &ToolBlock<'_>, op: &str) -> Vec<Row> {
     for (index, item) in tasks.iter().enumerate() {
         let state = State::of_item(b.result, index);
         let mut runs = head(state, "Kairos");
-        if index == 0 && let Some(intent) = b.intent.filter(|one| !one.trim().is_empty()) {
+        if index == 0
+            && let Some(intent) = b.intent.filter(|one| !one.trim().is_empty())
+        {
             runs.push(Run::fixed(format!(": {}", one_line(intent)), fixed::MUTED));
         }
         let mut sections = vec![Section {
@@ -134,12 +132,7 @@ fn body(item: &Value, result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row>
 }
 
 // What the receipt said of one task: its id, its kind, and when it is due.
-fn receipt(
-    item: &Value,
-    op: &str,
-    result: Option<ToolOutcome<'_>>,
-    index: usize,
-) -> Vec<Row> {
+fn receipt(item: &Value, op: &str, result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row> {
     let Some(id) = id_of(result, index) else {
         return match result.and_then(|o| o.items.get(index)) {
             Some(one) if one.ok => Vec::new(),
@@ -148,10 +141,15 @@ fn receipt(
     };
     let mut runs = vec![Run::fixed(format!("→ {id}"), fixed::TOOL_PATH)];
     runs.push(Run::fixed(
-        format!(" {}", partial::field(item, "kind").unwrap_or_else(|| "command".into())),
+        format!(
+            " {}",
+            partial::field(item, "kind").unwrap_or_else(|| "command".into())
+        ),
         fixed::MUTED,
     ));
-    if op != "now" && let Some(stamp) = at(result, index) {
+    if op != "now"
+        && let Some(stamp) = at(result, index)
+    {
         runs.push(Run::fixed(format!(" {stamp}"), fixed::DIM));
     }
     if let Some(timeout) = partial::field(item, "timeout").filter(|one| !one.is_empty()) {

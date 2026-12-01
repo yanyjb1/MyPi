@@ -4,9 +4,7 @@ use serde_json::Value;
 
 use super::super::super::row::{Lead, Row, Run};
 use super::super::super::spans::Spans;
-use super::{
-    Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial, spans_by_path,
-};
+use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial, spans_by_path};
 use crate::ui::tui::theme::fixed;
 
 // The gap between a row's columns and its text.

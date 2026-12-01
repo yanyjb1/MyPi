@@ -83,8 +83,7 @@ pub(crate) fn normalize(raw: &str) -> anyhow::Result<String> {
     )
 }
 
-/// What a page's files are called: the site it came from, without the `www.` it may or may not
-/// print, and in a shape a file name can hold.
+// What a page's files are called: the site it came from, shaped to a file name.
 pub(crate) fn site(address: &str) -> String {
     let host = ::url::Url::parse(address)
         .ok()

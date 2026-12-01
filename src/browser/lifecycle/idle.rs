@@ -1,4 +1,4 @@
-//! The idle clock: when the browser has gone unused long enough, close it.
+// The idle clock: when the browser has gone unused long enough, close it.
 
 use parking_lot::Mutex;
 use std::time::Instant;
@@ -24,15 +24,10 @@ pub(crate) fn sweep() {
     let Some(live) = guard.as_ref() else {
         return;
     };
-    if live.browser.attached() {
-        return;
-    }
     if last.elapsed() < live.idle {
         return;
     }
-    let dead = guard.take();
-    drop(guard);
-    drop(dead);
+    drop(guard.take());
     *LAST.lock() = None;
     tabs::clear();
 }

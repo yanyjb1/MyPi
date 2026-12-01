@@ -55,9 +55,7 @@ pub struct Effective {
 #[derive(Debug)]
 pub struct BrowserOptions {
     pub bin: Option<std::path::PathBuf>,
-    pub port: Option<u16>,
     pub profile_dir: Option<std::path::PathBuf>,
     pub idle: std::time::Duration,
-    pub user_agent: Option<String>,
     pub extra_args: Vec<String>,
 }

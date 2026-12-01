@@ -1,40 +1,48 @@
+// The actions: a real mouse and keyboard on the work tab, never a page script that claims a click.
+
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 
-use super::ACTION_TIMEOUT;
 use crate::browser::WebArgs;
+use crate::browser::driver::World;
 use crate::browser::page::Page;
 use crate::browser::tabs;
 use crate::platform::stop::Stop;
 
-fn js_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\'' => out.push_str("\\'"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{2028}' => out.push_str("\\u2028"),
-            '\u{2029}' => out.push_str("\\u2029"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
+pub(crate) fn run(
+    setup: &crate::browser::lifecycle::Setup,
+    args: &WebArgs,
+    session: i64,
+    stop: &Arc<Stop>,
+) -> Result<String> {
+    let op = args.op.as_str();
+    tabs::with_work(setup, session, |page: &Page| {
+        let _hook = page.end_on_stop(stop);
+        match op {
+            "click" => page.click(&selector(args, "click")?),
+            "fill" => page.fill(&selector(args, "fill")?, &text(args, "fill")?),
+            "select" => page.select(&selector(args, "select")?, &text(args, "select")?),
+            "scroll" => page.scroll(args.value.as_ref().and_then(Value::as_i64).unwrap_or(600)),
+            "eval" => {
+                let expression = text(args, "eval")?;
+                let world = match args.main {
+                    true => World::Main,
+                    false => World::Isolated,
+                };
+                let value = page.eval(&expression, world)?;
+                Ok(match value {
+                    Value::String(text) => text,
+                    Value::Null => String::new(),
+                    other => other.to_string(),
+                })
+            }
+            other => Err(anyhow!(
+                "unknown op {other:?}; click|fill|select|scroll|eval"
+            )),
         }
-    }
-    out.push('\'');
-    out
-}
-
-fn matched(raw: &str, what: &str) -> Result<String> {
-    if raw.contains("NOT_FOUND") {
-        Err(anyhow!("{what}: selector matched nothing"))
-    } else {
-        Ok(raw.to_string())
-    }
+    })
 }
 
 fn text(args: &WebArgs, what: &str) -> Result<String> {
@@ -48,61 +56,6 @@ fn text(args: &WebArgs, what: &str) -> Result<String> {
 fn selector(args: &WebArgs, what: &str) -> Result<String> {
     args.selector
         .as_deref()
-        .map(js_string)
+        .map(str::to_string)
         .ok_or_else(|| anyhow!("{what} requires selector"))
-}
-
-pub(crate) fn run(
-    setup: &crate::browser::lifecycle::Setup,
-    args: &WebArgs,
-    session: i64,
-    stop: &Arc<Stop>,
-) -> Result<String> {
-    let op = args.op.as_str();
-    tabs::with_work(setup, session, |page: &Page| {
-        let _hook = page.end_on_stop(stop);
-        match op {
-            "click" => {
-                let sel = selector(args, "click")?;
-                let r = page.evaluate(
-                    &format!("(() => {{ const el = document.querySelector({sel}); if (!el) return 'NOT_FOUND'; el.click(); return 'clicked'; }})()"),
-                    ACTION_TIMEOUT,
-                )?;
-                matched(&r, "click")
-            }
-            "fill" => {
-                let sel = selector(args, "fill")?;
-                let value = js_string(&text(args, "fill")?);
-                let r = page.evaluate(
-                    &format!("(() => {{ const el = document.querySelector({sel}); if (!el) return 'NOT_FOUND'; el.focus(); el.value = {value}; el.dispatchEvent(new Event('input', {{bubbles: true}})); return 'filled'; }})()"),
-                    ACTION_TIMEOUT,
-                )?;
-                matched(&r, "fill")
-            }
-            "select" => {
-                let sel = selector(args, "select")?;
-                let value = js_string(&text(args, "select")?);
-                let r = page.evaluate(
-                    &format!("(() => {{ const el = document.querySelector({sel}); if (!el) return 'NOT_FOUND'; el.value = {value}; el.dispatchEvent(new Event('change', {{bubbles: true}})); return 'selected'; }})()"),
-                    ACTION_TIMEOUT,
-                )?;
-                matched(&r, "select")
-            }
-            "scroll" => {
-                let dy = args.value.as_ref().and_then(Value::as_i64).unwrap_or(600);
-                let r = page.evaluate(
-                    &format!("window.scrollBy(0, {dy}); 'scrolled'"),
-                    ACTION_TIMEOUT,
-                )?;
-                matched(&r, "scroll")
-            }
-            "eval" => {
-                let expr = text(args, "eval")?;
-                page.evaluate(&expr, ACTION_TIMEOUT)
-            }
-            other => Err(anyhow!(
-                "unknown op {other:?}; click|fill|select|scroll|eval"
-            )),
-        }
-    })
 }

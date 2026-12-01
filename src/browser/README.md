@@ -1,7 +1,7 @@
 # browser
 
 A self-contained domain for reading pages, searching, and driving a browser; the tool layer maps a call's arguments into `WebArgs` and hands it over, `web` for the work tab and `search` for searches.
-Everything below that line, whether Chromium, CDP, tabs, providers or HTML conversion, belongs here and nowhere else.
+Everything below that line, whether the kernel, the protocol, tabs, providers or HTML conversion, belongs here and nowhere else.
 It is a cargo feature, on by default, so a build without it has no `web`, no `search` and no site rules.
 It is not part of the tool layer, and the only thing it takes from outside is a `Setup`: the launch values and the bring-to-front switch, read from the configuration by whoever calls in.
 
@@ -18,45 +18,51 @@ It is not part of the tool layer, and the only thing it takes from outside is a 
 5. `fill` — input `selector`, `value`; work tab; answers one status line.
 6. `select` — input `selector`, `value`; work tab; answers one status line.
 7. `scroll` — input `value`, pixels with 600 by default; work tab; answers one status line.
-8. `eval` — input `value`, a JS expression; work tab; answers the evaluation result.
+8. `eval` — input `value`, a JS expression, and `main` to leave the isolated world; work tab; answers the evaluation result.
 9. `screenshot` — input `full_page`; work tab; answers the file path and the byte count.
 
 `run(setup, args, session, rules, stop)` is the whole entry: it takes one of two permits, dispatches on `op`, and returns the text the model reads.
 
+### Two kernels, one contract
+
+The domain names an operation, never a protocol: `driver::View` is what a tab answers for, and `driver::cdp` and `driver::bidi` are its Chromium and Firefox halves.
+
+1. The kernel is found by asking it for the tab list, which is the first thing a seat is used for anyway: the BiDi list is asked first, since Chromium has no `/session` to answer it, then the DevTools list, which Firefox may answer as well. Both failing is one error naming each.
+2. Chromium is spoken to on one socket per tab, on `Input.dispatchMouseEvent` and `Input.dispatchKeyEvent`, with `Input.insertText` for a field's value.
+3. Firefox is spoken to on the single socket its session names, on `input.performActions` for the pointer and the keyboard, and every command names the tab.
+4. A world switch is a parameter, not a second connection: `eval` runs in an isolated world (`Page.createIsolatedWorld`, `sandbox`) unless `main` asks for the page's own.
+
 ### Browser process
 
-One Chromium per process, always headed, launched on the first operation and never before, and `config.server.agent.tools.browser.bin` must name the binary before that launch.
+One browser per process, always headed, launched on the first operation and never before, and `config.server.agent.tools.browser.bin` must name the binary before that launch.
+
+1. The launch names its own port (`--remote-debugging-port=%PORT%`) on a port found free first, so no fixed port is ever probed and no `DevToolsActivePort` file is read.
+2. There is no attach mode and no user-agent override: a headed browser with a persistent profile already reports a consistent identity.
+3. An owned browser runs in a container of its own and closing stops the whole container.
+4. The idle clock is set at launch and at the end of every tab lease; ten minutes without an operation closes an owned browser, tabs and all.
+5. `shutdown()` closes the owner and forgets every tab, idempotently, and a signal thread calls it for INT, TERM and HUP.
+6. No display is an error, not a fallback: there is no headless mode.
+
+Launch argv, Chromium first and Firefox second; whichever the executable accepts is the one that answers:
 
 ```text
-ensure
-  → a live handle in STATE?                        → reuse it
-     (an owned child that exited or a dead port is replaced)
-  → MYPI_BROWSER_PORT, config port                 → attach
-  → DevToolsActivePort of the profile              → attach
-  → otherwise                                      → launch
+<bin> --user-data-dir=<profile> --remote-debugging-port=<port>
+      --remote-debugging-address=127.0.0.1 --no-first-run --no-default-browser-check
+<bin> -profile <profile> -no-remote --remote-debugging-port <port>
 ```
 
-- `owned` browsers run in a container of their own and closing stops the whole container, while `attached` browsers belong to the user and are never signalled or idled out.
-- The idle clock is set at launch and at the end of every tab lease; ten minutes without an operation closes an owned browser, tabs and group and all.
-- `shutdown()` closes the owner and forgets every tab, idempotently; `main` calls it after the IPC server returns, and a signal thread calls it for INT, TERM and HUP.
-- An owned browser must not survive the server, so the platform binds every following tree to the main process.
-- No display is an error, not a fallback: there is no headless mode.
+Neither argv carries a flag that only claims to hide automation, so the browser is as plain as a person's own.
 
-Launch argv:
+### Input
 
-```text
-<bin>
-  --user-data-dir=<profile>
-  --remote-debugging-port=0
-  --remote-debugging-address=127.0.0.1
-  --no-first-run
-  --no-default-browser-check
-  --disable-blink-features=AutomationControlled
-  <config.server.agent.tools.browser.extraArgs…>
-  about:blank
-```
+A click is a real pointer event, never a page script calling `el.click()`: the browser reports `isTrusted` for what it injects, and a page cannot tell a virtual press from a hand.
 
-The profile is persistent, so logins, cookies and user extensions live there, and the User-Agent is left alone because a headed Chromium already reports `Chrome/<major>` consistently with `Sec-CH-UA`.
+1. The target is measured in the isolated world after `scrollIntoView`, so its box is a place the pointer can reach.
+2. A press lands inside the element's own area, at a quarter in from a random edge rather than on the exact centre.
+3. The cursor walks from where it was last left to the target in a handful of steps along a small arc, each with jitter and a short pause.
+4. The press falls 50–120 ms after the cursor arrives, so it is never a zero-duration click.
+5. `fill` clicks the field, presses it with select-all, and inserts the value at once, which is how a value with characters the keyboard cannot spell still arrives.
+6. `select` opens the menu by clicking it and walks to the option with the keyboard, so the browser performs the choice.
 
 ### Search
 
@@ -68,38 +74,35 @@ bing    https://www.bing.com/search?q=…&first=10×(n-1)+1
 baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 ```
 
-- A result's `href` is not always a destination, because Google mints `/goto?url=<token>`, Baidu mints `/link?url=<token>`, and both only resolve through the engine's own answer of a `302` with `Location` or a `200` holding a meta refresh; `provider::settle` asks once per hit and drops what does not resolve to an external page, while Bing's `a1<base64url>` is decoded locally.
-- An external host is not enough, because ad gateways and the engines' own search paths are not destinations, but content hosts on an engine's own domain are kept.
-- Hiding is not removing, because `DOM.getOuterHTML` serializes the DOM rather than what is drawn, so before parsing the search tab deletes every result container with no layout box and re-reads the document.
-- A gate is not diagnosed, because `normal()` only answers whether the DOM is the engine's own results page, and anything else is something a human has to clear.
+- An engine's own knowledge stays in its own file: its result selector, the containers it hides, its empty-page marks and its tracking-link shape all live in `search/providers/`, and the loop knows none of them.
+- A result's `href` is not always a destination, because Google mints `/goto?url=<token>` and Baidu mints `/link?url=<token>`; `provider::settle` asks once per hit and drops what does not resolve to an external page, while Bing's `a1<base64url>` is decoded locally.
+- Hiding is not removing, because a serialized DOM holds what the page does not draw, so each provider deletes its own empty result containers and re-reads the document.
+- A gate is not diagnosed: `normal()` only answers whether the DOM is the engine's own results page, and anything else is something a human has to clear.
 - A stopped walk keeps what it already read: the pages fetched so far are rendered with a line saying the walk was cut short.
 
 ### Tabs
 
-`tabs::POOL` is the process's only tab state.
+`tabs::POOL` is the process's only tab state, and a tab is keyed by session and kind.
 
 ```text
 (session, TabKind::Search)  → search
 (session, TabKind::Work)    → read, open, the actions, screenshot
 ```
 
-- Tabs are created on demand and keyed by session and kind, and a tab that vanished from the browser is recreated on the next call.
-- Every tab is serial per session through a slot lock held for the whole call, so two calls in one session queue rather than interleave, and the pool lock only guards the maps.
-- A tab closes after 30 minutes without a call on it; the slot counts the calls in flight, so a busy tab is never retired underneath itself.
-- `close_session` closes both of a session's tabs and `unbook` calls it, so a session that ends takes its tabs with it. A tab a call still holds is closed by the last one to leave instead of being pulled from under it, and a call that reaches its tab after the session ended closes what it built there and answers that the session is gone.
-- The table of slot locks is never pruned, because a second lock on one key would let two calls drive one tab; a session's end takes its key's generation forward instead, and a reap leaves it alone because the session lives on.
-- The `about:blank` the launch argv opens is claimed as the session's first tab, so an owned browser shows the session's tabs and nothing else; a browser that died and was relaunched forgets every tab id and claims a blank tab again.
+1. Tabs are created on demand and a tab that vanished from the browser is recreated on the next call.
+2. Every tab is serial per session through a slot lock held for the whole call, so two calls in one session queue rather than interleave, and the pool lock only guards the maps.
+3. A tab closes after 30 minutes without a call on it; the slot counts the calls in flight, so a busy tab is never retired underneath itself.
+4. `close_session` closes both of a session's tabs and `unbook` calls it, so a session that ends takes its tabs with it. A tab a call still holds is closed by the last one to leave.
+5. The browser's own blank tab is claimed as the session's first tab, so an owned browser shows the session's tabs and nothing else.
 
 ### Verification
 
 A gate is not diagnosed: the provider only answers whether the DOM is its own results page, and the domain waits for a human instead of failing.
 
-1. If the `Setup` says bring-to-front the tab is raised once, the flag only decides whether the window comes forward, and polling happens either way.
-2. Every 30 seconds the current URL and DOM are handed to a predicate supplied by the caller, which by default is the provider's `normal()`.
-3. Passing inside five minutes is silent, the page is fetched again and the operation continues as if nothing happened.
+1. If the `Setup` says bring-to-front the tab is raised once.
+2. Every 30 seconds the DOM is handed to the provider's `normal()`.
+3. Passing inside five minutes is silent, and the page is read again and the operation continues.
 4. Five minutes without passing returns an error saying the user may be away, and a later retry starts over.
-
-The poll never navigates, so the page the user is working on is not reset.
 
 ### The permit
 
@@ -108,89 +111,59 @@ At most two operations run at once across the process, and the third waits on a 
 ### Output
 
 `read` answers Markdown, or with `raw` writes the DOM to `<temp>/mypi/web/<site>-<n>.html` and answers that path; `search` answers the provider, the page range, the count and a numbered list; the rest answer a status line, except `screenshot`, which names its file and its size.
-Every file under `<temp>/mypi/web` is named for the site it came from and numbered in the order it was written, so two calls in the same second never land on each other.
+
+A read's first line says whether the page had settled (`page: settled`) or the budget ran out first (`page: read on a timeout…`), so a model holding a thin answer knows it may read again rather than assuming the page was empty.
 
 ### What a read leaves out, and what it adds
 
-The answer is the page's prose, not its document: a read that names a URL navigates first and polls until the `<body>` is parsed and the text is not a script shell, and a page still unfinished when the budget ends is read as it stands.
-A body that scans to nothing is given three seconds and scanned once more before the answer calls it empty, and blank lines are collapsed to one, so a gap in the prose is never a wall of them.
+The answer is the page's prose, not its document: a read that names a URL navigates first and waits until the body has loaded and stopped changing, and a page still moving when the budget ends is read as it stands.
 
-A session keeps the prose of its last read: a read of the same address answers a header counting the lines gone and the lines added, then the added lines alone, while a different address, and the first read of one, answers the whole page.
-The record lives in memory and ends with the session or the process.
-
-- **SVG goes, whatever holds it.** Every `svg` element is cut out of the markup before conversion, so a button keeping its icon loses the icon and stays a button.
-- **Inline images go.** An `img` whose `src` is a `data:` URI is dropped and its alt text is kept, because a marketing page's icons routinely outnumber the prose, and an image naming a real address is left as it is.
-- **The head's metadata goes.** No frontmatter is emitted at all, because a page's `<meta>` tags describe crawlers and the site's own scripts rather than the article.
-- **Landmarks go.** `<nav>`, `<footer>`, `<aside>` and `<form>` are removed, along with the elements whose class or role names them as chrome.
-- **Controls stay, reduced.** Every `button`, `input`, `select`, `textarea` and `summary` in the prose becomes one `<button>` around the text it shows, and a control showing no text leaves nothing behind.
-
-The `operable` section names each control's selector, because `click` and `fill` take one and Markdown has nowhere to put it; up to ten are listed inline, and a page offering more has every one of them written to a file the section points at.
-
-- **A control is named once.** Widgets nest, since a checkbox is an `input` inside four decoration layers and a button wraps its own label, so a chain answers once: a widget beats the shells around it, a bare shell answers by the innermost one, and a shell whose subtree holds a widget leaves the entry to that widget.
-- **What is named is what an action addresses.** A widget inside a shell is named, never the shell, even though the shell's path is shorter.
-
-A page whose body renders no text at all answers `target url has an empty body` rather than an empty document, so the model can tell an unrendered page from a quiet one.
+- **Marks a page does not draw stay out.** `script`, `style`, `noscript`, `template`, `svg`, `canvas`, `iframe` and `embed` are never read, and neither are `nav`, `footer`, `aside` and `form`, nor the elements whose class names them as chrome.
+- **Inline images go.** An `img` whose `src` is a `data:` URI leaves its alt text, because a marketing page's icons routinely outnumber the prose, and an image naming a real address is kept as a link.
+- **No Markdown table.** A table reads as one line per row with its cells joined, because the table syntax costs tokens and most pages write spans it cannot hold.
+- **Controls leave their words, not their tags.** A `button`, `input`, `select`, `textarea` or `summary` contributes the text it shows, and its handle lives in the `operable` section, which names each control's selector for `click` and `fill`.
+- **A control is named once.** Widgets nest, so a chain answers once: a widget beats the shells around it, and a shell whose subtree holds a widget leaves the entry to that widget.
+- **A session keeps the prose of its last read.** A read of the same address answers a header counting the lines gone and the lines added, then the added lines alone, while a different address answers the whole page.
 
 ### Site rules
 
-A site whose `<body>` mixes prose with furniture needs naming, and the naming lives in `<config dir>/web-rules.json` beside `config.yaml`, read once when the configuration is loaded and handed to this domain as a value.
-A missing file is given the built-in one on first launch, sets and all, and a file that cannot be read is named in a notice while the built-in set answers instead.
-The file is a manifest: one array whose entries are either a rule written in place or a string naming another file of rules, each set flattened in at the position it is named, and the top-level order is the order rules are tried in.
+A site whose body mixes prose with furniture needs naming, and the naming lives in `<config dir>/web-rules.json` beside `config.yaml`, read once when the configuration is loaded and handed to this domain as a value.
+A missing file is given the built-in one on first launch, and a file that cannot be read is named in a notice while the built-in set answers instead.
 
 ```json
 [
   "web-rulesets/court.json",
-  { "match": "^example\\.com/doc/", "keep": [{ "selector": "main", "drop": ["nav"] }] },
-  "web-rulesets/thepaper.json"
+  { "match": "^example\\.com/doc/", "keep": [{ "selector": "main", "drop": ["nav"] }] }
 ]
 ```
 
-A set's path is relative to the manifest's own directory and written with forward slashes, and a set that cannot be read is one warning and one hole while the rest of the manifest still applies.
-The built-in set is authored the same way, with the manifest naming one set per site under `server/config/web-rulesets/` and every one compiled into the binary, so the files the user edits are the files that were read.
-Within a manifest or a set, rules are tried in order, and the first rule whose `match` (a regex over `host + path`, never the query) matches the page is the rule that applies.
-
-```json
-{
-  "match": "^example\\.com/doc/",
-  "keep": [
-    { "selector": "main", "drop": ["nav", "footer"] },
-    { "selector": "#appendix", "drop": [], "plaintify": ["aside"] }
-  ]
-}
-```
-
-- `keep` is the prose: each entry names one region by a selector looked for from the body, the first element it names is what is read, and several entries are read in order and concatenated.
-- `drop` applies inside its own entry only: the named elements are ignored, never read and never offered as controls, and no element beside them moves.
-- `plaintify` applies inside its own entry only, to the whole subtree: an element it names is read as its words with block boundaries kept as line breaks, and nothing inside it is offered as a control or names itself by an attribute.
+- A set's path is relative to the manifest's own directory, and a set that cannot be read is one warning and one hole while the rest still applies.
+- Rules are tried in order, and the first whose `match` (a regex over `host + path`, never the query) matches the page is the rule that applies.
+- `keep` is the prose: each entry names one region, several are read in order and concatenated.
+- `drop` and `plaintify` apply inside their own entry only, and the `operable` section obeys the same regions.
 - When no rule matches, or none of a rule's selectors resolve, the page is read whole, because a broken rule must not hide a page.
-
-The `operable` section obeys the same regions: a narrowed read scans the kept regions only, an entry's `drop` and everything under its `plaintify` are left out of the control list exactly as they were left out of the prose, and a control's name loses what a drop removed.
-A site that writes no `<main>` gets no special handling, the regions above are how such a site is named, and until it is, its whole body is what is read.
 
 ## 2. Design intent
 
-- **A domain, not a tool.** The browser's behaviour is its own, covering when to start, how many tabs, when to reclaim them and when to die, and the tool layer gives the model a convenient verb without steering it.
+- **A domain, not a tool.** The browser's behaviour is its own, covering when to start, how many tabs, when to reclaim them and when to die.
 - **Always headed.** A challenge needs a human in front of a window, and a headed browser carries fewer automation tells than any headless mode.
 - **One browser per process.** One persistent profile keeps logins, one window keeps the user able to supervise, and one tree gives the exit path a single handle.
-- **Owned versus attached.** A browser the user started is theirs, and one the domain started is a child of the server that must not survive it.
-- **The platform owns the binding.** `PR_SET_PDEATHSIG` on unix and the job object on windows both bind the tree, so a connection thread's end cannot orphan the browser.
-- **Idle close.** The profile is on disk, so closing costs only a relaunch, while leaving the process up costs an orphan every time the server goes away badly.
+- **The kernel is asked, not guessed.** Two protocols run from the same launcher, and the port answers which one it speaks; a config key or a file name would be a second guess that can disagree with the binary.
+- **A real pointer.** A page script that calls a click method leaves a fingerprint no site has to trust, while an injected press arrives the way a hand's does.
 - **Two tabs per session.** A search tab may be replaced freely and a work tab must survive between `open`, `click`, `fill` and `read`, and a session that ends closes both.
-- **A serial tab.** One call at a time per tab keeps a gate attributable to the engine that raised it.
-- **A silent verification.** The model asked for results, and a human solving a challenge is infrastructure rather than an outcome, so only a timeout is worth reporting.
-- **30 seconds and five minutes are constants.** They are interaction pacing, and a config key would invite tuning that makes the wait either useless or hostile.
 - **Configuration arrives as a value.** This domain reads no file, so a session cannot disagree with the process about which browser to drive.
 
 ## 3. Unresolved
 
 - macOS has no parent-death equivalent, so only the explicit exit path covers it there.
-- Attached mode cannot switch a user's browser between headed and headless, which is irrelevant now since there is no headless mode.
 - The parsers are tuned against captured live pages, and Baidu's visible ads are not separated from organic results.
 - A machine without a display cannot use this domain at all.
+- A menu that ignores the keyboard cannot be driven by `select`, because the browser performs the choice rather than the script.
 
 ## 4. Config fields
 
 1. `config.server.agent.tools.browser.bin` — the executable, required before the browser tool can launch one.
 2. `config.server.agent.tools.browser.profileDir` — the persistent profile, where empty means `<data dir>/browser/profile`.
-3. `config.server.agent.tools.browser.port` — attach to a running browser instead of launching.
-4. `config.server.agent.tools.browser.idleSecs` — seconds of no activity before an owned browser is closed, 600 by default.
+3. `config.server.agent.tools.browser.idleSecs` — seconds of no activity before an owned browser is closed, 600 by default.
+4. `config.server.agent.tools.browser.extraArgs` — extra argv appended to whichever launch is tried.
+5. `config.web.bringToFront` — whether a verification challenge raises the window.

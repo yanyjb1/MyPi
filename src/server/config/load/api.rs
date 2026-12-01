@@ -32,9 +32,8 @@ use super::super::schema::{
 #[cfg(feature = "browser")]
 use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN, KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS, KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PORT,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_USER_AGENT, KEY_CONFIG_WEB_BRING_TO_FRONT,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR, KEY_CONFIG_WEB_BRING_TO_FRONT,
 };
 use super::super::write;
 use super::aliases;
@@ -150,9 +149,6 @@ impl Config {
         let path = |key: &'static str| value(key).and_then(Value::as_text).map(PathBuf::from);
         crate::server::config::BrowserOptions {
             bin: path(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN),
-            port: value(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PORT)
-                .and_then(Value::as_int)
-                .and_then(|port| u16::try_from(port).ok()),
             profile_dir: path(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR),
             idle: std::time::Duration::from_secs(
                 value(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS)
@@ -160,9 +156,6 @@ impl Config {
                     .unwrap_or(600)
                     .max(1) as u64,
             ),
-            user_agent: value(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_USER_AGENT)
-                .and_then(Value::as_text)
-                .map(str::to_string),
             extra_args: value(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS)
                 .and_then(Value::as_list)
                 .unwrap_or(&[])

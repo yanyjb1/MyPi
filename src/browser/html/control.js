@@ -5,7 +5,7 @@
   const DIRECT = 'button, input, select, textarea, summary, [role="button"], [onclick], ' +
                  'a[href^="javascript:"], a[href="#"]';
   const NAMES = ['aria-label', 'title', 'alt', 'placeholder', 'value'];
-  const MARKS = ['data-mypi-at', 'data-mypi-twin'];
+  const MARK = 'data-mypi-at';
   const IGNORE = 'data-mypi-ignore';
   const BREAKS = ['p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section',
                   'table', 'dd', 'dt', 'td', 'th', 'blockquote', 'pre'];
@@ -75,21 +75,15 @@
     if (mark === undefined) {
       mark = String(painted++);
       marks.set(el, mark);
-      el.setAttribute(MARKS[0], mark);
+      el.setAttribute(MARK, mark);
     }
     return mark;
   };
 
-  const twin_of = (copy, mark) => {
-    for (const tag of MARKS) {
-      const found = copy.querySelector('[' + tag + '="' + mark + '"]');
-      if (found) return found;
-    }
-    return null;
-  };
+  // The mark survives the copy; a region declared plaintified has no marked twin, so it answers no control.
+  const twin_of = (copy, mark) => copy.querySelector('[' + MARK + '="' + mark + '"]');
 
-  // An element declared plaintified is read as its words: the subtree loses every element, block
-  // boundaries stay as line breaks, and nothing inside it can be addressed again.
+  // An element declared plaintified is read as its words: the subtree loses every element, block boundaries stay as line breaks, and nothing inside it can be addressed again.
   const words = el => {
     const tokens = [];
     const apart = () => {
@@ -227,12 +221,12 @@
       else pointed.push(item);
     }
 
-    for (const el of copy.querySelectorAll('[' + MARKS[0] + ']')) el.removeAttribute(MARKS[0]);
+    for (const el of copy.querySelectorAll('[' + MARK + ']')) el.removeAttribute(MARK);
     html.push(copy.outerHTML);
     text += clean(copy.innerText).length;
   }
 
-  for (const el of marks.keys()) el.removeAttribute(MARKS[0]);
+  for (const el of marks.keys()) el.removeAttribute(MARK);
   for (const el of document.querySelectorAll('[' + IGNORE + ']')) el.removeAttribute(IGNORE);
   return JSON.stringify({ text: text, html: html.join('\n'), items: named.concat(pointed) });
 })()

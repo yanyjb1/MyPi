@@ -59,6 +59,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         selector: None,
         value: None,
         full_page: false,
+        main: false,
     };
     let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
     Ok(ToolOutput::text(text))

@@ -25,11 +25,9 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX = "config", "server.agent.tools.grep", "deepMax", Int, DefaultValue::Int(6), "Items a grep answer expands whole, every line of them.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX = "config", "server.agent.tools.grep", "foldMax", Int, DefaultValue::Int(25), "Items grep sketches; more than this folds to per-file counts.", true;
 
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN = "config", "server.agent.tools.browser", "bin", Text, DefaultValue::Null, "Chromium-family executable; required before the browser tool can launch one.", true;
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PORT = "config", "server.agent.tools.browser", "port", Int, DefaultValue::Null, "Attach to a running browser on this port instead of launching one.", true;
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR = "config", "server.agent.tools.browser", "profileDir", Text, DefaultValue::Null, "Persistent browser profile directory.", true;
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN = "config", "server.agent.tools.browser", "bin", Text, DefaultValue::Null, "The browser executable; required before the browser tool can launch one.", true;
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR = "config", "server.agent.tools.browser", "profileDir", Text, DefaultValue::Null, "Persistent browser profile directory; empty = a directory under the data dir.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS = "config", "server.agent.tools.browser", "idleSecs", Int, DefaultValue::Int(600), "Seconds without web activity before the browser process is closed.", true;
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_USER_AGENT = "config", "server.agent.tools.browser", "userAgent", Text, DefaultValue::Null, "Override the launched browser's User-Agent.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS = "config", "server.agent.tools.browser", "extraArgs", List, DefaultValue::List(NO_ARGS), "Extra argv appended to the browser launch.", true;
     KEY_CONFIG_WEB_BRING_TO_FRONT = "config", "web", "bringToFront", Bool, DefaultValue::Bool(true), "Raise the window when a verification challenge appears.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_CONCURRENT = "config", "server.agent.tools.kairos", "maxConcurrent", Int, DefaultValue::Int(4), "Background jobs allowed at once in one session.", true;

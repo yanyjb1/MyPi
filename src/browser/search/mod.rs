@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 
@@ -22,21 +22,10 @@ mod providers;
 // The engines, one list for the schema, the error text and the table.
 pub(crate) const ENGINES: &[&str] = providers::NAMES;
 
-// How long the tidy pass may take.
-const TIDY_TIMEOUT: Duration = Duration::from_secs(5);
-
-// A hidden result is still in the serialized DOM, so ask the page which containers have no box and delete them.
-const TIDY: &str = r#"(() => {
-  let gone = 0;
-  for (const el of document.querySelectorAll('div.c-container, div.MjjYud, li.b_algo')) {
-    const style = getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || el.getClientRects().length === 0) {
-      el.remove();
-      gone += 1;
-    }
-  }
-  return gone;
-})()"#;
+// How long a result page may take to paint its hits before the read gives up on it.
+const RESULTS_WAIT: Duration = Duration::from_secs(20);
+// How often the page is re-read while waiting for its hits to appear.
+const RESULTS_POLL: Duration = Duration::from_millis(250);
 
 pub(crate) fn run(
     setup: &lifecycle::Setup,
@@ -54,7 +43,7 @@ pub(crate) fn run(
     let mut seen = HashSet::new();
     let mut current = 1u32;
     let mut fetched = 0u32;
-    // Why the walk ended: a stop hands over the pages already read, every other reason reads as it always did.
+    // Why the walk ended: a stop hands over the pages already read, and every other reason reads as it always did.
     let mut cut = false;
     while current <= pages {
         if current > 1 && !pace::between_pages(stop) {
@@ -65,16 +54,15 @@ pub(crate) fn run(
         // A stop interrupts the page in flight: this page is not read, the earlier ones stand.
         let mut html = match fetch(setup, session, &url, provider, stop) {
             Ok(html) => html,
-            Err(e) if halt::is(&e) => {
+            Err(e) if halt::is_stopped(&e) => {
                 cut = true;
                 break;
             }
             Err(e) => return Err(e),
         };
-
         // A gate is a page whose result body is not there: hand it to the human and poll until the engine's own page is back.
         if !provider.normal(&html) {
-            match verify::await_human(setup, session, stop, |_url, html| provider.normal(html)) {
+            match verify::await_human(setup, session, stop, |html| provider.normal(html)) {
                 Ok(()) => {}
                 Err(_) if stop.is_stopped() => {
                     cut = true;
@@ -84,7 +72,7 @@ pub(crate) fn run(
             }
             html = match fetch(setup, session, &url, provider, stop) {
                 Ok(html) => html,
-                Err(e) if halt::is(&e) => {
+                Err(e) if halt::is_stopped(&e) => {
                     cut = true;
                     break;
                 }
@@ -92,12 +80,10 @@ pub(crate) fn run(
             };
             if !provider.normal(&html) {
                 bail!(
-                    "{name}: the page is still a gate. Finish it in the browser window, then \
-                     retry."
+                    "{name}: the page is still a gate. Finish it in the browser window, then retry."
                 );
             }
         }
-
         let parsed = provider::settle(provider.parse(&html), stop);
         if parsed.is_empty() {
             break;
@@ -119,6 +105,7 @@ pub(crate) fn run(
     Ok(render(name, fetched, &hits, cut))
 }
 
+// One result page: navigate, let it settle, then read the hits rather than a still-blank body.
 fn fetch(
     setup: &lifecycle::Setup,
     session: i64,
@@ -129,14 +116,28 @@ fn fetch(
     tabs::with_search(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
         page.navigate(url)?;
-        let html = page.wait(RENDER_WAIT, stop, |html| {
-            provider.normal(html).then_some(Ok(()))
-        })?;
+        page.wait(RENDER_WAIT, stop).map(|_| ())?;
+        // A body can settle before its results are scripted in, so read the hits rather than quiet.
+        let deadline = Instant::now() + RESULTS_WAIT;
+        loop {
+            let html = page.html()?;
+            if !provider.parse(&html).is_empty() || provider.barren(&html) {
+                break;
+            }
+            if Instant::now() >= deadline || !stop.pause(RESULTS_POLL) {
+                break;
+            }
+        }
+        let html = page.html()?;
         if !provider.normal(&html) {
             return Ok(html);
         }
-        let _ = page.evaluate(TIDY, TIDY_TIMEOUT);
-        page.dom_html()
+        // A hidden result is still in the serialized DOM, so the page says which containers have no box and deletes them before the read.
+        let tidy = provider.tidy();
+        if !tidy.is_empty() {
+            let _ = page.eval(tidy, super::driver::World::Isolated);
+        }
+        page.html()
     })
 }
 

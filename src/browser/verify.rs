@@ -17,18 +17,15 @@ pub(crate) fn await_human(
     setup: &lifecycle::Setup,
     session: i64,
     stop: &Arc<Stop>,
-    done: impl Fn(&str, &str) -> bool,
+    done: impl Fn(&str) -> bool,
 ) -> Result<()> {
     tabs::with_search(setup, session, |page: &Page| {
         if lifecycle::bring_to_front() {
-            let _ = page.bring_to_front();
+            let _ = page.raise();
         }
         let deadline = std::time::Instant::now() + WAIT;
         loop {
-            let passed = match (page.url(), page.dom_html()) {
-                (Ok(url), Ok(html)) => done(&url, &html),
-                _ => false,
-            };
+            let passed = page.html().is_ok_and(|html| done(&html));
             if passed {
                 return Ok(());
             }

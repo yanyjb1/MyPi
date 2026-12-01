@@ -1,3 +1,5 @@
+// The `screenshot` operation: capture the work tab and answer where the file landed.
+
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -18,7 +20,7 @@ pub(crate) fn run(
     tabs::with_work(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
         let bytes = page.screenshot(args.full_page)?;
-        let site = url::site(&page.url()?);
+        let site = url::site(&page.address()?);
         let path = artifact::save(&site, "png", &bytes)?;
         Ok(format!(
             "screenshot: {} bytes -> {}",

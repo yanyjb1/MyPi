@@ -9,4 +9,5 @@ pub struct WebArgs {
     pub selector: Option<String>,
     pub value: Option<serde_json::Value>,
     pub full_page: bool,
+    pub main: bool, // eval in the page's own world rather than the isolated one
 }

@@ -1,3 +1,5 @@
+// The `open` operation: navigate the work tab and answer where it went.
+
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -15,7 +17,7 @@ pub(crate) fn run(
     stop: &Arc<Stop>,
 ) -> Result<String> {
     let target = match args.url.as_deref() {
-        Some(url) => url::normalize(url)?,
+        Some(address) => url::normalize(address)?,
         None => "about:blank".to_string(),
     };
     tabs::with_work(setup, session, |page: &Page| {

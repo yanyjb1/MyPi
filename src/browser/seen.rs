@@ -1,4 +1,4 @@
-//! What a session last read, so a second read of the same address answers only what changed.
+// What a session last read, so a second read of the same address answers only what changed.
 
 use std::collections::HashMap;
 

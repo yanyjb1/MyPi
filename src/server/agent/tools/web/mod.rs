@@ -18,6 +18,7 @@ const SELECTOR: usize = 3;
 const VALUE: usize = 4;
 const PIXELS: usize = 5;
 const FULL_PAGE: usize = 6;
+const MAIN: usize = 7;
 
 // Every operation; the schema and the dispatch read this one list.
 const OPS: &[&str] = &[
@@ -51,6 +52,12 @@ const PARAMS: &[Param] = &[
         "full_page",
         Kind::Flag,
         "Capture the whole page, not the viewport.",
+        "false",
+    ),
+    Param::df(
+        "main",
+        Kind::Flag,
+        "Run `eval` in the page's own world, so it can read the site's globals; isolated otherwise",
         "false",
     ),
 ];
@@ -96,6 +103,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         selector: args.opt_str(SELECTOR)?,
         value,
         full_page: args.flag(FULL_PAGE)?,
+        main: args.flag(MAIN)?,
     };
     let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
     let mut out = ToolOutput::text(text);

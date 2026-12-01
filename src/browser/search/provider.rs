@@ -12,6 +12,10 @@ pub(crate) trait SearchProvider: Sync {
     fn page_url(&self, query: &str, page: u32) -> String;
     fn parse(&self, html: &str) -> Vec<Hit>;
     fn normal(&self, html: &str) -> bool;
+    // The page says in its own words that the query found nothing; empty without it may still paint.
+    fn barren(&self, html: &str) -> bool;
+    // The page-side pass that deletes the containers a page draws nothing in, before it is read.
+    fn tidy(&self) -> &'static str;
 }
 
 pub(crate) fn get(name: &str) -> Option<&'static dyn SearchProvider> {

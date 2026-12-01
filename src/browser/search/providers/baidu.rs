@@ -1,10 +1,8 @@
-//! Baidu's results page, as a browser sees it.
+// Baidu's results page, as a browser sees it.
 
 use super::super::hit::Hit;
 use super::super::provider::{SearchProvider, absolute};
-use crate::browser::html::{
-    class_blocks, class_text, decode_text, enclosing_open_before, extract_attr, extract_between,
-};
+use crate::browser::html::tree::{self, Dom};
 use crate::browser::url::encode_query;
 
 pub(super) const NAME: &str = "baidu";
@@ -19,25 +17,26 @@ const SNIPPET_CLASSES: [&str; 4] = [
     "cos-line-clamp-3",
     "cos-line-clamp-1",
 ];
-/// The phrases a real, empty results page carries.
+// The phrases a real, empty results page carries.
 const EMPTY: [&str; 3] = ["抱歉没有找到", "没有找到与", "很抱歉，没有找到"];
+// Hidden results are still in the serialized DOM, so the containers with no box are deleted first.
+const TIDY: &str = "(() => { let gone = 0; \
+     for (const el of document.querySelectorAll('div.c-container')) { \
+       const style = getComputedStyle(el); \
+       if (style.display === 'none' || style.visibility === 'hidden' || el.getClientRects().length === 0) { \
+         el.remove(); gone += 1; }} \
+     return gone; })()";
 
-/// Card containers carry the destination in an attribute; organic results only
-/// have the engine's own redirect anchor.
-fn block_href(block: &str) -> Option<String> {
-    let open = &block[..block.find('>')? + 1];
-    if let Some(direct) = extract_attr(open, "mu")
+// Card containers carry the destination in an attribute; organic results only have the engine's own redirect anchor.
+fn card_href(dom: &Dom, card: usize) -> Option<String> {
+    if let Some(direct) = dom.attr(card, "mu")
         && direct.starts_with("http")
     {
-        return Some(direct);
+        return Some(direct.to_string());
     }
-    let h3 = block.find("<h3")?;
-    let inner = extract_between(&block[h3..], "<h3", "</h3>")?.inner;
-    let href = extract_between(&inner, "<a", ">")
-        .map(|tag| tag.open_tag)
-        .or_else(|| enclosing_open_before(block, h3, "a"))
-        .and_then(|tag| extract_attr(&tag, "href"))?;
-    absolute(&href, HOME)
+    let heading = dom.find(card, "h3")?;
+    let anchor = dom.find(heading, "a").or_else(|| dom.up(heading, "a"));
+    absolute(dom.attr(anchor?, "href")?, HOME)
 }
 
 impl SearchProvider for Baidu {
@@ -54,28 +53,39 @@ impl SearchProvider for Baidu {
     }
 
     fn parse(&self, html: &str) -> Vec<Hit> {
+        let dom = tree::parse(html);
+        let mut cards = Vec::new();
+        dom.class_all(dom.root(), "c-container", &mut cards);
         let mut hits = Vec::new();
-        for block in class_blocks(html, "c-container") {
-            let Some(h3) = extract_between(block, "<h3", "</h3>") else {
+        for card in cards {
+            let Some(heading) = dom.find(card, "h3") else {
                 continue;
             };
-            let title = decode_text(&h3.inner);
+            let title = dom.text_of(heading);
             if title.is_empty() {
                 continue;
             }
-            let Some(url) = block_href(block) else {
+            let Some(url) = card_href(&dom, card) else {
                 continue;
             };
-            let snippet = SNIPPET_CLASSES
-                .iter()
-                .find_map(|token| class_text(block, token))
+            let snippet = dom
+                .first_class(card, &SNIPPET_CLASSES)
+                .map(|found| dom.text_of(found))
                 .unwrap_or_default();
             hits.push(Hit::new(title, url, snippet));
         }
         hits
     }
 
+    fn tidy(&self) -> &'static str {
+        TIDY
+    }
+
     fn normal(&self, html: &str) -> bool {
-        !self.parse(html).is_empty() || EMPTY.iter().any(|marker| html.contains(marker))
+        !self.parse(html).is_empty() || self.barren(html)
+    }
+
+    fn barren(&self, html: &str) -> bool {
+        EMPTY.iter().any(|marker| html.contains(marker))
     }
 }

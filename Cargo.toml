@@ -5,8 +5,8 @@ edition = "2024"
 license = "Apache-2.0"
 [features]
 default = ["browser"]
-# 浏览器工具族：CDP 客户端、HTML 转 Markdown、URL 解析。没有浏览器的机器用 --no-default-features 编。
-browser = ["dep:html-to-markdown-rs", "dep:url"]
+# 浏览器工具族：两套调试协议客户端、HTML 读取与转换、URL 解析。没有浏览器的机器用 --no-default-features 编。
+browser = ["dep:url"]
 
 [dependencies]
 # 同步 HTTP 客户端：极轻、无异步运行时依赖。rustls = 纯 Rust 的 TLS，不依赖系统 OpenSSL
@@ -26,7 +26,6 @@ signal-hook = "0.3"
 # ---- web 工具（feature `web`）----
 # WebSocket：同步、无 tokio，与 ureq 风格一致。用于 CDP 客户端与 UI bridge。
 tungstenite = "0.30"
-html-to-markdown-rs = { version = "3.14", default-features = false, optional = true }
 base64 = "0.22"
 regex = "1"
 url = { version = "2", optional = true }

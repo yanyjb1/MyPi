@@ -72,7 +72,9 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         budget: opts.fold,
         width,
     };
-    if name == "kairos" && let Some(rows) = kairos::inline(&tool) {
+    if name == "kairos"
+        && let Some(rows) = kairos::inline(&tool)
+    {
         out.extend(rows);
         return done(out, block);
     }
@@ -164,7 +166,16 @@ fn card(block: ToolBlock<'_>, tail: bool, budget: usize, width: usize) -> Vec<Ro
     let edge = block.edge();
     let bg = block.bg();
     let header = block.header();
-    frame(header, edge, bg, block.sections(), block.expanded, tail, budget, width)
+    frame(
+        header,
+        edge,
+        bg,
+        block.sections(),
+        block.expanded,
+        tail,
+        budget,
+        width,
+    )
 }
 
 // One card's rows: a labeled header, every section folded to its budget, the closing edge.

@@ -1,13 +1,13 @@
-// The tab pool: one target per session and kind, one call at a time, closed with its session.
+// The tab pool: one tab per session and kind, one call at a time, closed with its session.
 
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::devtools::{Client, Target};
+use super::driver::{Seat, Tab};
 use super::lifecycle;
-use super::page::{self, Page};
+use super::page::Page;
 
 // A tab with no call on it closes after this long.
 const IDLE: Duration = Duration::from_secs(30 * 60);
@@ -18,21 +18,24 @@ enum TabKind {
     Work,
 }
 
-// One key's lock, how many calls hold its tab, and the targets taken out from under them: the last call to leave closes those.
-struct Slot {
-    gate: Arc<Mutex<()>>,
-    generation: u64, // moved on when the session ends, so a call that started earlier registers nothing after it
-    active: usize,
-    retiring: Vec<String>,
-}
-
-struct Tab {
-    target_id: String,
+// A tab out of the pool: the browser it lives in, and the id that browser knows it by.
+#[derive(Clone)]
+struct Held {
+    seat: Seat,
+    tab: Tab,
     last_used: Instant,
 }
 
+// One key's lock, how many calls hold its tab, and the tabs taken out from under them: the last call to leave closes those.
+struct Slot {
+    gate: Arc<Mutex<()>>,
+    generation: u64, // moved on when the session ends, so an earlier call registers nothing after it
+    active: usize,
+    retiring: Vec<Held>,
+}
+
 struct Pool {
-    tabs: HashMap<(i64, TabKind), Tab>,
+    tabs: HashMap<(i64, TabKind), Held>,
     slots: HashMap<(i64, TabKind), Slot>, // never pruned: a second lock on one key lets two calls drive one tab
     launch: bool,                         // the browser's own blank tab has been claimed
 }
@@ -63,19 +66,19 @@ impl Pool {
     }
 
     // Take one key's tab out of the pool; a call still holding it is the one that closes it.
-    fn retire(&mut self, key: (i64, TabKind)) -> Option<String> {
-        let tab = self.tabs.remove(&key)?;
+    fn retire(&mut self, key: (i64, TabKind)) -> Option<Held> {
+        let held = self.tabs.remove(&key)?;
         match self.slots.get_mut(&key) {
             Some(slot) if slot.active > 0 => {
-                slot.retiring.push(tab.target_id);
+                slot.retiring.push(held);
                 None
             }
-            _ => Some(tab.target_id),
+            _ => Some(held),
         }
     }
 
-    // The session ended: its tab goes, and no call that started before may claim one for it afterwards.
-    fn end(&mut self, key: (i64, TabKind)) -> Option<String> {
+    // The session ended: its tab goes, and no call that started before may claim one afterwards.
+    fn end(&mut self, key: (i64, TabKind)) -> Option<Held> {
         if let Some(slot) = self.slots.get_mut(&key) {
             slot.generation += 1;
         }
@@ -83,23 +86,23 @@ impl Pool {
     }
 }
 
-// One call's claim on a key: leaving is what closes a tab that was taken out of the pool meanwhile.
+// One call's claim on a key: leaving is what closes a tab taken out of the pool meanwhile.
 struct Active {
     key: (i64, TabKind),
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        let gone: Vec<String> = {
+        let gone = {
             let mut guard = POOL.lock();
             let mut gone = Vec::new();
             if let Some(pool) = guard.as_mut()
                 && let Some(slot) = pool.slots.get_mut(&self.key)
             {
                 slot.active = slot.active.saturating_sub(1);
-                // The call was on the tab until now, so its idle clock starts here.
-                if let Some(tab) = pool.tabs.get_mut(&self.key) {
-                    tab.last_used = Instant::now();
+                // The call held the tab until now, so its idle clock starts here.
+                if let Some(held) = pool.tabs.get_mut(&self.key) {
+                    held.last_used = Instant::now();
                 }
                 if slot.active == 0 {
                     gone = std::mem::take(&mut slot.retiring);
@@ -107,57 +110,46 @@ impl Drop for Active {
             }
             gone
         };
-        close(&gone);
+        for held in gone {
+            held.seat.shut(&held.tab.id);
+        }
         lifecycle::touch();
     }
 }
 
-// Close targets that are already out of the pool.
-fn close(ids: &[String]) {
-    if ids.is_empty() {
-        return;
-    }
-    let Some(port) = lifecycle::existing_port() else {
-        return;
-    };
-    let client = Client::new(port);
-    for id in ids {
-        let _ = client.close_target(id);
-    }
-}
-
-// The page is dropped before the claim, so the socket is down before the call is counted as gone.
+// The page is dropped before the claim, so its socket is down before the call counts as gone.
 struct Lease {
-    page: Page, // declared first, so it drops first and the socket is down before the claim is released
+    page: Page, // declared first, so it drops first and the socket closes before the claim releases
     _active: Active,
 }
 
 // One new tab: the browser's own blank tab the first time, a fresh target after, never one another session holds.
-fn claim(client: &Client, live: &[Target], owned: bool) -> anyhow::Result<Target> {
-    let launched = {
+fn claim(seat: Seat) -> anyhow::Result<Tab> {
+    let live = seat.tabs()?;
+    let reused = {
         let mut guard = POOL.lock();
         let pool = ensure(&mut guard);
-        if pool.launch || !owned {
-            None
-        } else {
-            pool.launch = true;
-            live.iter()
-                .find(|target| {
-                    target.kind == "page"
-                        && target.url == "about:blank"
-                        && !pool.tabs.values().any(|tab| tab.target_id == target.id)
+        match pool.launch {
+            true => None,
+            false => {
+                pool.launch = true;
+                live.into_iter().find(|tab| {
+                    !pool
+                        .tabs
+                        .values()
+                        .any(|held| held.seat.port == seat.port && held.tab.id == tab.id)
                 })
-                .cloned()
+            }
         }
     };
-    match launched {
-        Some(target) => Ok(target),
-        None => client.create_target("about:blank"),
+    match reused {
+        Some(tab) => Ok(tab),
+        None => seat.open("about:blank"),
     }
 }
 
 // Register a tab and take it under one lock, so a session's end lands either before the tab exists or after this call holds it.
-fn hold(key: (i64, TabKind), generation: u64, target_id: &str) -> bool {
+fn hold(key: (i64, TabKind), generation: u64, seat: Seat, tab: &Tab) -> bool {
     let mut guard = POOL.lock();
     let Some(pool) = guard.as_mut() else {
         return false;
@@ -170,19 +162,14 @@ fn hold(key: (i64, TabKind), generation: u64, target_id: &str) -> bool {
     };
     pool.tabs.insert(
         key,
-        Tab {
-            target_id: target_id.to_string(),
+        Held {
+            seat,
+            tab: tab.clone(),
             last_used: Instant::now(),
         },
     );
     slot.active += 1;
     true
-}
-
-// The tab this key already holds, if the browser still lists it.
-fn known(pool: &Option<Pool>, key: (i64, TabKind), live: &[Target]) -> Option<Target> {
-    let wanted = pool.as_ref()?.tabs.get(&key)?.target_id.clone();
-    live.iter().find(|target| target.id == wanted).cloned()
 }
 
 fn with_tab<T>(
@@ -202,25 +189,24 @@ fn with_tab<T>(
         return Err(ended());
     }
 
-    let port = lifecycle::port(setup)?;
-    let client = Client::new(port);
-    let live = client.targets()?;
-
-    let target = {
-        let pool = POOL.lock();
-        known(&pool, key, &live)
+    let seat = lifecycle::seat_of(setup)?;
+    let known = POOL.lock().as_ref().and_then(|pool| {
+        pool.tabs
+            .get(&key)
+            .filter(|held| held.seat.port == seat.port)
+            .map(|held| held.tab.clone())
+    });
+    // A tab that vanished from the browser is recreated rather than waited on.
+    let tab = match known {
+        Some(tab) if seat.tabs()?.iter().any(|live| live.id == tab.id) => tab,
+        _ => claim(seat)?,
     };
-    let target = match target {
-        Some(target) => target,
-        None => claim(&client, &live, lifecycle::owned())?,
-    };
-    // A tab claimed under a session that ended meanwhile belongs to nobody: it is closed here instead of entering the pool.
-    if !hold(key, generation, &target.id) {
-        let _ = client.close_target(&target.id);
+    if !hold(key, generation, seat, &tab) {
+        seat.shut(&tab.id);
         return Err(ended());
     }
     let active = Active { key };
-    let page = page::connect(port, &target)?;
+    let page = Page::open(seat, tab)?;
     let lease = Lease {
         _active: active,
         page,
@@ -245,20 +231,22 @@ pub(crate) fn with_work<T>(
 }
 
 pub fn close_session(session: i64) {
-    let closed: Vec<String> = {
+    let closed: Vec<Held> = {
         let mut guard = POOL.lock();
         let Some(pool) = guard.as_mut() else {
             return;
         };
         let mut closed = Vec::new();
         for kind in [TabKind::Search, TabKind::Work] {
-            if let Some(id) = pool.end((session, kind)) {
-                closed.push(id);
+            if let Some(held) = pool.end((session, kind)) {
+                closed.push(held);
             }
         }
         closed
     };
-    close(&closed);
+    for held in closed {
+        held.seat.shut(&held.tab.id);
+    }
 }
 
 // Whether a call is on this key or queued for it: a reap may not take the tab out from under either.
@@ -269,10 +257,10 @@ fn busy(pool: &Pool, key: (i64, TabKind)) -> bool {
     }
 }
 
-// Close tabs that no call has touched for `IDLE`; the session lives on, so its key stays claimable.
+// Close tabs no call has touched for `IDLE`; the session lives on, so its key stays claimable.
 pub(crate) fn reap() {
     let now = Instant::now();
-    let expired: Vec<String> = {
+    let expired: Vec<Held> = {
         let mut guard = POOL.lock();
         let Some(pool) = guard.as_mut() else {
             return;
@@ -280,21 +268,22 @@ pub(crate) fn reap() {
         let keys: Vec<(i64, TabKind)> = pool
             .tabs
             .iter()
-            .filter(|(key, tab)| {
-                !busy(pool, **key) && now.saturating_duration_since(tab.last_used) >= IDLE
+            .filter(|(key, held)| {
+                !busy(pool, **key) && now.saturating_duration_since(held.last_used) >= IDLE
             })
             .map(|(key, _)| *key)
             .collect();
         let mut gone = Vec::new();
         for key in keys {
-            if let Some(id) = pool.retire(key) {
-                gone.push(id);
+            if let Some(held) = pool.retire(key) {
+                gone.push(held);
             }
         }
         gone
     };
-
-    close(&expired);
+    for held in expired {
+        held.seat.shut(&held.tab.id);
+    }
 }
 
 // The key's generation now; a pool that does not exist answers 0, the generation every call starts under.

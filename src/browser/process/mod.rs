@@ -1,10 +1,10 @@
-// One browser process or an attachment: the handle and its group.
+// One browser process: the port it listens on, and how it is taken down with the server.
 
 mod launch;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::devtools::Client;
+use super::driver::Seat;
 use crate::platform::proc::Process;
 use crate::server::config::BrowserOptions;
 
@@ -16,50 +16,43 @@ pub(crate) fn profile_dir(cfg: &BrowserOptions) -> PathBuf {
     })
 }
 
-pub(crate) fn discover_live_browser(profile: &Path) -> Option<u16> {
-    let first = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
-    let port = first.lines().next()?.trim().parse::<u16>().ok()?;
-    Client::port_alive(port).then_some(port)
+// A port nothing holds yet, so the launch argv can name it instead of being told it afterwards.
+fn free_port() -> anyhow::Result<u16> {
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| anyhow::anyhow!("finding a free debugging port: {e}"))?;
+    let port = held.local_addr()?.port();
+    drop(held);
+    Ok(port)
 }
 
-// A browser: one we launched (owned) or one already running (attached).
+// A browser: one this process launched, which it also closes.
 pub(crate) struct Browser {
     process: Option<Process>,
-    port: u16,
-    attached: bool,
+    seat: Seat,
+}
+
+// A launch, from argv to a browser that answers one of the two protocols.
+pub(crate) fn launch(cfg: &BrowserOptions, profile: &std::path::Path) -> anyhow::Result<Browser> {
+    launch::launch(cfg, profile)
 }
 
 impl Browser {
-    pub(crate) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Browser> {
-        launch::launch(cfg, profile)
-    }
-
-    pub(crate) fn attach(port: u16) -> anyhow::Result<Browser> {
-        if !Client::port_alive(port) {
-            anyhow::bail!("no browser listening on 127.0.0.1:{port}");
+    // A browser whose port and protocol a launch already answered.
+    pub(crate) fn new(process: Process, seat: Seat) -> Browser {
+        Browser {
+            process: Some(process),
+            seat,
         }
-        Ok(Browser {
-            process: None,
-            port,
-            attached: true,
-        })
     }
 
-    pub(crate) fn port(&self) -> u16 {
-        self.port
+    pub(crate) fn seat(&self) -> Seat {
+        self.seat
     }
 
-    pub(crate) fn attached(&self) -> bool {
-        self.attached
-    }
-
-    // True while the port answers and an owned process has not exited.
+    // True while the port still answers and the process has not exited.
     pub(crate) fn alive(&mut self) -> bool {
-        if self.attached {
-            return Client::port_alive(self.port);
-        }
         match self.process.as_ref().map(Process::try_wait) {
-            Some(Ok(None)) => Client::port_alive(self.port),
+            Some(Ok(None)) => port_alive(self.seat.port),
             _ => false,
         }
     }
@@ -77,4 +70,13 @@ impl Drop for Browser {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+// True when something accepts TCP on 127.0.0.1:port.
+pub(crate) fn port_alive(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        std::time::Duration::from_millis(400),
+    )
+    .is_ok()
 }

@@ -1,90 +1,162 @@
-// One target's CDP surface: navigate, evaluate, read, wait, capture.
+// One tab as the domain drives it: navigate, run a script, read the DOM, wait for it to settle.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::anyhow;
 use parking_lot::Mutex;
-use serde_json::json;
+use serde_json::Value;
 
-use super::devtools::{Cdp, Client, Knocker, Target};
+use super::driver::input::Act;
+use super::driver::{ACTION_TIMEOUT, Knocker, Seat, Tab, View, World};
 use crate::browser::halt;
 use crate::platform::stop::{Hook, Stop};
 
+pub(crate) const RENDER_WAIT: Duration = Duration::from_secs(8);
 const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
-pub(crate) const RENDER_WAIT: Duration = Duration::from_secs(15);
-const POLL_TIMEOUT: Duration = Duration::from_secs(8);
 
-// How long one look at the page waits before it looks again.
-const LOOK_AGAIN: Duration = Duration::from_millis(400);
+// How long one look at the page waits before it looks again, and how quiet the body must stay.
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
+const QUIET: u64 = 500;
+
+// Whether a page was read once it had settled, or only when the budget ran out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settled {
+    Settled,
+    Forced,
+}
+
+// The sentinel a page carries: when the body last changed, and whether it finished loading. It watches structure and text, never a class or a style, so an animation cannot keep a page awake.
+const SENTINEL: &str = "(() => { const w = window; \
+     if (!w.__mypi) { \
+       w.__mypi = {quiet: Date.now()}; \
+       const obs = new MutationObserver(rs => { \
+         if (rs.some(r => (r.type === 'childList' && (r.addedNodes.length || r.removedNodes.length)) \
+                          || r.type === 'characterData')) w.__mypi.quiet = Date.now(); \
+       }); \
+       if (document.documentElement) obs.observe(document.documentElement, \
+         {childList: true, subtree: true, characterData: true}); \
+     } \
+     return {state: document.readyState, quiet: Date.now() - w.__mypi.quiet, \
+             text: document.body ? document.body.innerText.trim().length : 0}; })()";
 
 pub(crate) struct Page {
-    port: u16,
-    target_id: String,
-    knocker: Arc<Knocker>, // one page, one stop: every connection this page opens answers the same flag
-    cdp: Arc<Mutex<Cdp>>,
+    seat: Seat,
+    tab: Tab,
+    knocker: Arc<Knocker>, // one page, one stop: every connection it opens answers the same flag
+    view: Mutex<Box<dyn View>>,
+    act: Mutex<Act>, // the cursor this tab remembers between calls
 }
 
 impl Page {
+    pub(crate) fn open(seat: Seat, tab: Tab) -> anyhow::Result<Page> {
+        let knocker = Knocker::new();
+        let view = seat.view(&tab, knocker.clone())?;
+        Ok(Page {
+            seat,
+            tab,
+            knocker,
+            view: Mutex::new(view),
+            act: Mutex::new(Act::default()),
+        })
+    }
+
+    pub(crate) fn address(&self) -> anyhow::Result<String> {
+        self.resilient(|view| view.url(ACTION_TIMEOUT))
+    }
+
     pub(crate) fn navigate(&self, url: &str) -> anyhow::Result<()> {
-        self.resilient(|c| c.navigate(url, NAVIGATE_TIMEOUT).map(|_| ()))
+        self.resilient(|view| view.navigate(url, NAVIGATE_TIMEOUT))
     }
 
-    pub(crate) fn evaluate(&self, expression: &str, timeout: Duration) -> anyhow::Result<String> {
-        self.resilient(|c| {
-            let v = c.evaluate(expression, timeout)?;
-            Ok(match v {
-                serde_json::Value::String(s) => s,
-                other => other.to_string(),
-            })
-        })
+    pub(crate) fn eval(&self, script: &str, world: World) -> anyhow::Result<Value> {
+        self.resilient(|view| view.eval(script, world, ACTION_TIMEOUT))
     }
 
-    pub(crate) fn dom_html(&self) -> anyhow::Result<String> {
-        self.resilient(|c| c.dom_html(POLL_TIMEOUT))
+    pub(crate) fn html(&self) -> anyhow::Result<String> {
+        self.resilient(|view| view.html(ACTION_TIMEOUT))
     }
 
-    // The document's current URL.
-    pub(crate) fn url(&self) -> anyhow::Result<String> {
-        self.evaluate("location.href", POLL_TIMEOUT)
+    pub(crate) fn screenshot(&self, full: bool) -> anyhow::Result<Vec<u8>> {
+        self.resilient(|view| view.shot(full, NAVIGATE_TIMEOUT))
     }
 
-    // Raise the tab, and the window that holds it.
-    pub(crate) fn bring_to_front(&self) -> anyhow::Result<()> {
-        self.resilient(|c| {
-            c.call("Page.bringToFront", json!({}), POLL_TIMEOUT)
-                .map(|_| ())
-        })
+    pub(crate) fn raise(&self) -> anyhow::Result<()> {
+        self.resilient(|view| view.raise(ACTION_TIMEOUT))
     }
 
-    // Hand this page to the stop: a stop ends whatever wait it is holding, wherever that wait sits.
+    // Hand this page to the stop: a stop ends whatever wait it holds, on any connection.
     pub(crate) fn end_on_stop(&self, stop: &Arc<Stop>) -> Hook {
         let knocker = self.knocker.clone();
         stop.on_stop(move || knocker.abort())
     }
 
-    // Read the page until `ready` accepts it. A stop ends the loop with whatever HTML was last in hand.
+    pub(crate) fn click(&self, selector: &str) -> anyhow::Result<String> {
+        self.act(|act, view| {
+            act.click(selector, view)?;
+            Ok("clicked".to_string())
+        })
+    }
+
+    pub(crate) fn fill(&self, selector: &str, value: &str) -> anyhow::Result<String> {
+        self.act(|act, view| {
+            act.fill(selector, value, view)?;
+            Ok("filled".to_string())
+        })
+    }
+
+    pub(crate) fn select(&self, selector: &str, value: &str) -> anyhow::Result<String> {
+        self.act(|act, view| {
+            act.select(selector, value, view)?;
+            Ok("selected".to_string())
+        })
+    }
+
+    pub(crate) fn scroll(&self, pixels: i64) -> anyhow::Result<String> {
+        self.resilient(|view| {
+            let size = view.eval(
+                "[window.innerWidth, window.innerHeight]",
+                World::Isolated,
+                ACTION_TIMEOUT,
+            )?;
+            let width = size.get(0).and_then(Value::as_f64).unwrap_or(0.0);
+            let height = size.get(1).and_then(Value::as_f64).unwrap_or(0.0);
+            view.wheel(width / 2.0, height / 2.0, pixels)?;
+            Ok("scrolled".to_string())
+        })
+    }
+
+    // Read until the body stops changing, and say whether it settled or the budget ran out.
     pub(crate) fn wait(
         &self,
         budget: Duration,
         stop: &Arc<Stop>,
-        ready: impl Fn(&str) -> Option<anyhow::Result<()>>,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<(String, Settled)> {
         let deadline = Instant::now() + budget;
         let mut last = String::new();
+        let mut seen = u64::MAX;
         loop {
-            match self.dom_html() {
-                Ok(html) => match ready(&html) {
-                    Some(Ok(())) => return Ok(html),
-                    Some(Err(e)) => return Err(e),
-                    None => last = html,
-                },
-                Err(e) if halt::is(&e) => return hand_over(last, e),
-                Err(e) if is_reset(&e) => {}
+            match self.eval(SENTINEL, World::Isolated) {
+                Ok(status) => {
+                    let quiet = status.get("quiet").and_then(Value::as_u64).unwrap_or(0);
+                    let text = status.get("text").and_then(Value::as_u64).unwrap_or(0);
+                    let loaded = status.get("state").and_then(Value::as_str) == Some("complete");
+                    if loaded && text > 0 && quiet >= QUIET {
+                        return Ok((self.html()?, Settled::Settled));
+                    }
+                    // The DOM is serialized only when the body's text moved, so a page still painting costs a look and not a copy.
+                    if text > 0 && text != seen {
+                        seen = text;
+                        if let Ok(html) = self.html() {
+                            last = html;
+                        }
+                    }
+                }
+                Err(e) if halt::is_stopped(&e) => return hand_over(last, e),
+                Err(e) if halt::reconnectable(&e) => {}
                 Err(e) => return Err(e),
             }
-            if Instant::now() > deadline {
-                return Ok(last);
+            if Instant::now() >= deadline {
+                return Ok((self.html()?, Settled::Forced));
             }
             if !stop.pause(LOOK_AGAIN) {
                 return hand_over(last, halt::Stopped.into());
@@ -92,72 +164,44 @@ impl Page {
         }
     }
 
-    pub(crate) fn screenshot(&self, full_page: bool) -> anyhow::Result<Vec<u8>> {
-        let mut params = json!({"format": "png"});
-        if full_page {
-            params["captureBeyondViewport"] = json!(true);
+    // The pointer scripts stand beside the wire calls, so a stop ends a click the same way it ends a read.
+    fn act<T>(
+        &self,
+        f: impl FnOnce(&mut Act, &mut dyn View) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        if self.knocker.aborted() {
+            return Err(halt::Stopped.into());
         }
-        let data = self.resilient(|c| {
-            let r = c.call(
-                "Page.captureScreenshot",
-                params.clone(),
-                Duration::from_secs(15),
-            )?;
-            r.get("data")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string)
-                .ok_or_else(|| anyhow!("no screenshot data"))
-        })?;
-        crate::browser::url::base64_decode(&data)
+        let mut act = self.act.lock();
+        let mut view = self.view.lock();
+        f(&mut act, view.as_mut())
     }
 
-    fn resilient<T>(&self, f: impl Fn(&mut Cdp) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    // One attempt on the live socket, and on a reset a fresh one with the same call repeated.
+    fn resilient<T>(&self, f: impl Fn(&mut dyn View) -> anyhow::Result<T>) -> anyhow::Result<T> {
         {
-            let mut guard = self.cdp.lock();
-            match f(&mut guard) {
-                Ok(v) => return Ok(v),
-                // A stopped call is over: reconnecting would only start the wait again.
-                Err(e) if halt::is(&e) || !is_reset(&e) => return Err(e),
+            let mut view = self.view.lock();
+            match f(view.as_mut()) {
+                Ok(value) => return Ok(value),
+                // A stop is over, and a protocol fault would only repeat itself.
+                Err(e) if !halt::reconnectable(&e) => return Err(e),
                 Err(_) => {}
             }
         }
         if self.knocker.aborted() {
             return Err(halt::Stopped.into());
         }
-        let mut guard = self.cdp.lock();
-        *guard = self.connect_fresh()?;
-        f(&mut guard)
+        // The fresh socket replaces the dead one, so the next call does not reconnect again.
+        let mut view = self.view.lock();
+        *view = self.seat.view(&self.tab, self.knocker.clone())?;
+        f(view.as_mut())
     }
-
-    fn connect_fresh(&self) -> anyhow::Result<Cdp> {
-        let target = Client::new(self.port)
-            .targets()?
-            .into_iter()
-            .find(|t| t.id == self.target_id)
-            .ok_or_else(|| anyhow!("tab {} vanished", self.target_id))?;
-        Cdp::connect(&target.ws_url, self.knocker.clone())
-    }
-}
-
-pub(crate) fn connect(port: u16, target: &Target) -> anyhow::Result<Page> {
-    let knocker = Knocker::new();
-    let cdp = Cdp::connect(&target.ws_url, knocker.clone())?;
-    Ok(Page {
-        port,
-        target_id: target.id.clone(),
-        knocker,
-        cdp: Arc::new(Mutex::new(cdp)),
-    })
-}
-
-fn is_reset(e: &anyhow::Error) -> bool {
-    e.to_string().contains("connection reset")
 }
 
 // A wait cut short answers what it already read; an empty one answers the stop itself.
-fn hand_over(last: String, stopped: anyhow::Error) -> anyhow::Result<String> {
+fn hand_over(last: String, stopped: anyhow::Error) -> anyhow::Result<(String, Settled)> {
     match last.is_empty() {
         true => Err(stopped),
-        false => Ok(last),
+        false => Ok((last, Settled::Forced)),
     }
 }

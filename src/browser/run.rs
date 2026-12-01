@@ -1,4 +1,4 @@
-// Op dispatch under the process-wide permit: at most two operations run at once.
+// The outside of a call: limits on how many run at once, and the dispatch that names the op.
 
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ impl Drop for Permit {
     }
 }
 
-// One operation's place in the queue; a stop wakes the queue, so a stopped call leaves without waiting its turn.
+// One operation's place in the queue; a stop wakes the queue, so a stopped call leaves at once.
 fn permit(stop: &Arc<Stop>) -> Option<Permit> {
     // Notifying while holding the queue is what makes it race-free: a stop that registers a waiter still reaches it.
     let _hook = stop.on_stop(|| {
@@ -50,7 +50,6 @@ pub(crate) fn active() -> usize {
     *ACTIVE.lock()
 }
 
-// One operation under the permit; the op names which.
 pub fn run(
     setup: &lifecycle::Setup,
     args: &WebArgs,
