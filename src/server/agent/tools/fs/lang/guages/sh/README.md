@@ -18,7 +18,7 @@ The shell's own declarations, registered in `mod.rs`: its suffixes, line table, 
 - Formatter: `shfmt --language-dialect <dialect> -`.
 - Checker: shellcheck, read as `json1`, in one pass per dialect the batch's scripts ask for. shellcheck reads no zsh, so a batch of zsh scripts is left unchecked.
 - No tests: a shell has no test runner of its own.
-- Stains: comments, single and double quotes, heredoc bodies, backtick and `$( )` substitutions, variables, keywords, calls, numbers, builtins and marks. A substitution or a variable inside a double quote keeps a span of its own. A word after `if`, `while`, `until`, `then`, `do`, `else`, `elif` or `|` stands where a command does and paints as one; a word in a `case` body's pattern list does not.
+- Stains: comments, single and double quotes, heredoc bodies, backtick and `$( )` substitutions, variables, keywords, calls, numbers, builtins and marks. A substitution or a variable inside a double quote keeps a span of its own, and a substitution's body is painted again as code, so the command it runs reads as one. A word after `if`, `while`, `until`, `then`, `do`, `else`, `elif` or `|` stands where a command does and paints as one; a word in a `case` body's pattern list does not.
 
 ### Relations output
 

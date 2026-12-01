@@ -73,6 +73,27 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
         marks.sort_by_key(|(from, _, _)| *from);
         out.extend(frames(at + 1, text, marks));
     }
+    for sub in &read.subs {
+        let base = {
+            let line = raw.get(sub.line).copied().unwrap_or("");
+            let (at, _) = units(line);
+            at.get(sub.col).copied().unwrap_or(0)
+        };
+        for stain in scan(&sub.body, _path) {
+            let line = sub.line + stain.line;
+            let (from, to) = if stain.line == 1 {
+                (base + stain.from, base + stain.to)
+            } else {
+                (stain.from, stain.to)
+            };
+            out.push(Stained {
+                line,
+                from,
+                to,
+                ink: stain.ink,
+            });
+        }
+    }
     out
 }
 
@@ -203,31 +224,17 @@ fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Staine
         .collect()
 }
 
-// One variable reference, its `$` included: `${…}` runs to its brace, `$(…)` to its paren, `$1` and `$?` are one char, and a bare name runs to its last name char.
+// One variable reference, its `$` included: a name runs to its last name char, `$@`, `$?` and their kin are one char wider, and a lone `$` names nothing.
 fn variable(chars: &[char], start: usize) -> (usize, usize) {
     let mut at = start + 1;
-    if let Some(&open @ ('{' | '(')) = chars.get(at) {
-        let close = if open == '{' { '}' } else { ')' };
-        let mut depth = 1i64;
-        while at < chars.len() {
-            if chars[at] == open {
-                depth += 1;
-            } else if chars[at] == close {
-                depth -= 1;
-                if depth == 0 {
-                    return (start, at + 1);
-                }
+    match chars.get(at) {
+        Some(c) if c.is_alphanumeric() || *c == '_' => {
+            while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
+                at += 1;
             }
-            at += 1;
         }
-        return (start, chars.len());
-    }
-    while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
-        at += 1;
-    }
-    // A lone `$` before a space names nothing; `$?`, `$#` and their kin are one char wide.
-    if at == start + 1 {
-        at += 1;
+        Some(_) => at += 1,
+        None => {}
     }
     (start, at.min(chars.len()))
 }
