@@ -24,6 +24,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `guages/toml/` | TOML's declaration and its own knowledge: the table scan, one piece per table, and the `toml` parser; no graph, no checker, no formatter |
 | `guages/yaml/` | YAML's declaration and its own knowledge: the indentation scan, one piece per key and item, the `saphyr` parser, and the scalar bodies it steps over; no graph, no checker, no formatter |
 | `guages/sh/` | the shell's declaration and its own knowledge: a dialect-aware sorter, the function index, a folder-rooted graph, the shfmt parser and formatter, and the shellcheck checker; no test runner |
+| `guages/pwsh/` | PowerShell's declaration and its own knowledge: a brace-paired sorter over scripts, modules and manifests, the definition index, a folder-rooted graph over dot-sources and module imports, the language's own parser, the PSScriptAnalyzer formatter and checker, and the Pester run |
 | `guages/xml/` | XML's declaration and its own knowledge: the tag scan, one piece per element, and the `quick-xml` parser; no graph, no checker, no formatter |
 ## Relations
 

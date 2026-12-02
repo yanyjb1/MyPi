@@ -5,6 +5,7 @@ pub(crate) mod go;
 pub(crate) mod json;
 pub(crate) mod markdown;
 pub(crate) mod notebook;
+pub(crate) mod pwsh;
 pub(crate) mod python;
 pub(crate) mod r;
 pub(crate) mod rust;
