@@ -9,6 +9,8 @@ default = ["browser"]
 browser = ["dep:url"]
 
 [dependencies]
+# 全局分配器：mimalloc 在多线程下不把碎片留在自己池里，跨平台行为一致
+mimalloc = "0.1"
 # 同步 HTTP 客户端：极轻、无异步运行时依赖。rustls = 纯 Rust 的 TLS，不依赖系统 OpenSSL
 ureq = { version = "3", features = ["rustls", "json", "charset"] }
 serde = { version = "1", features = ["derive"] }
