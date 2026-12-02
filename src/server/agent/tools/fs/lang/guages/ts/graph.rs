@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 
 use super::outline::{self, SUFFIXES};
 use crate::server::agent::tools::fs::lang::ModuleGraph;
-use crate::server::agent::tools::fs::lang::graph::{Around, Decl, Domain, Loader, RawEdge, Unit, view};
 use crate::server::agent::tools::fs::lang::Row;
+use crate::server::agent::tools::fs::lang::graph::{
+    Around, Decl, Domain, Loader, RawEdge, Unit, view,
+};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 pub(crate) static HUB: ModuleGraph = ModuleGraph {
@@ -297,11 +299,7 @@ pub(crate) fn narrate(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBu
         up.extend(view::grouped(base, &around.incoming));
     } else {
         for edge in &around.incoming {
-            up.push(format!(
-                "{}:{}",
-                view::rel(base, &edge.at),
-                edge.line + 1
-            ));
+            up.push(format!("{}:{}", view::rel(base, &edge.at), edge.line + 1));
         }
     }
     if up.is_empty() {

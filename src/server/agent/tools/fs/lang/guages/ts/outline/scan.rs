@@ -30,7 +30,9 @@ fn starts(chars: &[char]) -> Vec<usize> {
 
 // The line a char index stands on.
 fn line_at(starts: &[usize], at: usize) -> usize {
-    starts.partition_point(|start| *start <= at).saturating_sub(1)
+    starts
+        .partition_point(|start| *start <= at)
+        .saturating_sub(1)
 }
 
 // Blank every char of one range, leaving the width it occupied standing.

@@ -45,7 +45,10 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = files
         .iter()
-        .map(|file| file.strip_prefix(&base).map_or_else(|_| (*file).clone(), Path::to_path_buf))
+        .map(|file| {
+            file.strip_prefix(&base)
+                .map_or_else(|_| (*file).clone(), Path::to_path_buf)
+        })
         .collect();
     let mut cmd = Command::new(gate::beside("biome"));
     cmd.arg("lint")

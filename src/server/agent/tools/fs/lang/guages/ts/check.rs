@@ -108,7 +108,12 @@ fn diagnostic(root: &Path, raw: &str) -> Option<Fault> {
     if close <= open {
         return None;
     }
-    let line: usize = text[open + 1..close].split(',').next()?.trim().parse().ok()?;
+    let line: usize = text[open + 1..close]
+        .split(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
     let rest = text[close + 1..].trim_start();
     let message = rest.strip_prefix(':').map_or(rest, str::trim_start);
     if !message.starts_with("error TS") {
@@ -136,7 +141,10 @@ fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Option<Vec<Fault>
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = touched
         .iter()
-        .map(|file| file.strip_prefix(&base).map_or_else(|_| file.clone(), Path::to_path_buf))
+        .map(|file| {
+            file.strip_prefix(&base)
+                .map_or_else(|_| file.clone(), Path::to_path_buf)
+        })
         .collect();
     let mut cmd = Command::new(binary);
     cmd.arg("lint").arg("--reporter=json").args(&names);
@@ -153,7 +161,8 @@ fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Option<Vec<Fault>
         return Some(vec![Fault {
             file: view::rel(root, &touched[0]),
             line: 1,
-            message: "biome skipped these files: the configuration does not include them".to_string(),
+            message: "biome skipped these files: the configuration does not include them"
+                .to_string(),
             helps: Vec::new(),
         }]);
     }

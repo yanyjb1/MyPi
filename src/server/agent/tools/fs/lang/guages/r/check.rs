@@ -8,9 +8,9 @@ use super::parse::program;
 use super::test::{title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
+use crate::server::agent::tools::fs::lang::Checker;
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
-use crate::server::agent::tools::fs::lang::Checker;
 
 // What this language owes the tools as a checker.
 pub(crate) const CHECKER: Checker = Checker {

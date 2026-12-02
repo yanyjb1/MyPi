@@ -180,7 +180,9 @@ fn words(code: &str, covered: &[bool], mood: &mut Mood) -> Vec<(usize, usize, In
         }
         if ch.is_ascii_digit() {
             let from = at;
-            while at < chars.len() && (chars[at].is_ascii_alphanumeric() || "_.xXoObB".contains(chars[at])) {
+            while at < chars.len()
+                && (chars[at].is_ascii_alphanumeric() || "_.xXoObB".contains(chars[at]))
+            {
                 at += 1;
             }
             out.push((from, at, Ink::Number));

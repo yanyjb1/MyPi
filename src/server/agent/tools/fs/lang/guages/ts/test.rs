@@ -83,7 +83,10 @@ fn head(code: &str) -> bool {
 fn declared(line: &str) -> Option<String> {
     let open = line.find('(')?;
     let rest = line[open + 1..].trim_start();
-    let quote = rest.chars().next().filter(|c| *c == '\'' || *c == '"' || *c == '`')?;
+    let quote = rest
+        .chars()
+        .next()
+        .filter(|c| *c == '\'' || *c == '"' || *c == '`')?;
     let name: String = rest[1..].chars().take_while(|c| *c != quote).collect();
     (!name.is_empty()).then_some(name)
 }
@@ -111,7 +114,11 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
             "node was found neither beside this executable nor on PATH".to_string(),
         );
     };
-    let plausible: Vec<PathBuf> = files.iter().filter(|file| declares(file)).cloned().collect();
+    let plausible: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| declares(file))
+        .cloned()
+        .collect();
     if plausible.is_empty() {
         return Verdict::Unchecked("no test file was written".to_string());
     }
@@ -141,7 +148,12 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
 // Whether one file declares a test at all.
 fn declares(file: &Path) -> bool {
     std::fs::read_to_string(file)
-        .map(|text| super::outline::read(&text).code.iter().any(|line| head(line)))
+        .map(|text| {
+            super::outline::read(&text)
+                .code
+                .iter()
+                .any(|line| head(line))
+        })
         .unwrap_or(false)
 }
 
@@ -242,10 +254,7 @@ fn outcome(root: &Path, files: &[PathBuf], out: &str) -> Verdict {
     flush(root, files, &mut pending, &mut faults);
     if !faults.is_empty() {
         let summary = format!("{} failed", faults.len());
-        return Verdict::Failed {
-            faults,
-            summary,
-        };
+        return Verdict::Failed { faults, summary };
     }
     if passed > 0 {
         return Verdict::Passed {

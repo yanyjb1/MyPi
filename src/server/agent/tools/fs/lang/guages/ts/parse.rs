@@ -6,8 +6,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, Unparsed};
 use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, Unparsed};
 
 // How many verdicts this process remembers.
 const CACHE: usize = 32;
@@ -73,10 +73,10 @@ fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
 
 // The one biome configuration standing above this path: the nearest directory holding one. The search stops there, since biome refuses a second configuration above the first it read.
 pub(super) fn config(path: &Path) -> Option<PathBuf> {
-    path.parent()?.ancestors().find(|dir| {
-        dir.join("biome.json").is_file() || dir.join("biome.jsonc").is_file()
-    })
-    .map(Path::to_path_buf)
+    path.parent()?
+        .ancestors()
+        .find(|dir| dir.join("biome.json").is_file() || dir.join("biome.jsonc").is_file())
+        .map(Path::to_path_buf)
 }
 
 // Whether biome skipped the text instead of reading it: an excluded path is echoed back untouched, at exit code 0.

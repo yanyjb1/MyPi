@@ -139,7 +139,9 @@ fn statement_end(code: &[String], at: usize) -> usize {
 // Whether a line of code carries its statement onto the next line.
 fn continues(text: &str) -> bool {
     text.is_empty()
-        || text.ends_with(['=', '|', '&', ',', '(', '<', '+', '-', '*', '/', ':', '?', '>'])
+        || text.ends_with([
+            '=', '|', '&', ',', '(', '<', '+', '-', '*', '/', ':', '?', '>',
+        ])
         || text.ends_with("from")
         || text.starts_with(['|', '&'])
 }
@@ -223,10 +225,7 @@ fn is_function(value: &str) -> bool {
 fn binding(rest: &str) -> Option<(&'static str, String)> {
     let (name, tail) = ident_after(rest)?;
     let value = assignment(tail)?;
-    Some((
-        if is_function(&value) { "fn" } else { "const" },
-        name,
-    ))
+    Some((if is_function(&value) { "fn" } else { "const" }, name))
 }
 
 // The module a specifier line names, as written; empty when the line names none.
