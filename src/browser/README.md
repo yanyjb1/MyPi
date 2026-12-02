@@ -82,7 +82,8 @@ baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 - An engine's own knowledge stays in its own file: its result selector, the containers it hides, its empty-page marks and its tracking-link shape all live in `search/providers/`, and the loop knows none of them.
 - A result's `href` is not always a destination, because Google mints `/goto?url=<token>` and Baidu mints `/link?url=<token>`; `provider::settle` asks once per hit and drops what does not resolve to an external page, while Bing's `a1<base64url>` is decoded locally.
 - Hiding is not removing, because a serialized DOM holds what the page does not draw, so each provider deletes its own empty result containers and re-reads the document.
-- A gate is not diagnosed: `normal()` only answers whether the DOM is the engine's own results page, and anything else is something a human has to clear.
+- A results page may paint after its body settles, so a page keeps being asked until it shows hits; an empty-page mark only settles the walk once the budget runs out, never before the page had a chance to load.
+- A gate is not diagnosed: `normal()` only answers whether the DOM is the engine's own results page, and anything else is something a human has to clear; once cleared, the page is read where it stands rather than navigated again.
 - A stopped walk keeps what it already read: the pages fetched so far are rendered with a line saying the walk was cut short.
 
 ### Tabs
@@ -105,8 +106,8 @@ baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 A gate is not diagnosed: the provider only answers whether the DOM is its own results page, and the domain waits for a human instead of failing.
 
 1. If the `Setup` says bring-to-front the tab is raised once.
-2. Every 30 seconds the DOM is handed to the provider's `normal()`.
-3. Passing inside five minutes is silent, and the page is read again and the operation continues.
+2. Every 10 seconds the DOM is handed to the provider's `normal()`.
+3. Passing inside five minutes is silent, and the page is read as it stands without a second navigation, and the operation continues.
 4. Five minutes without passing returns an error saying the user may be away, and a later retry starts over.
 
 ### The permit

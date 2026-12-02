@@ -9,7 +9,7 @@ use super::{lifecycle, tabs};
 use crate::platform::stop::Stop;
 
 // How often the page is read again, and how long the whole wait may last.
-const POLL: std::time::Duration = std::time::Duration::from_secs(30);
+const POLL: std::time::Duration = std::time::Duration::from_secs(10);
 const WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
 // Poll the session's search tab until `done` accepts the page, or five minutes pass; a stop ends the wait at once.

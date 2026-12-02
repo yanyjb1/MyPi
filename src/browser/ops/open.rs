@@ -22,7 +22,9 @@ pub(crate) fn run(
     };
     tabs::with_work(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
-        page.navigate(&target)?;
+        if let Err(e) = page.navigate(&target) {
+            return Err(anyhow::anyhow!("opening {target} failed: {e}"));
+        }
         Ok(format!("opened: {target}"))
     })
 }

@@ -28,7 +28,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `lifecycle/timer.rs` — the one 30-second thread: idle sweep, then tab reap.
 - `lifecycle/signal.rs` — INT/TERM/HUP registration.
 - `tabs.rs` — the tab pool, per-key slots with generations, leases, the launch tab's claim, idle reap, `close_session`.
-- `verify.rs` — the human-verification wait: 30 seconds between looks, five minutes at most.
+- `verify.rs` — the human-verification wait: 10 seconds between looks, five minutes at most.
 
 ### ops
 

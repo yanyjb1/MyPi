@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 
 use self::hit::{Hit, dedup_key};
 use self::provider::SearchProvider;
@@ -22,10 +22,9 @@ mod providers;
 // The engines, one list for the schema, the error text and the table.
 pub(crate) const ENGINES: &[&str] = providers::NAMES;
 
-// How long a result page may take to paint its hits before the read gives up on it.
-const RESULTS_WAIT: Duration = Duration::from_secs(20);
-// How often the page is re-read while waiting for its hits to appear.
-const RESULTS_POLL: Duration = Duration::from_millis(250);
+// How long a result page gets to paint its hits, and how often it is asked again.
+const SETTLE: Duration = Duration::from_secs(20);
+const SETTLE_POLL: Duration = Duration::from_millis(500);
 
 pub(crate) fn run(
     setup: &lifecycle::Setup,
@@ -60,7 +59,7 @@ pub(crate) fn run(
             }
             Err(e) => return Err(e),
         };
-        // A gate is a page whose result body is not there: hand it to the human and poll until the engine's own page is back.
+        // A gate hands the page to the human; once it clears, the recovered page is read where it stands, never navigated again.
         if !provider.normal(&html) {
             match verify::await_human(setup, session, stop, |html| provider.normal(html)) {
                 Ok(()) => {}
@@ -70,19 +69,7 @@ pub(crate) fn run(
                 }
                 Err(e) => return Err(anyhow!("{name}: {e}")),
             }
-            html = match fetch(setup, session, &url, provider, stop) {
-                Ok(html) => html,
-                Err(e) if halt::is_stopped(&e) => {
-                    cut = true;
-                    break;
-                }
-                Err(e) => return Err(e),
-            };
-            if !provider.normal(&html) {
-                bail!(
-                    "{name}: the page is still a gate. Finish it in the browser window, then retry."
-                );
-            }
+            html = resumed(setup, session, provider, stop)?;
         }
         let parsed = provider::settle(provider.parse(&html), stop);
         if parsed.is_empty() {
@@ -116,28 +103,55 @@ fn fetch(
     tabs::with_search(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
         page.navigate(url)?;
-        page.wait(RENDER_WAIT, stop).map(|_| ())?;
-        // A body can settle before its results are scripted in, so read the hits rather than quiet.
-        let deadline = Instant::now() + RESULTS_WAIT;
-        loop {
-            let html = page.html()?;
-            if !provider.parse(&html).is_empty() || provider.barren(&html) {
-                break;
-            }
-            if Instant::now() >= deadline || !stop.pause(RESULTS_POLL) {
-                break;
-            }
-        }
-        let html = page.html()?;
-        if !provider.normal(&html) {
+        let (html, results) = settled(page, provider, stop)?;
+        if !results && !provider.normal(&html) {
             return Ok(html);
         }
         // A hidden result is still in the serialized DOM, so the page says which containers have no box and deletes them before the read.
-        let tidy = provider.tidy();
-        if !tidy.is_empty() {
-            let _ = page.eval(tidy, super::driver::World::Isolated);
+        tidy_html(page, provider)
+    })
+}
+
+// The page's DOM with the containers it draws nothing in deleted, so a hidden result does not read as a visible one.
+fn tidy_html(page: &Page, provider: &'static dyn SearchProvider) -> Result<String> {
+    let tidy = provider.tidy();
+    if !tidy.is_empty() {
+        let _ = page.eval(tidy, super::driver::World::Isolated);
+    }
+    page.html()
+}
+
+// Wait until the page paints its results: one that paints them is read at once, and one that stays blank is read as it stands after the budget.
+fn settled(
+    page: &Page,
+    provider: &'static dyn SearchProvider,
+    stop: &Arc<Stop>,
+) -> Result<(String, bool)> {
+    let deadline = Instant::now() + SETTLE;
+    loop {
+        let html = page.wait(RENDER_WAIT, stop)?.0;
+        if !provider.parse(&html).is_empty() {
+            return Ok((html, true));
         }
-        page.html()
+        if !provider.normal(&html) || Instant::now() >= deadline {
+            return Ok((html, false));
+        }
+        if !stop.pause(SETTLE_POLL) {
+            return Ok((html, false));
+        }
+    }
+}
+
+// The page a cleared verification left behind, read where it stands rather than fetched again.
+fn resumed(
+    setup: &lifecycle::Setup,
+    session: i64,
+    provider: &'static dyn SearchProvider,
+    stop: &Arc<Stop>,
+) -> Result<String> {
+    tabs::with_search(setup, session, |page: &Page| {
+        let _hook = page.end_on_stop(stop);
+        tidy_html(page, provider)
     })
 }
 
