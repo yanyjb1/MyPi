@@ -31,8 +31,6 @@ function viewOf(item) {
         chunks: [],
       };
     }
-    case "break":
-      return { node: build("tpl-break") };
     case "wake":
       return { node: noteLine("notice", "wake", item.text) };
     case "notice":

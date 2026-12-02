@@ -3,6 +3,7 @@
 
 import { bill, blocks, open, reason, refresh } from "../../core/api.js";
 import { announce, state } from "../../core/store.js";
+import { loaded } from "./window.js";
 
 export function absorb(held, frame) {
   if (frame.kind !== "stream") return;
@@ -93,11 +94,13 @@ function piece(held, payload) {
       else held.live.push({ type: "text", text, open: true });
       break;
     case "thinking":
-      if (last && last.type === "thinking") last.text += text;
-      else held.live.push({ type: "thinking", text });
+      if (last && last.type === "thinking" && last.open) last.text += text;
+      else held.live.push({ type: "thinking", text, open: true });
       break;
+    // A block ended. It draws nothing of its own: the pieces either side are already separate rows, so all it says is
+    // that the words after it open a block of their own.
     case "boundary":
-      held.live.push({ type: "break" });
+      if (last) last.open = false;
       break;
     case "wake":
       held.live.push({ type: "wake", text });
@@ -191,6 +194,14 @@ function closed(held, payload) {
     ranges: payload.ranges,
     compact: !!payload.compact,
   };
+  // The receipt names rows the server has not handed over yet. The shape they were drawn in stands as this round's
+  // node until they are in hand, so what the reader was reading is never taken off the page to be laid again.
+  const node = held.liveNode;
+  if (node && !loaded(held, round)) {
+    node.classList.remove("live");
+    for (const cursor of node.querySelectorAll(".cursor")) cursor.classList.remove("cursor");
+    held.view.set(round.turn, node);
+  }
   held.liveNode = null;
   calls.clear();
   const at = held.structure.findIndex((one) => one.turn === round.turn);
