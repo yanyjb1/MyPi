@@ -39,7 +39,7 @@ impl Client {
         &self.model
     }
 
-    // One call, retried per policy. Every failure is said out loud exactly once.
+    // One call, retried per policy. A transport failure announces itself once; a torn tool call is resent silently before it settles.
     pub fn complete(
         &self,
         req: &ProtocolRequest,
@@ -50,6 +50,7 @@ impl Client {
     ) -> Result<AssistantMessage> {
         let mut emitted = false;
         let mut attempt = 0u32;
+        let mut broken = 0u32;
 
         let wire = self.protocol.request(&self.endpoint, req)?;
         loop {
@@ -79,6 +80,16 @@ impl Client {
                         }
                         crate::platform::log::error(&self.model, format!("{e:#}"));
                         break Err(e);
+                    }
+                    if matches!(failure, Failure::BrokenCall { .. }) {
+                        if broken >= 3 {
+                            break Err(e);
+                        }
+                        broken += 1;
+                        out.reset();
+                        emitted = false;
+                        worker.kill();
+                        continue;
                     }
                     if cancel.is_stopped() {
                         break Err(anyhow::Error::new(Failure::Cancelled));
@@ -122,7 +133,7 @@ fn wait(cancel: &Stop, total: Duration) -> bool {
     !cancel.is_stopped()
 }
 
-// Counts whether anything reached the front end: after that, retrying would duplicate it.
+// Counts whether anything reached the front end: a plain retry would duplicate it, so only a torn call clears and resends.
 struct Tracked<'a> {
     inner: &'a mut dyn Output,
     emitted: &'a mut bool,

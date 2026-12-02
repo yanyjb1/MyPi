@@ -17,7 +17,7 @@ use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
 use crate::server::agent::request::protocol::{
-    Endpoint, Output, Protocol, ProtocolRequest, WireRequest, broken_calls, fault, silence,
+    Endpoint, Output, Protocol, ProtocolRequest, WireRequest, fault, silence,
 };
 use crate::server::config::Effort;
 
@@ -104,18 +104,9 @@ impl Protocol for Deepseek {
             Ok(true)
         })?;
 
-        let mut placed = calls.finish();
-        let declared = placed.len();
-        placed.retain(|call| call.complete());
-        let dropped = declared - placed.len();
-        if interrupted {
-            placed.clear();
-        }
+        let placed = calls.finish(interrupted, finish.as_deref())?;
         if !reasoning.is_empty() {
             out.block(blocks::text(Kind::Reasoning, &reasoning));
-        }
-        if !interrupted && dropped > 0 {
-            return Err(fault(out, broken_calls(dropped, finish.as_deref())));
         }
         if placed.is_empty() {
             let body = if !content.is_empty() {

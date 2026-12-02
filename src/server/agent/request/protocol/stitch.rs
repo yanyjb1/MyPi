@@ -1,19 +1,20 @@
-//! Tool calls stitched out of stream deltas. Shared mechanics, no protocol switches.
+// Tool calls stitched out of stream deltas: the one place that decides a call ever became whole.
 
 use anyhow::Result;
 use serde_json::Value;
 
 use super::super::message::WireCall;
+use super::super::retry::Failure;
+use super::broken_calls;
 
-/// Calls accumulating across deltas, keyed by the index the wire uses.
+// Calls accumulating across deltas, keyed by the index the wire uses.
 #[derive(Default)]
 pub struct Calls {
     pending: Vec<(u64, WireCall)>,
 }
 
 impl Calls {
-    /// Absorb one delta. Every argument fragment is handed to `emit` with its call id and name.
-    /// A delta that names no slot fails: placing it would merge two calls into one.
+    // Absorb one delta. Every argument fragment is handed to `emit` with its call id and name; a delta naming no slot fails, since placing it would merge two calls into one.
     pub fn feed(&mut self, delta: &Value, emit: &mut dyn FnMut(&str, &str, &str)) -> Result<()> {
         let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) else {
             return Ok(());
@@ -57,9 +58,23 @@ impl Calls {
         Ok(())
     }
 
-    pub fn finish(self) -> Vec<WireCall> {
+    // Take the calls out whole. A call the wire never closed is a retryable failure; an interrupted reply drops its calls without error.
+    pub fn finish(self, interrupted: bool, ending: Option<&str>) -> Result<Vec<WireCall>> {
         let mut calls = self.pending;
         calls.sort_by_key(|(index, _)| *index);
-        calls.into_iter().map(|(_, call)| call).collect()
+        let mut whole: Vec<WireCall> = calls.into_iter().map(|(_, call)| call).collect();
+        if interrupted {
+            return Ok(Vec::new());
+        }
+        let declared = whole.len();
+        whole.retain(WireCall::complete);
+        let dropped = declared - whole.len();
+        if dropped > 0 {
+            return Err(Failure::BrokenCall {
+                detail: broken_calls(dropped, ending),
+            }
+            .into());
+        }
+        Ok(whole)
     }
 }

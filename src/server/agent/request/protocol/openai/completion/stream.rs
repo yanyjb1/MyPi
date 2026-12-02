@@ -1,4 +1,4 @@
-//! Chat Completions: SSE deltas in, pieces and blocks out.
+// Chat Completions: SSE deltas in, pieces and blocks out.
 
 use crate::platform::stop::Stop;
 use std::io::BufRead;
@@ -13,7 +13,7 @@ use crate::server::agent::request::message::{AssistantMessage, INTERRUPTED_REPLY
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
-use crate::server::agent::request::protocol::{Output, broken_calls, fault, silence};
+use crate::server::agent::request::protocol::{Output, fault, silence};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ApiUsage {
@@ -148,20 +148,9 @@ pub(crate) fn decode(
         Ok(true)
     })?;
 
-    let mut placed = calls.finish();
-    let declared = placed.len();
-    placed.retain(|call| call.complete());
-    let dropped = declared - placed.len();
-    // A reply the user cut short leaves no call behind: one call that never ran leaves a phantom.
-    if interrupted {
-        placed.clear();
-    }
+    let placed = calls.finish(interrupted, finish.as_deref())?;
     if !reasoning.is_empty() {
         out.block(blocks::text(Kind::Reasoning, &reasoning));
-    }
-    // A call the model placed and the wire never closed is the upstream's fault, never a skip.
-    if !interrupted && dropped > 0 {
-        return Err(fault(out, broken_calls(dropped, finish.as_deref())));
     }
 
     if placed.is_empty() {

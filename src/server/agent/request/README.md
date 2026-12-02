@@ -104,8 +104,7 @@ prefix cache: the request archive is keyed by model, provider, system prompt and
 A model switch returns the session to `auto`, because the rung belonged to the model that declared
 it.
 
-**Retry belongs to one call.** Only "nothing arrived" and 429 are retried; anything already shown to
-a front end is never re-sent, because the front end has already drawn it.
+**Retry belongs to one call.** Nothing arrived, 429, and a reply whose tool calls came back torn are retried. A torn call is re-sent even after a front end has drawn its pieces, because the resend first drops that whole half-written lap; any other failure already shown is never re-sent.
 
 **An interrupt is one stop.** The child that owns the socket belongs to one session, so pressing Esc
 stops that session's tree and nothing else. The kernel closes the socket with the child, so
@@ -113,11 +112,7 @@ the reader returns at once instead of waiting for the host to speak; a fresh chi
 before the next request. A cancelled lap is not a failure: it settles as interrupted, with no
 notice, no retry, and no error text.
 
-**A call is only what arrived whole.** A stream cut mid-arguments leaves no call for the tool layer:
-the decoder drops the fragment, so the wire is the one that broke its side. That is never a silent
-skip: the decoder lands a `SYSTEM:` block naming how many calls never closed and fails the lap, so
-what is stored and what the front end heard agree. A delta that names no call slot fails the same
-way, because placing it would merge calls into one unparsable argument string.
+**A call is only what arrived whole.** A stream cut mid-arguments leaves no call for the tool layer: the decoder drops the fragment and the torn lap is resent at once, up to three times, each time dropping that lap's half-written pieces first. A resend that arrives whole simply proceeds. Still torn after the third resend, a `SYSTEM:` block names how many calls never closed and the lap fails, so what is stored and what the front end heard agree. A delta that names no call slot fails the lap outright, because placing it would merge calls into one unparsable argument string.
 
 **Silence is the model's, and only when the upstream says so.** A reply with neither text nor a call
 is the model's silence only when the upstream declared a normal ending (`stop`, `end_turn`,

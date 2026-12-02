@@ -20,7 +20,7 @@
 | `protocol/blocks.rs` | block constructors |
 | `protocol/sse/` | `read` (one raw line), `frame` (one `data:` field and the worker's error line) |
 | `protocol/stream.rs` | the stream loop: `data:` frames, and whether the turn was cancelled |
-| `protocol/stitch.rs` | tool calls stitched out of stream deltas |
+| `protocol/stitch.rs` | tool calls stitched out of stream deltas, and the one gate deciding a call arrived whole |
 | `protocol/openai/` | the OpenAI family: `completion`, `deepseek`, each with its own body and decode |
 | `protocol/openai/completion/` | the standard completion dialect: the request body, the message mapping, the SSE decode |
 | `transport/mod.rs` | `Provider`, and sending one call through the session's worker |
@@ -31,9 +31,8 @@
 
 - `ask::Request::lap` asks `History::messages`, builds with `assembly::build`, and hands the call to
   `Client::complete`.
-- `Client::complete` serializes its `WireRequest` once, then sends those bytes through `transport::send` on every attempt, and decodes the reader through the same `Protocol`. It owns retry and the notices one failure produces; the stop belongs to the session's worker, not to this loop.
-- A decoder writes pieces and closed blocks into `Output`. `Forward` forwards pieces to the live line
-  and lands blocks through `BlockSink`, one behind, so the last one can carry the usage.
+- `Client::complete` serializes its `WireRequest` once, then sends those bytes through `transport::send` on every attempt, and decodes the reader through the same `Protocol`. It owns retry and the notices one failure produces; a torn tool call is resent at once (up to three times), each resend resetting the output's half-written pieces first, and only a lap still torn after that returns the failure that lands the `SYSTEM:` fault. The stop belongs to the session's worker, not to this loop.
+- A decoder writes pieces and closed blocks into `Output`; `Forward` forwards pieces to the live line and lands blocks through `BlockSink`, one behind, so the last one can carry the usage. An `Output` also drops its unlanded pieces on `reset`, so a resent lap starts clean.
 - `ask::Request::results` resolves citations through `History::holder`, writes each artifact, and
   lands one block per result.
 - `ask::Request::compact` plans the cut with `compact::plan`, builds with `assembly::compaction`,

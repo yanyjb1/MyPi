@@ -1,4 +1,4 @@
-//! The three actions the loop asks for: one lap, one batch of results, one compaction.
+// The three actions the loop asks for: one lap, one batch of results, one compaction.
 
 use std::sync::{Arc, Mutex};
 
@@ -14,32 +14,32 @@ use super::contract::{
 use super::live::{Line, Stream};
 use super::message::{Message, Usage};
 use super::protocol::Output;
-use super::retry::RetryPolicy;
+use super::retry::{Failure, RetryPolicy};
 use super::transport::client::Client;
 use crate::server::config::Provider;
 
-/// How much of the stream a front end sees as it arrives.
+// How much of the stream a front end sees as it arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Streaming {
-    /// One piece per chunk.
+    // One piece per chunk.
     Immediate,
-    /// One piece per block.
+    // One piece per block.
     Buffered,
 }
 
-/// Everything the request half is configured with at startup.
+// Everything the request half is configured with at startup.
 pub struct Options {
     pub providers: Vec<Provider>,
     pub retry: RetryPolicy,
-    /// Per `provider:model` caps, from the model table; every address must have one.
+    // Per `provider:model` caps, from the model table; every address must have one.
     pub output_caps: std::collections::BTreeMap<String, u32>,
     pub streaming: Streaming,
-    /// Characters a compaction keeps when the caller names no budget.
+    // Characters a compaction keeps when the caller names no budget.
     pub retain_tail: usize,
 }
 
 impl Options {
-    /// The cap one address runs with.
+    // The cap one address runs with.
     fn cap(&self, transport: &super::contract::Transport) -> u32 {
         let address = format!("{}:{}", transport.provider, transport.model);
         match self.output_caps.get(&address) {
@@ -49,10 +49,10 @@ impl Options {
     }
 }
 
-/// The request half.
+// The request half.
 pub struct Request {
     options: Options,
-    /// One client per address; two sessions on two models never evict each other.
+    // One client per address; two sessions on two models never evict each other.
     clients: Mutex<std::collections::BTreeMap<super::contract::Transport, Arc<Client>>>,
 }
 
@@ -67,7 +67,7 @@ impl Request {
         })
     }
 
-    /// The client for one address, built the first time that address is asked for.
+    // The client for one address, built the first time that address is asked for.
     fn client(&self, transport: &super::contract::Transport) -> Result<Arc<Client>> {
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(client) = clients.get(transport) {
@@ -84,7 +84,7 @@ impl Request {
         Ok(client)
     }
 
-    /// The session's messages, shared; the turn's snapshot is not copied per lap.
+    // The session's messages, shared; the turn's snapshot is not copied per lap.
     fn stored(history: &dyn History, session: i64) -> Result<Arc<Vec<Message>>> {
         history.messages(session)
     }
@@ -113,8 +113,18 @@ impl Ask for Request {
                 message
             }
             Err(e) => {
-                // The front end already saw these pieces; the turn keeps what it showed.
-                forward.abandon();
+                match e.downcast_ref::<Failure>() {
+                    Some(Failure::BrokenCall { detail }) => input.blocks.as_ref().land(
+                        Block {
+                            kind: Kind::Assistant,
+                            content: Some(format!("SYSTEM: ({detail})")),
+                            ts: Some(crate::platform::time::now_stamp()),
+                            ..Block::default()
+                        },
+                        None,
+                    )?,
+                    _ => forward.abandon(),
+                }
                 return Err(e);
             }
         };
@@ -245,17 +255,16 @@ fn call_of(call: &super::message::WireCall) -> ToolCall {
     }
 }
 
-/// The write side of one lap: pieces go out now, blocks are held one behind so the last one can
-/// carry the bill.
+// The write side of one lap: pieces go out now, blocks are held one behind so the last one can carry the bill.
 struct Forward<'a> {
     line: &'a Line,
     sink: &'a dyn BlockSink,
     streaming: Streaming,
     buffered: Vec<Stream>,
     pending: Option<Block>,
-    /// Streamed text no block has claimed yet: it lands if the lap dies.
+    // Streamed text no block has claimed yet: it lands if the lap dies.
     text: String,
-    /// Streamed thinking no block has claimed yet.
+    // Streamed thinking no block has claimed yet.
     thinking: String,
     ts: Option<String>,
     failure: Option<anyhow::Error>,
@@ -282,7 +291,7 @@ impl<'a> Forward<'a> {
         }
     }
 
-    /// The bill rides an increment of the kind the block it was written on carries.
+    // The bill rides an increment of the kind the block it was written on carries.
     fn bill(&self, block: &Block, usage: Usage) {
         let piece = match block.kind {
             Kind::Assistant => Stream::Text {
@@ -308,7 +317,7 @@ impl<'a> Forward<'a> {
         self.sink.land(block, None)
     }
 
-    /// Land the held block; the bill rides it when there is one.
+    // Land the held block; the bill rides it when there is one.
     fn land_pending(&mut self, usage: Option<Usage>) {
         let Some(mut block) = self.pending.take() else {
             return;
@@ -324,7 +333,7 @@ impl<'a> Forward<'a> {
         }
     }
 
-    /// Close the lap: the held block takes the bill and lands. A write that failed mid-lap surfaces here.
+    // Close the lap: the held block takes the bill and lands. A write that failed mid-lap surfaces here.
     fn finish(&mut self, usage: Usage) -> Result<()> {
         self.flush();
         self.land_pending(Some(usage));
@@ -334,7 +343,7 @@ impl<'a> Forward<'a> {
         }
     }
 
-    /// The lap died: land the held block and the pieces already shown, without a bill.
+    // The lap died: land the held block and the pieces already shown, without a bill.
     fn abandon(&mut self) {
         self.land_pending(None);
         let ts = self.ts.clone();
@@ -391,9 +400,17 @@ impl Output for Forward<'_> {
             self.failure = Some(e);
         }
     }
+
+    fn reset(&mut self) {
+        self.buffered.clear();
+        self.pending = None;
+        self.text.clear();
+        self.thinking.clear();
+        self.failure = None;
+    }
 }
 
-/// A compaction's output: the text streams, the blocks are the loop's to write.
+// A compaction's output: the text streams, the blocks are the loop's to write.
 struct StreamOnly<'a> {
     line: &'a Line,
     streaming: Streaming,
@@ -422,9 +439,13 @@ impl Output for StreamOnly<'_> {
         }
         self.line.stream(Stream::Boundary);
     }
+
+    fn reset(&mut self) {
+        self.buffered.clear();
+    }
 }
 
-/// Merge adjacent pieces of the same kind: one block, one piece.
+// Merge adjacent pieces of the same kind: one block, one piece.
 fn coalesce(pieces: Vec<Stream>) -> Vec<Stream> {
     let mut out: Vec<Stream> = Vec::with_capacity(pieces.len());
     for piece in pieces {

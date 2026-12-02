@@ -56,6 +56,8 @@ pub struct WireRequest {
 pub trait Output {
     fn stream(&mut self, piece: Stream);
     fn block(&mut self, block: Block);
+    // Drop this lap's buffered, unlanded pieces so a retry starts clean.
+    fn reset(&mut self) {}
 }
 
 pub trait Protocol: Send + Sync {
