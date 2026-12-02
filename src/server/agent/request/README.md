@@ -65,6 +65,8 @@ instruction last. A summary not smaller than its region is an error and leaves t
 
 ## 2. Design Intent
 
+**Bytes cross the pipe, not trees.** Translation normalizes the stored history into wire messages and stops there; each protocol serializes its own dialect straight into one byte buffer, so no whole-history JSON tree is ever built. The child receives that buffer as bytes behind a length and forwards it untouched, never decoding it. The bytes are serialized once per call and reused across retries. A long history therefore costs one copy, not four.
+
 **The host owns the wire, the domain owns the block.** A request body is the standard chat
 completions shape and nothing else: model, messages, streaming with its usage, the token ceiling and
 the tools. A user turn may carry image parts alongside text; a text-only turn stays a bare string

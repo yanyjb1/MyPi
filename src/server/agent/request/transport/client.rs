@@ -1,4 +1,4 @@
-//! One provider connection: its protocol, its retry policy, and the child's output.
+// One provider connection: its protocol, its retry policy, and the child's output.
 
 use crate::platform::stop::Stop;
 use std::time::Duration;
@@ -12,7 +12,7 @@ use crate::server::agent::request::retry::{self, Class, Failure, RetryPolicy};
 use crate::server::agent::request::transport::worker::SessionWorker;
 use crate::server::config::Provider;
 
-/// One provider, one model, one protocol instance.
+// One provider, one model, one protocol instance.
 pub struct Client {
     endpoint: Endpoint,
     protocol: Box<dyn Protocol>,
@@ -39,7 +39,7 @@ impl Client {
         &self.model
     }
 
-    /// One call, retried per policy. Every failure is said out loud exactly once.
+    // One call, retried per policy. Every failure is said out loud exactly once.
     pub fn complete(
         &self,
         req: &ProtocolRequest,
@@ -51,14 +51,11 @@ impl Client {
         let mut emitted = false;
         let mut attempt = 0u32;
 
-        let outcome = loop {
+        let wire = self.protocol.request(&self.endpoint, req)?;
+        loop {
             if cancel.is_stopped() {
                 break Err(anyhow::Error::new(Failure::Cancelled));
             }
-            let wire = match self.protocol.request(&self.endpoint, req) {
-                Ok(wire) => wire,
-                Err(e) => break Err(e),
-            };
             let attempt_result = super::send(self, worker, &wire).and_then(|reader| {
                 let mut tracked = Tracked {
                     inner: out,
@@ -106,13 +103,11 @@ impl Client {
                     }
                 }
             }
-        };
-
-        outcome
+        }
     }
 }
 
-/// Sleep in slices so an interrupt is heard before the interval ends.
+// Sleep in slices so an interrupt is heard before the interval ends.
 fn wait(cancel: &Stop, total: Duration) -> bool {
     const STEP: Duration = Duration::from_millis(50);
     let mut left = total;
@@ -127,7 +122,7 @@ fn wait(cancel: &Stop, total: Duration) -> bool {
     !cancel.is_stopped()
 }
 
-/// Counts whether anything reached the front end: after that, retrying would duplicate it.
+// Counts whether anything reached the front end: after that, retrying would duplicate it.
 struct Tracked<'a> {
     inner: &'a mut dyn Output,
     emitted: &'a mut bool,

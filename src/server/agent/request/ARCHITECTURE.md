@@ -14,7 +14,9 @@
 | `compact.rs` | the cut, the shrink check, the instruction rendering |
 | `artifact.rs` | citations, the artifact file, the citation line |
 | `retry.rs` | policy, failure classes, the notice one failure produces |
-| `protocol/mod.rs` | `ProtocolId`, `Protocol` (body, decode), `Endpoint`, `ProtocolRequest`, `WireRequest`, `Output` |
+| `protocol/mod.rs` | module declarations and re-exports only; no logic |
+| `protocol/contract.rs` | the protocol boundary: `Protocol` (request, decode), `Endpoint`, `ProtocolRequest`, `WireRequest` (serialized bytes), `Output`, and the per-provider `build` |
+| `protocol/verdict.rs` | the reply verdicts: silence, broken calls, the fault that ends a lap |
 | `protocol/blocks.rs` | block constructors |
 | `protocol/sse/` | `read` (one raw line), `frame` (one `data:` field and the worker's error line) |
 | `protocol/stream.rs` | the stream loop: `data:` frames, and whether the turn was cancelled |
@@ -23,23 +25,20 @@
 | `protocol/openai/completion/` | the standard completion dialect: the request body, the message mapping, the SSE decode |
 | `transport/mod.rs` | `Provider`, and sending one call through the session's worker |
 | `transport/client.rs` | one provider connection: its protocol, retry loop, cancellable wait |
-| `transport/worker.rs` | `SessionWorker` (one child per session, spawned on demand and stopped on demand), the child's line protocol, its persistent connection, its greeting deadline, and the stream's silence deadline |
+| `transport/worker.rs` | `SessionWorker` (one child per session, spawned on demand and stopped on demand), the child's framed pipe (a header line, a body length, then the body bytes verbatim), its persistent connection, its greeting deadline, and the stream's silence deadline |
 
 ## Relations
 
 - `ask::Request::lap` asks `History::messages`, builds with `assembly::build`, and hands the call to
   `Client::complete`.
-- `Client::complete` asks its `Protocol` for a `WireRequest`, sends it through `transport::send`, and
-  decodes the reader through the same `Protocol`. It owns retry and the notices one failure produces;
-  the stop belongs to the session's worker, not to this loop.
+- `Client::complete` serializes its `WireRequest` once, then sends those bytes through `transport::send` on every attempt, and decodes the reader through the same `Protocol`. It owns retry and the notices one failure produces; the stop belongs to the session's worker, not to this loop.
 - A decoder writes pieces and closed blocks into `Output`. `Forward` forwards pieces to the live line
   and lands blocks through `BlockSink`, one behind, so the last one can carry the usage.
 - `ask::Request::results` resolves citations through `History::holder`, writes each artifact, and
   lands one block per result.
 - `ask::Request::compact` plans the cut with `compact::plan`, builds with `assembly::compaction`,
   streams the summary, and checks the shrink before returning.
-- `transport::send` asks the session's worker for its child and hands over the silence deadline. It
-  never retries.
+- `transport::send` asks the session's worker for its child and hands over the serialized body, which the child forwards verbatim, and the silence deadline. It never retries.
 - No protocol says what a model takes: `vision` and the effort rungs are the model entry's own
   declaration, read by the api and the tools before a write or a read is allowed through. A rung
   other than `auto` goes out as `reasoning_effort` on both hosts.

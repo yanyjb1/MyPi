@@ -1,22 +1,19 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type")]
-pub enum Request {
-    Stream {
-        id: u64,
-        url: String,
-        body: serde_json::Value,
-        headers: Vec<(String, String)>,
-        timeout_ms: u64,
-        first_ms: u64,
-        idle_ms: u64,
-    },
+struct Header {
+    id: u64,
+    url: String,
+    headers: Vec<(String, String)>,
+    timeout_ms: u64,
+    first_ms: u64,
+    idle_ms: u64,
+    body_len: u64,
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -135,8 +132,8 @@ impl HttpWorker {
             next_id: 1,
         })))
     }
-    fn send(&mut self, req: &Request) -> Result<()> {
-        serde_json::to_writer(&mut self.input, req)?;
+    fn send(&mut self, header: &Header) -> Result<()> {
+        serde_json::to_writer(&mut self.input, header)?;
         self.input.write_all(b"\n")?;
         self.input.flush()?;
         Ok(())
@@ -145,7 +142,7 @@ impl HttpWorker {
     pub fn stream<F>(
         &mut self,
         url: &str,
-        body: serde_json::Value,
+        body: Arc<Vec<u8>>,
         headers: &[(String, String)],
         timeout_ms: u64,
         first_ms: u64,
@@ -156,16 +153,19 @@ impl HttpWorker {
         F: FnMut(&str) -> bool,
     {
         let id = self.next_id;
-        self.next_id += 1;
-        self.send(&Request::Stream {
+        let header = Header {
             id,
             url: url.into(),
-            body,
             headers: headers.to_vec(),
             timeout_ms,
             first_ms,
             idle_ms,
-        })?;
+            body_len: body.len() as u64,
+        };
+        self.next_id += 1;
+        self.send(&header)?;
+        self.input.write_all(&body)?;
+        self.input.flush()?;
         let mut raw = String::new();
         loop {
             raw.clear();
@@ -187,7 +187,7 @@ impl HttpWorker {
                     status,
                     body,
                 } if got == id => {
-                    // status/body travel with the death report, so the parent can rebuild `HttpFailure`.
+                    // status/body travel with the death report, so the main process can rebuild `HttpFailure`.
                     match (status, body) {
                         (Some(s), Some(b)) => anyhow::bail!("__HTTP__{s}\n{b}"),
                         _ => anyhow::bail!("{message}"),
@@ -204,7 +204,7 @@ pub fn run() -> Result<()> {
     let mut input = BufReader::new(stdin.lock());
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    // Greet first: this line is how the parent knows the child is really running a worker.
+    // Greet first: this line is how the main process knows the worker is really running.
     serde_json::to_writer(&mut out, &Response::Ready)?;
     out.write_all(b"\n")?;
     out.flush()?;
@@ -214,47 +214,46 @@ pub fn run() -> Result<()> {
         raw.clear();
         input.read_line(&mut raw)? != 0
     } {
-        let req: Request = serde_json::from_str(raw.trim_end())?;
-        match req {
-            Request::Stream {
-                id,
-                url,
-                body,
-                headers,
-                timeout_ms,
-                first_ms,
-                idle_ms,
-            } => {
-                if agent.as_ref().map(|(ms, _)| *ms) != Some(timeout_ms) {
-                    agent = Some((timeout_ms, agent_for(timeout_ms)));
-                }
-                let client = &agent.as_ref().expect("just built").1;
-                let mut req = client.post(&url);
-                for (name, value) in &headers {
-                    req = req.header(name, value);
-                }
-                match req.send_json(&body) {
-                    Ok(response) => {
-                        let status = response.status().as_u16();
-                        if (200..300).contains(&status) {
-                            let body = response.into_body().into_reader();
-                            if let Err(e) = stream_body(body, id, first_ms, idle_ms, &mut out) {
-                                let _ = write_error(&mut out, id, e.to_string());
-                            }
-                            let _ = write_done(&mut out, id);
-                        } else {
-                            // A status error: read the body (empty if unreadable; the status code must survive).
-                            let text = response
-                                .into_body()
-                                .read_to_string()
-                                .unwrap_or_else(|_| String::new());
-                            let _ = write_status(&mut out, id, status, text);
-                        }
-                    }
-                    Err(e) => {
+        let header: Header = serde_json::from_str(raw.trim_end())?;
+        let mut body = vec![0u8; header.body_len as usize];
+        input.read_exact(&mut body)?;
+        let Header {
+            id,
+            url,
+            headers,
+            timeout_ms,
+            first_ms,
+            idle_ms,
+            body_len: _,
+        } = header;
+        if agent.as_ref().map(|(ms, _)| *ms) != Some(timeout_ms) {
+            agent = Some((timeout_ms, agent_for(timeout_ms)));
+        }
+        let client = &agent.as_ref().expect("just built").1;
+        let mut req = client.post(&url);
+        for (name, value) in &headers {
+            req = req.header(name, value);
+        }
+        match req.send(body.as_slice()) {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                if (200..300).contains(&status) {
+                    let body = response.into_body().into_reader();
+                    if let Err(e) = stream_body(body, id, first_ms, idle_ms, &mut out) {
                         let _ = write_error(&mut out, id, e.to_string());
                     }
+                    let _ = write_done(&mut out, id);
+                } else {
+                    // A status error: read the body (empty if unreadable; the status code must survive).
+                    let text = response
+                        .into_body()
+                        .read_to_string()
+                        .unwrap_or_else(|_| String::new());
+                    let _ = write_status(&mut out, id, status, text);
                 }
+            }
+            Err(e) => {
+                let _ = write_error(&mut out, id, e.to_string());
             }
         }
     }
