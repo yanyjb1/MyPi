@@ -1,5 +1,4 @@
-// `usage` — tokens per model, the cache-hit share, what it cost, and where the context stands.
-// A session's bill is the union of stamped blocks: one lap, one stamp, nothing else counted.
+// `usage` — tokens per model, the cache-hit share, what it cost, and where the context stands: a session's bill is the union of stamped blocks, one lap, one stamp, nothing else counted.
 
 use std::collections::BTreeMap;
 
@@ -72,13 +71,12 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     // One stamped block bills one lap, priced at the turn found by interval coverage.
     let mut stamps: Vec<estimate::Stamp> = Vec::new();
     for (turn, span) in spans(&turns) {
-        // A round that recorded no model never asked: a compaction's borrowed round only re-lists
-        // intervals a kept round already billed, so counting it doubles their tokens.
+        // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
         let Some((provider, model)) = pair_of(turn) else {
             continue;
         };
         let address = format!("{provider}:{model}");
-        for block in reader.blocks(&[span])? {
+        for block in stamped(&reader, span)? {
             let Some(prompt) = block["usage_prompt"].as_i64() else {
                 continue;
             };
@@ -227,6 +225,21 @@ fn spans(turns: &[Value]) -> Vec<(&Value, [i64; 2])> {
     out
 }
 
+// One interval's stamped blocks: the four counts a lap billed, never the words it said.
+fn stamped(reader: &Reader, span: [i64; 2]) -> Result<Vec<Value>> {
+    reader.query(
+        &Query::new(Sheet::Blocks)
+            .columns(&[
+                "id",
+                "usage_prompt",
+                "usage_completion",
+                "usage_cached",
+                "usage_cache_write",
+            ])
+            .filter(vec![Cond::Within("id", vec![span])]),
+    )
+}
+
 // Every session this one spawned, its bill added into the pools by model address.
 fn collect_subagents(reader: &Reader, session: i64) -> Result<BTreeMap<String, Tally>> {
     let ranges = reader.ranges(session)?;
@@ -253,7 +266,7 @@ fn collect_subagents(reader: &Reader, session: i64) -> Result<BTreeMap<String, T
                 continue;
             };
             let address = format!("{provider}:{model}");
-            for block in reader.blocks(&[span])? {
+            for block in stamped(reader, span)? {
                 let Some(prompt) = block["usage_prompt"].as_i64() else {
                     continue;
                 };
