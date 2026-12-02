@@ -1,6 +1,6 @@
 # r
 
-R's own declarations, registered in `mod.rs`: its suffixes, line table, relation index, parser and tests.
+R's own declarations, registered in `mod.rs`: its suffixes, line table, relation index, parser, checker and tests.
 
 ## 1. Design / Schema
 
@@ -11,8 +11,8 @@ R's own declarations, registered in `mod.rs`: its suffixes, line table, relation
 - A piece's own text is the header with the body's opener dropped. A `function` signature is folded over the lines it continues onto; a call is named by its own first line.
 - Relations: one name's declarations at the file's own level, bare or in backticks. `pkg::fun` is not read: a package outside this workspace resolves to nothing a search could find.
 - Parser: `air format --stdin-file-path`, read for its verdict alone. The text is handed down its stdin and what `air` lays out is thrown away, so a written file keeps the lines the model sent.
+- Checker: `lintr` lints the files a batch wrote, through `Rscript -` over the project. An error is a fault and every other finding a warning. A project without `lintr` is left unchecked rather than failed.
 - Tests: `testthat` through `Rscript -`, one test file at a time. A change to `tests/testthat/test-*.R` runs that file; a change to `R/<name>.R` runs `test-<name>.R` when the project holds one. A project with a `DESCRIPTION` is loaded first, and a project that will not load is reported as such rather than as failing tests.
-- No checker: R has no type system, and a linter's findings are not what a batch needs to hear.
 - No graph: an R script reaches the workspace through `source()` alone, which is too thin a signpost to be worth a module view.
 
 ### Relations output
@@ -36,7 +36,7 @@ At most 12 rows are listed per source.
 - `R6Class()` members are not pieces of their own: the call is one piece, so a change inside `public = list(...)` is answered by the call's first line.
 - S4 generics and methods are named by their call, not by the class they belong to, so a query for a method's own name finds nothing.
 - `pkg::fun` is not read, so a query naming a workspace package's function finds nothing either.
-- `air` is not on PATH until it is installed; a project without it is never parsed and every text it holds is taken as it came.
+- `air` and `lintr` are not on PATH until they are installed; a project without `air` is never parsed and every text it holds is taken as it came, and one without `lintr` is never checked.
 
 ## 4. Config fields
 
