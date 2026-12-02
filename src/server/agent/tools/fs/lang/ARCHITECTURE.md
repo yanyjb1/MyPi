@@ -4,29 +4,27 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations and the registry's re-exports |
-| `registry.rs` | the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks |
-| `graph/` | the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language |
-| `table.rs` | one file's line table: stamps, paired lines, labels and the queries over them |
-| `verdict.rs` | what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts |
-| `guages/mod.rs` | declares the languages |
-| `guages/rust/` | Rust's declaration and its own knowledge |
-| `guages/python/` | Python's declaration and its own knowledge |
-| `guages/notebook/` | the notebook's declaration and its own knowledge: the cell scan, one piece per cell, the ruff parser and checker, and no graph |
-| `guages/web/` | the web's declaration and its own knowledge: one sorter per file kind, the page-rooted graph, the three-way anchor index, the biome parser and checker |
-| `guages/markdown/` | Markdown's declaration and its own knowledge: the sorter, the fence staining that hands each body to the language it names, the reference scan, the note graph and the narration |
-| `guages/cp/` | CP's declaration and its own knowledge: one domain for both halves, the file-per-unit graph, includes resolved through the compile database, and the clang parser and checker |
-|- `guages/go/` | Go's declaration and its own knowledge: one package per directory, the module-rooted graph, the brace-paired sorter, and the gofmt parser, the build and vet checker, and the test run |
-| `guages/r/` | R's declaration and its own knowledge: the file's own level as pieces, a lone name's declarations, the air parser and the testthat run; no graph and no checker |
-| `guages/json/` | JSON's declaration and its own knowledge: the bracket scan, one piece per container, and the `serde_json` parser; no graph, no checker, no formatter |
-| `guages/toml/` | TOML's declaration and its own knowledge: the table scan, one piece per table, and the `toml` parser; no graph, no checker, no formatter |
-| `guages/yaml/` | YAML's declaration and its own knowledge: the indentation scan, one piece per key and item, the `saphyr` parser, and the scalar bodies it steps over; no graph, no checker, no formatter |
-| `guages/sh/` | the shell's declaration and its own knowledge: a dialect-aware sorter, the function index, a folder-rooted graph, the shfmt parser and formatter, and the shellcheck checker; no test runner |
-| `guages/pwsh/` | PowerShell's declaration and its own knowledge: a brace-paired sorter over scripts, modules and manifests, the definition index, a folder-rooted graph over dot-sources and module imports, the language's own parser, the PSScriptAnalyzer formatter and checker, and the Pester run |
-| `guages/xml/` | XML's declaration and its own knowledge: the tag scan, one piece per element, and the `quick-xml` parser; no graph, no checker, no formatter |
-## Relations
+- `mod.rs` — module declarations and the registry's re-exports.
+- `registry.rs` — the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks.
+- `graph/` — the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language.
+- `table.rs` — one file's line table: stamps, paired lines, labels and the queries over them.
+- `verdict.rs` — what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts.
+- `guages/mod.rs` — declares the languages.
+- `guages/rust/` — Rust's declaration and its own knowledge.
+- `guages/python/` — Python's declaration and its own knowledge.
+- `guages/notebook/` — the notebook's declaration and its own knowledge: the cell scan, one piece per cell, the ruff parser and checker, and no graph.
+- `guages/web/` — the web's declaration and its own knowledge: one sorter per file kind, the page-rooted graph, the three-way anchor index, the biome parser and checker.
+- `guages/markdown/` — Markdown's declaration and its own knowledge: the sorter, the fence staining that hands each body to the language it names, the reference scan, the note graph and the narration.
+- `guages/cp/` — CP's declaration and its own knowledge: one domain for both halves, the file-per-unit graph, includes resolved through the compile database, and the clang parser and checker.
+- `guages/go/` — Go's declaration and its own knowledge: one package per directory, the module-rooted graph, the brace-paired sorter, and the gofmt parser, the build and vet checker, and the test run.
+- `guages/r/` — R's declaration and its own knowledge: the file's own level as pieces, a lone name's declarations, the air parser and the testthat run; no graph and no checker.
+- `guages/json/` — JSON's declaration and its own knowledge: the bracket scan, one piece per container, and the `serde_json` parser; no graph, no checker, no formatter.
+- `guages/toml/` — TOML's declaration and its own knowledge: the table scan, one piece per table, and the `toml` parser; no graph, no checker, no formatter.
+- `guages/yaml/` — YAML's declaration and its own knowledge: the indentation scan, one piece per key and item, the `saphyr` parser, and the scalar bodies it steps over; no graph, no checker, no formatter.
+- `guages/sh/` — the shell's declaration and its own knowledge: a dialect-aware sorter, the function index, a folder-rooted graph, the shfmt parser and formatter, and the shellcheck checker; no test runner.
+- `guages/pwsh/` — PowerShell's declaration and its own knowledge: a brace-paired sorter over scripts, modules and manifests, the definition index, a folder-rooted graph over dot-sources and module imports, the language's own parser, the PSScriptAnalyzer formatter and checker, and the Pester run.
+- `guages/ts/` — TypeScript's declaration and its own knowledge: a brace-paired sorter over pure `.ts` files, the member and namespace scan, the declaration index, a project-rooted graph over relative specifiers, the biome syntax gate and formatter, the project's own compiler and biome as two judges, and the node test run.
+- `guages/xml/` — XML's declaration and its own knowledge: the tag scan, one piece per element, and the `quick-xml` parser; no graph, no checker, no formatter.
 
 ## Language layout
 

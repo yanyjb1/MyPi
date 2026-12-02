@@ -222,6 +222,7 @@ static LANGUAGES: &[&Language] = &[
     &guages::json::LANGUAGE,
     &guages::sh::LANGUAGE,
     &guages::pwsh::LANGUAGE,
+    &guages::ts::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
