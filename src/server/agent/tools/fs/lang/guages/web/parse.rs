@@ -1,6 +1,6 @@
 // The web parser: one biome round trip on a text, and the verdict read off it. It judges a text and never rewrites it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -15,7 +15,7 @@ const CACHE: usize = 32;
 // Whether one text parses. A verdict biome reached is remembered; a missing binary is no verdict against the text.
 pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     // The verdict belongs to a kind as much as to a text: the same bytes are a page, a stylesheet or a script by the name they are handed over under.
-    let key = hash(&format!("{}{text}", kind(path).unwrap_or("")));
+    let key = hash(&format!("{}{}{text}", kind(path).unwrap_or(""), path.display()));
     if let Some(hit) = remembered(&key) {
         return hit;
     }
@@ -39,7 +39,19 @@ pub(super) fn round(
     if let Some(switch) = switch {
         cmd.arg(switch);
     }
+    if let Some(config) = config(path) {
+        cmd.current_dir(&config);
+        cmd.arg(format!("--config-path={}", config.display()));
+    }
     gate::run(cmd, Some(text.as_bytes()), stop).ok()
+}
+
+// The one biome configuration standing above this path: the nearest directory holding one. The search stops there, since biome refuses a second configuration above the first it read.
+pub(super) fn config(path: &Path) -> Option<PathBuf> {
+    path.parent()?.ancestors().find(|dir| {
+        dir.join("biome.json").is_file() || dir.join("biome.jsonc").is_file()
+    })
+    .map(Path::to_path_buf)
 }
 
 // The switch that turns biome's formatter on for this kind. A repository may leave its formatters off, and a formatter that is off answers nothing about the text: it hands the text back as it came, whatever the text holds.
@@ -58,6 +70,14 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     };
     if ran.stopped {
         return Outcome::Stopped;
+    }
+    if ran.err.contains("is ignored") {
+        return Outcome::Unparsed(Unparsed {
+            line: None,
+            column: None,
+            message: "biome skipped this path: the configuration of its directory does not include it"
+                .to_string(),
+        });
     }
     if ran.code == Some(0) {
         return Outcome::Parsed;

@@ -40,13 +40,22 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     if files.is_empty() {
         return Check::Clean;
     }
-    // A written file biome's own configuration leaves out is no error of the batch: the pass runs to its end and the report says what it read.
+    // The files are named the way the configuration expects them: relative to the root it was read from.
+    let config = super::parse::config(files[0].as_path());
+    let base = config.clone().unwrap_or_else(|| root.to_path_buf());
+    let names: Vec<PathBuf> = files
+        .iter()
+        .map(|file| file.strip_prefix(&base).map_or_else(|_| (*file).clone(), Path::to_path_buf))
+        .collect();
     let mut cmd = Command::new(gate::beside("biome"));
     cmd.arg("lint")
         .arg("--reporter=json")
-        .args(&files)
-        .current_dir(root);
-    let mut warns = match report(cmd, root, stop) {
+        .args(&names)
+        .current_dir(&base);
+    if let Some(config) = &config {
+        cmd.arg(format!("--config-path={}", config.display()));
+    }
+    let mut warns = match report(cmd, &base, stop) {
         Ok(found) => found,
         Err(why) => return Check::Unchecked(why),
     };
@@ -61,8 +70,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     }
 }
 
-// One lint pass and the faults its report holds; the reason when the pass said nothing useful.
-fn report(cmd: Command, root: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, String> {
+fn report(cmd: Command, base: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, String> {
     let Ok(ran) = gate::run(cmd, None, stop) else {
         return Err("biome did not run".to_string());
     };
@@ -85,13 +93,13 @@ fn report(cmd: Command, root: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, Str
     if counted == 0 {
         return Err(format!(
             "biome read none of the written files: its configuration in {} does not cover them",
-            root.display()
+            base.display()
         ));
     }
     let mut out = Vec::new();
     let found = report.get("diagnostics").and_then(|d| d.as_array());
     for one in found.into_iter().flatten() {
-        if let Some(fault) = biome_fault(root, one) {
+        if let Some(fault) = biome_fault(base, base, one) {
             out.push(fault);
         }
     }
@@ -117,7 +125,7 @@ fn failure(ran: &gate::Ran) -> String {
 }
 
 // One biome diagnostic as a fault: its file, its line, what it said and the rule it named.
-fn biome_fault(root: &Path, one: &serde_json::Value) -> Option<Fault> {
+fn biome_fault(root: &Path, base: &Path, one: &serde_json::Value) -> Option<Fault> {
     let message = one
         .get("message")
         .and_then(|m| m.as_str())?
@@ -135,7 +143,7 @@ fn biome_fault(root: &Path, one: &serde_json::Value) -> Option<Fault> {
         helps.push(category.to_string());
     }
     Some(Fault {
-        file: view::rel(root, Path::new(file)),
+        file: view::rel(root, &base.join(file)),
         line,
         message,
         helps,
