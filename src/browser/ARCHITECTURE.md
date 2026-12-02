@@ -5,6 +5,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 ## Files
 
 - `mod.rs` — declares the modules, and exports `WebArgs`, `Setup`, `run`, `close_session` and `shutdown`.
+- `session.rs` — a session's end: its tabs, and what its reads had shown the model, are let go.
 - `args.rs` — `WebArgs`, the shared input shape of every operation, including the `main` world switch.
 - `artifact.rs` — the files the model reads back: one writer, named for the site and numbered.
 - `halt.rs` — the ways a call ends: `Stopped`, `Reset`, `Missing`, and the test that tells them apart.
@@ -14,16 +15,23 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 ### The browser itself
 
-- `process/mod.rs` — one browser handle: the free port it found, its process tree, `alive`, `stop`.
+- `process/mod.rs` — declares the process modules and re-exports the handle, `launch`, `profile_dir` and `port_alive`.
+- `process/browser.rs` — one browser handle: its process tree, `seat`, `alive`, `stop`.
 - `process/launch.rs` — both launch argvs, the fork, the port wait, and the two-attempt kernel discovery.
-- `driver/mod.rs` — the contract: `Tab`, `World`, `Key`, `View`, `Seat`, and the `Clip` box a screenshot cuts to.
+- `process/profile.rs` — where the persistent profile lives.
+- `process/port.rs` — finding a free debugging port, and checking that one answers.
+- `driver/mod.rs` — declares the driver modules, the shared action timeout, and re-exports the contract.
+- `driver/view.rs` — the contract: `Tab`, `World`, `Key`, `Clip`, and the `View` every kernel answers.
+- `driver/kernel.rs` — `Kernel` and `Seat`: which protocol a browser speaks, and adding, listing and dropping its tabs.
+- `driver/script.rs` — `quoted` and `clusters`: a selector made a JS literal, and a value split one grapheme cluster at a time.
 - `driver/probe.rs` — which kernel a port answers: the BiDi tab list first, then the DevTools one.
 - `driver/wire.rs` — the WebSocket both kernels ride: ids matched, one request in flight, `Knocker` for the stop.
 - `driver/cdp.rs` — Chromium: `/json/list`, `/json/new`, `/json/close`, the per-tab socket, the isolated world.
 - `driver/bidi.rs` — Firefox: the session socket, `browsingContext.*`, `script.evaluate`, `input.performActions`.
 - `driver/input.rs` — the pointer state machine: a remembered position, an eased approach, the hold and release a drag rides on, and one cluster at a time for a short value.
 - `page.rs` — one tab: navigate, evaluate, DOM, the settle wait, the screenshot (viewport, whole page, or one element measured to a `Clip` box), the reconnect on a reset.
-- `lifecycle/mod.rs` — the process-wide state: lazy start, `seat_of`, `bring_to_front`, `shutdown`.
+- `lifecycle/mod.rs` — declares the lifecycle modules and re-exports `Setup`, `seat_of`, `bring_to_front`, `shutdown` and `touch`.
+- `lifecycle/state.rs` — the process-wide state: the lazy start, the cached seat, `bring_to_front`, and the shutdown.
 - `lifecycle/idle.rs` — the activity clock and the idle decision.
 - `lifecycle/timer.rs` — the one 30-second thread: idle sweep, then tab reap.
 - `lifecycle/signal.rs` — INT/TERM/HUP registration.
@@ -40,11 +48,14 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 ### search
 
-- `search/mod.rs` — the page loop, deduplication, the gate handoff, the output format, the engine list.
+- `search/mod.rs` — declares the search modules and re-exports `run` and the engine list.
+- `search/run.rs` — the page walk: pages 1..=N, deduplication, the gate handoff.
+- `search/page.rs` — one result page: navigate, wait until it paints its hits, tidy, and the recovered page after a gate.
+- `search/output.rs` — the answer text: provider, the page range, the count and a numbered list.
 - `search/pace.rs` — the pauses between pages and between redirect lookups.
 - `search/provider.rs` — `SearchProvider`, provider lookup, redirect settling, external-host filtering.
 - `search/hit.rs` — `Hit`, the dedup key, first-seen deduplication.
-- `search/providers/` — Google, Bing and Baidu: each one's selectors, hidden containers, empty marks, and the static table.
+- `search/providers/` — Google, Bing and Baidu in their own files, and `table.rs`, the static registry of names and providers.
 
 ### html
 

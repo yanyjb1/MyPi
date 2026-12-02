@@ -12,6 +12,7 @@ mod process;
 mod run;
 mod search;
 mod seen;
+mod session;
 mod tabs;
 mod url;
 mod verify;
@@ -20,9 +21,4 @@ pub use args::WebArgs;
 pub use lifecycle::{Setup, shutdown};
 pub use run::run;
 pub(crate) use search::ENGINES;
-
-// A session's end also takes what its reads had shown the model.
-pub fn close_session(session: i64) {
-    tabs::close_session(session);
-    seen::forget(session);
-}
+pub use session::close_session;

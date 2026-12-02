@@ -6,16 +6,10 @@ use super::{Kernel, Seat, bidi, cdp};
 pub(crate) fn seat(port: u16) -> anyhow::Result<Seat> {
     let bidi = bidi::tabs(port);
     if bidi.is_ok() {
-        return Ok(Seat {
-            kernel: Kernel::Bidi,
-            port,
-        });
+        return Ok(Seat::new(Kernel::Bidi, port));
     }
     match cdp::tabs(port) {
-        Ok(_) => Ok(Seat {
-            kernel: Kernel::Cdp,
-            port,
-        }),
+        Ok(_) => Ok(Seat::new(Kernel::Cdp, port)),
         Err(devtools) => {
             let bidi = bidi.err().map(|e| e.to_string()).unwrap_or_default();
             anyhow::bail!(

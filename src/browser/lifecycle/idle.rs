@@ -3,9 +3,9 @@
 use parking_lot::Mutex;
 use std::time::Instant;
 
-use super::STATE;
-use super::tabs;
+use super::state::STATE;
 use crate::browser::run;
+use crate::browser::tabs;
 
 static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 

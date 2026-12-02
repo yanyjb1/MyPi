@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 use crate::platform::proc::{Origin, Process};
 
 use super::super::driver::Seat;
-use super::{Browser, port_alive};
+use super::browser::Browser;
+use super::port::{free_port, port_alive};
 use crate::server::config::BrowserOptions;
 
 // How long a launched browser gets to open its port before it is called a failure.
 const PORT_WAIT: Duration = Duration::from_secs(15);
 
-pub(super) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Browser> {
+pub(crate) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Browser> {
     let exe = executable(cfg)?;
     std::fs::create_dir_all(profile)
         .with_context(|| format!("creating browser profile dir {}", profile.display()))?;
@@ -33,7 +34,7 @@ pub(super) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Bro
 
 // One launch and one probe: the port must open, and the browser must name a protocol it speaks.
 fn attempt(exe: &Path, args: &[String], cfg: &BrowserOptions) -> anyhow::Result<Browser> {
-    let port = super::free_port()?;
+    let port = free_port()?;
     let mut argv: Vec<String> = args
         .iter()
         .map(|arg| arg.replace("%PORT%", &port.to_string()))
