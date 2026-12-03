@@ -1,4 +1,4 @@
-// The YAML parser: saphyr judges every document a text holds, in process. A text it reads as legal YAML is legal, whatever dialect the document was written for.
+// The YAML parser: serde_yaml judges every document of a text in process, one after another. A text it reads as legal YAML is legal, whatever dialect the document was written for.
 
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -20,17 +20,20 @@ pub(crate) fn format(text: &str, _path: &Path, _stop: &Arc<Stop>) -> Outcome {
     outcome
 }
 
-// One parse, every document of it. saphyr gives the line and the column of the character it refused, both counted from one when a model reads them.
+// One parse, every document of it. libyaml reports the line and the column of the character it refused, both counted from one when a model reads them.
 fn judge(text: &str) -> Outcome {
-    use saphyr::{LoadableYamlNode, Yaml};
-    match <Yaml<'_> as LoadableYamlNode>::load_from_str(text) {
-        Ok(_) => Outcome::Parsed,
-        Err(e) => Outcome::Unparsed(Unparsed {
-            line: Some(e.marker().line()),
-            column: Some(e.marker().col() + 1),
-            message: e.info().to_string(),
-        }),
+    use serde::Deserialize as _;
+    for document in serde_yaml::Deserializer::from_str(text) {
+        if let Err(e) = serde_yaml::Value::deserialize(document) {
+            let at = e.location();
+            return Outcome::Unparsed(Unparsed {
+                line: at.as_ref().map(serde_yaml::Location::line),
+                column: at.as_ref().map(serde_yaml::Location::column),
+                message: e.to_string(),
+            });
+        }
     }
+    Outcome::Parsed
 }
 
 // The verdicts this process has already reached, oldest first.

@@ -8,7 +8,7 @@ A `.yml` or `.yaml` document: every key and every item is a piece, and the only 
 - A key line is a piece labelled `key`, and a `- ` line is a piece labelled `item`. A key whose value stands on its own line reaches over that nested body; every other key owns its own line.
 - An item's own key is the item's name, so `- uses: actions/checkout@v4` answers to `uses`.
 - A block scalar (`|`, `>`, with any chomping marker) owns its whole body, and no line of that body is read as a key: the body is a string, and a `foo:` inside it is text. Its body reaches while lines stay deeper than its own marker line, so a sibling item or key at that depth ends it, and a bare marker — `- |` — is a piece of its own.
-- Parser: `saphyr` in process, every document of the text. A text it reads as legal YAML is legal, whatever dialect the document was written for: GitHub Actions' `on:`, docker compose, a Kubernetes `!Custom` tag, an Ansible `!vault` block, a GitLab `!reference`, `%YAML` directives, `<<: *anchor` merge keys and several `---` documents all read.
+- Parser: `serde_yaml` in process, every document of the text. A text it reads as legal YAML is legal, whatever dialect the document was written for: GitHub Actions' `on:`, docker compose, a Kubernetes `!Custom` tag, an Ansible `!vault` block, a GitLab `!reference`, `%YAML` directives, `<<: *anchor` merge keys and several `---` documents all read.
 - No formatter, no checker, no tests, no graph, no symbol index, no project marker: a commit leaves the file exactly as the model wrote it.
 
 ## 2. Design intent

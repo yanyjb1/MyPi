@@ -25,7 +25,7 @@ pulldown-cmark = "0.13"
 parking_lot = "0.12"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 signal-hook = "0.3"
-# ---- web 工具（feature `web`）----
+# ---- 浏览器工具（feature `browser`）----
 # WebSocket：同步、无 tokio。用于 CDP 客户端与 UI bridge。
 tungstenite = "0.30"
 base64 = "0.22"
@@ -33,5 +33,4 @@ regex = "1"
 url = { version = "2", optional = true }
 quick-xml = "0.42"
 toml = "1"
-saphyr = "0.4"
 include_dir = "0.7.4"

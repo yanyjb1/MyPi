@@ -8,7 +8,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 |---|---|
 | `mod.rs` | the language's registration: its name, two suffixes, the sorter, the parser and the stainer; no marker, no graph, no symbol index, no checker, no tests, no formatter |
 | `outline.rs` | the block scan and the line table: how a line reads, what a key opens below it, how far a nested body reaches, how far a scalar's body runs, which text is a scalar's marker, and one piece per key or item with the scalar bodies it steps over whole |
-| `parse.rs` | the parser: one `saphyr` verdict over every document of a text, and the line it names when the text does not parse |
+| `parse.rs` | the parser: one `serde_yaml` verdict over every document of a text, and the line it names when the text does not parse |
 | `highlight.rs` | the stainer: comments, quotes and block scalar bodies, the literals, anchors and the document's own marks |
 
 ## Relations
