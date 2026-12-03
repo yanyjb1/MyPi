@@ -72,7 +72,9 @@ pub(crate) fn roots(
         if !loader.is_file(&real) && !loader.is_dir(&real) {
             misses.push(format!("[scope] {raw}: does not exist"));
         } else if !trees.iter().any(|tree| real.starts_with(tree)) {
-            misses.push(format!("[scope] {raw}: is outside the source tree"));
+            misses.push(format!(
+                "[scope] {raw}: outside indexed source/document trees (use `read` instead)"
+            ));
         } else if loader.is_dir(&real) {
             if !dirs.contains(&real) {
                 dirs.push(real);
@@ -82,7 +84,9 @@ pub(crate) fn roots(
                 files.push(real);
             }
         } else {
-            misses.push(format!("[scope] {raw}: no sorter reads this file"));
+            misses.push(format!(
+                "[scope] {raw}: unindexed file type for `grep` (use `read` instead)"
+            ));
         }
     }
     (dirs, files, misses)

@@ -9,7 +9,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::server::agent::request::message::{AssistantMessage, WireMessage};
-use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest, WireRequest};
+use crate::server::agent::request::protocol::{
+    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+};
 use crate::server::config::Effort;
 
 use super::stream;
@@ -87,7 +89,11 @@ impl Serialize for Body<'_> {
             map.serialize_entry("stream_options", &json!({ "include_usage": true }))?;
         }
         // An empty roster omits the field: strict hosts reject `"tools": []`.
-        if req.tools_json.as_array().is_some_and(|list| !list.is_empty()) {
+        if req
+            .tools_json
+            .as_array()
+            .is_some_and(|list| !list.is_empty())
+        {
             map.serialize_entry("tools", req.tools_json.as_ref())?;
         }
         map.end()

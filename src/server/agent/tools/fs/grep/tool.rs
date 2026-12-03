@@ -28,7 +28,7 @@ const PARAMS: &[Param] = &[
     Param::new(
         "scope",
         Kind::TextList,
-        "Optional file or directory paths within the workspace's source trees (defaults to all detected trees).",
+        "Optional file or directory paths within indexed source or document trees (defaults to all detected trees; unindexed root files or plain text must be read with `read`).",
     ),
     Param::df(
         "lavish",
@@ -40,9 +40,10 @@ const PARAMS: &[Param] = &[
 
 pub(crate) const TOOL: Tool = Tool {
     name: "grep",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural and text search across the workspace's source trees (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `R`, `Jupyter Notebook`, `Markdown`, `JSON`, `TOML`, `YAML`, `XML`). Returns exact 1-based hit line numbers inside enclosing item hierarchies and authorizes displayed files for editing.",
-    fields: "- Relation queries: Beyond literal/regex hits, `query` triggers cross-file symbol/declaration lookup for `Rust` and `C/C++` (`A::b` or bare name), `Python` and `Go` (`A.b` or bare name), `Web` (`#id` and `.class` across HTML/CSS/JS, `Class.method`, or bare script name), and `R` (bare function name).\n\
-             - Output & tiers: Header reports hit/item/file counts, density tier (`1`-`3`), and active `scope` paths. If the footer reports `DOWNSHIFTED` (tier 2 or 3), pass `lavish: true` for denser output or narrow `scope`. Any omitted items are listed at the bottom.\n\
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural and text search across indexed source, config, and document trees in the workspace. Returns exact 1-based hit line numbers inside enclosing item hierarchies and authorizes displayed files for editing.",
+    fields: "- Scope & capability: Searches programming/script sources, structured configs/data, and structured documents (e.g. Markdown) inside detected project/document trees. Unindexed files (such as root configs outside a tree, `.txt`, `.log`, or unsupported formats) are skipped—use `read` for those.\n\
+             - Relation queries: For languages with symbol indexing, `query` also triggers cross-file symbol/declaration lookup (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or bare symbol name).\n\
+             - Output & tiers: Header reports hit/item/file counts, density tier (`1`-`3`), and active `scope` paths. If the footer reports `DOWNSHIFTED` (tier 2 or 3), pass `lavish: true` for denser output or narrow `scope`. When tier 3 exceeds its row budget, omitted file counts appear as `[+N more files]` at the bottom.\n\
              - Follow-up reading: To inspect the full line-numbered source of a folded item, call `read` with `path: \"<file>:!item\"` and `start` set to that item's header.",
     params: PARAMS,
     run,
