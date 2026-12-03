@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 
+use crate::server::agent::request::retry::Failure;
+
 use super::sse::{self, Frame};
 
 /// The longest a provider may stay silent, before the first payload and between two.
@@ -27,7 +29,11 @@ pub fn data(
                 if cancel.is_stopped() {
                     return Ok(true);
                 }
-                return Err(e).context("stream read interrupted");
+                // A transport read failure is a no-response failure: retryable while nothing has been shown yet.
+                return Err(anyhow::Error::new(Failure::NoResponse {
+                    source: e.to_string(),
+                }))
+                .context("stream read interrupted");
             }
         }
 

@@ -1,6 +1,7 @@
 // The name a cited page gives itself, read by the door because a page cannot read another site's head.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -73,16 +74,16 @@ fn known(url: &str) -> Option<String> {
 
 // One page as it names itself, or nothing when it answered with a status or a gate instead.
 fn read(url: &str) -> Option<String> {
-    let mut resp = agent().get(url).header("User-Agent", UA).call().ok()?;
-    if !resp.status().is_success() {
+    let mut request = crate::platform::http::Request::get(url);
+    request
+        .headers
+        .push(("User-Agent".to_string(), UA.to_string()));
+    let resp = crate::platform::http::fetch(request, Some(LIMIT)).ok()?;
+    if !(200..300).contains(&resp.status) {
         return None;
     }
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(BODY)
-        .read_to_string()
-        .ok()?;
+    let mut body = String::new();
+    resp.body.take(BODY).read_to_string(&mut body).ok()?;
     let said = tag(&body)?;
     let lower = said.to_lowercase();
     if GATES.iter().any(|gate| lower.contains(gate)) {
@@ -117,14 +118,4 @@ fn unescape(text: &str) -> String {
         said = said.replace(from, to);
     }
     said
-}
-
-fn agent() -> &'static ureq::Agent {
-    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        ureq::Agent::config_builder()
-            .timeout_global(Some(LIMIT))
-            .build()
-            .new_agent()
-    });
-    &AGENT
 }

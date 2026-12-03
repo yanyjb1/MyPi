@@ -16,7 +16,7 @@ compact(CompactInput) -> CompactReply
 
 `LapInput` carries the session id, the history read port, the block write port, the transport
 (provider name and model id), the system prompt, the tool manuals as raw JSON, the thinking effort,
-the cancel flag, the session's worker and the live line. `LapReply` carries why the model stopped (`Model` or `User`), the bill, and the calls
+the cancel flag, the session's connection to its model host, and the live line. `LapReply` carries why the model stopped (`Model` or `User`), the bill, and the calls
 it placed (call id, name, arguments verbatim, intent).
 
 `ResultsInput` carries the session id, the history (for citations already handed out), the artifact
@@ -43,9 +43,9 @@ Notice = { level, text }
 `ToolEvent` belongs to the loop.
 
 A stream has no total budget: one lap runs as long as the model keeps talking.
-The worker child holds every protocol to one silence deadline (600 s, before the first payload and between two) and reports a timeout when it expires.
-Cancellation is one `stop()`: the session's tree goes down and the reader sees its pipe close.
-A closed pipe is the body's end, not a failure; the child sends a marker line before it closes when the request itself failed.
+The session's connection holds every protocol to one silence deadline (600 s, before the first payload and between two) and reports a timeout when it expires.
+Cancellation is one `stop()`: the open socket is shut and the blocked read returns at once.
+A closed socket is the body's end; a request the host refused arrives as an `Http` failure with its status and body.
 
 The history read port has three queries: `messages(session)` — the session's messages, shared, so a
 lap never copies them; `turns(session)` — the same list as turns with their interval lists (a turn
@@ -121,8 +121,9 @@ ending and fails the lap. The placeholder therefore means one thing only.
 
 ## 3. Unresolved
 
-1. A worker's HTTP status reaches the decoder with its body split across lines; the status survives
-   and the body may arrive empty.
+## 3. Unresolved
+
+1. A non-2xx reply is read whole before it is turned into an `Http` failure; a refused stream of any real size waits for the full body rather than the first bytes.
 
 ## 4. Config Fields
 

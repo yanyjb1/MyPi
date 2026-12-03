@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::transport::worker::SessionWorker;
+use crate::server::agent::request::transport::link::Link;
 use crate::server::agent::tools::contract::call::Cwd;
 use crate::server::agent::tools::contract::env::Env;
 
@@ -22,8 +22,8 @@ pub(crate) struct Handle {
     cwd: Cwd,
     pub mailbox: Arc<Mailbox>,
     pub stop: Arc<Stop>,
-    /// This session's HTTP worker: one child, killed and replaced on interrupt.
-    pub worker: Arc<SessionWorker>,
+    /// This session's connection to its model host, kept across laps; an interrupt cuts it via `stop`.
+    pub link: Arc<Link>,
     /// This session's history: read once, appended as turns land.
     pub transcript: Arc<super::history::Transcript>,
     pub busy: AtomicBool,
@@ -42,14 +42,15 @@ impl Handle {
         transcript: Arc<super::history::Transcript>,
     ) -> Self {
         let config = Config::new(&birth);
+        let stop = env.stop.clone();
         Self {
             id: birth.session,
             config: Mutex::new(config),
             cwd,
-            stop: env.stop.clone(),
+            stop: stop.clone(),
             env: Mutex::new(env),
             mailbox: Arc::new(Mailbox::new()),
-            worker: SessionWorker::new(),
+            link: Link::new(stop),
             transcript,
             busy: AtomicBool::new(false),
             gone: AtomicBool::new(false),
@@ -134,12 +135,10 @@ impl Handle {
         *self.cwd.write().unwrap_or_else(|e| e.into_inner()) = real;
     }
 
-    /// The user stopped the turn: the flag goes up first, then the child that owns the sockets
-    /// goes down — a wake that saw no flag would read its own killed pipe as the upstream closing.
+    /// The user stopped the turn: the flag goes up first, which shuts the open socket and ends a blocked read at once.
     pub(crate) fn interrupt(&self) {
+        // The stop alone cuts the socket: the connection's blocked read wakes on it.
         self.stop.set();
-        self.worker.kill();
-        self.mailbox.notify();
     }
 
     pub(crate) fn meta(&self) -> Option<i64> {

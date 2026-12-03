@@ -43,7 +43,7 @@ data: {"kind":"stream","name":"submit","payload":{...}}
 Three things follow, and they matter more than they look.
 
 1. **A held session lives while somebody follows it, or while the door keeps it.** The server keeps a
-   session's runtime — its round, its worker, its jobs, its browser tabs — only while a connection
+   session's runtime — its round, its connection, its jobs, its browser tabs — only while a connection
    follows it, or while the door holds it under `host` / `attach`. A session neither followed nor
    held is released.
 2. **A conversation has one writer at a time.** Whoever opens a turn owns it; another front end's

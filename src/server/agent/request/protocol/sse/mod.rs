@@ -3,5 +3,5 @@
 mod frame;
 mod read;
 
-pub use frame::{Frame, frame, worker_error};
+pub use frame::{Frame, frame};
 pub use read::read;

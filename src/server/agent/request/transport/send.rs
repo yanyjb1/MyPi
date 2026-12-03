@@ -1,55 +1,40 @@
-// One request on the session's worker child: hand it the bytes and read its output back.
+// One request on the session's own connection: send its bytes, hand the body back as a line reader.
 
 use std::io::BufRead;
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use super::client::Client;
-use super::worker::{ChannelReader, SessionWorker};
+use super::link::Link;
+use crate::platform::http::{Method, Request as Http};
 use crate::server::agent::request::protocol::WireRequest;
 use crate::server::agent::request::protocol::stream::SILENCE;
 use crate::server::agent::request::retry::Failure;
 
-// One request, on the child that owns the session's sockets.
+// One request, on the connection the session keeps. The head may wait `retry.timeout`; the body may sit silent `SILENCE` between reads.
 pub(crate) fn send(
     client: &Client,
-    worker: &Arc<SessionWorker>,
+    link: &Arc<Link>,
     wire: &WireRequest,
 ) -> Result<Box<dyn BufRead>> {
-    let shared = worker.request().ok_or_else(|| {
-        anyhow::Error::new(Failure::NoResponse {
-            source: "the HTTP worker did not start".into(),
-        })
-    })?;
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    let url = wire.url.clone();
-    let body = wire.body.clone();
-    let headers = wire.headers.clone();
-    let timeout_ms = client.retry.timeout.as_millis() as u64;
-    let first_ms = SILENCE.as_millis() as u64;
-    let idle_ms = first_ms;
-    std::thread::spawn(move || {
-        let result = shared
-            .lock()
-            .map_err(|_| anyhow!("HTTP worker lock poisoned"))
-            .and_then(|mut w| {
-                w.stream(
-                    &url,
-                    body,
-                    &headers,
-                    timeout_ms,
-                    first_ms,
-                    idle_ms,
-                    |line| tx.send(line.to_string()).is_ok(),
-                )
-            });
-        if let Err(e) = result {
-            let _ = tx.send(format!("__WORKER_ERROR__{e}"));
-        }
-    });
-    Ok(Box::new(std::io::BufReader::new(ChannelReader {
-        rx,
-        pending: Vec::new(),
-    })))
+    let request = Http {
+        method: Method::Post,
+        url: wire.url.clone(),
+        headers: wire.headers.clone(),
+        body: wire.body.as_ref().clone(),
+    };
+    let mut response = link
+        .exchange(&request, client.retry.timeout, SILENCE)
+        .map_err(|e| {
+            anyhow::Error::new(Failure::NoResponse {
+                source: e.to_string(),
+            })
+        })?;
+    let status = response.status;
+    if !(200..300).contains(&status) {
+        let body = std::io::read_to_string(&mut response.body).unwrap_or_default();
+        return Err(anyhow::Error::new(Failure::Http { status, body }));
+    }
+    Ok(Box::new(std::io::BufReader::new(response.body)))
 }

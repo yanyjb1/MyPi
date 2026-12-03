@@ -1,4 +1,4 @@
-// One provider connection: its protocol, its retry policy, and the child's output.
+// One provider connection: its protocol, its model, and its retry policy.
 
 use crate::platform::stop::Stop;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use crate::server::agent::request::live::Line;
 use crate::server::agent::request::message::AssistantMessage;
 use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest};
 use crate::server::agent::request::retry::{self, Class, Failure, RetryPolicy};
-use crate::server::agent::request::transport::worker::SessionWorker;
+use crate::server::agent::request::transport::link::Link;
 use crate::server::config::Provider;
 
 // One provider, one model, one protocol instance.
@@ -46,7 +46,7 @@ impl Client {
         out: &mut dyn Output,
         line: &Line,
         cancel: &Stop,
-        worker: &std::sync::Arc<SessionWorker>,
+        link: &std::sync::Arc<Link>,
     ) -> Result<AssistantMessage> {
         let mut emitted = false;
         let mut attempt = 0u32;
@@ -57,7 +57,7 @@ impl Client {
             if cancel.is_stopped() {
                 break Err(anyhow::Error::new(Failure::Cancelled));
             }
-            let attempt_result = super::send(self, worker, &wire).and_then(|reader| {
+            let attempt_result = super::send(self, link, &wire).and_then(|reader| {
                 let mut tracked = Tracked {
                     inner: out,
                     emitted: &mut emitted,
@@ -88,7 +88,7 @@ impl Client {
                         broken += 1;
                         out.reset();
                         emitted = false;
-                        worker.kill();
+                        link.reset();
                         continue;
                     }
                     if cancel.is_stopped() {
@@ -108,7 +108,7 @@ impl Client {
                     if attempt > self.retry.max_retries {
                         break Err(e);
                     }
-                    worker.kill();
+                    link.reset();
                     if !wait(cancel, self.retry.interval) {
                         break Err(anyhow::Error::new(Failure::Cancelled));
                     }

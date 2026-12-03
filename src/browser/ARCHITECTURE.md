@@ -68,7 +68,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 - **`server::config`**: the value types `BrowserOptions`, `Rules` and `Part`, and nothing else; every one of them arrives as a value from the caller, so this domain opens no configuration file.
 - **`platform`**: `env::data_dir` for the default profile root, `proc::Process` for the browser's tree, and `stop::Stop` for the turn's stop signal.
-- **Crates**: `tungstenite` for the WebSocket, `ureq` for the DevTools and BiDi HTTP endpoints, `base64` for a screenshot, `url` for the addresses.
+- **Crates**: `tungstenite` for the WebSocket, `platform::http` for the DevTools and BiDi HTTP endpoints and the redirect lookups, `base64` for a screenshot, `url` for the addresses.
 - **Who calls it**: `server::agent::tools::browser` and `server::agent::tools::search`, which call `run` for every operation, and the loop's `unbook`, which calls `close_session` so a session that ends takes its tabs with it; `main` calls `shutdown` once the IPC server returns.
 - **Knows nothing about**: the api doors, storage, the front end.
 

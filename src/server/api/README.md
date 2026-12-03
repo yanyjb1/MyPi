@@ -222,7 +222,7 @@ answers the key `hello_required`.
 - **One stream per session, not per connection.** A second front end on the same session sees the
   same turn; the buffer is what makes joining mid-turn possible.
 - **The writer is a turn, not a role.** It exists while a turn runs and only then. The name on it is what keeps two front ends off one session, so a session nobody watches has no name on it and the next one to arrive takes it.
-- **A booking follows the watchers.** The loop holds a session's runtime — handle, threads, worker
+- **A booking follows the watchers.** The loop holds a session's runtime — handle, threads, connection,
   child, tabs — only while a connection follows it. The last watcher leaving unbooks it, and the
   next message books it again from its own rows, so nothing accumulates across a long server life.
 - **The archive is written once.** A session's system prompt and tool manuals are what the front end

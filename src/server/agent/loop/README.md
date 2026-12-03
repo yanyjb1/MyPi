@@ -40,7 +40,8 @@ for wherever the session stands at that call.
 is queued.
 
 `interrupt` touches a busy session only: it sets the session's `Stop`, which runs the actions the
-running call registered, and kills the session's worker, which is what ends a blocking read. An
+running call registered, and shuts the session's connection to its model host, which cuts a blocking read
+at once. An
 idle session hears nothing. A turn stopped this way settles as `interrupted`, never as broken; a
 call that was already running keeps its output and reports the stop, one that never ran leaves
 nothing.

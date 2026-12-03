@@ -1,7 +1,7 @@
-// Sending one call through the session's worker child.
+// Sending one call on the session's own connection.
 
 pub mod client;
+pub mod link;
 mod send;
-pub mod worker;
 
 pub(crate) use send::send;

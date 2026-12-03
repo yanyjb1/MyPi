@@ -9,6 +9,7 @@ use std::time::Duration;
 use super::wire::{Knocker, Wire};
 use super::{Clip, Key, Tab, View, World};
 use crate::browser::halt;
+use crate::platform::http::{self, Method, Request as Http};
 
 const SHORT: Duration = Duration::from_secs(10);
 
@@ -24,13 +25,17 @@ struct Listed {
 
 pub(crate) fn tabs(port: u16) -> anyhow::Result<Vec<Tab>> {
     let url = format!("http://127.0.0.1:{port}/json/list");
-    let listed: Vec<Listed> = ureq::get(&url)
-        .header("Host", &format!("127.0.0.1:{port}"))
-        .call()
-        .map_err(|e| anyhow!("json/list failed: {e}"))?
-        .body_mut()
-        .read_json()
-        .context("parsing /json/list")?;
+    let mut request = Http::get(url);
+    request
+        .headers
+        .push(("Host".to_string(), format!("127.0.0.1:{port}")));
+    let mut response =
+        http::fetch(request, Some(SHORT)).map_err(|e| anyhow!("json/list failed: {e}"))?;
+    if !(200..300).contains(&response.status) {
+        anyhow::bail!("json/list failed: HTTP {}", response.status);
+    }
+    let text = std::io::read_to_string(&mut response.body).context("reading /json/list")?;
+    let listed: Vec<Listed> = serde_json::from_str(&text).context("parsing /json/list")?;
     Ok(listed
         .into_iter()
         .filter(|one| one.kind == "page")
@@ -47,13 +52,19 @@ pub(crate) fn open(port: u16, url: &str) -> anyhow::Result<Tab> {
         crate::browser::url::encode_query(url)
     );
     // Chromium 111 and later answer GET with 405, so a tab is opened with PUT.
-    let one: Listed = ureq::put(&endpoint)
-        .header("Host", &format!("127.0.0.1:{port}"))
-        .send_empty()
-        .map_err(|e| anyhow!("json/new failed: {e}"))?
-        .body_mut()
-        .read_json()
-        .context("parsing /json/new")?;
+    let request = Http {
+        method: Method::Put,
+        url: endpoint,
+        headers: vec![("Host".to_string(), format!("127.0.0.1:{port}"))],
+        body: Vec::new(),
+    };
+    let mut response =
+        http::fetch(request, Some(SHORT)).map_err(|e| anyhow!("json/new failed: {e}"))?;
+    if !(200..300).contains(&response.status) {
+        anyhow::bail!("json/new failed: HTTP {}", response.status);
+    }
+    let text = std::io::read_to_string(&mut response.body).context("reading /json/new")?;
+    let one: Listed = serde_json::from_str(&text).context("parsing /json/new")?;
     Ok(Tab {
         id: one.id,
         ws_url: one.ws_url,
@@ -62,9 +73,11 @@ pub(crate) fn open(port: u16, url: &str) -> anyhow::Result<Tab> {
 
 pub(crate) fn shut(port: u16, id: &str) {
     let endpoint = format!("http://127.0.0.1:{port}/json/close/{id}");
-    let _ = ureq::get(&endpoint)
-        .header("Host", &format!("127.0.0.1:{port}"))
-        .call();
+    let mut request = Http::get(endpoint);
+    request
+        .headers
+        .push(("Host".to_string(), format!("127.0.0.1:{port}")));
+    let _ = http::fetch(request, Some(SHORT));
 }
 
 // One Chromium tab: a socket, the frame holding its isolated world, and that world's context.

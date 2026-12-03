@@ -60,7 +60,7 @@ pub(crate) fn run(
             retention,
             instruction: instruction.clone(),
             stop: handle.stop.clone(),
-            worker: handle.worker.clone(),
+            link: handle.link.clone(),
             live: inner.out.clone(),
             effort: config.effort,
         }) {
@@ -186,7 +186,7 @@ fn laps(
             system: config.system.clone(),
             tools_json: config.tools_json.clone(),
             stop: handle.stop.clone(),
-            worker: handle.worker.clone(),
+            link: handle.link.clone(),
             live: inner.out.clone(),
             effort: config.effort,
         })?;

@@ -8,7 +8,7 @@ use anyhow::Result;
 use super::live::Event;
 pub use super::message::Usage;
 use super::message::{ImagePart, Message};
-use super::transport::worker::SessionWorker;
+use super::transport::link::Link;
 use crate::server::config::Effort;
 
 /// Where one request goes: which provider serves, which model answers.
@@ -72,8 +72,8 @@ pub struct LapInput {
     /// The session's manuals, serialized once at booking; the wire body takes a copy.
     pub tools_json: Arc<serde_json::Value>,
     pub stop: Arc<crate::platform::stop::Stop>,
-    /// This session's worker: the child that owns its sockets.
-    pub worker: Arc<SessionWorker>,
+    /// This session's connection to its model host, kept across laps.
+    pub link: Arc<Link>,
     pub live: Sender<Event>,
     /// How hard this lap asks the model to think.
     pub effort: Effort,
@@ -276,8 +276,8 @@ pub struct CompactInput {
     /// The instruction this compaction sends, rendered once when the round opened.
     pub instruction: String,
     pub stop: Arc<crate::platform::stop::Stop>,
-    /// This session's worker: the child that owns its sockets.
-    pub worker: Arc<SessionWorker>,
+    /// This session's connection to its model host, kept across laps.
+    pub link: Arc<Link>,
     pub live: Sender<Event>,
     /// How hard this compaction asks the model to think.
     pub effort: Effort,

@@ -1,10 +1,12 @@
 // The engine contract: page addresses, hits, and the link shapes only the engine itself can resolve.
 
+use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::hit::Hit;
 use super::providers::PROVIDERS;
+use crate::platform::http::{self, Request as Http};
 use crate::platform::stop::Stop;
 
 pub(crate) trait SearchProvider: Sync {
@@ -110,17 +112,6 @@ fn is_destination(url: &str) -> bool {
     !(ENGINE_PAGES.contains(&host.as_str()) && ENGINE_PATHS.contains(&parsed.path()))
 }
 
-fn agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
-        ureq::Agent::config_builder()
-            .max_redirects(0)
-            .timeout_global(Some(LOOKUP_TIMEOUT))
-            .build()
-            .new_agent()
-    });
-    &AGENT
-}
-
 // The destination named in a redirect body: Google answers some tokens with a 200 holding a meta refresh and one anchor.
 fn body_target(body: &str) -> Option<String> {
     let lower = body.to_ascii_lowercase();
@@ -131,19 +122,15 @@ fn body_target(body: &str) -> Option<String> {
 
 // Follow the engine's own redirect once, without keeping the body.
 fn resolve(url: &str) -> Option<String> {
-    let mut resp = agent().get(url).call().ok()?;
-    let target = match resp
-        .headers()
-        .get("location")
-        .and_then(|value| value.to_str().ok())
-    {
+    let response = http::fetch(Http::get(url), Some(LOOKUP_TIMEOUT)).ok()?;
+    let target = match response.header("location") {
         Some(location) => absolute(location, url)?,
         None => {
-            let body = resp
-                .body_mut()
-                .with_config()
-                .limit(LOOKUP_BODY)
-                .read_to_string()
+            let mut body = String::new();
+            response
+                .body
+                .take(LOOKUP_BODY)
+                .read_to_string(&mut body)
                 .ok()?;
             body_target(&body)?
         }
