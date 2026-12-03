@@ -10,6 +10,7 @@ use anyhow::Result;
 use super::book::{Birth, Inner, book_child, unbook};
 use crate::server::agent::tools::contract::job::{JobCtx, JobOutcome, JobRunner};
 use crate::server::agent::tools::contract::view::Source;
+use crate::server::storage::ReadPool;
 
 // One child session, held open until `final submit` or until the nags run out.
 pub(crate) struct AgentRunner {
@@ -52,8 +53,8 @@ pub(crate) fn stem(answer: &std::path::Path) -> String {
 }
 
 // Whether the child's newest round was closed by a stop the runner did not send.
-fn interrupted(db: &std::path::Path, child: i64) -> bool {
-    let Ok(reader) = crate::server::storage::Reader::open(db) else {
+fn interrupted(reader: &ReadPool, child: i64) -> bool {
+    let Ok(reader) = reader.reader() else {
         return false;
     };
     let Ok(turns) = reader.turns(child) else {
@@ -114,8 +115,7 @@ impl JobRunner for AgentRunner {
             .child(self.child)
             .is_some_and(|child| child.submitted());
         // How the child's last round closed: the row is written before the busy flag drops.
-        let ended = inner.writer.path();
-        let stopped_by_user = !stopped && interrupted(&ended, self.child);
+        let stopped_by_user = !stopped && interrupted(&inner.reader, self.child);
         unbook(&inner, self.child);
         let ok = submitted && !stopped;
         let wake = if ok {

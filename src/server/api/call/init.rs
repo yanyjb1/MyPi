@@ -4,12 +4,11 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
-use crate::server::storage::Reader;
 
 const LATEST: usize = 32;
 
 pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let list = reader.list(session)?;
 
     let mut structure = Vec::new();

@@ -75,8 +75,7 @@ pub(crate) fn run(
             }
         };
         let usage = reply.usage;
-        // One submission: the summary, the rounds it kept, and the mark that makes this round the
-        // history's start. A compaction that broke above leaves the list exactly as it found it.
+        // One submission: the summary, the rounds it kept, and the mark that makes this round the history's start; a compaction that broke above leaves the list exactly as it found it.
         pen::turn::land_compaction(
             &inner.writer,
             handle.id,
@@ -167,8 +166,7 @@ fn laps(
         if handle.stop.is_stopped() {
             return Ok(Stop::User);
         }
-        // The blocking point: the last request has returned, so whatever the boxes hold is taken
-        // into this turn before the next request goes out.
+        // The blocking point: the last request has returned, so whatever the boxes hold is taken into this turn before the next request goes out.
         take_mail(inner, handle, turn, transcript)?;
         if fence.hit() {
             return Ok(Stop::Fence);
@@ -198,8 +196,7 @@ fn laps(
         if lap.calls.is_empty() {
             let (_, landed_blocks) = blocks.flush()?;
             transcript.append(landed_blocks)?;
-            // A turn is over only when the model asked for nothing and both boxes are empty. What
-            // landed while this lap ran is taken here, and gets a lap of its own.
+            // A turn is over only when the model asked for nothing and both boxes are empty; what landed while this lap ran is taken here, and gets a lap of its own.
             if take_mail(inner, handle, turn, transcript)? {
                 continue;
             }
@@ -287,7 +284,7 @@ fn laps(
             })?;
         }
         if !deletes.is_empty() {
-            pen::effect::apply(&inner.writer, handle.id, &deletes)?;
+            pen::effect::apply(&inner.writer, &inner.reader, handle.id, &deletes)?;
         }
         if stopped {
             return Ok(Stop::Finished);

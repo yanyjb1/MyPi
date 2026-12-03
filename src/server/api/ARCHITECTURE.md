@@ -4,16 +4,14 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations and the three exports |
-| `dispatch.rs` | `Api`, `Conn`, `Refuse`: the connection table, the frame entry, the booking of an existing session, the shutdown that closes the database |
-| `route.rs` | the name tables: kind plus name pick the write or read; JSON picks its arguments |
-| `relay.rs` | the stream: viewers per session, the running turn, the buffer, the frame shapes |
-| `convert.rs` | the rewind cut, the only storage shape this domain renames |
-| `call/` | the read names: `init`, `blocks`, `meta`, `usage`, `todo`, `memo`, `children`, `config`, `pools`, `sessions` |
-| `post/` | the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate and the booking |
-| `subscribe/` | the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream) |
+- `mod.rs` — module declarations and the three exports.
+- `dispatch.rs` — `Api`, `Conn`, `Refuse`: the connection table, the frame entry, the booking of an existing session, the shutdown that closes the database.
+- `route.rs` — the name tables: kind plus name pick the write or read; JSON picks its arguments.
+- `relay.rs` — the stream: viewers per session, the running turn, the buffer, the frame shapes.
+- `convert.rs` — the rewind cut, the only storage shape this domain renames.
+- `call/` — the read names: `init`, `blocks`, `meta`, `usage`, `todo`, `memo`, `children`, `config`, `pools`, `sessions`.
+- `post/` — the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate and the booking.
+- `subscribe/` — the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream).
 
 ## What it talks to
 
@@ -22,7 +20,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - **`agent::request`**: `Request::new(Options)` once, at startup; `Options` carries the providers,
   the retry policy, the per-address output caps, the streaming mode and the compaction tail.
 - **`agent::tools`**: `registry::{names, roster}` when `init` writes the archive.
-- **`storage`**: `Writer` for every row and every deletion, `Reader` for every read,
+- **`storage`**: `Writer` for every row and every deletion, `ReadPool` for the connection and `Reader` for every read,
   `query::{Sheet, Cond, Order, Query, Val}` for the filtered reads.
 - **`config`**: `Config`, read once at startup; `resolve_profile`, `default_model`, `models`,
   `profiles`, `get_json`, `set_default_model`, and the loop/request values read while `Api::open`

@@ -15,17 +15,15 @@ truth for every column.
 
 ### Tables
 
-| table | holds |
-|---|---|
-| `sessions` | one row per session: `id`, `name`, `started_at`, `cwd`, `provider`, `model`, `anchor`, `meta`. `anchor` is the spawning block for a child, `NULL` for a main session; `meta` points at the archive |
-| `session_turns` | the session's round list: `session_id`, `idx`, `turn_id`, `is_compaction`. The mark is written when a compaction lands, not when it opens; the newest marked row is where reading starts |
-| `turns` | one row per round: `turn_id`, `blocks` (one `[start, end]` per landed batch), `stop_reason`, `provider` + `model` (the model that round ran on) |
-| `request_meta` | one row per distinct archive, deduplicated by hash: `provider`, `model`, `system`, `tools_json`, `baseline_prompt` |
-| `blocks` | one row per message: the id, `type`, body and injection, six usage columns, tool columns (`ok` is the array of item outcomes), `result` images (the `images` JSON array), `memo`, `duration_ms`, `ts` |
-| `cwd_history` | round-anchored working directories |
-| `artifacts` | oversized tool output: one row per spilled block; `block_id` is the key, `hash` and `reference` carry the citation |
-| `memos` | append-only memo revisions: `anchor` (`NULL` = global), `name`, `content`, `ts` |
-| `aliases` | alias rows: `anchor`, `name`, `command`, `ts` |
+- `sessions` — one row per session: `id`, `name`, `started_at`, `cwd`, `provider`, `model`, `anchor`, `meta`. `anchor` is the spawning block for a child, `NULL` for a main session; `meta` points at the archive.
+- `session_turns` — the session's round list: `session_id`, `idx`, `turn_id`, `is_compaction`. The mark is written when a compaction lands, not when it opens; the newest marked row is where reading starts.
+- `turns` — one row per round: `turn_id`, `blocks` (one `[start, end]` per landed batch), `stop_reason`, `provider` + `model` (the model that round ran on).
+- `request_meta` — one row per distinct archive, deduplicated by hash: `provider`, `model`, `system`, `tools_json`, `baseline_prompt`.
+- `blocks` — one row per message: the id, `type`, body and injection, six usage columns, tool columns (`ok` is the array of item outcomes), `result` images (the `images` JSON array), `memo`, `duration_ms`, `ts`.
+- `cwd_history` — round-anchored working directories.
+- `artifacts` — oversized tool output: one row per spilled block; `block_id` is the key, `hash` and `reference` carry the citation.
+- `memos` — append-only memo revisions: `anchor` (`NULL` = global), `name`, `content`, `ts`.
+- `aliases` — alias rows: `anchor`, `name`, `command`, `ts`.
 
 ### The write path
 
@@ -45,14 +43,16 @@ truth for every column.
   same sweep. A session's deletion is its row; the memo export is its own queued job.
 - A rewind is not row deletion: it rewrites a round's interval, then deletes the tail rows and sweeps.
 - `Writer::close()` is the exit: the log is merged into the database and the connection shut, so
-  nothing but the database file is left behind.
+  nothing but the database file is left behind. The pool closes first, or a lent read connection
+  keeps the log from being merged away.
 
 ### The read side
 
-`Reader` owns one read connection, every query, and every decode. A caller asks for one table and
-gets JSON rows under the schema's field names. Stored shapes never leave: interval JSON becomes an
-array, `0`/`1` becomes a boolean, JSON in a TEXT column becomes JSON. The path and the column lists
-never leave storage either.
+`ReadPool` owns a bounded set of read-only connections. A caller borrows one through
+`ReadPool::reader` and asks for a table; the connection goes back to the pool when the borrowed
+`Reader` drops. Rows come out as JSON under the schema's field names. Stored shapes never leave:
+interval JSON becomes an array, `0`/`1` becomes a boolean, JSON in a TEXT column becomes JSON. The
+path, the connections and the column lists never leave storage either.
 
 Besides the named accessors, `Reader::query` takes a plan: a sheet, the logical columns, a
 conjunction of conditions (equality, membership, containment, interval membership, null), an order

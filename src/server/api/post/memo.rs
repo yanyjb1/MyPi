@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::server::api::route::{i64_of, opt_str_of, str_of};
 use crate::server::api::{Api, Refuse};
 use crate::server::storage::query::{Cond, Query, Sheet, Val};
-use crate::server::storage::{Reader, Ref, Row, Submit, Table};
+use crate::server::storage::{Ref, Row, Submit, Table};
 
 // Where a row hangs: one session, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ fn anchor(api: &Api, scope: Scope, ask: &Value) -> Result<Option<i64>, Refuse> {
     if scope == Scope::Global {
         return Ok(None);
     }
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let ranges = reader.ranges(i64_of(ask, "session")?)?;
     let Some([_, hi]) = ranges.last() else {
         return Err(Refuse::new("memo_empty"));
@@ -74,7 +74,7 @@ fn anchor(api: &Api, scope: Scope, ask: &Value) -> Result<Option<i64>, Refuse> {
 
 // Every version of that name in that scope goes; `0` = there was nothing to delete.
 fn delete(api: &Api, scope: Scope, ask: &Value, name: &str) -> Result<usize, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let mut filter = match scope {
         Scope::Global => vec![Cond::Null("anchor")],
         Scope::Current => vec![Cond::Within(

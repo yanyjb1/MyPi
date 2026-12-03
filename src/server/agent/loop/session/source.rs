@@ -1,4 +1,4 @@
-//! The loop's read ports: what the tools may know about a session, and nothing more.
+// The loop's read ports: what the tools may know about a session, and nothing more.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -13,15 +13,15 @@ use crate::server::agent::tools::contract::view::{
     Child, MemoRead, MemoReadOp, MemoScope, MemoVersion, MemoView, Source,
 };
 use crate::server::agent::tools::mcp::bridge::McpBridge;
-use crate::server::storage::Reader;
 use crate::server::storage::query::{Cond, Order, Query, Sheet, Val};
+use crate::server::storage::{ReadPool, Reader};
 
-/// One database path, plus the handles the loop builds as sessions come alive.
+// One database pool, plus the handles the loop builds as sessions come alive.
 pub struct Db {
-    path: PathBuf,
-    /// The global `mcp.json`, for a session that has no project copy.
+    reader: ReadPool,
+    // The global `mcp.json`, for a session that has no project copy.
     global: PathBuf,
-    /// One job service per session, built the first time something asks for it.
+    // One job service per session, built the first time something asks for it.
     factory: crate::server::agent::r#loop::job::Factory,
     jobs: Mutex<HashMap<i64, Arc<dyn JobHost>>>,
     children: Mutex<HashMap<i64, Arc<dyn Child>>>,
@@ -30,12 +30,12 @@ pub struct Db {
 
 impl Db {
     pub(crate) fn new(
-        path: PathBuf,
+        reader: ReadPool,
         global: PathBuf,
         factory: crate::server::agent::r#loop::job::Factory,
     ) -> Arc<Self> {
         Arc::new(Self {
-            path,
+            reader,
             global,
             factory,
             jobs: Mutex::new(HashMap::new()),
@@ -45,7 +45,7 @@ impl Db {
     }
 
     fn reader(&self) -> Result<Reader> {
-        Reader::open(&self.path)
+        self.reader.reader()
     }
 
     pub fn detach_jobs(&self, session: i64) {
@@ -69,7 +69,7 @@ impl Db {
             .remove(&session);
     }
 
-    /// Drop a session's MCP bridge; its servers shut down with it.
+    // Drop a session's MCP bridge; its servers shut down with it.
     pub fn detach_mcp(&self, session: i64) {
         self.mcp
             .lock()
@@ -81,7 +81,7 @@ impl Db {
 impl Source for Db {
     fn memo(&self, _session: i64) -> Arc<dyn MemoRead> {
         Arc::new(Memos {
-            path: self.path.clone(),
+            reader: self.reader.clone(),
         })
     }
 
@@ -258,9 +258,9 @@ impl Source for Db {
     }
 }
 
-/// The memo reads, scoped by the session's visible blocks.
+// The memo reads, scoped by the session's visible blocks.
 struct Memos {
-    path: PathBuf,
+    reader: ReadPool,
 }
 
 impl MemoRead for Memos {
@@ -271,7 +271,7 @@ impl MemoRead for Memos {
         op: MemoReadOp,
         name: Option<&str>,
     ) -> Result<MemoView> {
-        let reader = Reader::open(&self.path)?;
+        let reader = self.reader.reader()?;
         let mut filter = match scope {
             MemoScope::Current => vec![Cond::Within("anchor", ranges(&reader, session)?)],
             MemoScope::Global => vec![Cond::Null("anchor")],
@@ -329,7 +329,7 @@ impl MemoRead for Memos {
     }
 }
 
-/// Every block range the session's list covers.
+// Every block range the session's list covers.
 pub(crate) fn ranges(reader: &Reader, session: i64) -> Result<Vec<[i64; 2]>> {
     let mut out = Vec::new();
     for row in reader.turns(session)? {
@@ -346,7 +346,7 @@ pub(crate) fn ranges(reader: &Reader, session: i64) -> Result<Vec<[i64; 2]>> {
     Ok(out)
 }
 
-/// Keep only the part of every range inside `bounds`.
+// Keep only the part of every range inside `bounds`.
 pub(crate) fn clip(
     ranges: Vec<[i64; 2]>,
     bounds: impl std::ops::RangeBounds<i64>,
@@ -372,7 +372,7 @@ pub(crate) fn clip(
         .collect()
 }
 
-/// The block a `#ref` or a number names.
+// The block a `#ref` or a number names.
 fn anchor_block(reader: &Reader, anchor: &str) -> Result<i64> {
     let text = anchor.trim();
     if let Some(reference) = text.strip_prefix('#') {
@@ -386,7 +386,7 @@ fn anchor_block(reader: &Reader, anchor: &str) -> Result<i64> {
         .map_err(|_| anyhow!("an anchor is `#<ref>` or a block id"))
 }
 
-/// Request rows plus their paired results, as history hands them over.
+// Request rows plus their paired results, as history hands them over.
 fn records(reader: &Reader, requests: Vec<Value>, ranges: &[[i64; 2]]) -> Result<Vec<CallRecord>> {
     let ids: Vec<Val> = requests
         .iter()

@@ -12,17 +12,18 @@ use super::scheduler;
 use super::wake::WakeSink;
 use crate::platform::time;
 use crate::server::agent::tools::contract::job as port;
+use crate::server::storage::ReadPool;
 use crate::server::storage::query::{Cond, Query, Sheet};
 
 // The scheduler's own numbers, read from config by whoever builds the factory.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct Values {
     pub(crate) max_concurrent: usize,
     pub(crate) timeout_secs: u64,
     pub(crate) max_output_bytes: usize,
     pub(crate) max_retained: usize,
-    // The database a session job's round trips are counted in.
-    pub(crate) db: std::path::PathBuf,
+    // The pool a session job's round trips are counted through.
+    pub(crate) reader: ReadPool,
 }
 
 // Builds one service per session and owns the shared wake handle.
@@ -173,43 +174,56 @@ impl port::JobHost for JobService {
 
     fn status(&self, id: &str) -> Result<port::Status> {
         let id = parse_id(id)?;
-        let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Id::Schedule(sid) = id {
-            let schedule = st
-                .schedules
-                .get(&sid)
-                .ok_or_else(|| anyhow::anyhow!("no job schedule {id}"))?;
-            return Ok(port::Status {
-                id: id.to_string(),
-                state: "scheduled".to_string(),
-                exit: None,
-                duration: 0,
-                bytes: 0,
-                truncated: false,
-                next: schedule.next,
-                remaining: schedule.remaining,
-                skipped: schedule.skipped,
-                label: schedule.spec.label.clone(),
-                rounds: rounds_of(&self.inner.values.db, schedule.spec.target),
-            });
-        }
-        let task = st
-            .tasks
-            .get(&id)
-            .ok_or_else(|| anyhow::anyhow!("no job {id}"))?;
-        let rounds = rounds_of(&self.inner.values.db, task.target);
+        // The schedule's figures are read while the table is locked; the round count is not, because it wants a read connection and the pool may have none free.
+        let (status, target) = {
+            let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Id::Schedule(sid) = id {
+                let schedule = st
+                    .schedules
+                    .get(&sid)
+                    .ok_or_else(|| anyhow::anyhow!("no job schedule {id}"))?;
+                (
+                    port::Status {
+                        id: id.to_string(),
+                        state: "scheduled".to_string(),
+                        exit: None,
+                        duration: 0,
+                        bytes: 0,
+                        truncated: false,
+                        next: schedule.next,
+                        remaining: schedule.remaining,
+                        skipped: schedule.skipped,
+                        label: schedule.spec.label.clone(),
+                        rounds: 0,
+                    },
+                    schedule.spec.target,
+                )
+            } else {
+                let task = st
+                    .tasks
+                    .get(&id)
+                    .ok_or_else(|| anyhow::anyhow!("no job {id}"))?;
+                (
+                    port::Status {
+                        id: id.to_string(),
+                        state: task.state.to_string(),
+                        exit: task.exit,
+                        duration: task.duration(),
+                        bytes: task.bytes,
+                        truncated: task.truncated,
+                        next: None,
+                        remaining: None,
+                        skipped: 0,
+                        label: task.label.clone(),
+                        rounds: 0,
+                    },
+                    task.target,
+                )
+            }
+        };
         Ok(port::Status {
-            id: id.to_string(),
-            state: task.state.to_string(),
-            exit: task.exit,
-            duration: task.duration(),
-            bytes: task.bytes,
-            truncated: task.truncated,
-            next: None,
-            remaining: None,
-            skipped: 0,
-            label: task.label.clone(),
-            rounds,
+            rounds: rounds_of(&self.inner.values.reader, target),
+            ..status
         })
     }
 
@@ -378,11 +392,11 @@ impl JobService {
 }
 
 // How many HTTP round trips a session has spent: one per block carrying a usage stamp.
-fn rounds_of(db: &std::path::Path, session: Option<i64>) -> i64 {
+fn rounds_of(reader: &ReadPool, session: Option<i64>) -> i64 {
     let Some(session) = session else {
         return 0;
     };
-    let Ok(reader) = crate::server::storage::Reader::open(db) else {
+    let Ok(reader) = reader.reader() else {
         return 0;
     };
     let count = || -> anyhow::Result<i64> {

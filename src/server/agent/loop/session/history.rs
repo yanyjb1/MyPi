@@ -1,7 +1,6 @@
-//! One session's history: read once, appended as turns land.
+// One session's history: read once, appended as turns land.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
@@ -9,29 +8,28 @@ use serde_json::Value;
 
 use crate::server::agent::request::contract::{Block, History, Kind, Piece, TurnView};
 use crate::server::agent::request::message::{ImagePart, Message};
-use crate::server::storage::Reader;
+use crate::server::storage::{ReadPool, Reader};
 
-/// One session's read side. The list is read when the session opens; a turn appends to it as it
-/// lands. A rewind or a compaction rewrites the list and asks for a reload.
+// One session's read side. The list is read when the session opens; a turn appends to it as it lands; a rewind or a compaction rewrites the list and asks for a reload.
 pub struct Transcript {
-    path: PathBuf,
+    reader: ReadPool,
     session: i64,
     state: Mutex<State>,
 }
 
 struct State {
     messages: Arc<Vec<Message>>,
-    /// This session had no history when the transcript was built.
+    // This session had no history when the transcript was built.
     blank: bool,
 }
 
 impl Transcript {
-    /// Read the session once and keep it until the session closes or is cut back.
-    pub fn open(path: &Path, session: i64) -> Result<Self> {
-        let turns = read_turns(&Reader::open(path)?, session)?;
+    // Read the session once and keep it until the session closes or is cut back.
+    pub fn open(reader: ReadPool, session: i64) -> Result<Self> {
+        let turns = read_turns(&reader.reader()?, session)?;
         let blank = turns.is_empty();
         Ok(Self {
-            path: path.to_path_buf(),
+            reader,
             session,
             state: Mutex::new(State {
                 messages: Arc::new(flatten(turns)),
@@ -40,7 +38,7 @@ impl Transcript {
         })
     }
 
-    /// The session's messages, shared: a lap never copies them.
+    // The session's messages, shared: a lap never copies them.
     pub fn snapshot(&self) -> Arc<Vec<Message>> {
         self.state
             .lock()
@@ -49,17 +47,17 @@ impl Transcript {
             .clone()
     }
 
-    /// Did this session have any history before its current turn?
+    // Did this session have any history before its current turn?
     pub fn blank(&self) -> bool {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).blank
     }
 
-    /// The first turn has begun; no later turn is a first turn.
+    // The first turn has begun; no later turn is a first turn.
     pub fn started(&self) {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).blank = false;
     }
 
-    /// Append the blocks one lap just landed, in landing order.
+    // Append the blocks one lap just landed, in landing order.
     pub fn append(&self, blocks: Vec<Block>) -> Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let messages = Arc::make_mut(&mut state.messages);
@@ -69,15 +67,15 @@ impl Transcript {
         Ok(())
     }
 
-    /// Append one opening, wake or reminder message the turn wrote.
+    // Append one opening, wake or reminder message the turn wrote.
     pub fn append_user(&self, message: Message) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         Arc::make_mut(&mut state.messages).push(message);
     }
 
-    /// Read the session again: a rewind or a compaction rewrote the list.
+    // Read the session again: a rewind or a compaction rewrote the list.
     pub fn reload(&self) -> Result<()> {
-        let turns = read_turns(&Reader::open(&self.path)?, self.session)?;
+        let turns = read_turns(&self.reader.reader()?, self.session)?;
         let blank = turns.is_empty();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.messages = Arc::new(flatten(turns));
@@ -91,7 +89,7 @@ impl History for Transcript {
         if session != self.session {
             bail!("transcript for {} asked for {session}", self.session);
         }
-        read_turns(&Reader::open(&self.path)?, self.session)
+        read_turns(&self.reader.reader()?, self.session)
     }
 
     fn messages(&self, session: i64) -> Result<Arc<Vec<Message>>> {
@@ -102,7 +100,7 @@ impl History for Transcript {
     }
 
     fn holder(&self, reference: &str) -> Result<Option<String>> {
-        let reader = Reader::open(&self.path)?;
+        let reader = self.reader.reader()?;
         let rows = reader.artifacts_by_ref(reference)?;
         Ok(rows
             .first()
@@ -110,7 +108,7 @@ impl History for Transcript {
     }
 }
 
-/// From the newest compaction marker on, in list order.
+// From the newest compaction marker on, in list order.
 fn read_turns(reader: &Reader, session: i64) -> Result<Vec<TurnView>> {
     let list = reader.list(session)?;
     let start = list
@@ -149,7 +147,7 @@ fn read_turns(reader: &Reader, session: i64) -> Result<Vec<TurnView>> {
     Ok(view)
 }
 
-/// Every message a turn list carries, in order.
+// Every message a turn list carries, in order.
 fn flatten(turns: Vec<TurnView>) -> Vec<Message> {
     turns
         .into_iter()
@@ -180,7 +178,7 @@ fn piece(row: &Value) -> Result<Piece> {
     })
 }
 
-/// One stored block as the request half reads it. A field its kind needs but does not have is an error.
+// One stored block as the request half reads it. A field its kind needs but does not have is an error.
 fn message(row: &Value) -> Result<Message> {
     let text = |key: &str| row[key].as_str().map(str::to_string);
     let need = |key: &str| {
@@ -217,7 +215,7 @@ fn message(row: &Value) -> Result<Message> {
         other => bail!("a block carries an unknown kind: {other}"),
     })
 }
-/// One landed block as the request half reads it back.
+// One landed block as the request half reads it back.
 fn block_message(block: Block) -> Result<Message> {
     Ok(match block.kind {
         Kind::Assistant => Message::Assistant {
@@ -244,7 +242,7 @@ fn block_message(block: Block) -> Result<Message> {
     })
 }
 
-/// A result row's images, read back; an unreadable column is a broken row.
+// A result row's images, read back; an unreadable column is a broken row.
 fn images(row: &Value) -> Result<Vec<ImagePart>> {
     let Some(raw) = row["images"].as_str() else {
         return Ok(Vec::new());

@@ -19,7 +19,7 @@ pub(crate) fn answer(
     scope: Option<&str>,
     name: Option<&str>,
 ) -> Result<Value, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     match op {
         "list" => Ok(json!({"memos": list(&reader, session)?})),
         "history" => {

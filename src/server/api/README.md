@@ -16,13 +16,11 @@ longer is unbooked: its booking, its job schedules and its browser tabs go with 
 
 One frame is `kind`, `name`, `payload`.
 
-| kind | direction | name | payload |
-|---|---|---|---|
-| `register` | front end | `hello` / `bye` | the viewer id |
-| `call` | front end | a read name | that name's arguments |
-| `post` | front end | `meta` / `init` / `delete` / `memo` / `default_model` / `interrupt` / `mailbox` | that name's arguments |
-| `subscribe` | front end | `watch` / `submit` / `compact` | that name's arguments |
-| `stream` | back end | `signal` / `notice` / the turn's name | the pushed row |
+1. `register` (front end): `hello` / `bye`, payload the viewer id.
+2. `call` (front end): a read name, payload that name's arguments.
+3. `post` (front end): `meta` / `init` / `delete` / `memo` / `default_model` / `interrupt` / `mailbox`, payload that name's arguments.
+4. `subscribe` (front end): `watch` / `submit` / `compact`, payload that name's arguments.
+5. `stream` (back end): `signal` / `notice` / the turn's name, payload the pushed row.
 
 A reply carries the request's `kind` and `name`, so a front end matches an answer to its own
 request without a counter. A failure is a reply whose payload is `{"error": {"code", "message"}}`.
@@ -49,8 +47,8 @@ Subscribe: `watch`, `submit`, `compact`.
   a user-picked directory is never moved behind their back.
 - `init` also takes `effort`: the rung a draft picked before its row existed. Without it the session
   opens on `auto`, the one rung every model shares.
-- `init` (call), `blocks`, `meta`, `memo`, `children`, `sessions` read through `storage::Reader`
-  only. The api holds no SQL and decodes no column.
+- `init` (call), `blocks`, `meta`, `memo`, `children`, `sessions` borrow a connection from the pool
+  and read through `storage::Reader` only. The api holds no SQL and decodes no column.
 - `todo` answers the whole list `Loop::todo` replayed from the session's own `todo` calls.
 - `usage` groups a session's turns by the `provider` and `model` each turn recorded, names each
   group by its `provider:model` address, orders the groups by their token share, and quotes each
@@ -105,40 +103,36 @@ Subscribe: `watch`, `submit`, `compact`.
 
 ### Name arguments
 
-| kind | name | payload | answer |
-|---|---|---|---|
-| `register` | `hello` | `viewer` | `{"notices"}` |
-| `register` | `bye` | — | nothing |
-| `call` | `init` | `session` | `structure` (`turn` + `ranges` + `compact` per round, the whole list, borrowed rounds left out), `blocks` (newest 32, whole rows), `todo` (the list, or null), `effort` (the rung the session runs with now) |
-| `call` | `blocks` | `session`, `ranges` | `session`, and `blocks`: whole rows, in request order |
-| `call` | `meta` | `session` | the session row |
-| `call` | `usage` | `session` | session totals, `cache_hit_rate`, `cny`, `usd`, `context`, `estimated`, `baseline_prompt`, `groups` by `provider:model`, and the subagents' `subagent_price` + `subagent_groups` |
-| `call` | `todo` | `session` | the replayed list, `[{"text", "done"}]` |
-| `call` | `memo` | `session` (current only), `op`, `scope`, `name` | `names`, or `content`, or `history` |
-| `call` | `children` | `session` | `session`, and `rows`: each child's `id`, `name`, `cwd`, `anchor`, `rounds`, `bytes`, `last_ts`, `first_user` and `running` |
-| `call` | `config` | `key` | the value; a bare `models.model.<address>` answers the whole entry |
-| `call` | `pools` | — | `models`, `profiles` |
-| `call` | `sessions` | `under` (optional directory) | `rows`: main sessions, newest first, each carrying `first_user`, `bytes`, `last_ts`, `memos` |
-| `post` | `meta` | `name`, `content` | `{}`; the result is a `stream signal` |
-| `post` | `init` | `cwd`, `name`, `model`, `profile`, `effort`, `fallback` (optional) | `{"session"}`, plus `cwd` when `fallback` moved the directory |
-| `post` | `delete` | `session` | `{}`; the session's stream closes |
-| `post` | `memo` | `session` (current only), `op`, `scope`, `name`, `content` | `{}` |
-| `post` | `default_model` | `model` | `{}` |
-| `post` | `interrupt` | `session` | `{}` |
-| `post` | `mailbox` | `session`, `text`, `prefix`, `suffix` (all but `session` optional) | `{}` |
-| `subscribe` | `watch` | `session`, or `null` to stop following | — |
-| `subscribe` | `submit` | `session`, `text`, `prefix`, `suffix` | `turn` |
-| `subscribe` | `compact` | `session`, `retention` (`{"chars"}` or `{"blocks"}`), `focus` | `turn` |
+- `register hello`: `viewer` → `{"notices"}`.
+- `register bye`: nothing → nothing.
+- `call init`: `session` → `structure` (`turn` + `ranges` + `compact` per round, the whole list, borrowed rounds left out), `blocks` (newest 32, whole rows), `todo` (the list, or null), `effort` (the rung the session runs with now).
+- `call blocks`: `session`, `ranges` → `session`, and `blocks`: whole rows, in request order.
+- `call meta`: `session` → the session row.
+- `call usage`: `session` → session totals, `cache_hit_rate`, `cny`, `usd`, `context`, `estimated`, `baseline_prompt`, `groups` by `provider:model`, and the subagents' `subagent_price` + `subagent_groups`.
+- `call todo`: `session` → the replayed list, `[{"text", "done"}]`.
+- `call memo`: `session` (current only), `op`, `scope`, `name` → `names`, or `content`, or `history`.
+- `call children`: `session` → `session`, and `rows`: each child's `id`, `name`, `cwd`, `anchor`, `rounds`, `bytes`, `last_ts`, `first_user` and `running`.
+- `call config`: `key` → the value; a bare `models.model.<address>` answers the whole entry.
+- `call pools`: nothing → `models`, `profiles`.
+- `call sessions`: `under` (optional directory) → `rows`: main sessions, newest first, each carrying `first_user`, `bytes`, `last_ts`, `memos`.
+- `post meta`: `name`, `content` → `{}`; the result is a `stream signal`.
+- `post init`: `cwd`, `name`, `model`, `profile`, `effort`, `fallback` (optional) → `{"session"}`, plus `cwd` when `fallback` moved the directory.
+- `post delete`: `session` → `{}`; the session's stream closes.
+- `post memo`: `session` (current only), `op`, `scope`, `name`, `content` → `{}`.
+- `post default_model`: `model` → `{}`.
+- `post interrupt`: `session` → `{}`.
+- `post mailbox`: `session`, `text`, `prefix`, `suffix` (all but `session` optional) → `{}`.
+- `subscribe watch`: `session`, or `null` to stop following → nothing.
+- `subscribe submit`: `session`, `text`, `prefix`, `suffix` → `turn`.
+- `subscribe compact`: `session`, `retention` (`{"chars"}` or `{"blocks"}`), `focus` → `turn`.
 
 A `post meta` payload's `name` and `content`:
 
-| name | content | signal |
-|---|---|---|
-| `name` | `session`, `name` | `{"signal": "name", "name": ...}` |
-| `cwd` | `session`, `path` | `{"signal": "cwd", "cwd": ...}` |
-| `switch` | `session`, `model` | `{"signal": "model", "model": ...}` |
-| `effort` | `session`, `effort` | `{"signal": "effort", "effort": ...}` |
-| `rewind` | `session`, `turn`, `block` | `{"signal": "rewind", "turn", "block", "cut"}` |
+1. `name`: `session`, `name` → `{"signal": "name", "name": ...}`.
+2. `cwd`: `session`, `path` → `{"signal": "cwd", "cwd": ...}`.
+3. `switch`: `session`, `model` → `{"signal": "model", "model": ...}`.
+4. `effort`: `session`, `effort` → `{"signal": "effort", "effort": ...}`.
+5. `rewind`: `session`, `turn`, `block` → `{"signal": "rewind", "turn", "block", "cut"}`.
 
 A `sessions` row is the session's own columns plus four the picker draws: `first_user` (the
 first non-empty user body), `bytes` (the UTF-8 size of every block body), `last_ts` (the time of
@@ -164,14 +158,12 @@ the round carries the compaction mark; the loop sends both as `Element::Structur
 sender as everything else that turn said. A front end therefore hears the receipt before the next
 turn's first frame, always — not usually.
 
-| event | `kind` | `name` | payload |
-|---|---|---|---|
-| write signal | `stream` | `signal` | the write's fields plus `signal` |
-| live output | `stream` | the name that opened the turn | `session`, `turn`, `kind`, the piece |
-| notice | `stream` | `notice` | `session`, `text` |
-| slot taken | `stream` | `signal` | `signal: mailbox`, and `text` for every watcher but the writer |
-| turn opened | `stream` | `signal` | `signal: user`, `text` |
-| compaction opened | `stream` | `signal` | `signal: compact`, `turn` |
+1. write signal: `stream` / `signal`, the write's fields plus `signal`.
+2. live output: `stream` / the name that opened the turn, `session`, `turn`, `kind`, the piece.
+3. notice: `stream` / `notice`, `session`, `text`.
+4. slot taken: `stream` / `signal`, `signal: mailbox`, and `text` for every watcher but the writer.
+5. turn opened: `stream` / `signal`, `signal: user`, `text`.
+6. compaction opened: `stream` / `signal`, `signal: compact`, `turn`.
 
 - `kind` in a live payload is one of `text`, `thinking`, `arguments`, `boundary`, `tool_start`,
   `tool_progress`, `tool_end`, `wake`. A `wake` piece is one job's reminder and keeps its own block.
@@ -239,18 +231,16 @@ brought onto its own exit.
 
 ## 4. Config fields
 
-| key | use |
-|---|---|
-| `config.server.api.defaultModel` | the model a session takes when `init` names none |
-| `config.server.request.streaming` | `immediate` or `buffered`, handed to the request half |
-| `config.server.request.compact.retainTail` | a compaction's default tail |
-| `config.server.agent.loop.maxToolCalls` | the turn's tool-round fence; `false` turns it off |
-| `config.server.agent.loop.scrooge` | true refuses a mid-session model change |
-| `config.server.agent.loop.tools.memoFolder` | where `delete` writes the memo export; empty = the platform's download folder |
-| `config.server.storage.batchTools` | unused: the writer commits one submission at a time |
-| `config.ui.tui.fx.usdCny` | the display rate `usage` quotes in |
-| `config.ui.tui.fx.currency` | `CNY` or `USD`: the side of the rate a front end counts in |
-| `models.*` | the model table: caps, prices, the default model |
+- `config.server.api.defaultModel` — the model a session takes when `init` names none.
+- `config.server.request.streaming` — `immediate` or `buffered`, handed to the request half.
+- `config.server.request.compact.retainTail` — a compaction's default tail.
+- `config.server.agent.loop.maxToolCalls` — the turn's tool-round fence; `false` turns it off.
+- `config.server.agent.loop.scrooge` — true refuses a mid-session model change.
+- `config.server.agent.loop.tools.memoFolder` — where `delete` writes the memo export; empty = the platform's download folder.
+- `config.server.storage.batchTools` — unused: the writer commits one submission at a time.
+- `config.ui.tui.fx.usdCny` — the display rate `usage` quotes in.
+- `config.ui.tui.fx.currency` — `CNY` or `USD`: the side of the rate a front end counts in.
+- `models.*` — the model table: caps, prices, the default model.
 
 Every model must declare `maxOutputTokens`; a table without it is not a legal configuration and the
 process refuses to start.

@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use crate::server::agent::r#loop::Message;
 use crate::server::api::route::{i64_of, opt_str_of, str_of};
 use crate::server::api::{Api, Refuse};
-use crate::server::storage::Reader;
 
 pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<Value, Refuse> {
     let session = i64_of(ask, "session")?;
@@ -30,7 +29,7 @@ pub(crate) fn open(
     if api.relay().busy(session) {
         return Err(Refuse::new("busy"));
     }
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let row = reader
         .session(session)?
         .ok_or_else(|| Refuse::new("no_session").args(serde_json::json!({"session": session})))?;

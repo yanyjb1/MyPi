@@ -12,6 +12,7 @@ use crate::server::config::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_RETAINED,
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_TIMEOUT_SECS,
 };
+use crate::server::storage::ReadPool;
 
 // The loop's open sessions; a finished job's wake goes to its session's mailbox.
 pub(crate) struct Slots {
@@ -70,7 +71,7 @@ impl WakeSink for Slots {
 }
 
 // The scheduler's numbers, as the config hands them over.
-pub(crate) fn values(cfg: &Config, db: std::path::PathBuf) -> job::Values {
+pub(crate) fn values(cfg: &Config, reader: ReadPool) -> job::Values {
     let int = |key: &str, fallback: i64| -> u64 {
         cfg.get(key, None)
             .ok()
@@ -86,6 +87,6 @@ pub(crate) fn values(cfg: &Config, db: std::path::PathBuf) -> job::Values {
             8_388_608,
         ) as usize,
         max_retained: int(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_RETAINED, 8).max(1) as usize,
-        db,
+        reader,
     }
 }

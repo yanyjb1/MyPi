@@ -1,6 +1,6 @@
 // The api's public face: one connection table, one entry point per frame.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -14,7 +14,7 @@ use crate::server::agent::r#loop::{Birth, Loop, Settings};
 use crate::server::agent::request::message::ToolDef;
 use crate::server::agent::request::{Options, Request, RetryPolicy, Streaming};
 use crate::server::config::Config;
-use crate::server::storage::{Reader, Writer};
+use crate::server::storage::{ReadPool, Reader, Writer};
 
 use super::relay::Relay;
 use super::route;
@@ -56,7 +56,7 @@ impl Conn {
 
 // The backend's one surface for the ipc server.
 pub struct Api {
-    db: PathBuf,
+    pool: ReadPool,
     writer: Writer,
     cfg: Config,
     ledger: Loop,
@@ -70,6 +70,7 @@ impl Api {
     // Open the writer, the relay, the request half and the loop, in that order.
     pub fn open(db: PathBuf, cfg: Config) -> anyhow::Result<Api> {
         let writer = Writer::open(&db)?;
+        let pool = ReadPool::open(&db)?;
         let (relay, events) = Relay::start()?;
         let settings = Settings {
             max_tool_rounds: cfg.tool_rounds(),
@@ -91,7 +92,7 @@ impl Api {
             retain_tail: cfg.retain_tail(),
         };
         let ask = Arc::new(Request::new(options)?);
-        let ledger = Loop::new(writer.clone(), settings, ask, events, &cfg)?;
+        let ledger = Loop::new(writer.clone(), pool.clone(), settings, ask, events, &cfg)?;
         // A session nobody watches any more is the loop's to unbook.
         relay.close_with({
             let ledger = ledger.clone();
@@ -99,7 +100,7 @@ impl Api {
         });
         let notices = startup_notices(&cfg);
         Ok(Api {
-            db,
+            pool,
             writer,
             cfg,
             ledger,
@@ -183,6 +184,8 @@ impl Api {
     // Every front end is gone for good: end the turns still running, then close the database.
     pub(crate) fn shutdown(&self) -> anyhow::Result<()> {
         self.ledger.halt(HALT);
+        // The pool goes first: a lent read connection keeps the writer from merging its log away.
+        self.pool.close();
         self.writer.close()
     }
 
@@ -191,7 +194,7 @@ impl Api {
         if self.ledger.booked(session) {
             return Ok(());
         }
-        let reader = Reader::open(&self.db)?;
+        let reader = self.reader()?;
         let row = reader
             .session(session)?
             .ok_or_else(|| Refuse::new("no_session").args(json!({"session": session})))?;
@@ -256,8 +259,8 @@ impl Api {
         Ok(())
     }
 
-    pub(crate) fn db(&self) -> &Path {
-        &self.db
+    pub(crate) fn reader(&self) -> anyhow::Result<Reader> {
+        self.pool.reader()
     }
 
     pub(crate) fn writer(&self) -> &Writer {

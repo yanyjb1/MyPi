@@ -1,7 +1,4 @@
-//! The read side: one connection, one accessor per table. A named accessor decodes stored shapes
-//! (`0`/`1` as booleans, JSON columns as JSON); a read plan returns the raw column values.
-
-use std::path::Path;
+// The read side: a lent read connection, one accessor per table. A named accessor decodes stored shapes (`0`/`1` as booleans, JSON columns as JSON); a read plan returns the raw column values.
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension};
@@ -11,25 +8,29 @@ use super::decode::{
     BLOCK_COLS, REQUEST_COLS, SESSION_COLS, TURN_COLS, TURN_FROM, block_from_row, request_from_row,
     session_meta, turn_from_row,
 };
+use super::pool::ReadPool;
 use super::shape::{Block, RequestMeta, SessionMeta, TurnRow};
 
-/// One read connection. It lives as long as its user; the path never leaves this module.
+// A read connection lent by the pool and handed back when it drops.
 pub struct Reader {
-    conn: Connection,
+    conn: Option<Connection>,
+    pool: ReadPool,
 }
 
 impl Reader {
-    /// Open a read connection. The database must exist: the writer creates it.
-    pub fn open(path: &Path) -> Result<Reader> {
-        let conn = Connection::open(path)
-            .with_context(|| format!("cannot open database {}", path.display()))?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        Ok(Reader { conn })
+    pub(super) fn new(conn: Connection, pool: ReadPool) -> Reader {
+        Reader {
+            conn: Some(conn),
+            pool,
+        }
     }
 
-    // ---- sessions ----
+    // The reader's one connection: it is only taken out when the reader drops.
+    fn conn(&self) -> &Connection {
+        self.conn.as_ref().expect("a reader holds its connection")
+    }
 
-    /// Every session row.
+    // Every session row.
     pub fn sessions(&self) -> Result<Vec<Value>> {
         self.rows(
             &format!("SELECT {SESSION_COLS} FROM sessions ORDER BY id"),
@@ -38,7 +39,7 @@ impl Reader {
         )
     }
 
-    /// One session row.
+    // One session row.
     pub fn session(&self, id: i64) -> Result<Option<Value>> {
         self.one(
             &format!("SELECT {SESSION_COLS} FROM sessions WHERE id = ?1"),
@@ -47,9 +48,7 @@ impl Reader {
         )
     }
 
-    // ---- the list ----
-
-    /// The session's round list, in order: which turn sits where.
+    // The session's round list, in order: which turn sits where.
     pub fn list(&self, session: i64) -> Result<Vec<Value>> {
         self.rows(
             "SELECT idx, turn_id, is_compaction FROM session_turns
@@ -65,9 +64,7 @@ impl Reader {
         )
     }
 
-    // ---- turns ----
-
-    /// Every turn the session's list holds, in list order.
+    // Every turn the session's list holds, in list order.
     pub fn turns(&self, session: i64) -> Result<Vec<Value>> {
         self.rows(
             &format!(
@@ -80,7 +77,7 @@ impl Reader {
         )
     }
 
-    /// One turn row.
+    // One turn row.
     pub fn turn(&self, turn_id: i64) -> Result<Option<Value>> {
         self.one(
             &format!("SELECT {TURN_COLS} {TURN_FROM} WHERE t.turn_id = ?1"),
@@ -89,9 +86,9 @@ impl Reader {
         )
     }
 
-    /// Every block id the session's list references, as closed intervals in list order.
+    // Every block id the session's list references, as closed intervals in list order.
     pub fn ranges(&self, session: i64) -> Result<Vec<[i64; 2]>> {
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn().prepare_cached(&format!(
             "SELECT {TURN_COLS} {TURN_FROM}
               JOIN session_turns st ON st.turn_id = t.turn_id
               WHERE st.session_id = ?1 ORDER BY st.idx"
@@ -104,17 +101,16 @@ impl Reader {
         Ok(out)
     }
 
-    /// One session's list figures as SQL aggregates: first user text, byte volume, last ts, round and memo counts.
+    // One session's list figures as SQL aggregates: first user text, byte volume, last ts, round and memo counts.
     pub fn session_stats(
         &self,
         session: i64,
         ranges: &[[i64; 2]],
     ) -> Result<(Option<String>, i64, Option<String>, i64, i64)> {
-        let rounds: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM session_turns WHERE session_id = ?1",
-            [session],
-            |r| r.get(0),
-        )?;
+        let mut stmt = self
+            .conn()
+            .prepare_cached("SELECT COUNT(*) FROM session_turns WHERE session_id = ?1")?;
+        let rounds: i64 = stmt.query_row([session], |r| r.get(0))?;
         if ranges.is_empty() {
             return Ok((None, 0, None, rounds, 0));
         }
@@ -134,22 +130,20 @@ impl Reader {
             params.push(rusqlite::types::Value::Integer(*lo));
             params.push(rusqlite::types::Value::Integer(*hi));
         }
-        let bytes: i64 = self.conn.query_row(
+        let bytes: i64 = self.conn().query_row(
             &format!(
                 "SELECT COALESCE(SUM(COALESCE(LENGTH(CAST(content AS BLOB)),0)+COALESCE(LENGTH(CAST(text AS BLOB)),0)+COALESCE(LENGTH(CAST(result AS BLOB)),0)),0) FROM blocks WHERE {any_block}"
             ),
             rusqlite::params_from_iter(params.iter()),
             |r| r.get(0),
         )?;
-        let last_ts: Option<String> = self
-            .conn
-            .query_row(
-                &format!("SELECT ts FROM blocks WHERE ({any_block}) AND ts IS NOT NULL ORDER BY block_id DESC LIMIT 1"),
-                rusqlite::params_from_iter(params.iter()),
-                |r| r.get(0),
-            )
+        let mut stmt = self.conn().prepare(&format!(
+            "SELECT ts FROM blocks WHERE ({any_block}) AND ts IS NOT NULL ORDER BY block_id DESC LIMIT 1"
+        ))?;
+        let last_ts: Option<String> = stmt
+            .query_row(rusqlite::params_from_iter(params.iter()), |r| r.get(0))
             .optional()?;
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn().prepare(&format!(
             "SELECT content, text FROM blocks WHERE ({any_block}) AND type = 'user' ORDER BY block_id ASC"
         ))?;
         let found = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
@@ -167,7 +161,7 @@ impl Reader {
                 break;
             }
         }
-        let memos: i64 = self.conn.query_row(
+        let memos: i64 = self.conn().query_row(
             &format!("SELECT COUNT(DISTINCT name) FROM memos WHERE {any_memo}"),
             rusqlite::params_from_iter(params.iter()),
             |r| r.get(0),
@@ -175,9 +169,9 @@ impl Reader {
         Ok((first_user, bytes, last_ts, rounds, memos))
     }
 
-    /// One round's block intervals, in order.
+    // One round's block intervals, in order.
     pub fn turn_ranges(&self, turn_id: i64) -> Result<Vec<[i64; 2]>> {
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn().prepare_cached(&format!(
             "SELECT {TURN_COLS} {TURN_FROM} WHERE t.turn_id = ?1"
         ))?;
         let mut found = stmt.query_map([turn_id], turn_from_row)?;
@@ -187,10 +181,10 @@ impl Reader {
         }
     }
 
-    /// One request archive row.
+    // One request archive row.
     pub fn request(&self, request_id: i64) -> Result<Option<Value>> {
         let found = self
-            .conn
+            .conn()
             .query_row(
                 &format!("SELECT {REQUEST_COLS} FROM request_meta WHERE request_id = ?1"),
                 [request_id],
@@ -202,11 +196,9 @@ impl Reader {
             .transpose()
     }
 
-    // ---- blocks ----
-
-    /// The blocks these closed id ranges cover, in id order.
+    // The blocks these closed id ranges cover, in id order.
     pub fn blocks(&self, ranges: &[[i64; 2]]) -> Result<Vec<Value>> {
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn().prepare_cached(&format!(
             "SELECT {BLOCK_COLS} FROM blocks
               WHERE block_id BETWEEN ?1 AND ?2 ORDER BY block_id"
         ))?;
@@ -221,7 +213,7 @@ impl Reader {
         Ok(out)
     }
 
-    /// One block.
+    // One block.
     pub fn block(&self, id: i64) -> Result<Option<Value>> {
         self.one(
             &format!("SELECT {BLOCK_COLS} FROM blocks WHERE block_id = ?1"),
@@ -230,7 +222,7 @@ impl Reader {
         )
     }
 
-    /// The artifact an oversized tool output spilled into.
+    // The artifact an oversized tool output spilled into.
     pub fn artifact(&self, block_id: i64) -> Result<Option<Value>> {
         self.one(
             "SELECT name, total_lines, content, hash, reference
@@ -249,8 +241,7 @@ impl Reader {
         )
     }
 
-    /// Every artifact row a reference spelling matches. Equal text may have
-    /// several block rows; they carry the same reference and content.
+    // Every artifact row a reference spelling matches. Equal text may have several block rows; they carry the same reference and content.
     pub fn artifacts_by_ref(&self, reference: &str) -> Result<Vec<Value>> {
         self.rows(
             "SELECT block_id, name, total_lines, content, hash, reference
@@ -269,9 +260,7 @@ impl Reader {
         )
     }
 
-    // ---- memos ----
-
-    /// Every memo version, oldest first; `anchor` is null for the global scope.
+    // Every memo version, oldest first; `anchor` is null for the global scope.
     pub fn memos(&self) -> Result<Vec<Value>> {
         self.rows(
             "SELECT id, anchor, name, content, ts FROM memos ORDER BY id",
@@ -288,7 +277,7 @@ impl Reader {
         )
     }
 
-    /// Every alias, oldest first.
+    // Every alias, oldest first.
     pub fn aliases(&self) -> Result<Vec<Value>> {
         self.rows(
             "SELECT id, anchor, name, command, ts FROM aliases ORDER BY id",
@@ -305,9 +294,7 @@ impl Reader {
         )
     }
 
-    // ---- the generic plan ----
-
-    /// Run one read plan. Columns are validated against the sheet; values are bound.
+    // Run one read plan. Columns are validated against the sheet; values are bound.
     pub fn query(&self, plan: &super::query::Query) -> Result<Vec<Value>> {
         use super::query::{Cond, Order};
         use rusqlite::types::Value as Sql;
@@ -394,7 +381,7 @@ impl Reader {
             params.push(Sql::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
         }
 
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.conn().prepare(&sql)?;
         let found = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
             let mut object = serde_json::Map::new();
             for (index, (logical, _)) in columns.iter().enumerate() {
@@ -405,15 +392,13 @@ impl Reader {
         Ok(found.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    // ---- the two shapes of a query ----
-
     fn rows(
         &self,
         sql: &str,
         params: impl rusqlite::Params,
         row: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
     ) -> Result<Vec<Value>> {
-        let mut stmt = self.conn.prepare(sql)?;
+        let mut stmt = self.conn().prepare_cached(sql)?;
         let found = stmt.query_map(params, row)?;
         Ok(found.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -424,11 +409,19 @@ impl Reader {
         params: impl rusqlite::Params,
         row: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
     ) -> Result<Option<Value>> {
-        Ok(self.conn.query_row(sql, params, row).optional()?)
+        let mut stmt = self.conn().prepare_cached(sql)?;
+        Ok(stmt.query_row(params, row).optional()?)
     }
 }
 
-// ---- the read plan's helpers ----
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // The slot empties here and nowhere else, so the connection the pool lent goes back whole.
+        if let Some(conn) = self.conn.take() {
+            self.pool.take_back(conn);
+        }
+    }
+}
 
 fn column_of(plan: &super::query::Query, name: &str) -> Result<&'static str> {
     match plan.sheet.column(name) {
@@ -437,8 +430,7 @@ fn column_of(plan: &super::query::Query, name: &str) -> Result<&'static str> {
     }
 }
 
-/// `terms` ORed as a balanced tree: a flat chain nests past SQLite's 1000-node expression cap
-/// once a session has a thousand block ranges, and halving keeps the depth at `log2(len)`.
+// `terms` ORed as a balanced tree: a flat chain nests past SQLite's 1000-node expression cap once a session has a thousand block ranges, and halving keeps the depth at `log2(len)`.
 fn any_of(terms: &[String]) -> String {
     match terms {
         [] => "0".to_string(),
@@ -469,8 +461,6 @@ fn cell(value: rusqlite::types::ValueRef<'_>) -> Value {
         ValueRef::Blob(_) => Value::Null,
     }
 }
-
-// ---- rows as JSON ----
 
 fn session_json(row: SessionMeta) -> Value {
     json!({
@@ -533,7 +523,7 @@ fn block_json(row: Block) -> Value {
     })
 }
 
-/// A column that holds JSON: an unreadable value is a broken row, never silently empty.
+// A column that holds JSON: an unreadable value is a broken row, never silently empty.
 fn json_column(raw: &str, what: &str) -> Result<Value> {
     serde_json::from_str(raw).with_context(|| format!("a {what} column is unreadable"))
 }

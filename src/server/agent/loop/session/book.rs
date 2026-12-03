@@ -20,7 +20,7 @@ use crate::server::agent::request::live::{Element, Event, Stream};
 use crate::server::agent::tools::contract::call::{Batch, Cwd};
 use crate::server::agent::tools::contract::env::{Aliases, Defaults};
 use crate::server::agent::tools::contract::view::Source;
-use crate::server::storage::Writer;
+use crate::server::storage::{ReadPool, Writer};
 
 // What a caller needs to open one session. The caller resolves the profile or the session's meta row; the loop never reads either.
 #[derive(Debug, Clone)]
@@ -68,6 +68,7 @@ pub struct Loop {
 
 pub(crate) struct Inner {
     pub(crate) writer: Writer,
+    pub(crate) reader: ReadPool,
     pub(crate) settings: Settings,
     pub(crate) out: Sender<Event>,
     pub(crate) ask: Arc<dyn Ask>,
@@ -85,13 +86,13 @@ pub(crate) struct Inner {
 impl Loop {
     pub fn new(
         writer: Writer,
+        pool: ReadPool,
         settings: Settings,
         ask: Arc<dyn Ask>,
         out: Sender<Event>,
         cfg: &crate::server::config::Config,
     ) -> anyhow::Result<Self> {
-        let path = writer.path();
-        let export = Arc::new(super::export::Files::new(path.clone(), cfg.export_dir()));
+        let export = Arc::new(super::export::Files::new(pool.clone(), cfg.export_dir()));
         let (lines, bytes) = cfg.limits();
         let (deep, fold) = cfg.grep_limits();
         let global_mcp = cfg
@@ -101,8 +102,8 @@ impl Loop {
             .unwrap_or_default()
             .join("mcp.json");
         let slots = super::jobs::Slots::new();
-        let factory = job::Factory::new(super::jobs::values(cfg, path.clone()), slots.clone());
-        let source = super::source::Db::new(path.clone(), global_mcp, factory);
+        let factory = job::Factory::new(super::jobs::values(cfg, pool.clone()), slots.clone());
+        let source = super::source::Db::new(pool.clone(), global_mcp, factory);
         let defaults = Defaults {
             limits: crate::server::agent::tools::contract::env::Limits { lines, bytes },
             grep: crate::server::agent::tools::contract::env::GrepLimits { deep, fold },
@@ -146,6 +147,7 @@ impl Loop {
         Ok(Self {
             inner: Arc::new(Inner {
                 writer,
+                reader: pool,
                 settings,
                 out,
                 ask,
@@ -300,7 +302,7 @@ impl Loop {
 // One session on the table: its two sides built from the birth, then its scheduler.
 pub(crate) fn bind(inner: &Arc<Inner>, birth: Birth) -> Result<Arc<Handle>> {
     let transcript = Arc::new(super::history::Transcript::open(
-        &inner.writer.path(),
+        inner.reader.clone(),
         birth.session,
     )?);
     // The handle's directory is one every tool can enter: a row whose directory has since gone lands in the temp dir instead of failing every `shell` call.

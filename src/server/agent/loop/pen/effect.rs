@@ -1,17 +1,17 @@
-//! Tool effects, turned into rows anchored on the result block that produced them.
+// Tool effects, turned into rows anchored on the result block that produced them.
 
 use anyhow::Result;
 
 use crate::server::agent::tools::contract::output::{AliasOp, Effect, MemoOp};
-use crate::server::storage::{Ref, Row, Table, Writer};
+use crate::server::storage::{ReadPool, Ref, Row, Table, Writer};
 
-/// A row that must be resolved by name before it can be deleted.
+// A row that must be resolved by name before it can be deleted.
 pub enum Delete {
     Memo(String),
     Alias(String),
 }
 
-/// One effect → its rows, plus the deletion it asks for, if any.
+// One effect → its rows, plus the deletion it asks for, if any.
 pub fn rows(anchor: Ref, effect: &Effect) -> (Vec<Row>, Option<Delete>) {
     match effect {
         Effect::Memo {
@@ -52,11 +52,11 @@ pub fn rows(anchor: Ref, effect: &Effect) -> (Vec<Row>, Option<Delete>) {
     }
 }
 
-/// Resolve the names to ids inside the session's visible blocks, then delete them.
-pub fn apply(writer: &Writer, session: i64, deletes: &[Delete]) -> Result<()> {
+// Resolve the names to ids inside the session's visible blocks, then delete them.
+pub fn apply(writer: &Writer, reader: &ReadPool, session: i64, deletes: &[Delete]) -> Result<()> {
     use crate::server::storage::query::{Cond, Query, Sheet, Val};
 
-    let reader = crate::server::storage::Reader::open(&writer.path())?;
+    let reader = reader.reader()?;
     let ranges = super::super::session::source::ranges(&reader, session)?;
     for delete in deletes {
         let (sheet, table, name) = match delete {

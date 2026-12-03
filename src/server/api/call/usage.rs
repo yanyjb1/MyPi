@@ -34,7 +34,7 @@ struct Quote {
 }
 
 pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let turns = reader.turns(session)?;
     // The list names the rounds; the round rows carry the intervals and how each ended. The estimate needs both, so it reads the joined view rather than the bare list.
     let list = reader.list(session)?;

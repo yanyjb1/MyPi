@@ -74,7 +74,7 @@ half's types, re-exported from this domain's root.
   most three times, before the turn is allowed to end.
 - `job::JobService` answers `tools::contract::job::JobHost`; `session::jobs::Slots` holds the session
   table, routes each finished job's wake into its session's mailbox, and `Values` is the four config
-  keys.
+  keys plus the pool a job's round count is read through.
 - `pen::blocks::Pen` implements `BlockSink`: it holds one lap's block rows (the block's five usage
   numbers plus their sum) and their artifact rows, records each result block's row index by call id,
   and writes the whole lap once. `pen::effect` adds memo and alias rows at those indexes and resolves
@@ -94,7 +94,8 @@ half's types, re-exported from this domain's root.
   `Row::Baseline`. Later turns and compaction turns never report one.
 - `session::change` writes `Row::Switch` or `Row::MoveCwd` and updates the handle. A change never
   touches the archive: a session keeps the one it was created with.
-- `Loop::new` reads the tool values out of `config`, builds `tools::Engine`, and keeps the same
+- `Loop::new` takes the writer and the read pool, reads the tool values out of `config`, builds `tools::Engine`, and keeps the same
+  `Source` handle for the roster's availability gate.
   `Source` handle for the roster's availability gate.
 
 ## Callers

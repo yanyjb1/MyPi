@@ -5,11 +5,10 @@ use serde_json::{Value, json};
 
 use super::sessions;
 use crate::server::api::{Api, Refuse};
-use crate::server::storage::Reader;
 use crate::server::storage::query::{Cond, Order, Query, Sheet};
 
 pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let rows = reader.query(
         &Query::new(Sheet::Sessions)
             .columns(&["id", "name", "cwd", "anchor"])

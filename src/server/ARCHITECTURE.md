@@ -26,7 +26,7 @@ The operating system sits below this folder (`../platform/`), the wire (`../ipc/
 ```
 
 - **Who calls what**: the entry point starts the wire, the wire calls the api's three doors, the api calls `agent` (one round), `storage` (the writer and the reader) and `config` (values), the agent calls `storage`, `config` and `platform`, and `storage` and `config` call `platform`.
-- **Who reads the database**: everybody through `storage::Reader`, which owns every query and every decode, so nobody outside storage writes SQL or parses a stored shape.
+- **Who reads the database**: everybody through `storage::ReadPool`, which lends a `Reader` that owns every query and every decode, so nobody outside storage opens a connection, writes SQL or parses a stored shape.
 - **Who reads a file**: `config`, and nothing else.
 - **Who asks the operating system**: `platform`, and nothing else, while everyone asks it.
 - **The contract**: the guard table in `src/lib.rs` (`mod architecture`) lists, per module prefix, what it must never reference, and a violation fails a test, so the layering is enforced rather than remembered.

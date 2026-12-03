@@ -10,7 +10,7 @@ use crate::server::storage::Reader;
 use crate::server::storage::query::{Cond, Query, Sheet, Val};
 
 pub(crate) fn answer(api: &Api, under: Option<&str>) -> Result<Value, Refuse> {
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let walked = match under {
         Some(dir) => Some(dirs(&reader, dir)?),
         None => None,
@@ -49,8 +49,7 @@ fn dirs(reader: &Reader, dir: &str) -> Result<HashSet<i64>> {
         .collect())
 }
 
-// The figures a list row draws: the first user message, the transcript's size, the time of the
-// last block, how many rounds it holds, and how many memos.
+// The figures a list row draws: the first user message, the transcript's size, the time of the last block, how many rounds it holds, and how many memos.
 pub(crate) struct Stats {
     pub(crate) first_user: Option<String>,
     pub(crate) bytes: i64,

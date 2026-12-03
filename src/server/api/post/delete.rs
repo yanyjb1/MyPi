@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use crate::ipc::contract::Text;
 use crate::server::api::route::i64_of;
 use crate::server::api::{Api, Refuse};
-use crate::server::storage::Reader;
 use crate::server::storage::Table;
 use crate::server::storage::query::{Cond, Order, Query, Sheet};
 
@@ -21,7 +20,7 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Vec<i64>, Re
         return Err(Refuse::new("delete_busy"));
     }
 
-    let reader = Reader::open(api.db())?;
+    let reader = api.reader()?;
     let row = reader
         .session(session)?
         .ok_or_else(|| Refuse::new("no_session").args(json!({"session": session})))?;

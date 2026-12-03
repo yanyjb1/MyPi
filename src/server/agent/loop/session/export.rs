@@ -1,21 +1,21 @@
-//! Full texts live in the database; this writes one out as a file when a call asks for it.
+// Full texts live in the database; this writes one out as a file when a call asks for it.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 
 use crate::server::agent::tools::contract::view::Export;
-use crate::server::storage::Reader;
+use crate::server::storage::ReadPool;
 
-/// One process's export folder, plus the database to read the text from.
+// One process's export folder, plus the pool the text is read through.
 pub struct Files {
-    db: PathBuf,
+    reader: ReadPool,
     dir: PathBuf,
 }
 
 impl Files {
-    pub fn new(db: PathBuf, dir: PathBuf) -> Self {
-        Self { db, dir }
+    pub fn new(reader: ReadPool, dir: PathBuf) -> Self {
+        Self { reader, dir }
     }
 }
 
@@ -29,7 +29,7 @@ impl Export for Files {
         if target.is_file() {
             return Ok(target);
         }
-        let reader = Reader::open(&self.db)?;
+        let reader = self.reader.reader()?;
         let rows = reader.artifacts_by_ref(reference)?;
         let row = rows
             .first()
