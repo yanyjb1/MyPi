@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use ratatui::text::Line;
 
 use super::focus::Target;
 use super::live::{Ask, Pin};
 use super::local::section::{Idx, Local};
 use super::local::slot::{Level, Life};
-use super::prefetch::{Range, Run, Start};
+use super::prefetch::{Range, Run, Spend, Start};
 use super::product::{Opts, Task, TodoPanel};
 use super::{banner, display, keys, wire};
 use crate::ui::tui::lang::Lang;
@@ -221,20 +222,40 @@ impl HistoryZone {
             run.set_pin(pin);
             range.rows(run, local, opts, height)
         });
-        let top = spend.top;
-        self.with_draw(|local, run, _, _| {
-            run.trim(top, top + height);
-            let reach = run.reach();
-            local.set_reach(reach);
-        });
-        self.missing = spend.missing;
+        let (missing, rows) = match spend {
+            Spend::Contiguous { top, shown, missing } => {
+                let rows = self.with_draw(|local, run, _, _| {
+                    run.trim(top, top + height);
+                    let reach = run.reach();
+                    local.set_reach(reach);
+                    let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
+                    for index in top..top + shown {
+                        lines.push(run.row(index).map_or_else(Line::default, |row| row.paint(accent)));
+                    }
+                    while lines.len() < height {
+                        lines.push(Line::default());
+                    }
+                    lines
+                });
+                (missing, rows)
+            }
+            Spend::Built { rows, missing, top } => {
+                self.with_draw(|local, run, _, _| {
+                    run.trim(top, top + height);
+                    let reach = run.reach();
+                    local.set_reach(reach);
+                });
+                (missing, display::lines(&rows, accent))
+            }
+        };
+        self.missing = missing;
         // A draft draws the wordmark instead of the rows it does not have.
         if self.banner
             && let Some(mark) = banner::screen(width, height)
         {
             return mark;
         }
-        display::lines(&spend.rows, accent)
+        rows
     }
 
     // One round's side effects, before the draw: the dirty set settles, and what the last draw lacked leaves as a request.

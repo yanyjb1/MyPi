@@ -18,11 +18,11 @@ pub enum Start {
 }
 
 /// What one spend produced.
-pub struct Spend {
-    pub rows: Vec<Row>,
-    pub missing: Vec<i64>,
-    /// The run row the screen starts at.
-    pub top: usize,
+pub enum Spend {
+    /// The newest screenful: a contiguous tail of the run; the caller paints `run` rows `top..top+shown`.
+    Contiguous { top: usize, shown: usize, missing: Vec<i64> },
+    /// A fixed place: the rows, already built.
+    Built { rows: Vec<Row>, missing: Vec<i64>, top: usize },
 }
 
 /// What one focus attempt found.
@@ -76,7 +76,7 @@ impl Range {
                     self.start = Some(Start::Latest);
                     return latest(run, local, opts, height);
                 }
-                Spend {
+                Spend::Built {
                     rows,
                     missing,
                     top: run.index_of(id, row).unwrap_or(0),
@@ -222,14 +222,7 @@ fn latest(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -> S
     let len = run.len();
     let top = len.saturating_sub(height);
     let shown = len.saturating_sub(top);
-    let mut rows: Vec<Row> = Vec::with_capacity(height);
-    for index in top..top + shown {
-        rows.push(run.row(index).cloned().unwrap_or_default());
-    }
-    while rows.len() < height {
-        rows.push(Row::blank());
-    }
-    Spend { rows, missing, top }
+    Spend::Contiguous { top, shown, missing }
 }
 
 /// A screen that starts inside the pinned rows.
@@ -244,7 +237,7 @@ fn pinned(run: &Run, at: usize, height: usize) -> Spend {
     while rows.len() < height {
         rows.push(Row::blank());
     }
-    Spend {
+    Spend::Built {
         rows,
         missing: Vec::new(),
         top: run.body_len() + at,
