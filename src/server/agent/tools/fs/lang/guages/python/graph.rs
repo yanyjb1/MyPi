@@ -35,12 +35,12 @@ const WEAK: &[&str] = &["requirements.txt"];
 const TYPING: &[&str] = &["if TYPE_CHECKING", "if typing.TYPE_CHECKING"];
 
 // The nearest directory above a path that holds a marker of Python's own.
-fn project_root(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() { path } else { path.parent()? };
+fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) { path } else { path.parent()? };
     let marked = |marks: &[&str]| {
         start
             .ancestors()
-            .find(|dir| marks.iter().any(|mark| dir.join(mark).is_file()))
+            .find(|dir| marks.iter().any(|mark| loader.is_file(&dir.join(mark))))
             .map(Path::to_path_buf)
     };
     marked(STRONG)
@@ -48,28 +48,29 @@ fn project_root(path: &Path) -> Option<PathBuf> {
         .or_else(|| {
             start
                 .ancestors()
-                .find(|dir| dir.join(".git").exists())
+                .find(|dir| loader.entry(&dir.join(".git")).is_some())
                 .map(Path::to_path_buf)
         })
         .or_else(|| Some(start.to_path_buf()))
 }
 
 // Whether a directory is a package: it holds an `__init__.py`.
-pub(super) fn is_pkg(dir: &Path) -> bool {
-    dir.join("__init__.py").is_file()
+pub(super) fn is_pkg(dir: &Path, loader: &Loader) -> bool {
+    loader.is_file(&dir.join("__init__.py"))
 }
 
 // Whether a directory is a package or holds packages of its own, so a parent knows it is not a leaf.
-pub(super) fn has_pkg(dir: &Path) -> bool {
-    Loader::entries(dir)
-        .into_iter()
-        .any(|entry| entry.dir && is_pkg(&entry.path))
+pub(super) fn has_pkg(dir: &Path, loader: &Loader) -> bool {
+    loader
+        .entries(dir)
+        .iter()
+        .any(|entry| entry.dir && is_pkg(&entry.path, loader))
 }
 
 // The directory a project's modules live under: `src` when it holds a package, the root otherwise.
-fn tree_of(root: &Path) -> PathBuf {
+fn tree_of(root: &Path, loader: &Loader) -> PathBuf {
     let src = root.join("src");
-    if has_pkg(&src) {
+    if has_pkg(&src, loader) {
         src
     } else {
         root.to_path_buf()
@@ -77,13 +78,13 @@ fn tree_of(root: &Path) -> PathBuf {
 }
 
 // The search domain: the project root, and the tree its modules live under. The root stays the project's own, whatever the tree is: the upward walk has to reach the repository it sits in.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = project_root(&path)?;
-    let tree = tree_of(&root);
+    let root = project_root(&path, loader)?;
+    let tree = tree_of(&root, loader);
     // A project with no marker of its own and no package under `src` is the loose scripts of one directory: its tree is that directory, its root the repository it sits in.
-    let tree = if tree == root && !has_marker(&root) {
-        loose_above(&path, &root).unwrap_or(tree)
+    let tree = if tree == root && !has_marker(&root, loader) {
+        loose_above(&path, &root, loader).unwrap_or(tree)
     } else {
         tree
     };
@@ -91,21 +92,21 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // Whether this directory names a project of its own.
-fn has_marker(dir: &Path) -> bool {
+fn has_marker(dir: &Path, loader: &Loader) -> bool {
     STRONG
         .iter()
         .chain(WEAK)
-        .any(|mark| dir.join(mark).is_file())
+        .any(|mark| loader.is_file(&dir.join(mark)))
 }
 
 // The nearest directory at or above a path that holds Python files outright, up to the project root.
-fn loose_above(path: &Path, root: &Path) -> Option<PathBuf> {
+fn loose_above(path: &Path, root: &Path, loader: &Loader) -> Option<PathBuf> {
     let mut dir = path.parent();
     while let Some(at) = dir {
         if !at.starts_with(root) {
             break;
         }
-        if loose(at).is_some() {
+        if loose(at, loader).is_some() {
             return Some(at.to_path_buf());
         }
         if at == root {
@@ -117,15 +118,16 @@ fn loose_above(path: &Path, root: &Path) -> Option<PathBuf> {
 }
 
 // The tree a directory owns on its own, when no marker stands in it: a directory holding Python files outright.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && (entry.name.ends_with(".py") || entry.name.ends_with(".pyi")));
     holds.then(|| dir.to_path_buf())
 }
 
 // The dotted parts a path stands for: a directory's own name, or a module's whole chain with `__init__` dropped.
-fn chain(path: &Path, tree: &Path) -> Option<Vec<String>> {
+fn chain(path: &Path, tree: &Path, loader: &Loader) -> Option<Vec<String>> {
     let rel = path.strip_prefix(tree).ok()?;
     let mut parts: Vec<String> = rel
         .parent()
@@ -135,7 +137,7 @@ fn chain(path: &Path, tree: &Path) -> Option<Vec<String>> {
                 .collect()
         })
         .unwrap_or_default();
-    if path.is_dir() {
+    if loader.is_dir(path) {
         if let Some(name) = path.file_name() {
             parts.push(name.to_string_lossy().into_owned());
         }
@@ -149,11 +151,11 @@ fn chain(path: &Path, tree: &Path) -> Option<Vec<String>> {
 }
 
 // Where a path belongs in its project, as a unit. Directories answer too, so a parent can be found.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    let dom = domain(&path)?;
+    let dom = domain(&path, loader)?;
     let init = path.file_name().is_some_and(|name| name == "__init__.py");
-    if !init && !path.is_file() {
+    if !init && !loader.is_file(&path) {
         return None;
     }
     // An `__init__.py` is its package's entry, not a module of its own.
@@ -163,7 +165,7 @@ fn unit_of(path: &Path) -> Option<Unit> {
         path.clone()
     };
     // A file outside the project's own tree, or a directory with no `__init__.py`, stands as its own unit: a test folder under a `src` layout deserves a module view like any other.
-    let name = chain(&path, &dom.tree).map(|parts| parts.join("."));
+    let name = chain(&path, &dom.tree, loader).map(|parts| parts.join("."));
     let name = match name {
         Some(name) if !name.is_empty() => name,
         _ => path.file_stem()?.to_string_lossy().into_owned(),
@@ -176,20 +178,20 @@ fn unit_of(path: &Path) -> Option<Unit> {
 }
 
 // The units a package holds: its subpackages and its module files.
-fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
-    if !unit.place.is_dir() {
+fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
+    if !loader.is_dir(&unit.place) {
         return Vec::new();
     }
-    let Some(dom) = domain(&unit.place) else {
+    let Some(dom) = domain(&unit.place, loader) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for entry in Loader::entries(&unit.place) {
+    for entry in loader.entries(&unit.place).iter() {
         if entry.name == "__init__.py" || entry.name == "__pycache__" {
             continue;
         }
         let (place, tag) = if entry.dir {
-            if !is_pkg(&entry.path) {
+            if !is_pkg(&entry.path, loader) {
                 continue;
             }
             (entry.path.clone(), "pkg")
@@ -198,7 +200,7 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
         } else {
             continue;
         };
-        let Some(parts) = chain(&place, &dom.tree) else {
+        let Some(parts) = chain(&place, &dom.tree, loader) else {
             continue;
         };
         out.push(Decl {
@@ -220,8 +222,9 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 }
 
 // What a file exposes: its `__all__` when one is written out, its public top-level names otherwise.
-fn interface(path: &Path, text: &str) -> Vec<String> {
-    let scanned = outline::strip(text);
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let scanned = outline::strip(&text);
     if let Some(names) = all_names(&scanned) {
         return names;
     }
@@ -423,15 +426,16 @@ fn imported(folded: &str) -> Vec<String> {
 }
 
 // One file's imports: each name it brings in, resolved to the files it may land on.
-fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
-    let Some(dom) = domain(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(dom) = domain(path, loader) else {
         return Vec::new();
     };
-    let scanned = outline::strip(text);
+    let scanned = outline::strip(&text);
     let init = path.file_name().is_some_and(|name| name == "__init__.py");
     let listed = all_names(&scanned).unwrap_or_default();
     // A name is resolved against the search roots Python itself would use: a package's file searches from the project tree, a loose script from its own folder upward.
-    let roots = search_roots(path, &dom);
+    let roots = search_roots(path, &dom, loader);
     let mut out = Vec::new();
     for at in imports(&scanned) {
         let folded = fold(&scanned, at);
@@ -477,10 +481,10 @@ fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
 }
 
 // The roots an absolute import is tried against, in the order Python searches them. A file inside a package searches from the project tree alone; a loose script searches from its own folder upward to that tree.
-fn search_roots(path: &Path, dom: &Domain) -> Vec<PathBuf> {
+fn search_roots(path: &Path, dom: &Domain, loader: &Loader) -> Vec<PathBuf> {
     let inside = path
         .parent()
-        .is_some_and(|dir| start_of_package(dir).is_some());
+        .is_some_and(|dir| start_of_package(dir, loader).is_some());
     if inside {
         return vec![dom.tree.clone()];
     }
@@ -500,11 +504,11 @@ fn search_roots(path: &Path, dom: &Domain) -> Vec<PathBuf> {
 }
 
 // The topmost directory of the package this file's own directory belongs to.
-fn start_of_package(dir: &Path) -> Option<PathBuf> {
+fn start_of_package(dir: &Path, loader: &Loader) -> Option<PathBuf> {
     let mut top = None;
     let mut at = Some(dir);
     while let Some(here) = at {
-        if !is_pkg(here) {
+        if !is_pkg(here, loader) {
             break;
         }
         top = Some(here.to_path_buf());
@@ -523,8 +527,8 @@ fn resolve(
     via: &mut Vec<PathBuf>,
 ) -> Vec<PathBuf> {
     let mut targets = match symbol {
-        Some(name) => submodule(base, name, root).unwrap_or_else(|| landing(base, root)),
-        None => landing(base, root),
+        Some(name) => submodule(base, name, root, loader).unwrap_or_else(|| landing(base, root, loader)),
+        None => landing(base, root, loader),
     };
     if let Some(symbol) = symbol {
         let mut reached: Vec<PathBuf> = Vec::new();
@@ -628,28 +632,28 @@ fn absolute(package: &[String], level: usize, module: &[String]) -> Option<Vec<S
 }
 
 // The files a module path may land on: a module, a stub, or the package's own entry.
-fn landing(base: &[String], tree: &Path) -> Vec<PathBuf> {
+fn landing(base: &[String], tree: &Path, loader: &Loader) -> Vec<PathBuf> {
     let at = base
         .iter()
         .fold(tree.to_path_buf(), |dir, part| dir.join(part));
     let mut out = Vec::new();
     for file in [at.with_extension("py"), at.with_extension("pyi")] {
-        if file.is_file() {
+        if loader.is_file(&file) {
             out.push(file);
         }
     }
     let entry = at.join("__init__.py");
-    if entry.is_file() {
+    if loader.is_file(&entry) {
         out.push(entry);
     }
     out
 }
 
 // The files a submodule of one module path lands on, when the named thing is a module and not a name.
-fn submodule(base: &[String], name: &str, tree: &Path) -> Option<Vec<PathBuf>> {
+fn submodule(base: &[String], name: &str, tree: &Path, loader: &Loader) -> Option<Vec<PathBuf>> {
     let mut segs = base.to_vec();
     segs.push(name.to_string());
-    let found = landing(&segs, tree);
+    let found = landing(&segs, tree, loader);
     (!found.is_empty()).then_some(found)
 }
 
@@ -686,7 +690,7 @@ fn follow(
         let Some(base) = absolute(&package, level, &module) else {
             continue;
         };
-        let targets = submodule(&base, symbol, tree).unwrap_or_else(|| landing(&base, tree));
+        let targets = submodule(&base, symbol, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
         let Some(land) = targets.into_iter().find(|path| path != file) else {
             continue;
         };
@@ -699,7 +703,7 @@ fn follow(
 // Past this many importers, `up` folds them by directory.
 const GROUP_AT: usize = 200;
 
-pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
+pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
     let base = around.base.as_path();
     let title = if around.unit.name.is_empty() {
         "project".to_string()
@@ -714,7 +718,7 @@ pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>)
     let place = format!(
         "{}{}",
         view::rel(base, &around.unit.place),
-        if around.unit.place.is_dir() { "/" } else { "" }
+        if loader.is_dir(&around.unit.place) { "/" } else { "" }
     );
     let mut rows: Vec<Row> = vec![row(format!("--- module {title} {place} · {tag} ---"))];
     rows.push(raw_row(format!(
@@ -727,7 +731,7 @@ pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>)
     } else {
         rows.push(row(view::heading("down", around.children.len())));
         for child in &around.children {
-            rows.push(raw_row(child_line(around, child, batch)));
+            rows.push(raw_row(child_line(around, child, batch, loader)));
         }
     }
 
@@ -797,7 +801,12 @@ fn section(base: &Path, label: &str, edges: &[&Edge], rows: &mut Vec<Row>) {
     }
 }
 
-fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> String {
+fn child_line(
+    around: &Around,
+    child: &Child,
+    batch: &BTreeSet<PathBuf>,
+    loader: &Loader,
+) -> String {
     let label = match child.unit.place.strip_prefix(&around.unit.place) {
         Ok(rest) => rest.components().next().map_or_else(
             || child.unit.name.clone(),
@@ -805,7 +814,7 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
         ),
         Err(_) => child.unit.name.clone(),
     };
-    let label = if child.unit.place.is_dir() {
+    let label = if loader.is_dir(&child.unit.place) {
         format!("{label}/")
     } else {
         label
@@ -815,7 +824,7 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
         Size::Lines(n) => format!("{n}L"),
         Size::Unknown => "?".to_string(),
     };
-    let nested = child.unit.place.is_dir() && has_pkg(&child.unit.place);
+    let nested = loader.is_dir(&child.unit.place) && has_pkg(&child.unit.place, loader);
     let mut line = format!(
         "  {label} {size} {} {} exports ({}): {}",
         child.tags.join(" "),
@@ -826,7 +835,7 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
     if batch.contains(&child.unit.place) {
         line.push_str(" [body in this batch]");
     }
-    let deps = deps_of(around, child);
+    let deps = deps_of(around, child, loader);
     if !deps.is_empty() {
         let _ = write!(line, " deps: {}", deps.join(", "));
     }
@@ -834,8 +843,8 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
 }
 
 // Which siblings this child reaches into, as the line prints them.
-fn deps_of(around: &Around, child: &Child) -> Vec<String> {
-    let home = if child.unit.place.is_dir() {
+fn deps_of(around: &Around, child: &Child, loader: &Loader) -> Vec<String> {
+    let home = if loader.is_dir(&child.unit.place) {
         child.unit.place.clone()
     } else {
         child

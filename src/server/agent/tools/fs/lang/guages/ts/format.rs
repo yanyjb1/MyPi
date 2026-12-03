@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::parse::{biome, config, ignored};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
+use crate::server::agent::tools::fs::lang::graph::Loader;
 
 // The text as biome sets it in its own project. `None` = no biome, a stopped turn, a path the configuration excludes, or a text it would not lay out; a commit then leaves the file as it is.
 pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
@@ -14,7 +15,7 @@ pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String
     cmd.arg("format")
         .arg("--javascript-formatter-enabled=true")
         .arg(format!("--stdin-file-path={}", path.display()));
-    if let Some(config) = config(path) {
+    if let Some(config) = config(path, &Loader::new()) {
         cmd.current_dir(&config);
         cmd.arg(format!("--config-path={}", config.display()));
     }

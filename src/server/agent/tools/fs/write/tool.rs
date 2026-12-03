@@ -104,6 +104,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let git = crate::git::facts(&p);
     env.workspace
         .with_write(&p, || write_atomic(&p, &written))?;
+    env.lang.forget(&p);
     env.seen.stamp(p.clone(), &written);
     env.ledger.note(p.clone(), git);
     let bytes = written.len();
@@ -197,6 +198,7 @@ fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
     env.workspace.with_write(path, || {
         std::fs::remove_file(path).context("failed to delete it")
     })?;
+    env.lang.forget(path);
     env.seen.files.remove(path);
     env.ledger.gone(path.to_path_buf(), tracked);
     Ok(ToolOutput::text(format!(

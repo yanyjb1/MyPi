@@ -33,19 +33,17 @@ pub(super) fn sorts(path: &Path) -> bool {
 }
 
 // The repository a note sits in: the nearest directory above it holding `.git`, or the note's own directory when the workspace is not a repository.
-pub(super) fn repo_root(dir: &Path) -> Option<PathBuf> {
-    let start = dir.canonicalize().ok()?;
-    start
-        .ancestors()
-        .find(|at| at.join(".git").exists())
-        .map(Path::to_path_buf)
-        .or(Some(start))
+pub(super) fn repo_root(dir: &Path, loader: &Loader) -> PathBuf {
+    let dir = canonicalize_lenient(dir);
+    dir.ancestors()
+        .find(|at| loader.entry(&at.join(".git")).is_some())
+        .map_or_else(|| dir.clone(), Path::to_path_buf)
 }
 
 // A note is a file, and one file is one unit. Its name is the name other notes call it by: the stem.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    if !path.is_file() || !sorts(&path) {
+    if !loader.is_file(&path) || !sorts(&path) {
         return None;
     }
     Some(Unit {
@@ -56,36 +54,34 @@ fn unit_of(path: &Path) -> Option<Unit> {
 }
 
 // The trees a note is read against: the repository it sits in, and the note's own directory as the place its relative links start from.
-pub(super) fn domain(path: &Path) -> Option<Domain> {
+pub(super) fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let start = if path.is_dir() {
+    let start = if loader.is_dir(&path) {
         path
     } else {
         path.parent()?.to_path_buf()
     };
-    let root = repo_root(&start)?;
+    let root = repo_root(&start, loader);
     Some(Domain { root, tree: start })
 }
 
 // The tree one directory owns on its own: a directory that holds a note outright and names no project of another language.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && sorts(&entry.path));
     holds.then(|| dir.to_path_buf())
 }
 
 // The notes and files this note names, one declaration each, tagged by what they are.
 fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
-    let Some(text) = loader.read(&unit.place) else {
-        return Vec::new();
-    };
     let mut out: Vec<Decl> = Vec::new();
-    for raw in edges(&unit.place, &text, loader) {
+    for raw in edges(&unit.place, loader) {
         let Some(target) = raw.targets.first() else {
             continue;
         };
-        let Some(child) = unit_of(target) else {
+        let Some(child) = unit_of(target, loader) else {
             continue;
         };
         if child.place == unit.place || out.iter().any(|held| held.unit.place == child.place) {
@@ -103,8 +99,9 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 }
 
 // What a note offers the rest of the workspace: the headings it writes, so a parent shows what a child is about without reading it.
-fn interface(_path: &Path, text: &str) -> Vec<String> {
-    outline::table(Path::new(""), text)
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    loader.table(path, &text)
         .pieces()
         .into_iter()
         .filter(|(_, line)| outline::shape(line) == Some("heading"))
@@ -113,10 +110,11 @@ fn interface(_path: &Path, text: &str) -> Vec<String> {
 }
 
 // Every reference this note writes, each candidate landing file its own edge: a name two notes share shows both, never the first alone.
-fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
     let mut out: Vec<RawEdge> = Vec::new();
-    for one in read(path, text) {
-        let targets = match lands(path, &one.wrote) {
+    for one in read(path, &text, loader) {
+        let targets = match lands(path, &one.wrote, loader) {
             Some(found) => vec![found],
             None if one.wrote.contains('/') => Vec::new(),
             None => by_name(loader, path, one.wrote.trim_end_matches(".md")),
@@ -160,7 +158,7 @@ fn anchored(loader: &Loader, targets: &[PathBuf], anchor: &str) -> String {
         let Some(text) = loader.read(target) else {
             continue;
         };
-        for (at, line) in outline::table(target, &text).pieces() {
+        for (at, line) in loader.table(target, &text).pieces() {
             if outline::shape(line) != Some("heading") {
                 continue;
             }
@@ -199,7 +197,7 @@ pub(super) struct Ref {
 }
 
 // Every reference this text writes outside its fenced code.
-pub(super) fn read(path: &Path, text: &str) -> Vec<Ref> {
+pub(super) fn read(path: &Path, text: &str, loader: &Loader) -> Vec<Ref> {
     let mut out: Vec<Ref> = Vec::new();
     let mut fenced: Option<(char, usize)> = None;
     for (at, line) in text.lines().enumerate() {
@@ -235,7 +233,7 @@ pub(super) fn read(path: &Path, text: &str) -> Vec<Ref> {
         out.extend(fresh);
     }
     // A code span names a file that must be there; the other two may name a note not written yet.
-    out.retain(|one| one.kind != Kind::Code || lands(path, &one.wrote).is_some());
+    out.retain(|one| one.kind != Kind::Code || lands(path, &one.wrote, loader).is_some());
     out
 }
 
@@ -370,7 +368,7 @@ fn split_anchor(raw: &str) -> (String, Option<String>) {
 }
 
 // Where a written path lands: read from this document's own directory, with a note's suffix understood when the text leaves it off.
-pub(super) fn lands(path: &Path, wrote: &str) -> Option<PathBuf> {
+pub(super) fn lands(path: &Path, wrote: &str, loader: &Loader) -> Option<PathBuf> {
     let dir = path.parent()?;
     let given = dir.join(wrote);
     [
@@ -379,7 +377,7 @@ pub(super) fn lands(path: &Path, wrote: &str) -> Option<PathBuf> {
         given.with_extension("markdown"),
     ]
     .into_iter()
-    .find(|one| one.is_file())
+    .find(|one| loader.is_file(one))
     .map(|one| canonicalize_lenient(&one))
 }
 
@@ -388,7 +386,7 @@ pub(super) fn by_name(loader: &Loader, path: &Path, name: &str) -> Vec<PathBuf> 
     let Some(dir) = path.parent() else {
         return Vec::new();
     };
-    let root = match domain(dir) {
+    let root = match domain(dir, loader) {
         Some(dom) => dom.root,
         None => dir.to_path_buf(),
     };

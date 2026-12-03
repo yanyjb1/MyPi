@@ -141,6 +141,7 @@ Env {
   batch: Vec<ToolCall>,      // the calls now running, so one can merge with another in the same batch
   current: String,           // the call now running
   handed: BTreeMap<String, Answer>, // what a merged run already answered for a later call in the batch
+  lang: Arc<Loader>,          // what this batch read of the tree: texts, directories, file lists, trees, name indexes and tables, cleared when the batch ends
 }
 ```
 

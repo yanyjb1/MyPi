@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
 };
@@ -15,7 +15,7 @@ pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 const MEMBERS: usize = 12;
 
 // The rows a query answers: `A.b` a class or module member, a lone name its declarations.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, _loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();

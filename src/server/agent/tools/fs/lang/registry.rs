@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use crate::platform::stop::Stop;
 
 use super::graph::{self, Around, Decl, Domain, Loader, RawEdge, Unit};
-use super::guages;
 use super::table::{Line, Table};
 use super::verdict::{Check, Outcome, Verdict};
 
@@ -19,22 +18,22 @@ type View = fn(&Around, &Loader, &BTreeSet<PathBuf>) -> Vec<Row>;
 // What a language knows about its units and their edges. Only `edges` is required: with no edges there is no graph, and the other slots degrade one at a time.
 pub(crate) struct ModuleGraph {
     // What one file reaches, already resolved to landing files.
-    pub(crate) edges: fn(&Path, &str, &Loader) -> Vec<RawEdge>,
+    pub(crate) edges: fn(&Path, &Loader) -> Vec<RawEdge>,
 
     // The unit a file belongs to.
-    pub(crate) unit_of: Option<fn(&Path) -> Option<Unit>>,
+    pub(crate) unit_of: Option<fn(&Path, &Loader) -> Option<Unit>>,
 
     // The units one unit holds, and how the parent writes each.
     pub(crate) territory: Option<fn(&Unit, &Loader) -> Vec<Decl>>,
 
     // What a file exposes, one printable signature per line.
-    pub(crate) interface: Option<fn(&Path, &str) -> Vec<String>>,
+    pub(crate) interface: Option<fn(&Path, &Loader) -> Vec<String>>,
 
     // Where to look for whoever points at a unit.
-    pub(crate) domain: Option<fn(&Path) -> Option<Domain>>,
+    pub(crate) domain: Option<fn(&Path, &Loader) -> Option<Domain>>,
 
     // The tree one directory owns on its own, when it holds no marker and is still a project of this language.
-    pub(crate) loose: Option<fn(&Path) -> Option<PathBuf>>,
+    pub(crate) loose: Option<fn(&Path, &Loader) -> Option<PathBuf>>,
 
     // How to print one neighbourhood; the machine has a default.
     pub(crate) view: Option<View>,
@@ -80,7 +79,7 @@ pub(crate) struct Language {
 // How one language indexes relations: given the whole crate's sources, it reads a query and answers the rows that declare what it names. A language's own affair, never the tool's.
 pub(crate) struct SymbolIndex {
     // The rows a query answers, and the source indices they drew from.
-    pub(crate) scan: fn(&[Source], &Path, &str) -> Relation,
+    pub(crate) scan: fn(&[Source], &Path, &str, &Loader) -> Relation,
 }
 
 // One source a relation reads: its path, text and line table.
@@ -208,21 +207,21 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
-    &guages::rust::LANGUAGE,
-    &guages::web::LANGUAGE,
-    &guages::go::LANGUAGE,
-    &guages::cp::LANGUAGE,
-    &guages::python::LANGUAGE,
-    &guages::r::LANGUAGE,
-    &guages::notebook::LANGUAGE,
-    &guages::markdown::LANGUAGE,
-    &guages::toml::LANGUAGE,
-    &guages::xml::LANGUAGE,
-    &guages::yaml::LANGUAGE,
-    &guages::json::LANGUAGE,
-    &guages::sh::LANGUAGE,
-    &guages::pwsh::LANGUAGE,
-    &guages::ts::LANGUAGE,
+    &super::guages::rust::LANGUAGE,
+    &super::guages::go::LANGUAGE,
+    &super::guages::python::LANGUAGE,
+    &super::guages::pwsh::LANGUAGE,
+    &super::guages::cp::LANGUAGE,
+    &super::guages::web::LANGUAGE,
+    &super::guages::sh::LANGUAGE,
+    &super::guages::r::LANGUAGE,
+    &super::guages::ts::LANGUAGE,
+    &super::guages::notebook::LANGUAGE,
+    &super::guages::markdown::LANGUAGE,
+    &super::guages::json::LANGUAGE,
+    &super::guages::toml::LANGUAGE,
+    &super::guages::xml::LANGUAGE,
+    &super::guages::yaml::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix.
@@ -249,11 +248,11 @@ pub(crate) fn suffixes(graph: &ModuleGraph) -> Option<&'static [&'static str]> {
 }
 
 // The source trees the workspace holds, one entry per project of a language this build knows. A tree at or above the workspace root stands for the whole workspace, so a project whose root is the workspace root is dropped: what the workspace root already covers needs no claim. When nothing is left, the workspace root is the one tree.
-pub(crate) fn trees(workspace: &Path) -> Vec<PathBuf> {
+pub(crate) fn trees(workspace: &Path, loader: &Loader) -> Vec<PathBuf> {
     let root = crate::server::agent::tools::workspace::canonicalize_lenient(workspace);
     let mut found: Vec<PathBuf> = Vec::new();
     let settled = vec![false; LANGUAGES.len()];
-    sweep_projects(&root, &root, &mut found, &settled);
+    sweep_projects(&root, &root, loader, &mut found, &settled);
     found.retain(|tree| tree.starts_with(&root) && tree != &root);
     found.sort();
     found.dedup();
@@ -273,7 +272,13 @@ pub(crate) fn trees(workspace: &Path) -> Vec<PathBuf> {
 }
 
 // One directory's turn in the sweep. A language's marker claims the project at this directory and stops that language's search below it; a language still unclaimed by any marker takes a directory that holds its files outright as one of its own trees. `settled` carries, as one flag per language, the languages whose project already stands above this directory.
-fn sweep_projects(dir: &Path, root: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
+fn sweep_projects(
+    dir: &Path,
+    root: &Path,
+    loader: &Loader,
+    found: &mut Vec<PathBuf>,
+    settled: &[bool],
+) {
     if dir
         .file_name()
         .is_some_and(|name| graph::loader::junk(&name.to_string_lossy()))
@@ -283,7 +288,7 @@ fn sweep_projects(dir: &Path, root: &Path, found: &mut Vec<PathBuf>, settled: &[
     let mut settled = settled.to_vec();
     let mut claimed = false;
     for (at, one) in LANGUAGES.iter().enumerate() {
-        if settled[at] || !one.markers.iter().any(|mark| dir.join(mark).is_file()) {
+        if settled[at] || !one.markers.iter().any(|mark| loader.is_file(&dir.join(mark))) {
             continue;
         }
         settled[at] = true;
@@ -291,7 +296,7 @@ fn sweep_projects(dir: &Path, root: &Path, found: &mut Vec<PathBuf>, settled: &[
         let Some(domain) = one.graph.and_then(|graph| graph.domain) else {
             continue;
         };
-        if let Some(held) = domain(dir) {
+        if let Some(held) = domain(dir, loader) {
             found.push(held.tree);
         }
     }
@@ -303,34 +308,34 @@ fn sweep_projects(dir: &Path, root: &Path, found: &mut Vec<PathBuf>, settled: &[
             let Some(claim) = one.graph.and_then(|graph| graph.loose) else {
                 continue;
             };
-            if let Some(tree) = claim(dir) {
+            if let Some(tree) = claim(dir, loader) {
                 // A tree at the root is dropped below like every root tree, so it settles no language above the directories that follow.
                 settled[at] = tree != root;
                 found.push(tree);
             }
         }
     }
-    for entry in graph::loader::entries(dir) {
+    for entry in loader.entries(dir).iter() {
         if entry.dir {
-            sweep_projects(&entry.path, root, found, &settled);
+            sweep_projects(&entry.path, root, loader, found, &settled);
         }
     }
 }
 
 // Every file under one directory that some sorter claims, recursively; junk skipped.
-pub(crate) fn files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn files(dir: &Path, loader: &Loader) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    sweep(dir, &mut out);
+    sweep(dir, loader, &mut out);
     out.sort();
     out
 }
 
-fn sweep(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in graph::loader::entries(dir) {
+fn sweep(dir: &Path, loader: &Loader, out: &mut Vec<PathBuf>) {
+    for entry in loader.entries(dir).iter() {
         if entry.dir {
-            sweep(&entry.path, out);
+            sweep(&entry.path, loader, out);
         } else if owner(&entry.path).is_some() {
-            out.push(entry.path);
+            out.push(entry.path.clone());
         }
     }
 }

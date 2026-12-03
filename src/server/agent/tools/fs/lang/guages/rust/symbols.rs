@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::graph::{strip_attrs, strip_vis};
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
 };
@@ -17,7 +17,7 @@ const MEMBERS: usize = 12;
 const IMPLS: usize = 8;
 
 // The rows a query answers: `A::b` a module or type member, a lone name its declarations and impls.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();
@@ -41,7 +41,7 @@ fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
             heading: None,
             text: String::new(),
         });
-        let (module, known) = module_rows(sources, root, &a, &b, &mut used);
+        let (module, known) = module_rows(sources, root, &a, &b, &mut used, loader);
         if module.is_empty() {
             let text = if known {
                 format!("[module] {a}::{b}: module `{a}` declares no `{b}`")
@@ -140,6 +140,7 @@ fn module_rows(
     a: &str,
     b: &str,
     used: &mut Vec<usize>,
+    loader: &Loader,
 ) -> (Vec<Row>, bool) {
     let mut rows: Vec<Row> = Vec::new();
     let mut known = false;
@@ -161,10 +162,10 @@ fn module_rows(
             if !inline {
                 let dir = base.join(a);
                 let single = base.join(format!("{a}.rs"));
-                if dir.is_dir() {
+                if loader.is_dir(&dir) {
                     roots.push(dir);
                 }
-                if single.is_file() {
+                if loader.is_file(&single) {
                     roots.push(single);
                 }
                 if roots.is_empty() {

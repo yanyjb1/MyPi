@@ -9,7 +9,7 @@ use super::graph;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
@@ -22,21 +22,23 @@ pub(crate) const CHECKER: Checker = Checker {
 
 // The directory holding the compile database this file's project was built with; a project without one is never checked, because no compiler was ever told how to read it.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
+    let loader = Loader::new();
     let root = path.parent()?;
-    graph::database(&nearest(root))
+    graph::database(&nearest(root, &loader), &loader)
 }
 
 // The project root above a file: the nearest directory naming a project, or the file's own directory.
-fn nearest(dir: &Path) -> PathBuf {
+fn nearest(dir: &Path, loader: &Loader) -> PathBuf {
     dir.ancestors()
-        .find(|at| graph::MARKS.iter().any(|mark| at.join(mark).is_file()))
+        .find(|at| graph::MARKS.iter().any(|mark| loader.is_file(&at.join(mark))))
         .map_or_else(|| dir.to_path_buf(), Path::to_path_buf)
 }
 
 // What a report calls this project: the nearest directory that describes a build, and the database's own directory when none does.
 pub(super) fn title(root: &Path) -> String {
+    let loader = Loader::new();
     root.ancestors()
-        .find(|at| graph::BUILDS.iter().any(|mark| at.join(mark).is_file()))
+        .find(|at| graph::BUILDS.iter().any(|mark| loader.is_file(&at.join(mark))))
         .unwrap_or(root)
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

@@ -1,14 +1,20 @@
-// One read-only view of the tree: entries and text, with the junk list and the size cap in one place.
+// One batch's read-only view of the tree: a text and a directory are taken once and answered only while the disk still looks as it did; the walks above them are let go whenever the batch writes.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use parking_lot::RwLock;
+
+use super::super::registry;
+use super::super::table::Table;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
 pub(crate) const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 // One directory entry, already sorted.
+#[derive(Clone)]
 pub(crate) struct Entry {
     pub(crate) name: String,
     pub(crate) path: PathBuf,
@@ -17,7 +23,6 @@ pub(crate) struct Entry {
 
 // Every file under one root, by file stem: a language that names a file by name alone reads this.
 pub(crate) struct Names {
-    root: PathBuf,
     by_stem: HashMap<String, Vec<PathBuf>>,
 }
 
@@ -28,74 +33,200 @@ impl Names {
     }
 }
 
-fn gather(dir: &Path, into: &mut HashMap<String, Vec<PathBuf>>) {
-    for entry in entries(dir) {
-        if entry.dir {
-            gather(&entry.path, into);
-            continue;
-        }
-        if let Some(stem) = entry.path.file_stem() {
-            into.entry(stem.to_string_lossy().into_owned())
-                .or_default()
-                .push(entry.path);
-        }
-    }
-}
+// What the disk showed a text at, so a later look that differs takes the file again; `None` for a path that holds no readable text.
+type Stamp = Option<(SystemTime, u64)>;
 
-// The only door to the disk the machine and the languages share. It never writes.
+// The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
 pub(crate) struct Loader {
-    cache: RefCell<HashMap<PathBuf, Option<Rc<String>>>>,
-    // The one name index this loader built: a loader lives a single read call, so nothing written later can leave it stale.
-    names: RefCell<Option<Rc<Names>>>,
+    // Every text this batch has taken, with what the disk showed when it was taken.
+    texts: RwLock<HashMap<PathBuf, (Stamp, Option<Arc<String>>)>>,
+    // Every directory this batch has listed, junk skipped, with the directory's own write time.
+    dirs: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
+    // Every directory this batch has listed with junk included, for a listing.
+    all: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
+    // One name index per root this batch has walked.
+    names: RwLock<HashMap<PathBuf, Arc<Names>>>,
+    // The source trees each workspace root answered.
+    trees: RwLock<HashMap<PathBuf, Arc<[PathBuf]>>>,
+    // Every directory's readable files, whole under it, as one walk found them.
+    files: RwLock<HashMap<PathBuf, Arc<[PathBuf]>>>,
+    // What one path is, taken once: a file or a directory; a path holding nothing is not held.
+    kinds: RwLock<HashMap<PathBuf, Entry>>,
+    // One line table per file, held with the text it was built from.
+    tables: RwLock<HashMap<PathBuf, (Arc<String>, Arc<Table>)>>,
 }
 
 impl Loader {
     pub(crate) fn new() -> Self {
         Loader {
-            cache: RefCell::new(HashMap::new()),
-            names: RefCell::new(None),
+            texts: RwLock::new(HashMap::new()),
+            dirs: RwLock::new(HashMap::new()),
+            all: RwLock::new(HashMap::new()),
+            names: RwLock::new(HashMap::new()),
+            trees: RwLock::new(HashMap::new()),
+            files: RwLock::new(HashMap::new()),
+            tables: RwLock::new(HashMap::new()),
+            kinds: RwLock::new(HashMap::new()),
         }
     }
 
-    // One file's text, held once: every reader of a path shares the same copy.
-    pub(crate) fn read(&self, path: &Path) -> Option<Rc<String>> {
-        if let Some(hit) = self.cache.borrow().get(path) {
-            return hit.clone();
+    // One file's text, held once and answered again only while the file still stands as it was.
+    pub(crate) fn read(&self, path: &Path) -> Option<Arc<String>> {
+        let now = stamp(path);
+        if let Some((held, text)) = self.texts.read().get(path)
+            && *held == now
+        {
+            return text.clone();
         }
-        let text = text(path).map(Rc::new);
-        self.cache
-            .borrow_mut()
-            .insert(path.to_path_buf(), text.clone());
+        let text = text(path).map(Arc::new);
+        self.texts
+            .write()
+            .insert(path.to_path_buf(), (now, text.clone()));
         text
     }
 
-    // Take a text the caller already holds, so this loader never reads that path again.
-    pub(crate) fn hold(&self, path: PathBuf, text: Rc<String>) {
-        self.cache.borrow_mut().insert(path, Some(text));
-    }
-
     // One directory's entries, junk skipped, directories first, names case-insensitive.
-    pub(crate) fn entries(dir: &Path) -> Vec<Entry> {
-        entries(dir)
+    pub(crate) fn entries(&self, dir: &Path) -> Arc<[Entry]> {
+        let now = written_at(dir);
+        if let Some((held, listed)) = self.dirs.read().get(dir)
+            && *held == now
+        {
+            return Arc::clone(listed);
+        }
+        let listed: Arc<[Entry]> = Arc::from(entries(dir));
+        self.dirs
+            .write()
+            .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
+        listed
     }
 
-    // The files under `root` by stem: walked once for this loader, and again only when a later call names another root.
-    pub(crate) fn named(&self, root: &Path) -> Rc<Names> {
-        if let Some(hit) = self.names.borrow().as_ref()
-            && hit.root == root
-        {
-            return Rc::clone(hit);
+    // The files under `root` by stem, walked once for this batch.
+    pub(crate) fn named(&self, root: &Path) -> Arc<Names> {
+        if let Some(held) = self.names.read().get(root).cloned() {
+            return held;
         }
-        let built = Rc::new(Names {
-            root: root.to_path_buf(),
-            by_stem: {
-                let mut by_stem: HashMap<String, Vec<PathBuf>> = HashMap::new();
-                gather(root, &mut by_stem);
-                by_stem
-            },
-        });
-        *self.names.borrow_mut() = Some(Rc::clone(&built));
+        let mut by_stem: HashMap<String, Vec<PathBuf>> = HashMap::new();
+        self.gather(root, &mut by_stem);
+        let built = Arc::new(Names { by_stem });
+        self.names
+            .write()
+            .insert(root.to_path_buf(), Arc::clone(&built));
         built
+    }
+
+    fn gather(&self, dir: &Path, into: &mut HashMap<String, Vec<PathBuf>>) {
+        for entry in self.entries(dir).iter() {
+            if entry.dir {
+                self.gather(&entry.path, into);
+                continue;
+            }
+            if let Some(stem) = entry.path.file_stem() {
+                into.entry(stem.to_string_lossy().into_owned())
+                    .or_default()
+                    .push(entry.path.clone());
+            }
+        }
+    }
+
+    // One directory's entries for a listing: every name, junk included.
+    pub(crate) fn all(&self, dir: &Path) -> Arc<[Entry]> {
+        let now = written_at(dir);
+        if let Some((held, listed)) = self.all.read().get(dir)
+            && *held == now
+        {
+            return Arc::clone(listed);
+        }
+        let listed: Arc<[Entry]> = Arc::from(entries_all(dir));
+        self.all
+            .write()
+            .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
+        listed
+    }
+
+    // The source trees one workspace holds, found once for this batch.
+    pub(crate) fn trees(&self, workspace: &Path) -> Arc<[PathBuf]> {
+        if let Some(held) = self.trees.read().get(workspace).cloned() {
+            return held;
+        }
+        let found: Arc<[PathBuf]> = Arc::from(registry::trees(workspace, self));
+        self.trees
+            .write()
+            .insert(workspace.to_path_buf(), Arc::clone(&found));
+        found
+    }
+
+    // Every readable file under one directory, walked once for this batch.
+    pub(crate) fn files(&self, dir: &Path) -> Arc<[PathBuf]> {
+        if let Some(held) = self.files.read().get(dir).cloned() {
+            return held;
+        }
+        let found: Arc<[PathBuf]> = Arc::from(registry::files(dir, self));
+        self.files
+            .write()
+            .insert(dir.to_path_buf(), Arc::clone(&found));
+        found
+    }
+
+    // What one path is: a file, a directory, or neither when it holds nothing. Taken once per batch, and forgotten when the batch puts the path on disk.
+    pub(crate) fn entry(&self, path: &Path) -> Option<Entry> {
+        if let Some(held) = self.kinds.read().get(path) {
+            return Some(held.clone());
+        }
+        let found = scan_entry(path);
+        if let Some(entry) = &found {
+            self.kinds.write().insert(path.to_path_buf(), entry.clone());
+        }
+        found
+    }
+
+    // Whether one path is a regular file.
+    pub(crate) fn is_file(&self, path: &Path) -> bool {
+        self.entry(path).is_some_and(|entry| !entry.dir)
+    }
+
+    // Whether one path is a directory.
+    pub(crate) fn is_dir(&self, path: &Path) -> bool {
+        self.entry(path).is_some_and(|entry| entry.dir)
+    }
+
+    // One file's line table, built once from the very text it is asked about; a different text at the same path is a different table.
+    pub(crate) fn table(&self, path: &Path, text: &Arc<String>) -> Arc<Table> {
+        if let Some((held, table)) = self.tables.read().get(path)
+            && Arc::ptr_eq(held, text)
+        {
+            return Arc::clone(table);
+        }
+        let built = Arc::new(registry::table(path, text));
+        self.tables
+            .write()
+            .insert(path.to_path_buf(), (Arc::clone(text), Arc::clone(&built)));
+        built
+    }
+
+    // A path this batch put on disk: what was read of it before the write no longer speaks for it, nor does anything a walk of the tree above it answered. The stamps catch a write from outside the tools; this catches the one a stamp can miss, a file of the same size rewritten inside the same tick.
+    pub(crate) fn forget(&self, path: &Path) {
+        self.texts.write().remove(path);
+        self.tables.write().remove(path);
+        self.kinds.write().remove(path);
+        if let Some(dir) = path.parent() {
+            self.dirs.write().remove(dir);
+            self.all.write().remove(dir);
+        }
+        self.files.write().retain(|dir, _| !path.starts_with(dir));
+        self.trees.write().retain(|root, _| !path.starts_with(root));
+        self.names.write().retain(|root, _| !path.starts_with(root));
+    }
+
+    // End the batch: everything read is let go, and the next reader takes the disk as it then stands. A batch also clears it whenever a shell ran, since the tree is the shell's own to change.
+    pub(crate) fn clear(&self) {
+        self.texts.write().clear();
+        self.dirs.write().clear();
+        self.all.write().clear();
+        self.names.write().clear();
+        self.trees.write().clear();
+        self.files.write().clear();
+        self.tables.write().clear();
+        self.kinds.write().clear();
     }
 }
 
@@ -105,7 +236,34 @@ impl Default for Loader {
     }
 }
 
-// One file's text, capped: the only way the tree hands out a whole file.
+// What the disk shows a text at, without reading it; `None` for a path that holds no readable text.
+fn stamp(path: &Path) -> Stamp {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+// When a directory's own entries last changed: a name added, removed or renamed.
+fn written_at(dir: &Path) -> Option<SystemTime> {
+    std::fs::metadata(dir).ok()?.modified().ok()
+}
+
+// What one path is, straight from the disk: a file or a directory; `None` when nothing sits there. Blocking: one metadata call.
+fn scan_entry(path: &Path) -> Option<Entry> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(Entry {
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        path: path.to_path_buf(),
+        dir: meta.is_dir(),
+    })
+}
+
+// One file's text, capped: the only way the tree hands out a whole file. Blocking: one whole file up to MAX_BYTES.
 pub(crate) fn text(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {

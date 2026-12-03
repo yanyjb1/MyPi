@@ -23,14 +23,14 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
 };
 
 // Where a path belongs in its crate, as a unit. Directories answer too, so a parent can be found.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    let root = crate_root(&path)?;
+    let root = crate_root(&path, loader)?;
     let src = root.join("src");
     let rel = path.strip_prefix(&src).ok()?;
-    if path.is_dir() {
+    if loader.is_dir(&path) {
         let chain = parts_of(rel);
-        let entry = hub_of(&path, &src);
+        let entry = hub_of(&path, &src, loader);
         return Some(Unit {
             name: chain.join("::"),
             place: path,
@@ -45,13 +45,13 @@ fn unit_of(path: &Path) -> Option<Unit> {
     if stem != "mod" && !root_hub {
         // A dual-track hub: `x.rs` beside an `x/` directory owns the directory's files.
         let child = dir.join(&stem);
-        if child.is_dir() {
+        if loader.is_dir(&child) {
             chain.push(stem.clone());
             dir = child;
         }
     }
-    let mut entry = hub_of(&dir, &src);
-    if entry.is_none() && std::fs::read_to_string(&path).is_ok_and(|text| declares_modules(&text)) {
+    let mut entry = hub_of(&dir, &src, loader);
+    if entry.is_none() && loader.read(&path).is_some_and(|text| declares_modules(&text)) {
         // A directory with no entry file whose file declares modules: that file is the entry.
         entry = Some(path.clone());
     }
@@ -63,23 +63,23 @@ fn unit_of(path: &Path) -> Option<Unit> {
 }
 
 // The search domain: the crate root, and the source tree under it. Directories answer too.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = crate_root(&path)?;
+    let root = crate_root(&path, loader)?;
     let tree = root.join("src");
-    tree.is_dir().then_some(Domain { root, tree })
+    loader.is_dir(&tree).then_some(Domain { root, tree })
 }
 
 // Where a unit's children are resolved: its directory, or the dual-track directory beside its file.
-fn child_base(unit: &Unit) -> PathBuf {
-    if unit.place.is_dir() {
+fn child_base(unit: &Unit, loader: &Loader) -> PathBuf {
+    if loader.is_dir(&unit.place) {
         return unit.place.clone();
     }
     let Some(stem) = unit.place.file_stem() else {
         return unit.place.clone();
     };
     let beside = unit.place.with_file_name(stem);
-    if beside.is_dir() {
+    if loader.is_dir(&beside) {
         beside
     } else {
         unit.place.clone()
@@ -93,12 +93,12 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
         .as_ref()
         .and_then(|entry| loader.read(entry))
         .unwrap_or_default();
-    let base = child_base(unit);
+    let base = child_base(unit, loader);
     let mut out = Vec::new();
     let mut declared = false;
     for (line, (name, vis)) in declarations(&text) {
         declared = true;
-        let Some((path, dir)) = resolve_child(&base, &name) else {
+        let Some((path, dir)) = resolve_child(&base, &name, loader) else {
             continue;
         };
         out.push(Decl {
@@ -116,7 +116,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
         return out;
     }
     // No declarations: the directory's own files are the units, the entry excluded.
-    for child in Loader::entries(&base) {
+    for child in loader.entries(&base).iter() {
         if child.dir {
             continue;
         }
@@ -130,7 +130,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
             unit: Unit {
                 name: stem.to_string(),
                 place: child.path.clone(),
-                entry: Some(child.path),
+                entry: Some(child.path.clone()),
             },
             line: None,
             from: None,
@@ -141,9 +141,10 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 }
 
 // What a file exposes: its `pub` items, then its `pub use`s, nothing dropped.
-fn interface(path: &Path, text: &str) -> Vec<String> {
-    let mut out = export_items(path, text);
-    for item in re_exports(text) {
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let mut out = export_items(path, &text);
+    for item in re_exports(&text) {
         if !out.contains(&item) {
             out.push(item);
         }
@@ -152,8 +153,9 @@ fn interface(path: &Path, text: &str) -> Vec<String> {
 }
 
 // One file's `use` statements, each resolved to the files it lands on.
-fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
-    let Some(root) = crate_root(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(root) = crate_root(path, loader) else {
         return Vec::new();
     };
     let src = root.join("src");
@@ -166,10 +168,10 @@ fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
     // The forwarding table is only needed for a path that does not land directly.
     let mut table: Option<Vec<Forward>> = None;
     let mut out = Vec::new();
-    for (line, paths, public) in uses(text) {
+    for (line, paths, public) in uses(&text) {
         for raw in paths {
             let wrote = raw.join("::");
-            let Some(full) = written(&raw, &chain, dir) else {
+            let Some(full) = written(&raw, &chain, dir, loader) else {
                 // A bare name with nothing beside it points outside the tree; keep it visible.
                 out.push(RawEdge {
                     line: line - 1,
@@ -181,7 +183,7 @@ fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
                 });
                 continue;
             };
-            let (resolved, via) = if prefix_of(&full, &src).is_some() {
+            let (resolved, via) = if prefix_of(&full, &src, loader).is_some() {
                 (full.clone(), Vec::new())
             } else {
                 let table = table.get_or_insert_with(|| forwards(path, &src, loader));
@@ -190,7 +192,7 @@ fn edges(path: &Path, text: &str, loader: &Loader) -> Vec<RawEdge> {
             let mut targets = Vec::new();
             let mut k = resolved.len();
             while k > 0 {
-                if let Some(files) = module_files(&resolved[..k], &src) {
+                if let Some(files) = module_files(&resolved[..k], &src, loader) {
                     targets = files;
                     break;
                 }
@@ -216,9 +218,9 @@ fn parts_of(path: &Path) -> Vec<String> {
         .collect()
 }
 
-fn crate_root(path: &Path) -> Option<PathBuf> {
+fn crate_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
     path.ancestors()
-        .find(|dir| dir.join("Cargo.toml").is_file())
+        .find(|dir| loader.is_file(&dir.join("Cargo.toml")))
         .map(Path::to_path_buf)
 }
 
@@ -234,35 +236,35 @@ fn chain_of(file: &Path, src: &Path) -> Option<Vec<String>> {
 }
 
 // The entry file of a module directory: `mod.rs`, the dual-track `x.rs`, or the crate root's.
-fn hub_of(dir: &Path, src: &Path) -> Option<PathBuf> {
+fn hub_of(dir: &Path, src: &Path, loader: &Loader) -> Option<PathBuf> {
     if dir == src {
         let lib = src.join("lib.rs");
-        if lib.is_file() {
+        if loader.is_file(&lib) {
             return Some(lib);
         }
         let main = src.join("main.rs");
-        return main.is_file().then_some(main);
+        return loader.is_file(&main).then_some(main);
     }
     let module = dir.join("mod.rs");
-    if module.is_file() {
+    if loader.is_file(&module) {
         return Some(module);
     }
     let sibling = dir.with_extension("rs");
-    sibling.is_file().then_some(sibling)
+    loader.is_file(&sibling).then_some(sibling)
 }
 
-fn resolve_child(dir: &Path, name: &str) -> Option<(PathBuf, bool)> {
+fn resolve_child(dir: &Path, name: &str, loader: &Loader) -> Option<(PathBuf, bool)> {
     let place = dir.join(name);
     let module = place.join("mod.rs");
-    if module.is_file() {
+    if loader.is_file(&module) {
         return Some((module, true));
     }
     let file = dir.join(format!("{name}.rs"));
-    if !file.is_file() {
+    if !loader.is_file(&file) {
         return None;
     }
     // A dual-track hub: `x.rs` beside an `x/` directory owns that directory, as `unit_of` reads it.
-    Some((file, place.is_dir()))
+    Some((file, loader.is_dir(&place)))
 }
 
 // One text's code view: comments and literals blanked, one line each, the same view the sorter reads.
@@ -532,12 +534,12 @@ fn forwards(path: &Path, src: &Path, loader: &Loader) -> Vec<Forward> {
         if !dir.starts_with(src) {
             break;
         }
-        if let Some(hub) = hub_of(&dir, src)
+        if let Some(hub) = hub_of(&dir, src, loader)
             && let Some(chain) = chain_of(&hub, src)
             && let Some(text) = loader.read(&hub)
         {
             for (path, name) in pub_uses(&text) {
-                let Some(to) = written(&path, &chain, &dir) else {
+                let Some(to) = written(&path, &chain, &dir, loader) else {
                     continue;
                 };
                 let mut at = chain.clone();
@@ -608,12 +610,12 @@ fn trace(path: &[String], forwards: &[Forward]) -> (Vec<String>, Vec<PathBuf>) {
 }
 
 // A use path as written inside `dir`: `crate`/`self`/`super`, or a module sitting beside it.
-fn written(path: &[String], chain: &[String], dir: &Path) -> Option<Vec<String>> {
+fn written(path: &[String], chain: &[String], dir: &Path, loader: &Loader) -> Option<Vec<String>> {
     if let Some(absolute) = absolute(path, chain) {
         return Some(absolute);
     }
     let first = path.first()?;
-    let beside = dir.join(format!("{first}.rs")).is_file() || dir.join(first).is_dir();
+    let beside = loader.is_file(&dir.join(format!("{first}.rs"))) || loader.is_dir(&dir.join(first));
     beside.then(|| {
         let mut base = chain.to_vec();
         base.extend(path.iter().cloned());
@@ -643,10 +645,10 @@ fn absolute(path: &[String], chain: &[String]) -> Option<Vec<String>> {
 }
 
 // The longest prefix of a path that names a module on disk.
-fn prefix_of(path: &[String], src: &Path) -> Option<Vec<String>> {
+fn prefix_of(path: &[String], src: &Path, loader: &Loader) -> Option<Vec<String>> {
     let mut k = path.len();
     while k > 0 {
-        if module_files(&path[..k], src).is_some() {
+        if module_files(&path[..k], src, loader).is_some() {
             return Some(path[..k].to_vec());
         }
         k -= 1;
@@ -655,17 +657,17 @@ fn prefix_of(path: &[String], src: &Path) -> Option<Vec<String>> {
 }
 
 // The files a module path may land on, in the order a read tries them.
-fn module_files(segs: &[String], src: &Path) -> Option<Vec<PathBuf>> {
+fn module_files(segs: &[String], src: &Path, loader: &Loader) -> Option<Vec<PathBuf>> {
     let base = segs
         .iter()
         .fold(src.to_path_buf(), |dir, part| dir.join(part));
     let mut out = Vec::new();
     let file = base.with_extension("rs");
-    if file.is_file() {
+    if loader.is_file(&file) {
         out.push(file);
     }
     let module = base.join("mod.rs");
-    if module.is_file() {
+    if loader.is_file(&module) {
         out.push(module);
     }
     (!out.is_empty()).then_some(out)
@@ -749,7 +751,7 @@ pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) 
     } else {
         rows.push(row(view::heading("down", around.children.len())));
         for child in &around.children {
-            rows.push(raw_row(child_line(around, child, batch)));
+            rows.push(raw_row(child_line(around, child, batch, loader)));
         }
     }
 
@@ -812,14 +814,14 @@ fn row(text: String) -> Row {
     }
 }
 
-fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> String {
+fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>, loader: &Loader) -> String {
     let label = match child.unit.place.strip_prefix(&around.unit.place) {
         Ok(rest) => {
             let first = rest.components().next().map_or_else(
                 || child.unit.name.clone(),
                 |c| c.as_os_str().to_string_lossy().into_owned(),
             );
-            if child.unit.place.is_dir() {
+            if loader.is_dir(&child.unit.place) {
                 format!("{first}/")
             } else {
                 first
@@ -847,7 +849,7 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
     if batch.contains(entry) {
         line.push_str(" [body in this batch]");
     }
-    let deps = deps_of(around, child);
+    let deps = deps_of(around, child, loader);
     if !deps.is_empty() {
         let _ = write!(line, " deps: {}", deps.join(", "));
     }
@@ -855,9 +857,9 @@ fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>) -> Stri
 }
 
 // Which siblings this child reaches into, as the line prints them.
-fn deps_of(around: &Around, child: &Child) -> Vec<String> {
+fn deps_of(around: &Around, child: &Child, loader: &Loader) -> Vec<String> {
     // Deps are named from the child's own directory, not the one being viewed.
-    let home = if child.unit.place.is_dir() {
+    let home = if loader.is_dir(&child.unit.place) {
         child.unit.place.clone()
     } else {
         child

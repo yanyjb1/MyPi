@@ -79,6 +79,8 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     if failed > 0 {
         produced = produced.failure(format!("{failed} of {} tasks not started", items.len()));
     }
+    // A command job is a shell by another name: nothing this batch read of the tree answers for it once one may run.
+    env.lang.clear();
     Ok(produced)
 }
 

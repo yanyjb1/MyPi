@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -275,12 +274,13 @@ fn block(
     let path = held.path.as_path();
     let raw = held.shown.as_str();
     let offset = start(item)?;
-    if path.is_dir() {
+    if env.lang.is_dir(path) {
         anyhow::ensure!(
             !key_only,
             "`:!skeleton` names one file; a directory answers its own listing"
         );
-        let (counts, body) = dir::listing(path, &env.workspace.cwd(), &env.persistent_docs)?;
+        let (counts, body) =
+            dir::listing(path, &env.workspace.cwd(), &env.persistent_docs, &env.lang)?;
         return Ok((titled(&format!("{raw}  {counts}"), &body), Vec::new()));
     }
 
@@ -295,7 +295,7 @@ fn block(
     let limit = window(item, if source { MAX_LINES_SOURCE } else { MAX_LINES })?;
     let max_bytes = if source { MAX_BYTES_SOURCE } else { MAX_BYTES };
     let whole = if language.is_some() {
-        graph::loader::text(path).map(Rc::new)
+        env.lang.read(path)
     } else {
         None
     };
@@ -304,7 +304,7 @@ fn block(
         Some(text) => {
             let lines: Vec<&str> = text.lines().collect();
             let total = lines.len();
-            let table = lang::table(path, text);
+            let table = env.lang.table(path, text);
             // A window draws every line it holds; a skeleton keeps the ones its table calls structural.
             let drawn: Vec<Option<&str>> = if key_only {
                 (0..total)
@@ -352,19 +352,14 @@ fn block(
     // A skeleton stands alone: its numbers already say where every piece closes.
     if !key_only
         && let Some(graph) = lang::module_graph(path)
-        && let Some(unit) = graph::unit(graph, path)
+        && let Some(unit) = graph::unit(graph, &env.lang, path)
     {
-        let loader = Loader::new();
-        if let Some(text) = &whole {
-            // The body already holds this file: the view shares it rather than reading the disk again.
-            loader.hold(path.to_path_buf(), Rc::clone(text));
-        }
         let is_entry = unit.entry.as_deref() == Some(path);
         if is_entry {
-            text.push_str(&sketch(graph, &loader, path, batch));
+            text.push_str(&sketch(graph, &env.lang, path, batch));
             env.seen.dirs.insert(unit.place);
         } else if env.seen.dirs.insert(unit.place) {
-            text.push_str(&sketch(graph, &loader, path, batch));
+            text.push_str(&sketch(graph, &env.lang, path, batch));
         }
     }
 

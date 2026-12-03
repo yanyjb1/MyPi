@@ -1,13 +1,14 @@
 // The `:!item` mode: a header the model remembers, answered by every piece whose own text says it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::Result;
 
 use super::tool::header;
 
 use crate::server::agent::tools::contract::env::Env;
-use crate::server::agent::tools::fs::lang::graph::loader;
+use crate::server::agent::tools::fs::lang::graph::Loader;
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::{self, Line, Table};
 use crate::server::agent::tools::fs::mask;
@@ -21,7 +22,7 @@ type Stains = (PathBuf, Vec<lang::Stained>);
 // Every piece under `path` whose own text says `wanted`, whole, every line numbered.
 pub(crate) fn answer(env: &mut Env, path: &Path, wanted: &str) -> Result<(String, Vec<Stains>)> {
     let cwd = canonicalize_lenient(&env.workspace.cwd());
-    let drawn = render(path, &cwd, wanted)?;
+    let drawn = render(path, &cwd, wanted, &env.lang)?;
     for (file, body) in &drawn.seen {
         env.seen.stamp(file.clone(), body);
     }
@@ -31,22 +32,22 @@ pub(crate) fn answer(env: &mut Env, path: &Path, wanted: &str) -> Result<(String
 // The answer, the files whose pieces it drew, and the stains it showed.
 struct Rendered {
     text: String,
-    seen: Vec<(PathBuf, String)>,
+    seen: Vec<(PathBuf, Arc<String>)>,
     stains: Vec<Stains>,
 }
 
-fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
+fn render(path: &Path, cwd: &Path, wanted: &str, loader: &Loader) -> Result<Rendered> {
     let needle = summary::flat(wanted);
     anyhow::ensure!(!needle.is_empty(), "`:!item` names no block header");
 
     let mut out = String::new();
-    let mut seen: Vec<(PathBuf, String)> = Vec::new();
+    let mut seen: Vec<(PathBuf, Arc<String>)> = Vec::new();
     let mut stains: Vec<Stains> = Vec::new();
-    for file in scope(path) {
-        let Some(text) = loader::text(&file) else {
+    for file in scope(path, loader) {
+        let Some(text) = loader.read(&file) else {
             continue;
         };
-        let table = lang::table(&file, &text);
+        let table = loader.table(&file, &text);
         let hits: Vec<usize> = table
             .pieces()
             .into_iter()
@@ -61,7 +62,7 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
         let drawn = mask::block(&raw);
 
         // A directory names each file, because one header may stand in several of them.
-        if path.is_dir() {
+        if loader.is_dir(path) {
             if !out.is_empty() {
                 out.push('\n');
             }
@@ -87,7 +88,7 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
 
     Ok(Rendered {
         text: if out.is_empty() {
-            empty(path, &needle, cwd)
+            empty(path, &needle, cwd, loader)
         } else {
             out
         },
@@ -97,9 +98,9 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
 }
 
 // The files the call looks through: the one it named, or every sorted file under the directory.
-fn scope(path: &Path) -> Vec<PathBuf> {
-    if path.is_dir() {
-        lang::files(path)
+fn scope(path: &Path, loader: &Loader) -> Vec<PathBuf> {
+    if loader.is_dir(path) {
+        loader.files(path).to_vec()
     } else {
         vec![path.to_path_buf()]
     }
@@ -155,9 +156,9 @@ fn says(line: &Line, needle: &str) -> bool {
 }
 
 // What an answer with nothing in it owes the model.
-fn empty(path: &Path, needle: &str, cwd: &Path) -> String {
+fn empty(path: &Path, needle: &str, cwd: &Path, loader: &Loader) -> String {
     let named = view::rel(cwd, path);
-    if path.is_file() && lang::owner(path).is_none() {
+    if loader.is_file(path) && lang::owner(path).is_none() {
         format!("`:!item` finds nothing: no sorter reads `{named}`\n")
     } else {
         format!(

@@ -7,7 +7,8 @@ use anyhow::{Result, bail};
 
 use crate::platform::time;
 use crate::server::agent::tools::fs::lang;
-use crate::server::agent::tools::fs::lang::graph::loader::{MAX_BYTES, entries_all};
+use crate::server::agent::tools::fs::lang::graph::Loader;
+use crate::server::agent::tools::fs::lang::graph::loader::MAX_BYTES;
 use crate::server::agent::tools::fs::lang::graph::view::plural;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
@@ -15,10 +16,15 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 const FOLD_AT: usize = 10;
 
 // One directory's listing, as its own counts and its body. The root is special: every source tree a language claims becomes a section of its own. `docs` names the documents the user keeps current, which take no part in any level's verdict.
-pub(crate) fn listing(path: &Path, cwd: &Path, docs: &[String]) -> Result<(String, String)> {
+pub(crate) fn listing(
+    path: &Path,
+    cwd: &Path,
+    docs: &[String],
+    loader: &Loader,
+) -> Result<(String, String)> {
     let root = canonicalize_lenient(cwd);
     let target = canonicalize_lenient(path);
-    let trees = lang::trees(&root);
+    let trees = loader.trees(&root);
     let mut list = List::new();
     if target == root {
         // One tree that is the root itself needs no section of its own: the listing already is it.
@@ -33,6 +39,7 @@ pub(crate) fn listing(path: &Path, cwd: &Path, docs: &[String]) -> Result<(Strin
             false,
             sections.first().map(|tree| tree.as_path()),
             docs,
+            loader,
         );
         for tree in &sections {
             if !list.out.is_empty() {
@@ -42,16 +49,16 @@ pub(crate) fn listing(path: &Path, cwd: &Path, docs: &[String]) -> Result<(Strin
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            list.line(&format!("{name}/  {}", counts(tree)));
-            fill(&mut list, tree, 1, true, None, docs);
+            list.line(&format!("{name}/  {}", counts(tree, loader)));
+            fill(&mut list, tree, 1, true, None, docs, loader);
         }
-        return Ok((counts(&root), list.finish()));
+        return Ok((counts(&root, loader), list.finish()));
     }
     if !trees.iter().any(|tree| target.starts_with(tree)) {
         bail!("`read` lists directories at the session root and inside a source tree only");
     }
-    fill(&mut list, &target, 1, true, None, docs);
-    Ok((counts(&target), list.finish()))
+    fill(&mut list, &target, 1, true, None, docs, loader);
+    Ok((counts(&target, loader), list.finish()))
 }
 
 // The listing being built: one line per entry, and folding at each level as its own budget.
@@ -82,22 +89,27 @@ fn fill(
     expand: bool,
     skip: Option<&Path>,
     docs: &[String],
+    loader: &Loader,
 ) {
     let pad = "  ".repeat(depth);
-    for row in level(dir, skip, docs) {
+    for row in level(dir, skip, docs, loader) {
         if !row.dir {
             list.line(&format!("{pad}{}  {}", row.label(), row.size));
         } else if expand {
-            expand_one(list, &row, depth, docs);
+            expand_one(list, &row, depth, docs, loader);
         } else {
-            list.line(&format!("{pad}{}/  {}", row.name, counts(&row.path)));
+            list.line(&format!(
+                "{pad}{}/  {}",
+                row.name,
+                counts(&row.path, loader)
+            ));
         }
     }
 }
 
 // A child directory, one level deep: few files are listed, many are counted.
-fn expand_one(list: &mut List, dir: &Entry, depth: usize, docs: &[String]) {
-    let rows = level(&dir.path, None, docs);
+fn expand_one(list: &mut List, dir: &Entry, depth: usize, docs: &[String], loader: &Loader) {
+    let rows = level(&dir.path, None, docs, loader);
     let files: Vec<&Entry> = rows.iter().filter(|row| !row.dir).collect();
     let dirs: Vec<&Entry> = rows.iter().filter(|row| row.dir).collect();
     let pad = "  ".repeat(depth);
@@ -116,16 +128,21 @@ fn expand_one(list: &mut List, dir: &Entry, depth: usize, docs: &[String]) {
         list.line(&format!("{inner}{}  {}", file.label(), file.size));
     }
     for child in dirs {
-        list.line(&format!("{inner}{}/  {}", child.name, counts(&child.path)));
+        list.line(&format!(
+            "{inner}{}/  {}",
+            child.name,
+            counts(&child.path, loader)
+        ));
     }
 }
 
 // One level's entries with the level's own verdict applied: a level whose documents are all newer than everything beside them keeps no stamps and marks the documents instead.
-fn level(dir: &Path, skip: Option<&Path>, docs: &[String]) -> Vec<Entry> {
-    let mut rows: Vec<Entry> = entries_all(dir)
-        .into_iter()
+fn level(dir: &Path, skip: Option<&Path>, docs: &[String], loader: &Loader) -> Vec<Entry> {
+    let mut rows: Vec<Entry> = loader
+        .all(dir)
+        .iter()
         .filter(|entry| skip.is_none_or(|skip| skip != entry.path.as_path()))
-        .map(|entry| row(entry.name, entry.path, entry.dir, docs))
+        .map(|entry| row(entry.name.clone(), entry.path.clone(), entry.dir, docs))
         .collect();
     let current = current_docs(&rows);
     for row in &mut rows {
@@ -287,8 +304,8 @@ fn facts(path: &Path) -> (Option<SystemTime>, String) {
 }
 
 // A directory's own entry counts, without opening what it holds.
-fn counts(dir: &Path) -> String {
-    let kids = entries_all(dir);
+fn counts(dir: &Path, loader: &Loader) -> String {
+    let kids = loader.all(dir);
     let files = kids.iter().filter(|kid| !kid.dir).count();
     let dirs = kids.len() - files;
     format!("{}, {}", plural(files, "file"), plural(dirs, "dir"))

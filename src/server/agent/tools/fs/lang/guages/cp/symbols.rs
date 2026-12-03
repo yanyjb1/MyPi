@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
 };
@@ -19,7 +19,7 @@ const DECLARES: usize = 8;
 const SCOPES: &[&str] = &["class", "struct", "union", "namespace"];
 
 // The rows a query answers: `A::b` a member or a scope's declaration, a lone name its declarations.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, _loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();

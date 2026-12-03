@@ -8,7 +8,7 @@ use super::graph;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
@@ -21,7 +21,7 @@ pub(crate) const CHECKER: Checker = Checker {
 
 // The page root this file belongs to.
 fn unit(path: &Path) -> Option<PathBuf> {
-    (graph::HUB.domain?)(path).map(|dom| dom.root)
+    graph::page_root(path, &Loader::new())
 }
 
 // What a report calls that root.
@@ -41,7 +41,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         return Check::Clean;
     }
     // The files are named the way the configuration expects them: relative to the root it was read from.
-    let config = super::parse::config(files[0].as_path());
+    let config = super::parse::config(files[0].as_path(), &Loader::new());
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = files
         .iter()

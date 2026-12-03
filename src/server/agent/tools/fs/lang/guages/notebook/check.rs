@@ -9,7 +9,7 @@ use super::outline;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 // What this language owes the tools as a checker.
@@ -34,6 +34,7 @@ fn title(root: &Path) -> String {
 
 // Lint the notebooks this batch wrote. No deadline: a batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
+    let loader = Loader::new();
     let files: Vec<&PathBuf> = touched
         .iter()
         .filter(|path| {
@@ -72,7 +73,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     let mut warns = Vec::new();
     let mut cells: HashMap<PathBuf, Vec<outline::Cell>> = HashMap::new();
     for found in report.as_array().into_iter().flatten() {
-        let Some(fault) = fault(root, found, &mut cells) else {
+        let Some(fault) = fault(root, found, &mut cells, &loader) else {
             continue;
         };
         // A cell that does not parse is an error whatever the linter calls it; every other finding is a warning, since a linter who called its own findings fatal would stop a batch that only needs to hear them.
@@ -113,6 +114,7 @@ fn fault(
     root: &Path,
     found: &serde_json::Value,
     cells: &mut HashMap<PathBuf, Vec<outline::Cell>>,
+    loader: &Loader,
 ) -> Option<Fault> {
     let file = found.get("filename").and_then(|f| f.as_str())?;
     let said = found.get("message").and_then(|m| m.as_str())?;
@@ -130,7 +132,7 @@ fn fault(
         helps.push(fix.to_string());
     }
     let path = file_path(root, file);
-    let (line, message) = place(&path, found, message, cells);
+    let (line, message) = place(&path, found, message, cells, loader);
     Some(Fault {
         file: view::rel(root, &path),
         line,
@@ -145,6 +147,7 @@ fn place(
     found: &serde_json::Value,
     message: String,
     cells: &mut HashMap<PathBuf, Vec<outline::Cell>>,
+    loader: &Loader,
 ) -> (usize, String) {
     let row = found
         .get("location")
@@ -156,7 +159,7 @@ fn place(
     };
     let scan = cells
         .entry(path.to_path_buf())
-        .or_insert_with(|| scan_of(path));
+        .or_insert_with(|| scan_of(path, loader));
     let Some(held) = scan.iter().find(|one| one.index == cell as usize) else {
         return (row, message);
     };
@@ -167,8 +170,9 @@ fn place(
 }
 
 // One file's cells, read once and remembered; an unreadable file scans to none.
-fn scan_of(path: &Path) -> Vec<outline::Cell> {
-    std::fs::read_to_string(path)
+fn scan_of(path: &Path, loader: &Loader) -> Vec<outline::Cell> {
+    loader
+        .read(path)
         .map(|text| outline::cells(&text))
         .unwrap_or_default()
 }

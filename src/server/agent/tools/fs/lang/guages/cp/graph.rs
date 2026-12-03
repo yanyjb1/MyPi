@@ -45,30 +45,30 @@ pub(super) fn sorts(path: &Path) -> bool {
 }
 
 // The nearest directory above a path that names a project, then the repository it sits in, then its own directory.
-fn project_root(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() {
+fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) {
         path.to_path_buf()
     } else {
         path.parent()?.to_path_buf()
     };
     let marked = start
         .ancestors()
-        .find(|dir| MARKS.iter().any(|mark| dir.join(mark).is_file()))
+        .find(|dir| MARKS.iter().any(|mark| loader.is_file(&dir.join(mark))))
         .map(Path::to_path_buf);
     marked
         .or_else(|| {
             start
                 .ancestors()
-                .find(|dir| dir.join(".git").exists())
+                .find(|dir| loader.entry(&dir.join(".git")).is_some())
                 .map(Path::to_path_buf)
         })
         .or(Some(start))
 }
 
 // The search domain: the project root both ways. A C file is included by whoever is above it, and nothing tells a header which directory owns it.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = project_root(&path)?;
+    let root = project_root(&path, loader)?;
     Some(Domain {
         tree: root.clone(),
         root,
@@ -76,20 +76,21 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // The tree one directory owns on its own: a directory holding CP files outright.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && sorts(&entry.path));
     holds.then(|| dir.to_path_buf())
 }
 
 // Where a file belongs: one file is one unit, named by its path from the project root.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    if !path.is_file() || !sorts(&path) {
+    if !loader.is_file(&path) || !sorts(&path) {
         return None;
     }
-    let root = project_root(&path)?;
+    let root = project_root(&path, loader)?;
     let name = path
         .strip_prefix(&root)
         .map(|rel| rel.to_string_lossy().replace('\\', "/"))
@@ -103,15 +104,12 @@ fn unit_of(path: &Path) -> Option<Unit> {
 
 // The files this one includes, each resolved to a file on disk.
 fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
-    let Some(text) = loader.read(&unit.place) else {
-        return Vec::new();
-    };
     let mut out: Vec<Decl> = Vec::new();
-    for raw in edges(&unit.place, &text, loader) {
+    for raw in edges(&unit.place, loader) {
         let Some(target) = raw.targets.first() else {
             continue;
         };
-        let Some(child) = unit_of(target) else {
+        let Some(child) = unit_of(target, loader) else {
             continue;
         };
         if child.place == unit.place || out.iter().any(|held| held.unit.place == child.place) {
@@ -133,8 +131,9 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 }
 
 // What a file offers the rest of the project: its declarations, one line each.
-fn interface(path: &Path, text: &str) -> Vec<String> {
-    let table = super::outline::table(path, text);
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let table = loader.table(path, &text);
     let mut out: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
         let Some(exact) = line.exact.as_deref() else {
@@ -170,16 +169,17 @@ fn interface(path: &Path, text: &str) -> Vec<String> {
 }
 
 // Every file this text includes, with the line it stands on and where it lands.
-fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
-    let dirs = include_dirs(path);
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let dirs = include_dirs(path, loader);
     let mut out: Vec<RawEdge> = Vec::new();
-    for (line, wrote, angled) in includes(text) {
+    for (line, wrote, angled) in includes(&text) {
         let cut = wrote.split(['?', '#']).next().unwrap_or(&wrote);
         out.push(RawEdge {
             line,
             wrote: wrote.clone(),
             symbols: Vec::new(),
-            targets: land(path, &dirs, cut, angled),
+            targets: land(path, &dirs, cut, angled, loader),
             via: Vec::new(),
             re_export: false,
         });
@@ -220,7 +220,7 @@ fn includes(text: &str) -> Vec<(usize, String, bool)> {
 }
 
 // The files an include lands on: quoted names start beside the including file, angled ones never do.
-fn land(path: &Path, dirs: &[PathBuf], name: &str, angled: bool) -> Vec<PathBuf> {
+fn land(path: &Path, dirs: &[PathBuf], name: &str, angled: bool, loader: &Loader) -> Vec<PathBuf> {
     let mut tries: Vec<PathBuf> = Vec::new();
     if !angled && let Some(dir) = path.parent() {
         tries.push(dir.join(name));
@@ -230,7 +230,7 @@ fn land(path: &Path, dirs: &[PathBuf], name: &str, angled: bool) -> Vec<PathBuf>
     }
     for try_at in tries {
         let found = canonicalize_lenient(&try_at);
-        if found.is_file() {
+        if loader.is_file(&found) {
             return vec![found];
         }
     }
@@ -238,43 +238,50 @@ fn land(path: &Path, dirs: &[PathBuf], name: &str, angled: bool) -> Vec<PathBuf>
 }
 
 // The directories a compiler was told to search for this file's project, from its compile database.
-pub(super) fn include_dirs(path: &Path) -> Vec<PathBuf> {
-    let Some(root) = project_root(path) else {
+pub(super) fn include_dirs(path: &Path, loader: &Loader) -> Vec<PathBuf> {
+    let Some(root) = project_root(path, loader) else {
         return Vec::new();
     };
-    static HELD: LazyLock<Mutex<HashMap<PathBuf, Vec<PathBuf>>>> =
+    let Some(dir) = database(&root, loader) else {
+        return Vec::new();
+    };
+    let Some(text) = loader.read(&dir.join("compile_commands.json")) else {
+        return Vec::new();
+    };
+    // The directories each project answered, held against the database text they were read from by that text's hash: a rewritten database is another text, so its old answer no longer stands, and no text is kept past the answer it gave.
+    static HELD: LazyLock<Mutex<HashMap<PathBuf, (u64, Vec<PathBuf>)>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Some(held) = lock(&HELD).get(&root) {
-        return held.clone();
+    let taken = hash(&text);
+    if let Some((held, dirs)) = lock(&HELD).get(&root)
+        && *held == taken
+    {
+        return dirs.clone();
     }
-    let found = database(&root).map(|dir| dirs_of(&dir)).unwrap_or_default();
-    lock(&HELD).insert(root, found.clone());
+    let found = dirs_of(&dir, &text, loader);
+    lock(&HELD).insert(root, (taken, found.clone()));
     found
 }
 
 // The directory holding this project's compile database: the root itself, its build directory, or the one directory under it that holds one.
-pub(super) fn database(root: &Path) -> Option<PathBuf> {
-    let own = root.join("compile_commands.json");
-    if own.is_file() {
+pub(super) fn database(root: &Path, loader: &Loader) -> Option<PathBuf> {
+    if loader.is_file(&root.join("compile_commands.json")) {
         return Some(root.to_path_buf());
     }
-    let build = root.join("build").join("compile_commands.json");
-    if build.is_file() {
-        return Some(root.join("build"));
+    let build = root.join("build");
+    if loader.is_file(&build.join("compile_commands.json")) {
+        return Some(build);
     }
-    Loader::entries(root)
-        .into_iter()
+    loader
+        .entries(root)
+        .iter()
         .filter(|entry| entry.dir)
-        .map(|entry| entry.path)
-        .find(|dir| dir.join("compile_commands.json").is_file())
+        .find(|entry| loader.is_file(&entry.path.join("compile_commands.json")))
+        .map(|entry| entry.path.clone())
 }
 
 // The include directories one database names, in the order a compiler would meet them.
-fn dirs_of(dir: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(dir.join("compile_commands.json")) else {
-        return Vec::new();
-    };
-    let Ok(entries) = serde_json::from_str::<serde_json::Value>(&text) else {
+fn dirs_of(dir: &Path, text: &str, loader: &Loader) -> Vec<PathBuf> {
+    let Ok(entries) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
     };
     let mut out: Vec<PathBuf> = Vec::new();
@@ -308,7 +315,7 @@ fn dirs_of(dir: &Path) -> Vec<PathBuf> {
                 continue;
             }
             let full = canonicalize_lenient(&cwd.join(rest));
-            if full.is_dir() && !out.contains(&full) {
+            if loader.is_dir(&full) && !out.contains(&full) {
                 out.push(full);
             }
         }
@@ -338,6 +345,14 @@ fn split(command: &str) -> Vec<String> {
         out.push(word);
     }
     out
+}
+
+// A text's content hash: what a held answer is kept against, so no text is kept past the answer it gave.
+fn hash(text: &str) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 // A lock that survives a panicking holder: the state behind it is a cache, never a promise.

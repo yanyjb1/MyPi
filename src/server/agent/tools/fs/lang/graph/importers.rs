@@ -34,8 +34,8 @@ fn claimed(graph: &ModuleGraph, path: &Path) -> bool {
     }
 }
 
-fn root_of(unit: &Unit) -> PathBuf {
-    if unit.place.is_dir() {
+fn root_of(unit: &Unit, loader: &Loader) -> PathBuf {
+    if loader.is_dir(&unit.place) {
         unit.place.clone()
     } else {
         unit.place
@@ -51,7 +51,7 @@ fn levels(
     domain: &Domain,
     seen: &mut HashSet<PathBuf>,
 ) -> (Vec<(PathBuf, Vec<RawEdge>)>, Boundary) {
-    let dir = root_of(unit);
+    let dir = root_of(unit, loader);
     let deadline = Instant::now() + BUDGET;
     let mut found: Vec<(PathBuf, Vec<RawEdge>)> = Vec::new();
     let mut levels = 0usize;
@@ -75,9 +75,9 @@ fn levels(
         if let Some(up) = base.parent()
             && up.starts_with(&domain.root)
         {
-            for entry in Loader::entries(up) {
+            for entry in loader.entries(up).iter() {
                 if entry.dir && entry.path != base {
-                    roots.push(entry.path);
+                    roots.push(entry.path.clone());
                 }
             }
         }
@@ -151,21 +151,21 @@ fn walk(
     first: bool,
     deadline: Instant,
 ) -> bool {
-    let skip = root_of(unit);
+    let skip = root_of(unit, loader);
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if !first && Instant::now() >= deadline {
             return false;
         }
         // A unit that is one file names only that file: its neighbours are exactly who may point at it, so they are walked.
-        if unit.place.is_dir() && dir == skip {
+        if loader.is_dir(&unit.place) && dir == skip {
             continue;
         }
-        for entry in Loader::entries(&dir) {
+        for entry in loader.entries(&dir).iter() {
             if entry.dir {
                 // The same unit rule one level down: a directory unit never walks into itself.
-                if entry.path != skip || !unit.place.is_dir() {
-                    stack.push(entry.path);
+                if entry.path != skip || !loader.is_dir(&unit.place) {
+                    stack.push(entry.path.clone());
                 }
                 continue;
             }
@@ -176,10 +176,10 @@ fn walk(
                 continue;
             }
             *files += 1;
-            if let Some(text) = loader.read(&entry.path) {
-                let edges = (graph.edges)(&entry.path, &text, loader);
+            if loader.read(&entry.path).is_some() {
+                let edges = (graph.edges)(&entry.path, loader);
                 if !edges.is_empty() {
-                    hits.push((entry.path, edges));
+                    hits.push((entry.path.clone(), edges));
                 }
             }
         }

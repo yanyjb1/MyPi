@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 use super::outline::{self, Dialect};
@@ -42,10 +42,11 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     if touched.is_empty() {
         return Check::Clean;
     }
+    let loader = Loader::new();
     let mut faults: Vec<Fault> = Vec::new();
     let mut warns: Vec<Fault> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    for (dialect, files) in groups(touched) {
+    for (dialect, files) in groups(touched, &loader) {
         let Some(name) = dialect.shellcheck() else {
             notes.push(format!("shellcheck reads no {}", dialect.interpreter()));
             continue;
@@ -81,11 +82,11 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
 }
 
 // The batch's scripts cut by the dialect each one asks for: shellcheck reads one dialect a turn, and one folder mixes them.
-fn groups(touched: &[PathBuf]) -> Vec<(Dialect, Vec<PathBuf>)> {
+fn groups(touched: &[PathBuf], loader: &Loader) -> Vec<(Dialect, Vec<PathBuf>)> {
     let mut out: Vec<(Dialect, Vec<PathBuf>)> = Vec::new();
     for file in touched {
         // A script this batch wrote is read whole, and its dialect stands on the first line.
-        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let text = loader.read(file).unwrap_or_default();
         let dialect = outline::dialect(&text);
         match out.iter_mut().find(|(held, _)| *held == dialect) {
             Some((_, files)) => files.push(file.clone()),

@@ -31,18 +31,24 @@ const LISTED: usize = 12;
 const GROUP_AT: usize = 200;
 
 // The page root this path is read against: the nearest directory above it that serves a page, its own directory otherwise.
-fn domain(path: &Path) -> Option<Domain> {
+pub(super) fn page_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
     let path = canonicalize_lenient(path);
-    let start = if path.is_dir() {
-        path.clone()
+    let start = if loader.is_dir(&path) {
+        path
     } else {
         path.parent()?.to_path_buf()
     };
-    let page = start
-        .ancestors()
-        .find(|dir| PAGES.iter().any(|one| dir.join(one).is_file()))
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| start.clone());
+    Some(
+        start
+            .ancestors()
+            .find(|dir| PAGES.iter().any(|one| loader.is_file(&dir.join(one))))
+            .map(Path::to_path_buf)
+            .unwrap_or(start),
+    )
+}
+
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
+    let page = page_root(path, loader)?;
     Some(Domain {
         root: page.clone(),
         tree: page,
@@ -50,12 +56,12 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // Where a path belongs: a page is one unit named by its own directory when it is that directory's page, a stylesheet or a script one unit named by its file.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    if !path.is_file() {
+    if !loader.is_file(&path) {
         return None;
     }
-    let dom = domain(&path)?;
+    let dom = domain(&path, loader)?;
     let stem = path.file_stem()?.to_string_lossy().into_owned();
     let page = PAGES.iter().any(|name| path.ends_with(name));
     let name = if page {
@@ -78,15 +84,12 @@ fn unit_of(path: &Path) -> Option<Unit> {
 
 // What one unit holds: the files its own text names and that exist on disk.
 fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
-    let Some(text) = loader.read(&unit.place) else {
-        return Vec::new();
-    };
     let mut out: Vec<Decl> = Vec::new();
-    for raw in edges(&unit.place, &text, loader) {
+    for raw in edges(&unit.place, loader) {
         let Some(target) = raw.targets.first() else {
             continue;
         };
-        let Some(child) = unit_of(target) else {
+        let Some(child) = unit_of(target, loader) else {
             continue;
         };
         if out.iter().any(|held| held.unit.place == child.place) {
@@ -103,11 +106,12 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 }
 
 // What one file offers the rest of the page: a page's ids, a stylesheet's selectors, a script's exports.
-fn interface(path: &Path, text: &str) -> Vec<String> {
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
     match super::outline::kind(path) {
         Some("html") => {
-            let tags = html::scan(text);
+            let tags = html::scan(&text);
             for (kind, name, _) in html::anchors(&tags) {
                 if kind == '#' && !out.contains(&name) {
                     out.push(name);
@@ -115,14 +119,14 @@ fn interface(path: &Path, text: &str) -> Vec<String> {
             }
         }
         Some("css") => {
-            let table = css::table(text);
+            let table = loader.table(path, &text);
             for (_, name, _) in css::anchors(&table) {
                 if !out.contains(&name) {
                     out.push(name);
                 }
             }
         }
-        Some("js") => out = js::exports(&js::strip(text), text),
+        Some("js") => out = js::exports(&js::strip(&text), &text),
         _ => {}
     }
     if out.len() > LISTED {
@@ -134,44 +138,45 @@ fn interface(path: &Path, text: &str) -> Vec<String> {
 }
 
 // Every file this text names, with the line it stands on and where it lands.
-fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
-    let Some(dom) = domain(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(dom) = domain(path, loader) else {
         return Vec::new();
     };
     let mut out: Vec<RawEdge> = Vec::new();
     match super::outline::kind(path) {
         Some("html") => {
-            let tags = html::scan(text);
+            let tags = html::scan(&text);
             for (line, href) in html::refs(&tags) {
                 out.push(RawEdge {
                     line,
                     wrote: href.clone(),
                     symbols: Vec::new(),
-                    targets: land(path, &dom.tree, &href),
+                    targets: land(path, &dom.tree, &href, loader),
                     via: Vec::new(),
                     re_export: false,
                 });
             }
         }
         Some("css") => {
-            for (line, href) in css::imports(&css::strip(text), text) {
+            for (line, href) in css::imports(&css::strip(&text), &text) {
                 out.push(RawEdge {
                     line,
                     wrote: href.clone(),
                     symbols: Vec::new(),
-                    targets: land(path, &dom.tree, &href),
+                    targets: land(path, &dom.tree, &href, loader),
                     via: Vec::new(),
                     re_export: false,
                 });
             }
         }
         Some("js") => {
-            for (line, href, symbols) in js::refs(&js::strip(text), text) {
+            for (line, href, symbols) in js::refs(&js::strip(&text), &text) {
                 out.push(RawEdge {
                     line,
                     wrote: href.clone(),
                     symbols,
-                    targets: land(path, &dom.tree, &href),
+                    targets: land(path, &dom.tree, &href, loader),
                     via: Vec::new(),
                     re_export: false,
                 });
@@ -183,7 +188,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
 }
 
 // The files a reference lands on: a path opening with `/` is read from the page root, anything else from the referring file's own directory. A target that is not on disk lands nowhere, and the edge keeps only what it wrote.
-fn land(path: &Path, root: &Path, wrote: &str) -> Vec<PathBuf> {
+fn land(path: &Path, root: &Path, wrote: &str, loader: &Loader) -> Vec<PathBuf> {
     if wrote.starts_with("http://") || wrote.starts_with("https://") || wrote.starts_with("//") {
         return Vec::new();
     }
@@ -200,15 +205,15 @@ fn land(path: &Path, root: &Path, wrote: &str) -> Vec<PathBuf> {
         dir.join(cut)
     };
     let found = canonicalize_lenient(&joined);
-    found.is_file().then_some(found).into_iter().collect()
+    loader.is_file(&found).then_some(found).into_iter().collect()
 }
 
-pub(crate) fn view(around: &Around, _loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
+pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
     let base = around.base.as_path();
     let place = format!(
         "{}{}",
         view::rel(base, &around.unit.place),
-        if around.unit.place.is_dir() { "/" } else { "" }
+        if loader.is_dir(&around.unit.place) { "/" } else { "" }
     );
     let mut rows: Vec<Row> = vec![row(format!("--- {} {} ---", title(around, &place), place))];
     rows.push(row(format!(

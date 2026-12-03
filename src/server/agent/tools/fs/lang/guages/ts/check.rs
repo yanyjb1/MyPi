@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::Checker;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Check, Fault};
 
 use super::graph::project_root;
@@ -22,7 +22,7 @@ pub(crate) const CHECKER: Checker = Checker {
 
 // The project a file belongs to: the nearest directory above it holding a manifest.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
-    project_root(path)
+    project_root(path, &Loader::new())
 }
 
 // What a report calls that project.
@@ -34,8 +34,9 @@ pub(super) fn title(root: &Path) -> String {
 
 // One project's turn. The type check's findings are errors and the linter's are warnings; a judge that is not installed takes no part.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
-    let types = types(root, touched, stop);
-    let lint = lint(root, touched, stop);
+    let loader = Loader::new();
+    let types = types(root, touched, stop, &loader);
+    let lint = lint(root, touched, stop, &loader);
     let faults = match &types {
         Some(Check::Faults { faults, .. }) => faults.clone(),
         _ => Vec::new(),
@@ -60,15 +61,15 @@ fn compiler(root: &Path) -> PathBuf {
 }
 
 // The type check's own answer: tsc over the project, its diagnostics as errors. A project that names no configuration is checked from the files this batch wrote. `None` when no tsc is there to ask.
-fn types(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Option<Check> {
+fn types(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> Option<Check> {
     let compiler = compiler(root);
     let node = node()?;
-    if !compiler.is_file() {
+    if !loader.is_file(&compiler) {
         return None;
     }
     let mut cmd = Command::new(node);
     cmd.arg(&compiler).arg("--noEmit");
-    if root.join("tsconfig.json").is_file() {
+    if loader.is_file(&root.join("tsconfig.json")) {
         cmd.arg("-p").arg(root);
     } else {
         cmd.args(touched);
@@ -128,7 +129,7 @@ fn diagnostic(root: &Path, raw: &str) -> Option<Fault> {
 }
 
 // The linter's warnings, when biome is there to speak. `None` when it is not installed at all.
-fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Option<Vec<Fault>> {
+fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> Option<Vec<Fault>> {
     let binary = super::parse::biome();
     if !binary.is_file() {
         return None;
@@ -137,7 +138,7 @@ fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Option<Vec<Fault>
         return Some(Vec::new());
     }
     // The files are named the way the configuration expects them: relative to the root it was read from.
-    let config = super::parse::config(touched[0].as_path());
+    let config = super::parse::config(touched[0].as_path(), loader);
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = touched
         .iter()

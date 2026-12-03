@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
-use crate::server::agent::tools::fs::lang::graph::loader;
+use crate::server::agent::tools::fs::lang::graph::Loader;
 use crate::server::agent::tools::fs::lang::{self, Table};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
@@ -24,9 +25,9 @@ pub(crate) struct Zone {
 }
 
 // The trees the session stands among.
-pub(crate) fn zone(cwd: &Path) -> Zone {
+pub(crate) fn zone(cwd: &Path, loader: &Loader) -> Zone {
     let root = canonicalize_lenient(cwd);
-    let trees = lang::trees(&root);
+    let trees = loader.trees(&root).to_vec();
     Zone { root, trees }
 }
 
@@ -34,6 +35,7 @@ pub(crate) fn zone(cwd: &Path) -> Zone {
 pub(crate) fn roots(
     zone: &Zone,
     scope: &mut Vec<String>,
+    loader: &Loader,
 ) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
     if scope.is_empty() {
         return (zone.trees.clone(), Vec::new(), Vec::new());
@@ -67,11 +69,11 @@ pub(crate) fn roots(
             zone.root.join(named)
         };
         let real = canonicalize_lenient(&joined);
-        if !real.exists() {
+        if !loader.is_file(&real) && !loader.is_dir(&real) {
             misses.push(format!("[scope] {raw}: does not exist"));
         } else if !trees.iter().any(|tree| real.starts_with(tree)) {
             misses.push(format!("[scope] {raw}: is outside the source tree"));
-        } else if real.is_dir() {
+        } else if loader.is_dir(&real) {
             if !dirs.contains(&real) {
                 dirs.push(real);
             }
@@ -115,9 +117,9 @@ impl Matcher {
 // One file the walk reads, the items its hits make, and its pieces.
 pub(crate) struct File {
     pub(crate) path: PathBuf,
-    pub(crate) text: String,
+    pub(crate) text: Arc<String>,
     pub(crate) items: Vec<Item>,
-    pub(crate) table: Table,
+    pub(crate) table: Arc<Table>,
 }
 
 // One drawn unit: the smallest piece holding a run of nested hits, and those hits.
@@ -164,17 +166,22 @@ fn items(table: &Table, hits: &[usize]) -> Vec<Item> {
 }
 
 // Every named file, and every readable file under these directories; read in parallel.
-pub(crate) fn collect(dirs: &[PathBuf], files: &[PathBuf], matcher: &Matcher) -> Vec<File> {
+pub(crate) fn collect(
+    dirs: &[PathBuf],
+    files: &[PathBuf],
+    matcher: &Matcher,
+    loader: &Loader,
+) -> Vec<File> {
     let mut named: BTreeSet<PathBuf> = files.iter().cloned().collect();
     for dir in dirs {
-        named.extend(lang::files(dir));
+        named.extend(loader.files(dir).iter().cloned());
     }
     let paths: Vec<PathBuf> = named.into_iter().collect();
 
     if paths.len() <= 1 {
         return paths
             .iter()
-            .filter_map(|path| read(path, matcher))
+            .filter_map(|path| read(path, matcher, loader))
             .collect();
     }
     let batch = paths.len().div_ceil(THREADS).max(1);
@@ -182,7 +189,7 @@ pub(crate) fn collect(dirs: &[PathBuf], files: &[PathBuf], matcher: &Matcher) ->
     std::thread::scope(|scope| {
         let handles: Vec<_> = paths
             .chunks(batch)
-            .map(|chunk| scope.spawn(move || read_all(chunk, matcher)))
+            .map(|chunk| scope.spawn(move || read_all(chunk, matcher, loader)))
             .collect();
         for handle in handles {
             out.extend(handle.join().unwrap_or_default());
@@ -191,23 +198,23 @@ pub(crate) fn collect(dirs: &[PathBuf], files: &[PathBuf], matcher: &Matcher) ->
     out
 }
 
-fn read_all(paths: &[PathBuf], matcher: &Matcher) -> Vec<File> {
+fn read_all(paths: &[PathBuf], matcher: &Matcher, loader: &Loader) -> Vec<File> {
     paths
         .iter()
-        .filter_map(|path| read(path, matcher))
+        .filter_map(|path| read(path, matcher, loader))
         .collect()
 }
 
 // One file's hits and its table; a file that cannot be read is simply not there.
-fn read(path: &Path, matcher: &Matcher) -> Option<File> {
-    let text = loader::text(path)?;
+fn read(path: &Path, matcher: &Matcher, loader: &Loader) -> Option<File> {
+    let text = loader.read(path)?;
     let hits: Vec<usize> = text
         .lines()
         .enumerate()
         .filter(|(_, line)| matcher.hits(line))
         .map(|(at, _)| at)
         .collect();
-    let table = lang::table(path, &text);
+    let table = loader.table(path, &text);
     let items = items(&table, &hits);
     Some(File {
         path: path.to_path_buf(),

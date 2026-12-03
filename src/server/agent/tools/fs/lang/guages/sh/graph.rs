@@ -25,19 +25,23 @@ pub(super) fn sorts(path: &Path) -> bool {
 }
 
 // The nearest directory above a path that holds a repository, else the path's own folder.
-fn project_root(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() { path } else { path.parent()? };
+fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) {
+        path.to_path_buf()
+    } else {
+        path.parent()?.to_path_buf()
+    };
     start
         .ancestors()
-        .find(|dir| dir.join(".git").exists())
+        .find(|dir| loader.entry(&dir.join(".git")).is_some())
         .map(Path::to_path_buf)
-        .or_else(|| Some(start.to_path_buf()))
+        .or_else(|| Some(start))
 }
 
 // The search domain: the repository both ways. A script is reached by the path a `source` spells out, from wherever it sits.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = project_root(&path)?;
+    let root = project_root(&path, loader)?;
     Some(Domain {
         tree: root.clone(),
         root,
@@ -45,18 +49,19 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // The tree a directory owns on its own, when no marker stands in it: a directory holding shell files outright.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && sorts(&entry.path));
     holds.then(|| dir.to_path_buf())
 }
 
 // Where a path belongs: one folder is one unit, its scripts sharing it. A directory answers too, so a parent can be found.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    let root = project_root(&path)?;
-    let place = if path.is_dir() {
+    let root = project_root(&path, loader)?;
+    let place = if loader.is_dir(&path) {
         path.clone()
     } else {
         if !sorts(&path) {
@@ -90,17 +95,18 @@ fn name_of(place: &Path, root: &Path) -> String {
 }
 
 // The folders a directory declares: every subfolder holding a shell script outright. The shell declares no child anywhere, so one points at no line.
-fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
+fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
     let mut out: Vec<Decl> = Vec::new();
-    for entry in Loader::entries(&unit.place) {
+    for entry in loader.entries(&unit.place).iter() {
         if !entry.dir {
             continue;
         }
-        let Some(child) = unit_of(&entry.path) else {
+        let Some(child) = unit_of(&entry.path, loader) else {
             continue;
         };
-        if !Loader::entries(&entry.path)
-            .into_iter()
+        if !loader
+            .entries(&entry.path)
+            .iter()
             .any(|file| !file.dir && sorts(&file.path))
         {
             continue;
@@ -116,8 +122,9 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 }
 
 // What one script exposes: every function it defines, as its own header reads.
-fn interface(_path: &Path, text: &str) -> Vec<String> {
-    let parsed = outline::table(Path::new("x.sh"), text);
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let parsed = loader.table(path, &text);
     let mut out: Vec<String> = Vec::new();
     for (_, line) in parsed.pieces() {
         if outline::shape(line) != Some("fn") {
@@ -135,8 +142,9 @@ fn interface(_path: &Path, text: &str) -> Vec<String> {
 }
 
 // One script's `source` and `.` lines, each resolved to the file it reads.
-fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
-    let Some(root) = project_root(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(root) = project_root(path, loader) else {
         return Vec::new();
     };
     let Some(dir) = path.parent() else {
@@ -166,7 +174,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
             dir.join(named)
         };
         let file = canonicalize_lenient(&file);
-        let inside = file.starts_with(&root) && file.is_file();
+        let inside = file.starts_with(&root) && loader.is_file(&file);
         out.push(RawEdge {
             line: at,
             symbols: leaf_of(&wrote),

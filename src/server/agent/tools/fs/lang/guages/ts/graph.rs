@@ -38,22 +38,22 @@ pub(super) fn sorts(path: &Path) -> bool {
 }
 
 // The project a path belongs to: the nearest directory above it holding a manifest.
-pub(super) fn project_root(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() {
+pub(super) fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) {
         path.to_path_buf()
     } else {
         path.parent()?.to_path_buf()
     };
     start
         .ancestors()
-        .find(|dir| MARKERS.iter().any(|mark| dir.join(mark).is_file()))
+        .find(|dir| MARKERS.iter().any(|mark| loader.is_file(&dir.join(mark))))
         .map(Path::to_path_buf)
 }
 
 // The search domain: the project root both ways. A specifier resolves from the file that writes it, and the project is where its importers stand.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = project_root(&path)?;
+    let root = project_root(&path, loader)?;
     Some(Domain {
         tree: root.clone(),
         root,
@@ -61,20 +61,21 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // The tree a directory owns on its own, when no marker stands in it: a directory holding TypeScript files outright.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && sorts(&entry.path));
     holds.then(|| dir.to_path_buf())
 }
 
 // Where a path belongs: one file is one module, named by its path from the project root.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    if path.is_dir() || !sorts(&path) {
+    if loader.is_dir(&path) || !sorts(&path) {
         return None;
     }
-    let root = project_root(&path)?;
+    let root = project_root(&path, loader)?;
     let name = path
         .strip_prefix(&root)
         .map(|rel| rel.to_string_lossy().into_owned())
@@ -88,15 +89,12 @@ fn unit_of(path: &Path) -> Option<Unit> {
 
 // What one module holds: the files its own text imports and that exist on disk.
 fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
-    let Some(text) = loader.read(&unit.place) else {
-        return Vec::new();
-    };
     let mut out: Vec<Decl> = Vec::new();
-    for raw in edges(&unit.place, &text, loader) {
+    for raw in edges(&unit.place, loader) {
         let Some(target) = raw.targets.first() else {
             continue;
         };
-        let Some(child) = unit_of(target) else {
+        let Some(child) = unit_of(target, loader) else {
             continue;
         };
         if out.iter().any(|held| held.unit.place == child.place) {
@@ -113,8 +111,9 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 }
 
 // What one module offers the rest of the project: every declaration it exports, as its own header reads.
-fn interface(_path: &Path, text: &str) -> Vec<String> {
-    let table = outline::table(Path::new("x.ts"), text);
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let table = loader.table(path, &text);
     let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
@@ -141,8 +140,9 @@ fn interface(_path: &Path, text: &str) -> Vec<String> {
 }
 
 // Every specifier one text writes that lands inside the project, with the line it stands on.
-fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
-    let Some(root) = project_root(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(root) = project_root(path, loader) else {
         return Vec::new();
     };
     let Some(dir) = path.parent() else {
@@ -165,7 +165,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
             });
             continue;
         }
-        let targets = resolve(dir, &root, &wrote);
+        let targets = resolve(dir, &root, &wrote, loader);
         out.push(RawEdge {
             line: at,
             symbols: leaf_of(&wrote),
@@ -224,12 +224,12 @@ fn quotes(text: &str) -> Vec<String> {
 }
 
 // The file a relative specifier lands on, when it stays inside the project: `./a`, `../b/c`, and the index file a folder answers with.
-fn resolve(dir: &Path, root: &Path, wrote: &str) -> Vec<PathBuf> {
+fn resolve(dir: &Path, root: &Path, wrote: &str, loader: &Loader) -> Vec<PathBuf> {
     let joined = canonicalize_lenient(&dir.join(wrote));
     if !joined.starts_with(root) {
         return Vec::new();
     }
-    if joined.is_file() {
+    if loader.is_file(&joined) {
         return vec![joined];
     }
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -245,7 +245,7 @@ fn resolve(dir: &Path, root: &Path, wrote: &str) -> Vec<PathBuf> {
     candidates
         .into_iter()
         .map(|candidate| canonicalize_lenient(&candidate))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| loader.is_file(candidate))
         .into_iter()
         .collect()
 }

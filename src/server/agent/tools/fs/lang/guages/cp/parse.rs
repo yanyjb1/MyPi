@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
+use crate::server::agent::tools::fs::lang::graph::Loader;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
 // How many verdicts this process remembers.
@@ -49,7 +50,7 @@ fn judge(text: &str, path: &Path, half: &str, stop: &Arc<Stop>) -> Outcome {
         cmd.arg(STANDARD);
     }
     // The project's own headers come from its compile database; stdin has no directory of its own, so a quoted include beside the file is searched for from that directory.
-    let mut dirs = super::graph::include_dirs(path);
+    let mut dirs = super::graph::include_dirs(path, &Loader::new());
     if let Some(dir) = path.parent() {
         dirs.push(dir.to_path_buf());
     }

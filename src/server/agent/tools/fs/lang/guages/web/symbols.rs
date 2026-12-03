@@ -3,14 +3,14 @@
 use std::path::Path;
 
 use super::outline::{css, html, js};
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{Line, Relation, Row, Source, SymbolIndex};
 
 // How the web's relations read: `#id` and `.class` across all three kinds, `Class.method` and a bare name inside scripts.
 pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
 // The rows a query answers, and the sources they drew from.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, _loader: &Loader) -> Relation {
     let query = query.trim();
     let mut used: Vec<usize> = Vec::new();
     let mut rows: Vec<Row> = Vec::new();

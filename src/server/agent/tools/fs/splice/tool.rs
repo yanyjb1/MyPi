@@ -107,6 +107,9 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     };
     // The compiler waits for the batch's last write: the audit finishes every written answer then.
     let answers = built.answers(&plans, &path, &raw);
+    if built.written.is_some() {
+        env.lang.forget(&path);
+    }
     if built.clean() {
         env.seen.stamp(path.clone(), &built.shown);
     } else {

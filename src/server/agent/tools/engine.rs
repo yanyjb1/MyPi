@@ -28,6 +28,7 @@ impl Batch for Engine {
         calls: &[ToolCall],
         out: Sender<Event>,
     ) -> Result<Vec<ToolResult>> {
+        env.lang.clear();
         env.batch_len = calls.len();
         env.batch = calls.to_vec();
         env.handed.clear();

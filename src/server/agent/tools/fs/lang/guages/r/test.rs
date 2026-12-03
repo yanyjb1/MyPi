@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::parse::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests};
 
@@ -66,22 +66,27 @@ for (f in args) {
 
 // The project this file belongs to: the nearest directory above it that holds a `DESCRIPTION`, else the file's own folder. A loose script is a project of its own, so a test run never walks up into an unrelated tree.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() {
+    unit_of(path, &Loader::new())
+}
+
+// The same, read through a batch's loader.
+fn unit_of(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) {
         path.to_path_buf()
     } else {
         path.parent()?.to_path_buf()
     };
     let marked = start
         .ancestors()
-        .find(|dir| dir.join("DESCRIPTION").is_file())
+        .find(|dir| loader.is_file(&dir.join("DESCRIPTION")))
         .map(Path::to_path_buf);
     Some(marked.unwrap_or(start))
 }
 
 // What a report calls the project: the `Package:` line its `DESCRIPTION` carries, or the folder's own name.
 pub(super) fn title(root: &Path) -> String {
-    let named = std::fs::read_to_string(root.join("DESCRIPTION"))
-        .ok()
+    let named = Loader::new()
+        .read(&root.join("DESCRIPTION"))
         .and_then(|text| package_of(&text));
     named.unwrap_or_else(|| {
         root.file_name()
@@ -106,7 +111,8 @@ fn package_of(manifest: &str) -> Option<String> {
 
 // The tests this batch must run: the test file it wrote, or the one a source file's name implies. A file whose own test does not exist names nothing, and no run is asked for.
 fn find(path: &Path, _text: &str, _table: &Table, _ranges: &[(usize, usize)]) -> Vec<String> {
-    let Some(root) = unit(path) else {
+    let loader = Loader::new();
+    let Some(root) = unit_of(path, &loader) else {
         return Vec::new();
     };
     let Some(name) = path
@@ -134,7 +140,7 @@ fn find(path: &Path, _text: &str, _table: &Table, _ranges: &[(usize, usize)]) ->
     let mut asked: Vec<String> = Vec::new();
     for suffix in ["R", "r"] {
         let candidate = dir.join(format!("test-{stem}.{suffix}"));
-        if !candidate.is_file() {
+        if !loader.is_file(&candidate) {
             continue;
         }
         // One name on disk answers both spellings where the file system folds case, so a path an earlier candidate already named is dropped.
@@ -160,10 +166,11 @@ fn is_test(name: &str) -> bool {
 
 // Run exactly these test files in one project, the driver down Rscript's stdin.
 fn run(root: &Path, _files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Verdict {
+    let loader = Loader::new();
     let mut targets: Vec<PathBuf> = Vec::new();
     for name in names {
         let path = PathBuf::from(name);
-        if path.is_file() && !targets.contains(&path) {
+        if loader.is_file(&path) && !targets.contains(&path) {
             targets.push(path);
         }
     }

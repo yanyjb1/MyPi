@@ -58,6 +58,9 @@ pub struct Env {
 
     // The commit message a batch asked for; the audit commits once its check has passed.
     pub pending: Option<String>,
+
+    // Everything this batch has read of the tree, shared by `read` and `grep` and let go when the batch ends.
+    pub(crate) lang: Arc<crate::server::agent::tools::fs::lang::graph::Loader>,
 }
 
 // Where the batch's audit hangs one written call's check lines.
@@ -393,6 +396,7 @@ impl Defaults {
             shells: Vec::new(),
             ledger: Ledger::default(),
             pending: None,
+            lang: Arc::new(crate::server::agent::tools::fs::lang::graph::Loader::new()),
         })
     }
 }

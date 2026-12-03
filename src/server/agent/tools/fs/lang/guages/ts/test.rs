@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::check::{node, title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests};
 
@@ -106,6 +106,7 @@ fn close_of(before: &[i64], code: &[String], at: usize) -> usize {
 
 // Run exactly these tests in one unit, one file at a time: a file that declares no test is not handed to the runtime at all.
 fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Verdict {
+    let loader = Loader::new();
     if names.is_empty() {
         return Verdict::Unchecked("no test was named".to_string());
     }
@@ -116,7 +117,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
     };
     let plausible: Vec<PathBuf> = files
         .iter()
-        .filter(|file| declares(file))
+        .filter(|file| declares(file, &loader))
         .cloned()
         .collect();
     if plausible.is_empty() {
@@ -146,8 +147,9 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
 }
 
 // Whether one file declares a test at all.
-fn declares(file: &Path) -> bool {
-    std::fs::read_to_string(file)
+fn declares(file: &Path, loader: &Loader) -> bool {
+    loader
+        .read(file)
         .map(|text| {
             super::outline::read(&text)
                 .code

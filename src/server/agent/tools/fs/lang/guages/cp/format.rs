@@ -7,13 +7,14 @@ use std::sync::Arc;
 use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
+use crate::server::agent::tools::fs::lang::graph::Loader;
 // The style file clang-format looks for above a source, nearest first.
 const STYLE: &str = ".clang-format";
 
 // The text as clang-format sets it under the project's own style. `None` = no clang-format, no style file of the project's, a stopped turn, or a text clang-format refused.
 pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
     // The style file's directory, and the source's own name: clang-format reads the language from the name and the style from the file.
-    let style = style_of(path)?;
+    let style = style_of(path, &Loader::new())?;
     let named = style.parent()?.join(path.file_name()?);
     let mut cmd = Command::new(program("clang-format")?);
     cmd.arg("--style=file")
@@ -24,9 +25,9 @@ pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String
 }
 
 // The project's own style file at or above the source.
-fn style_of(path: &Path) -> Option<PathBuf> {
+fn style_of(path: &Path, loader: &Loader) -> Option<PathBuf> {
     path.parent()?
         .ancestors()
         .map(|at| at.join(STYLE))
-        .find(|file| file.is_file())
+        .find(|file| loader.is_file(file))
 }

@@ -84,6 +84,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         write_atomic(&p, &edited.text)?;
         Ok(edited)
     })?;
+    env.lang.forget(&p);
     env.seen.stamp(p.clone(), &edited.text);
     // What git knew of the file before this call touched it: the ledger keeps it for a commit that follows.
     env.ledger.note(p.clone(), crate::git::facts(&p));

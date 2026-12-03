@@ -99,7 +99,10 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
         // The layout runs before the check: what lands is what the check then reads, line numbers and all.
         if let Some(text) = lay_out(&file.path, stop) {
             match write(&file.path, &text) {
-                Ok(()) => plan.laid.push(file.path.clone()),
+                Ok(()) => {
+                    env.lang.forget(&file.path);
+                    plan.laid.push(file.path.clone());
+                }
                 Err(e) => {
                     plan.lines
                         .push(format!("{name}: the layout could not be written: {e}"));

@@ -53,18 +53,18 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     anyhow::ensure!(!query.is_empty(), "`query` is empty");
     let regex = args.flag(REGEX)?;
     let lavish = args.flag(LAVISH)?;
-    let zone = scan::zone(&env.workspace.cwd());
+    let zone = scan::zone(&env.workspace.cwd(), &env.lang);
     let matcher = if regex {
         scan::Matcher::pattern(&query)?
     } else {
         scan::Matcher::text(&query)
     };
     let mut scope = args.str_list(SCOPE)?;
-    let (dirs, picked, misses) = scan::roots(&zone, &mut scope);
-    let files = scan::collect(&dirs, &picked, &matcher);
+    let (dirs, picked, misses) = scan::roots(&zone, &mut scope, &env.lang);
+    let files = scan::collect(&dirs, &picked, &matcher, &env.lang);
     let mode = if regex { "regex" } else { "literal" };
     let (text, shown, stains) = render::answer(
-        &query, mode, &files, &zone, env.grep, lavish, &misses, &scope,
+        &query, mode, &files, &zone, &env.lang, env.grep, lavish, &misses, &scope,
     );
     render::stamp(&mut env.seen, &files, &shown);
     let mut produced = ToolOutput::text(text);

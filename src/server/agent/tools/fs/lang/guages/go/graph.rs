@@ -18,9 +18,10 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
 };
 
 // The tree one directory owns on its own: a directory holding Go files outright.
-fn loose(dir: &Path) -> Option<PathBuf> {
-    let holds = Loader::entries(dir)
-        .into_iter()
+fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    let holds = loader
+        .entries(dir)
+        .iter()
         .any(|entry| !entry.dir && sorts(&entry.path));
     holds.then(|| dir.to_path_buf())
 }
@@ -33,22 +34,22 @@ pub(super) fn sorts(path: &Path) -> bool {
 }
 
 // The module a path belongs to: the nearest directory above it holding a module file. A Go file outside a module is one the toolchain itself refuses to build, so no unit claims it.
-pub(super) fn module_root(path: &Path) -> Option<PathBuf> {
-    let start = if path.is_dir() {
+pub(super) fn module_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
+    let start = if loader.is_dir(path) {
         path.to_path_buf()
     } else {
         path.parent()?.to_path_buf()
     };
     start
         .ancestors()
-        .find(|dir| dir.join("go.mod").is_file())
+        .find(|dir| loader.is_file(&dir.join("go.mod")))
         .map(Path::to_path_buf)
 }
 
 // The search domain: the module root both ways. Go resolves every import from the module's own path, above all its directories alike.
-fn domain(path: &Path) -> Option<Domain> {
+fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     let path = canonicalize_lenient(path);
-    let root = module_root(&path)?;
+    let root = module_root(&path, loader)?;
     Some(Domain {
         tree: root.clone(),
         root,
@@ -56,10 +57,10 @@ fn domain(path: &Path) -> Option<Domain> {
 }
 
 // Where a path belongs: one package is one unit, its files sharing the directory that holds them. A directory answers too, so a parent can be found.
-fn unit_of(path: &Path) -> Option<Unit> {
+fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
     let path = canonicalize_lenient(path);
-    let root = module_root(&path)?;
-    let place = if path.is_dir() {
+    let root = module_root(&path, loader)?;
+    let place = if loader.is_dir(&path) {
         path.clone()
     } else {
         if !sorts(&path) {
@@ -69,7 +70,7 @@ fn unit_of(path: &Path) -> Option<Unit> {
     };
     let rel = place.strip_prefix(&root).ok()?;
     Some(Unit {
-        name: import_path(&root, rel),
+        name: import_path(&root, rel, loader),
         // A package's own text is every file it holds, so a unit names its directory and leaves the entry empty.
         place,
         entry: None,
@@ -77,10 +78,11 @@ fn unit_of(path: &Path) -> Option<Unit> {
 }
 
 // The import path a package is known by: the module's own path, then the directory's parts.
-fn import_path(root: &Path, rel: &Path) -> String {
-    let module = std::fs::read_to_string(root.join("go.mod"))
-        .ok()
-        .and_then(|text| module_path(&text))
+fn import_path(root: &Path, rel: &Path, loader: &Loader) -> String {
+    let module = loader
+        .read(&root.join("go.mod"))
+        .as_deref()
+        .and_then(|text| module_path(text))
         .unwrap_or_default();
     let mut parts: Vec<String> = rel
         .components()
@@ -120,17 +122,18 @@ pub(super) fn module_path(manifest: &str) -> Option<String> {
 }
 
 // The packages a directory declares: every subdirectory holding a Go file, and the directory itself when it holds one. Go has no module statement to point at, so a child's line is its own directory entry and carries none.
-fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
+fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
     let mut out: Vec<Decl> = Vec::new();
-    for entry in Loader::entries(&unit.place) {
+    for entry in loader.entries(&unit.place).iter() {
         if !entry.dir {
             continue;
         }
-        let Some(child) = unit_of(&entry.path) else {
+        let Some(child) = unit_of(&entry.path, loader) else {
             continue;
         };
-        let holds = Loader::entries(&entry.path)
-            .into_iter()
+        let holds = loader
+            .entries(&entry.path)
+            .iter()
             .any(|file| !file.dir && sorts(&file.path));
         if !holds {
             continue;
@@ -147,8 +150,9 @@ fn territory(unit: &Unit, _loader: &Loader) -> Vec<Decl> {
 }
 
 // What one file exposes: every name it declares with a capital letter, which is what Go calls exported. A group binds no name of its own, so its frame is skipped and the rows inside it carry both the name and the kind.
-fn interface(_path: &Path, text: &str) -> Vec<String> {
-    let table = outline::table(Path::new("x.go"), text);
+fn interface(path: &Path, loader: &Loader) -> Vec<String> {
+    let text = loader.read(path).unwrap_or_default();
+    let table = loader.table(path, &text);
     let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
@@ -197,18 +201,19 @@ fn exported(line: &str, kind: &str) -> Option<String> {
 }
 
 // One file's imports, each resolved to the directory of the package it lands on.
-fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
-    let Some(root) = module_root(path) else {
+fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
+    let text = loader.read(path).unwrap_or_default();
+    let Some(root) = module_root(path, loader) else {
         return Vec::new();
     };
-    let Ok(module) = std::fs::read_to_string(root.join("go.mod")) else {
+    let Some(module) = loader.read(&root.join("go.mod")) else {
         return Vec::new();
     };
     let Some(module) = module_path(&module) else {
         return Vec::new();
     };
     let raw: Vec<&str> = text.lines().collect();
-    let code = outline::strip(text, outline::token);
+    let code = outline::strip(&text, outline::token);
     let mut out = Vec::new();
     for (line, wrote) in imports(&code, &raw) {
         // A name the module's own path begins with lands inside this tree; anything else is outside it, and stays visible as written.
@@ -238,7 +243,7 @@ fn edges(path: &Path, text: &str, _loader: &Loader) -> Vec<RawEdge> {
             line,
             symbols: leaf_of(&wrote),
             wrote,
-            targets: entry_file(&target).into_iter().collect(),
+            targets: entry_file(&target, loader).into_iter().collect(),
             via: Vec::new(),
             re_export: false,
         });
@@ -290,11 +295,12 @@ fn leaf_of(wrote: &str) -> Vec<String> {
 }
 
 // The file a package lands on: an import names a directory, and the graph's own edges land on the file that speaks for it. A directory no source file holds answers nothing.
-fn entry_file(dir: &Path) -> Option<PathBuf> {
-    Loader::entries(dir)
-        .into_iter()
+fn entry_file(dir: &Path, loader: &Loader) -> Option<PathBuf> {
+    loader
+        .entries(dir)
+        .iter()
         .find(|entry| !entry.dir && sorts(&entry.path) && !entry.name.ends_with("_test.go"))
-        .map(|entry| entry.path)
+        .map(|entry| entry.path.clone())
 }
 
 // The path a quoted literal stands for, once an alias or a trailing comment is behind it.

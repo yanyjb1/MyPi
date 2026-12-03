@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, Unparsed};
 
 // How many verdicts this process remembers.
@@ -47,7 +47,7 @@ fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     cmd.arg("format")
         .arg("--javascript-formatter-enabled=true")
         .arg(format!("--stdin-file-path={}", path.display()));
-    if let Some(config) = config(path) {
+    if let Some(config) = config(path, &Loader::new()) {
         cmd.current_dir(&config);
         cmd.arg(format!("--config-path={}", config.display()));
     }
@@ -72,10 +72,12 @@ fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
 }
 
 // The one biome configuration standing above this path: the nearest directory holding one. The search stops there, since biome refuses a second configuration above the first it read.
-pub(super) fn config(path: &Path) -> Option<PathBuf> {
+pub(super) fn config(path: &Path, loader: &Loader) -> Option<PathBuf> {
     path.parent()?
         .ancestors()
-        .find(|dir| dir.join("biome.json").is_file() || dir.join("biome.jsonc").is_file())
+        .find(|dir| {
+            loader.is_file(&dir.join("biome.json")) || loader.is_file(&dir.join("biome.jsonc"))
+        })
         .map(Path::to_path_buf)
 }
 

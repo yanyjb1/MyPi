@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
 use serde_json::{Value, json};
 
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{self, Relation, Source, SymbolIndex};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
@@ -23,6 +23,7 @@ pub(crate) fn answer(
     mode: &str,
     files: &[scan::File],
     zone: &scan::Zone,
+    loader: &Loader,
     caps: GrepLimits,
     lavish: bool,
     misses: &[String],
@@ -88,7 +89,7 @@ pub(crate) fn answer(
                 table: &files[*at].table,
             })
             .collect();
-        let relation = (relations.scan)(&sources, &zone.root, query);
+        let relation = (relations.scan)(&sources, &zone.root, query, loader);
         // One language alone keeps its own way of saying nothing was found; several together only speak when one of them has something to show.
         if many && relation.used.is_empty() {
             continue;

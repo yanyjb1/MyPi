@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
 };
@@ -15,7 +15,7 @@ pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 const MEMBERS: usize = 12;
 
 // The rows a query answers: `A.b` a package or type member, a lone name its declarations.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();
@@ -36,7 +36,7 @@ fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
             heading: None,
             text: String::new(),
         });
-        let (package, known) = package_rows(sources, root, &a, &b, &mut used);
+        let (package, known) = package_rows(sources, root, &a, &b, &mut used, loader);
         if package.is_empty() {
             let text = if known {
                 format!("[package] {a}.{b}: package `{a}` declares no `{b}`")
@@ -130,12 +130,13 @@ fn package_rows(
     a: &str,
     b: &str,
     used: &mut Vec<usize>,
+    loader: &Loader,
 ) -> (Vec<Row>, bool) {
     let mut rows: Vec<Row> = Vec::new();
     let mut known = false;
     let mut seen: BTreeSet<(String, usize)> = BTreeSet::new();
     for (at, src) in sources.iter().enumerate() {
-        if !answers(src.path, a) {
+        if !answers(src.path, a, loader) {
             continue;
         }
         known = true;
@@ -229,8 +230,8 @@ fn x_ray_rows(
 }
 
 // The package name one file declares on its own first line.
-fn package_name(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
+fn package_name(path: &Path, loader: &Loader) -> Option<String> {
+    let text = loader.read(path)?;
     for line in text.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("package") {
@@ -244,8 +245,8 @@ fn package_name(path: &Path) -> Option<String> {
 }
 
 // Whether `a` may name this file's package: the name its own files declare, which is the name every other file imports it by.
-fn answers(path: &Path, a: &str) -> bool {
-    package_name(path).is_some_and(|name| name == a)
+fn answers(path: &Path, a: &str, loader: &Loader) -> bool {
+    package_name(path, loader).is_some_and(|name| name == a)
 }
 
 // The line a row shows: the piece's own header.

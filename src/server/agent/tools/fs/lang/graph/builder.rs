@@ -1,7 +1,7 @@
 // The builder: language facts turned into one unit's neighbourhood. No language is named here.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::importers;
 use super::view;
@@ -9,8 +9,8 @@ use super::{Around, Boundary, Child, Decl, Edge, Loader, RawEdge, Size, Unit};
 use crate::server::agent::tools::fs::lang::ModuleGraph;
 
 // The unit a file belongs to, without building anything else near it.
-pub(crate) fn unit(graph: &ModuleGraph, file: &Path) -> Option<Unit> {
-    (graph.unit_of?)(file)
+pub(crate) fn unit(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Option<Unit> {
+    (graph.unit_of?)(file, loader)
 }
 
 // One file's unit when the language does not say better.
@@ -25,33 +25,34 @@ fn file_unit(file: &Path) -> Unit {
     }
 }
 
-fn resolve_unit(graph: &ModuleGraph, file: &Path) -> Unit {
+fn resolve_unit(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Unit {
     match graph.unit_of {
-        Some(unit_of) => unit_of(file).unwrap_or_else(|| file_unit(file)),
+        Some(unit_of) => unit_of(file, loader).unwrap_or_else(|| file_unit(file)),
         None => file_unit(file),
     }
 }
 
 // The files whose text speaks for a unit: its entry, its file, or every file under its directory.
-pub(crate) fn unit_texts(unit: &Unit, loader: &Loader) -> Vec<(PathBuf, Rc<String>)> {
+pub(crate) fn unit_texts(unit: &Unit, loader: &Loader) -> Vec<(PathBuf, Arc<String>)> {
     if let Some(entry) = &unit.entry {
         return loader
             .read(entry)
             .map(|text| vec![(entry.clone(), text)])
             .unwrap_or_default();
     }
-    if unit.place.is_file() {
+    if loader.is_file(&unit.place) {
         return loader
             .read(&unit.place)
             .map(|text| vec![(unit.place.clone(), text)])
             .unwrap_or_default();
     }
-    Loader::entries(&unit.place)
-        .into_iter()
+    loader
+        .entries(&unit.place)
+        .iter()
         .filter(|entry| !entry.dir)
         .filter_map(|entry| {
             let text = loader.read(&entry.path)?;
-            Some((entry.path, text))
+            Some((entry.path.clone(), text))
         })
         .collect()
 }
@@ -61,8 +62,8 @@ fn unit_interface(graph: &ModuleGraph, unit: &Unit, loader: &Loader) -> Vec<Stri
         return Vec::new();
     };
     let mut out: Vec<String> = Vec::new();
-    for (path, text) in unit_texts(unit, loader) {
-        for item in interface(&path, &text) {
+    for (path, _text) in unit_texts(unit, loader) {
+        for item in interface(&path, loader) {
             if !out.contains(&item) {
                 out.push(item);
             }
@@ -72,9 +73,10 @@ fn unit_interface(graph: &ModuleGraph, unit: &Unit, loader: &Loader) -> Vec<Stri
 }
 
 fn size_of(unit: &Unit, loader: &Loader) -> Size {
-    if unit.place.is_dir() {
-        let files = Loader::entries(&unit.place)
-            .into_iter()
+    if loader.is_dir(&unit.place) {
+        let files = loader
+            .entries(&unit.place)
+            .iter()
             .filter(|entry| !entry.dir)
             .count();
         return Size::Files(files);
@@ -92,9 +94,9 @@ fn has_children(graph: &ModuleGraph, unit: &Unit, loader: &Loader) -> bool {
 }
 
 // Resolve one raw edge to the unit and the file it lands on.
-fn land(graph: &ModuleGraph, raw: &RawEdge) -> Option<(Unit, std::path::PathBuf)> {
-    let file = raw.targets.iter().find(|path| path.is_file())?;
-    Some((resolve_unit(graph, file), file.clone()))
+fn land(graph: &ModuleGraph, loader: &Loader, raw: &RawEdge) -> Option<(Unit, PathBuf)> {
+    let file = raw.targets.iter().find(|path| loader.is_file(path))?;
+    Some((resolve_unit(graph, loader, file), file.clone()))
 }
 
 fn same_target(a: &Edge, b: &Edge) -> bool {
@@ -123,9 +125,9 @@ fn merge(out: &mut Vec<Edge>, edge: Edge) {
 
 fn edges_of(graph: &ModuleGraph, unit: &Unit, loader: &Loader) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
-    for (file, text) in unit_texts(unit, loader) {
-        for raw in (graph.edges)(&file, &text, loader) {
-            let landed = land(graph, &raw);
+    for (file, _text) in unit_texts(unit, loader) {
+        for raw in (graph.edges)(&file, loader) {
+            let landed = land(graph, loader, &raw);
             merge(
                 &mut out,
                 Edge {
@@ -147,13 +149,14 @@ fn edges_of(graph: &ModuleGraph, unit: &Unit, loader: &Loader) -> Vec<Edge> {
 fn children(graph: &ModuleGraph, loader: &Loader, unit: &Unit) -> Vec<Child> {
     let decls = match graph.territory {
         Some(territory) => territory(unit, loader),
-        None => Loader::entries(&unit.place)
-            .into_iter()
+        None => loader
+            .entries(&unit.place)
+            .iter()
             .filter(|entry| entry.dir)
             .map(|entry| Decl {
                 unit: Unit {
                     name: entry.name.clone(),
-                    place: entry.path,
+                    place: entry.path.clone(),
                     entry: None,
                 },
                 line: None,
@@ -193,21 +196,26 @@ fn children(graph: &ModuleGraph, loader: &Loader, unit: &Unit) -> Vec<Child> {
 
 fn declared_by(graph: &ModuleGraph, loader: &Loader, unit: &Unit) -> Option<Decl> {
     let territory = graph.territory?;
-    let parent = graph.unit_of?(unit.place.parent()?)?;
+    let parent = graph.unit_of?(unit.place.parent()?, loader)?;
     territory(&parent, loader)
         .into_iter()
         .find(|decl| decl.unit.entry == unit.entry || decl.unit.place == unit.place)
 }
 
 // Keep the raw edges that point at the unit or into it, normalized to the unit itself.
-fn incoming(graph: &ModuleGraph, unit: &Unit, found: Vec<(PathBuf, Vec<RawEdge>)>) -> Vec<Edge> {
+fn incoming(
+    graph: &ModuleGraph,
+    loader: &Loader,
+    unit: &Unit,
+    found: Vec<(PathBuf, Vec<RawEdge>)>,
+) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
     for (at, raws) in found {
         for raw in raws {
             if raw.re_export {
                 continue;
             }
-            let Some((to, _file)) = land(graph, &raw) else {
+            let Some((to, _file)) = land(graph, loader, &raw) else {
                 continue;
             };
             if !view::within(&unit.place, &to.place) {
@@ -241,8 +249,8 @@ fn incoming(graph: &ModuleGraph, unit: &Unit, found: Vec<(PathBuf, Vec<RawEdge>)
 
 // Build one unit's neighbourhood from a language's facts.
 pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Around {
-    let unit = resolve_unit(graph, file);
-    let domain = graph.domain.and_then(|domain| domain(file));
+    let unit = resolve_unit(graph, loader, file);
+    let domain = graph.domain.and_then(|domain| domain(file, loader));
     let base = domain
         .as_ref()
         .map_or_else(|| unit.place.clone(), |domain| domain.root.clone());
@@ -251,10 +259,10 @@ pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Around
         Some(domain) => {
             let (found, mut boundary) = importers::scan(graph, loader, &unit, domain);
             boundary.no_above = match (graph.unit_of, unit.place.parent()) {
-                (Some(unit_of), Some(parent)) => unit_of(parent).is_none(),
+                (Some(unit_of), Some(parent)) => unit_of(parent, loader).is_none(),
                 _ => false,
             };
-            (incoming(graph, &unit, found), boundary)
+            (incoming(graph, loader, &unit, found), boundary)
         }
         None => (
             Vec::new(),

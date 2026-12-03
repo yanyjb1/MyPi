@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::outline::{named, shape};
-use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{Line, Relation, Row, Source, SymbolIndex};
 
 // How the shell's relations read: one name, declared as a function.
@@ -13,7 +13,7 @@ pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 const MEMBERS: usize = 12;
 
 // The rows a query answers: where a name is defined, or nothing at all.
-fn scan(sources: &[Source], root: &Path, query: &str) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, _loader: &Loader) -> Relation {
     let Some(name) = ident(query) else {
         return Relation {
             rows: Vec::new(),
