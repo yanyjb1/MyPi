@@ -101,7 +101,8 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 // What a note offers the rest of the workspace: the headings it writes, so a parent shows what a child is about without reading it.
 fn interface(path: &Path, loader: &Loader) -> Vec<String> {
     let text = loader.read(path).unwrap_or_default();
-    loader.table(path, &text)
+    loader
+        .table(path, &text)
         .pieces()
         .into_iter()
         .filter(|(_, line)| outline::shape(line) == Some("heading"))

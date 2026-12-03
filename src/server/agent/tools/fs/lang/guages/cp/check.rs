@@ -30,7 +30,11 @@ pub(super) fn unit(path: &Path) -> Option<PathBuf> {
 // The project root above a file: the nearest directory naming a project, or the file's own directory.
 fn nearest(dir: &Path, loader: &Loader) -> PathBuf {
     dir.ancestors()
-        .find(|at| graph::MARKS.iter().any(|mark| loader.is_file(&at.join(mark))))
+        .find(|at| {
+            graph::MARKS
+                .iter()
+                .any(|mark| loader.is_file(&at.join(mark)))
+        })
         .map_or_else(|| dir.to_path_buf(), Path::to_path_buf)
 }
 
@@ -38,7 +42,11 @@ fn nearest(dir: &Path, loader: &Loader) -> PathBuf {
 pub(super) fn title(root: &Path) -> String {
     let loader = Loader::new();
     root.ancestors()
-        .find(|at| graph::BUILDS.iter().any(|mark| loader.is_file(&at.join(mark))))
+        .find(|at| {
+            graph::BUILDS
+                .iter()
+                .any(|mark| loader.is_file(&at.join(mark)))
+        })
         .unwrap_or(root)
         .file_name()
         .map(|name| name.to_string_lossy().to_string())

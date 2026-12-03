@@ -288,7 +288,12 @@ fn sweep_projects(
     let mut settled = settled.to_vec();
     let mut claimed = false;
     for (at, one) in LANGUAGES.iter().enumerate() {
-        if settled[at] || !one.markers.iter().any(|mark| loader.is_file(&dir.join(mark))) {
+        if settled[at]
+            || !one
+                .markers
+                .iter()
+                .any(|mark| loader.is_file(&dir.join(mark)))
+        {
             continue;
         }
         settled[at] = true;

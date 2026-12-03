@@ -51,7 +51,11 @@ fn unit_of(path: &Path, loader: &Loader) -> Option<Unit> {
         }
     }
     let mut entry = hub_of(&dir, &src, loader);
-    if entry.is_none() && loader.read(&path).is_some_and(|text| declares_modules(&text)) {
+    if entry.is_none()
+        && loader
+            .read(&path)
+            .is_some_and(|text| declares_modules(&text))
+    {
         // A directory with no entry file whose file declares modules: that file is the entry.
         entry = Some(path.clone());
     }
@@ -615,7 +619,8 @@ fn written(path: &[String], chain: &[String], dir: &Path, loader: &Loader) -> Op
         return Some(absolute);
     }
     let first = path.first()?;
-    let beside = loader.is_file(&dir.join(format!("{first}.rs"))) || loader.is_dir(&dir.join(first));
+    let beside =
+        loader.is_file(&dir.join(format!("{first}.rs"))) || loader.is_dir(&dir.join(first));
     beside.then(|| {
         let mut base = chain.to_vec();
         base.extend(path.iter().cloned());
@@ -814,7 +819,12 @@ fn row(text: String) -> Row {
     }
 }
 
-fn child_line(around: &Around, child: &Child, batch: &BTreeSet<PathBuf>, loader: &Loader) -> String {
+fn child_line(
+    around: &Around,
+    child: &Child,
+    batch: &BTreeSet<PathBuf>,
+    loader: &Loader,
+) -> String {
     let label = match child.unit.place.strip_prefix(&around.unit.place) {
         Ok(rest) => {
             let first = rest.components().next().map_or_else(

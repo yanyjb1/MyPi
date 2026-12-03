@@ -205,7 +205,11 @@ fn land(path: &Path, root: &Path, wrote: &str, loader: &Loader) -> Vec<PathBuf> 
         dir.join(cut)
     };
     let found = canonicalize_lenient(&joined);
-    loader.is_file(&found).then_some(found).into_iter().collect()
+    loader
+        .is_file(&found)
+        .then_some(found)
+        .into_iter()
+        .collect()
 }
 
 pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) -> Vec<Row> {
@@ -213,7 +217,11 @@ pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) 
     let place = format!(
         "{}{}",
         view::rel(base, &around.unit.place),
-        if loader.is_dir(&around.unit.place) { "/" } else { "" }
+        if loader.is_dir(&around.unit.place) {
+            "/"
+        } else {
+            ""
+        }
     );
     let mut rows: Vec<Row> = vec![row(format!("--- {} {} ---", title(around, &place), place))];
     rows.push(row(format!(

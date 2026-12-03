@@ -36,7 +36,11 @@ const TYPING: &[&str] = &["if TYPE_CHECKING", "if typing.TYPE_CHECKING"];
 
 // The nearest directory above a path that holds a marker of Python's own.
 fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
-    let start = if loader.is_dir(path) { path } else { path.parent()? };
+    let start = if loader.is_dir(path) {
+        path
+    } else {
+        path.parent()?
+    };
     let marked = |marks: &[&str]| {
         start
             .ancestors()
@@ -527,7 +531,9 @@ fn resolve(
     via: &mut Vec<PathBuf>,
 ) -> Vec<PathBuf> {
     let mut targets = match symbol {
-        Some(name) => submodule(base, name, root, loader).unwrap_or_else(|| landing(base, root, loader)),
+        Some(name) => {
+            submodule(base, name, root, loader).unwrap_or_else(|| landing(base, root, loader))
+        }
         None => landing(base, root, loader),
     };
     if let Some(symbol) = symbol {
@@ -690,7 +696,8 @@ fn follow(
         let Some(base) = absolute(&package, level, &module) else {
             continue;
         };
-        let targets = submodule(&base, symbol, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
+        let targets =
+            submodule(&base, symbol, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
         let Some(land) = targets.into_iter().find(|path| path != file) else {
             continue;
         };
@@ -718,7 +725,11 @@ pub(crate) fn view(around: &Around, loader: &Loader, batch: &BTreeSet<PathBuf>) 
     let place = format!(
         "{}{}",
         view::rel(base, &around.unit.place),
-        if loader.is_dir(&around.unit.place) { "/" } else { "" }
+        if loader.is_dir(&around.unit.place) {
+            "/"
+        } else {
+            ""
+        }
     );
     let mut rows: Vec<Row> = vec![row(format!("--- module {title} {place} · {tag} ---"))];
     rows.push(raw_row(format!(

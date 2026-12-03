@@ -26,7 +26,11 @@ pub(super) fn sorts(path: &Path) -> bool {
 
 // The nearest directory above a path that holds a repository, else the path's own folder.
 fn project_root(path: &Path, loader: &Loader) -> Option<PathBuf> {
-    let start = if loader.is_dir(path) { path } else { path.parent()? };
+    let start = if loader.is_dir(path) {
+        path
+    } else {
+        path.parent()?
+    };
     start
         .ancestors()
         .find(|dir| loader.entry(&dir.join(".git")).is_some())
