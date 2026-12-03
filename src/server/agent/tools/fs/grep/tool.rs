@@ -17,18 +17,18 @@ const PARAMS: &[Param] = &[
     Param::new(
         "query",
         Kind::Text,
-        "Literal text, regex (`regex: true`), or relation query (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or symbol name).",
+        "Exact literal text match by default; pass `regex: true` to use regular expression syntax (`|`, `.*`, `\\s`), or use a relation query (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or symbol name).",
     ),
     Param::df(
         "regex",
         Kind::Flag,
-        "Treat `query` as a regular expression.",
+        "Set to `true` when `query` uses regular expression syntax (default: `false`, exact literal match).",
         "false",
     ),
     Param::new(
         "scope",
         Kind::TextList,
-        "Optional file or directory paths within the workspace's source trees (defaults to all detected trees; invalid paths are skipped).",
+        "Optional file or directory paths within the workspace's source trees (defaults to all detected trees).",
     ),
     Param::df(
         "lavish",
@@ -42,7 +42,8 @@ pub(crate) const TOOL: Tool = Tool {
     name: "grep",
     about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural and text search across the workspace's source trees (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `R`, `Jupyter Notebook`, `Markdown`, `JSON`, `TOML`, `YAML`, `XML`). Returns exact 1-based hit line numbers inside enclosing item hierarchies and authorizes displayed files for editing.",
     fields: "- Relation queries: Beyond literal/regex hits, `query` triggers cross-file symbol/declaration lookup for `Rust` and `C/C++` (`A::b` or bare name), `Python` and `Go` (`A.b` or bare name), `Web` (`#id` and `.class` across HTML/CSS/JS, `Class.method`, or bare script name), and `R` (bare function name).\n\
-             - Output & tiers: Header reports hit/item/file counts, density tier (`1`-`3`), and active `scope` paths. If the footer reports `DOWNSHIFTED` (tier 2 or 3), pass `lavish: true` for denser output or narrow `scope`. Any omitted items are listed at the bottom.",
+             - Output & tiers: Header reports hit/item/file counts, density tier (`1`-`3`), and active `scope` paths. If the footer reports `DOWNSHIFTED` (tier 2 or 3), pass `lavish: true` for denser output or narrow `scope`. Any omitted items are listed at the bottom.\n\
+             - Follow-up reading: To inspect the full line-numbered source of a folded item, call `read` with `path: \"<file>:!item\"` and `start` set to that item's header.",
     params: PARAMS,
     run,
     summary,

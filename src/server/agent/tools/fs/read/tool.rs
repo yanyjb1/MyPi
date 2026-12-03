@@ -43,18 +43,18 @@ const FILE_FIELDS: &[Param] = &[
     Param::new(
         "path",
         Kind::Text,
-        "File or directory path. A `:!item` or `:!skeleton` suffix picks how it is shown.",
+        "File or directory path. Append `:!item` (paired with `start` as the block header) or `:!skeleton` for structural views (e.g. `\"src/lib.rs:!item\"`, `\"src/lib.rs:!skeleton\"`).",
     ),
     Param::df(
         "start",
         Kind::Text,
-        "1-based starting line (default: 1); under `:!item`, the block header to fetch instead.",
+        "String parameter (default: `\"1\"`). Pass a 1-based line number string (e.g. `\"1\"`, `\"120\"`) for normal reads, or pass a block header string (e.g. `\"pub fn open\"`) when `path` ends with `:!item`.",
         "1",
     ),
     Param::new(
         "limit",
         Kind::Number,
-        "Max lines to return (capped at 800 for source files, 200 otherwise). Ignored under `:!item`.",
+        "Max lines to return in window mode (capped at 800 for source files, 200 otherwise).",
     ),
 ];
 
@@ -70,7 +70,7 @@ pub(crate) const TOOL: Tool = Tool {
     fields: "Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
              - File mode: Supported source files (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `R`, `Jupyter Notebook`, `JSON`, `TOML`, `YAML`, `XML`) default to an 800-line / 256 KiB cap; `Markdown` and all other files cap at 200 lines / 64 KiB. When a language supports module graphs (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `Markdown`), a neighbourhood view (`exports`, dependencies, callers) is appended once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
              - Directory mode: Lists immediate children (files with line counts) plus one level deeper, collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.\n\
-             - A path ending `:!item` names a file or a directory and reads `start` as a block header: every block whose own header equals it answers whole with every line numbered, and `limit` does not apply. A path ending `:!skeleton` draws only the lines its language calls structural, each with its line number, so one call outlines a whole document; no module view follows it.",
+             - A path ending `:!item` names a file or a directory and reads `start` as a block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`): every block whose own header equals it answers whole with every line numbered. A path ending `:!skeleton` (e.g. `path: \"src/lib.rs:!skeleton\"`) draws only the lines its language calls structural, each with its line number, so one call outlines a whole document.",
     params: PARAMS,
     run,
     summary,

@@ -31,12 +31,12 @@ const EDIT_FIELDS: &[Param] = &[
     Param::new(
         "start",
         Kind::Axis,
-        "First line to replace: `N <at most 3 opening words>` (bare `N` for blank lines only).",
+        "First line to replace: `N <opening word>` (e.g. `12 pub`, or bare `12` for a blank line). Keep it as short as possible—1 opening word is ideal, up to 3 words max.",
     ),
     Param::new(
         "end",
         Kind::Axis,
-        "Last line to replace (inclusive), in the same `N <at most 3 opening words>` format.",
+        "Last line to replace (inclusive): `N <opening word>` (e.g. `25 }`, or bare `25` for a blank line). Keep it as short as possible—1 opening word is ideal, up to 3 words max.",
     ),
     Param::new(
         "new",
@@ -68,7 +68,7 @@ pub(crate) const TOOL: Tool = Tool {
     name: "splice",
     about: "Part of the FS family (`read`, `grep`, `splice`, `write`). Batch 1-based inclusive line editor requiring prior `read` or `grep` authorization. Static checks (`Rust`, `Python`, `Go`, `HTML/CSS/JS`, `C/C++`, `Notebook`) and targeted unit tests (`Rust`, `Python`, `Go`, `R`) run once per message and appear at the end of the last `splice`/`write` call.",
     fields: "- Choosing coordinates: Use `read`'s structural opening and closing line numbers to replace a whole function, method, or block. For a single line, comment, or pinpoint edit inside a larger block, run `grep` (which returns exact hit line numbers with enclosing structure and authorizes the file) or `read` a path suffixed `:!item` rather than counting unnumbered lines by hand.\n\
-             - Anchors: `start` and `end` verify the line by at most 3 opening words (`12 pub fn run`; bare `N` only for blank lines—never paste the whole line). `start <= end`, within file bounds, applied in order (`OVERLAP` rejects only the overlapping edit while the rest still apply).\n\
+             - Anchors: `start` and `end` use the 1-based line number plus its shortest opening prefix—1 word is ideal (e.g. `12 pub`, `25 }`), up to 3 opening words max (bare `N` for blank lines). `start <= end`, within file bounds, applied in order (`OVERLAP` rejects only the overlapping edit while the rest still apply).\n\
              - Syntax gate & authorization: Supported parsers validate edited blocks and reject unparseable ones. Any `splice` outcome other than `OK` revokes authorization for that file—re-`read` or `grep` it before editing again.\n\
              - Macros: `@@COPY(a..b)@@` inserts 1-based lines `a..b` from the file's pre-message state; `@@CUT(a..b)@@` moves them and deletes the original lines.",
     params: PARAMS,
