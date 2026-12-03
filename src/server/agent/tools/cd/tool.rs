@@ -29,6 +29,8 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let from = env.workspace.cwd();
     let real = workspace::resolve_cwd(&from, &path)?;
     env.workspace.chdir(real.clone());
+    // The tree the loader held answered for the directory left behind; a new footing is a new tree.
+    env.lang.clear();
     Ok(ToolOutput::with_memo(
         format!("working directory changed to {}", real.display()),
         serde_json::json!({

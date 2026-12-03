@@ -64,6 +64,8 @@ pub(crate) fn apply(
                 &path.to_string_lossy(),
             )?;
             handle.chdir(real.clone());
+            // The tree the loader held answered for the directory left behind; a new footing is a new tree.
+            handle.env().lang.clear();
             // A move that lands where the session already stands is no row change.
             if real != base {
                 writer.push(Submit {

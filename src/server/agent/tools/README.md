@@ -141,7 +141,7 @@ Env {
   batch: Vec<ToolCall>,      // the calls now running, so one can merge with another in the same batch
   current: String,           // the call now running
   handed: BTreeMap<String, Answer>, // what a merged run already answered for a later call in the batch
-  lang: Arc<Loader>,          // what this batch read of the tree: texts, directories, file lists, trees, name indexes and tables, cleared when the batch ends
+  lang: Loader,               // what this session read of the tree: held within a byte budget, the whole-tree walks let go when a batch starts
 }
 ```
 
@@ -156,7 +156,7 @@ A tool that needs a port fails when it is `None`, and it never reaches for a dat
 Workspace { shared }
 ```
 
-- `cwd` reads the handle as it stands and `chdir` writes it; the api's `/cdp` and the model's `cd` write the same handle, so a move lands for both at once.
+- `cwd` reads the handle as it stands and `chdir` writes it; the api's `/cdp` and the model's `cd` write the same handle, so a move lands for both at once, and either move clears the loader: what it held answered for the tree it left.
 - `resolve` licenses two zones only, the live `cwd` and the temp directory; a path outside both is refused, and `must_exist` adds the file checks.
 - `with_write(path, f)` takes a process-wide write lock keyed by that path, and `write_atomic` writes a temp file beside the target and renames it into place, while `read` takes no lock.
 - `shell` takes no lock.
