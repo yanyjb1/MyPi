@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
 use ratatui::text::Line;
+use serde_json::Value;
 
 use super::focus::Target;
 use super::live::{Ask, Pin};
@@ -223,15 +223,20 @@ impl HistoryZone {
             range.rows(run, local, opts, height)
         });
         let (missing, rows) = match spend {
-            Spend::Contiguous { top, shown, missing } => {
+            Spend::Contiguous {
+                top,
+                shown,
+                missing,
+            } => {
                 let rows = self.with_draw(|local, run, _, _| {
                     run.trim(top, top + height);
                     let reach = run.reach();
                     local.set_reach(reach);
-                    let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
-                    for index in top..top + shown {
-                        lines.push(run.row(index).map_or_else(Line::default, |row| row.paint(accent)));
-                    }
+                    let mut lines: Vec<Line<'static>> = run
+                        .rows(top, shown)
+                        .into_iter()
+                        .map(|row| row.paint(accent))
+                        .collect();
                     while lines.len() < height {
                         lines.push(Line::default());
                     }

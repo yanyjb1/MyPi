@@ -20,9 +20,17 @@ pub enum Start {
 /// What one spend produced.
 pub enum Spend {
     /// The newest screenful: a contiguous tail of the run; the caller paints `run` rows `top..top+shown`.
-    Contiguous { top: usize, shown: usize, missing: Vec<i64> },
+    Contiguous {
+        top: usize,
+        shown: usize,
+        missing: Vec<i64>,
+    },
     /// A fixed place: the rows, already built.
-    Built { rows: Vec<Row>, missing: Vec<i64>, top: usize },
+    Built {
+        rows: Vec<Row>,
+        missing: Vec<i64>,
+        top: usize,
+    },
 }
 
 /// What one focus attempt found.
@@ -222,7 +230,11 @@ fn latest(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -> S
     let len = run.len();
     let top = len.saturating_sub(height);
     let shown = len.saturating_sub(top);
-    Spend::Contiguous { top, shown, missing }
+    Spend::Contiguous {
+        top,
+        shown,
+        missing,
+    }
 }
 
 /// A screen that starts inside the pinned rows.

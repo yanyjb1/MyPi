@@ -76,16 +76,29 @@ impl Run {
         self.pin = rows;
     }
 
-    /// One row of the run.
-    pub fn row(&self, index: usize) -> Option<&Row> {
-        let mut at = index;
+    /// The `count` rows starting at `top`, in order; contiguous across segments and into the pin.
+    pub fn rows(&self, top: usize, count: usize) -> Vec<&Row> {
+        let mut out = Vec::with_capacity(count);
+        let mut skip = top;
         for laid in &self.segs {
-            if at < laid.rows.len() {
-                return laid.rows.get(at);
+            if skip >= laid.rows.len() {
+                skip -= laid.rows.len();
+                continue;
             }
-            at -= laid.rows.len();
+            let take = (laid.rows.len() - skip).min(count - out.len());
+            out.extend(laid.rows[skip..skip + take].iter());
+            skip = 0;
+            if out.len() == count {
+                return out;
+            }
         }
-        self.pin.get(at)
+        if let Some(tail) = self
+            .pin
+            .get(skip..skip + (count - out.len()).min(self.pin.len().saturating_sub(skip)))
+        {
+            out.extend(tail.iter());
+        }
+        out
     }
 
     /// Whether this position still has rows in the run.

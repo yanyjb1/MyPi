@@ -7,6 +7,9 @@ use std::io::{self, BufRead};
 /// a reason to keep growing a buffer.
 pub const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
+/// A buffer above this capacity is let go once one big line has been fully read, so a single huge message does not keep its memory for the rest of the connection.
+const SHRINK_ABOVE: usize = 64 * 1024;
+
 /// A value as one line: its JSON, then the newline that ends it.
 pub fn encode<T: serde::Serialize>(value: &T) -> io::Result<Vec<u8>> {
     let mut out =
@@ -91,6 +94,9 @@ impl<R: BufRead> Lines<R> {
             self.buf.drain(..self.taken);
             self.taken = 0;
             self.scanner.reset();
+            if self.buf.is_empty() && self.buf.capacity() > SHRINK_ABOVE {
+                self.buf.shrink_to(SHRINK_ABOVE);
+            }
         }
         loop {
             if let Some(end) = self.scanner.next(&self.buf) {
