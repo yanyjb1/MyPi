@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use mimalloc::MiMalloc;
 
 use mypi::cli::Cli;
 use mypi::ipc::endpoint::{self, Endpoint, Kind};
@@ -18,10 +17,6 @@ use mypi::server::config::{
 use mypi::server::storage;
 use mypi::ui::bridge;
 use mypi::ui::tui;
-
-// One allocator for every platform: glibc keeps freed blocks off the kernel, so RSS tracks the peak, not the live set.
-#[global_allocator]
-static GLOBAL: MiMalloc = MiMalloc;
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse(std::env::args().skip(1))?;

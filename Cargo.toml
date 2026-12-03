@@ -9,8 +9,6 @@ default = ["browser"]
 browser = ["dep:url"]
 
 [dependencies]
-# 全局分配器：mimalloc 在多线程下不把碎片留在自己池里，跨平台行为一致
-mimalloc = "0.1"
 # 手写 HTTP/1.1 客户端所用的 TLS：纯 Rust，不依赖系统 OpenSSL
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # 根证书：编译进二进制的 Mozilla 根证书集，不读系统证书库
