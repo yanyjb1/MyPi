@@ -3,6 +3,7 @@
 pub mod env;
 pub mod http;
 pub mod log;
+pub mod mem;
 pub mod os;
 pub mod proc;
 pub mod shell;

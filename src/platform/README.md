@@ -4,7 +4,7 @@ The only place in the program that asks the operating system anything; everyone 
 
 ## 1. The design
 
-One file per question, and no question handled twice: what this system is (`os.rs`), what time it is (`time.rs`), how a stamp renders into a message (`stamp.rs`), where the process's directories are (`env.rs`), which shell runs a command line (`shell.rs`), how one command's process tree is started and stopped (`proc.rs`), what a session means by "stop" (`stop.rs`), and what happened to us (`log.rs`).
+what happened to us (`log.rs`), and what the heap keeps after a free (`mem.rs`).
 
 ### The shell
 

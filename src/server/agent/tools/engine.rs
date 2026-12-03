@@ -14,6 +14,7 @@ use super::fs::{fault, grep, read};
 use super::registry;
 use super::spec::{Args, ToolProgress};
 use super::subagent::FINAL;
+use crate::platform::mem;
 use crate::platform::time::now_stamp;
 use crate::server::agent::request::contract::{ItemOk, Spill, ToolCall};
 use crate::server::agent::request::live::{Element, Event, ToolEvent, Truncation};
@@ -28,7 +29,6 @@ impl Batch for Engine {
         calls: &[ToolCall],
         out: Sender<Event>,
     ) -> Result<Vec<ToolResult>> {
-        env.lang.clear();
         env.batch_len = calls.len();
         env.batch = calls.to_vec();
         env.handed.clear();
@@ -63,6 +63,8 @@ impl Batch for Engine {
         fault::settle(env, &mut results);
         // The batch is over: everything it read is let go, so nothing of it outlives the batch.
         env.lang.clear();
+        // The batch is the wide, low moment: hand the freed pages back to the system.
+        mem::reclaim();
         Ok(results)
     }
 }

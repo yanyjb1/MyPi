@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+use crate::platform::mem;
 use crate::ipc::contract::{Frame, Text};
 use crate::server::agent::r#loop::{Element, Event, Stream, ToolEvent};
 use crate::server::agent::request::message::Usage;
@@ -265,6 +266,7 @@ impl Relay {
             drop_unfollowed(&mut state)
         };
         self.report(gone);
+        mem::reclaim();
     }
 
     // One live moment from the loop.
@@ -411,6 +413,9 @@ impl Relay {
         let mut state = self.state();
         state.buffers.remove(&session);
         state.active.remove(&session);
+        drop(state);
+        // The turn is over: the wide, low moment to hand the freed pages back.
+        mem::reclaim();
     }
 
     fn turn_of(&self, session: i64) -> (i64, &'static str) {

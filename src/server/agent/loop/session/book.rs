@@ -358,6 +358,7 @@ pub(crate) fn unbook(inner: &Arc<Inner>, id: i64) {
     // A finished session keeps no browser tabs: the work and search tabs belong to the session's life, not to the browser's.
     #[cfg(feature = "browser")]
     crate::browser::close_session(id);
+    crate::platform::mem::reclaim();
 }
 
 fn spawn_scheduler(inner: &Arc<Inner>, handle: Arc<Handle>) -> Result<()> {

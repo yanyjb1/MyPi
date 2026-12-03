@@ -92,6 +92,7 @@ fn log_panics(dir: PathBuf) {
 
 // `mypi --server`: the server alone.
 fn run_server(db: &Path) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
     if let Ok(cwd) = std::env::current_dir() {
         log_panics(cwd);
     }

@@ -104,10 +104,6 @@ impl Held {
         self.files.remove(path);
     }
 
-    // Let every file go.
-    fn clear(&mut self) {
-        self.files.clear();
-    }
 }
 
 // The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
@@ -281,13 +277,13 @@ impl Loader {
 
     // A shell may have changed the tree anywhere: everything read is let go, and the next reader takes the disk as it then stands.
     pub(crate) fn clear(&self) {
-        self.held.write().clear();
-        self.dirs.write().clear();
-        self.all.write().clear();
-        self.names.write().clear();
-        self.trees.write().clear();
-        self.files.write().clear();
-        self.kinds.write().clear();
+        *self.held.write() = Held::default();
+        *self.dirs.write() = HashMap::new();
+        *self.all.write() = HashMap::new();
+        *self.names.write() = HashMap::new();
+        *self.trees.write() = HashMap::new();
+        *self.files.write() = HashMap::new();
+        *self.kinds.write() = HashMap::new();
     }
 }
 

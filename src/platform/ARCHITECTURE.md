@@ -12,6 +12,7 @@ What the pieces are and how they relate; the design — what this layer is for, 
 - `log.rs` — the in-process ring of what happened to us: a level, a scope, a message and a millisecond.
 - `shell.rs` — which shell runs a command line: `Kind`, `Shell`, `detect`, `resolve`, `names`, the one-shot argument shape, and the quoted path a stored text becomes.
 - `proc.rs` — one command's process tree: `Process` (`spawn`, `spawn_detached`, `id`, the three `take_*`, `stop`, `try_wait`, `wait`, `wait_timeout`), the single `process-fork` creation thread and the per-tree reaper, with the containers in `proc/sys_unix.rs` and `proc/sys_windows.rs`.
+- `mem.rs` — the heap's memory: `tune()` caps the per-thread arenas once at start, `reclaim()` hands the allocator's idle pages back to the system; both are glibc-only and no-ops elsewhere.
 - `stop.rs` — the stop signal: `Stop` (flag plus a table of actions, each run on its own thread) and `Hook` (a registration that comes off on drop), with `new`, `is_stopped`, `set`, `reset` and `on_stop`.
 
 ## The public surface
@@ -28,6 +29,7 @@ What the pieces are and how they relate; the design — what this layer is for, 
 - `log::{Level, Record, push, info, warn, error, recent, by_scope, len}` — the ring.
 - `shell::{Kind, Shell, names}` — the session's shell, where `resolve` refuses a shell the platform does not run or cannot find on `PATH`.
 - `proc::{Process, Origin}` — start a following or detached tree, take its streams, stop it, wait for it.
+- `mem::{tune, reclaim}` — `tune` caps the allocator's per-thread arenas once at process start, `reclaim` returns its idle pages to the system at the wide, low moments.
 
 Everything else in this folder is private.
 
