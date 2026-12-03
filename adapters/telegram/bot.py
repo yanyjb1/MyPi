@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import queue
 import threading
 import time
 import urllib.error
@@ -22,6 +23,11 @@ CAPTION = 1024
 
 
 class BotError(Exception):
+    pass
+
+
+class Gone(BotError):
+    # Telegram refused the message itself: no amount of waiting makes it acceptable.
     pass
 
 
@@ -69,7 +75,7 @@ class Bot:
     def _call(self, method, body, timeout=60, link=None):
         answer = self._post(method, json.dumps(body, ensure_ascii=False).encode(), "application/json", timeout, link)
         if not answer.get("ok"):
-            raise BotError(answer.get("description") or "the bot api refused")
+            raise Gone(answer.get("description") or "the bot api refused")
         return answer.get("result")
 
     def _post(self, method, data, ctype, timeout=60, link=None):
@@ -84,6 +90,8 @@ class Bot:
                 wait = int((answer.get("parameters") or {}).get("retry_after") or PAUSE)
                 time.sleep(min(wait, 60))
                 continue
+            if 400 <= status < 500 and status != 429:
+                raise Gone(answer.get("description") or f"the bot api answered {status}")
             if status != 200:
                 raise BotError(answer.get("description") or f"the bot api answered {status}")
             return answer
@@ -191,10 +199,45 @@ class Bot:
         body += f"--{boundary}--\r\n".encode()
         answer = self._post(method, bytes(body), f"multipart/form-data; boundary={boundary}", timeout=180)
         if not answer.get("ok"):
-            raise BotError(answer.get("description") or "the bot api refused")
+            raise Gone(answer.get("description") or "the bot api refused")
         return answer.get("result")
 
+# How long the sender waits before trying a message again, and the longest it ever waits.
+RETRY = 2
+RETRY_CAP = 30
 
+
+class Outbox:
+    # One queue and one thread: a message leaves in the order it was written, and a send the wire refused is tried again instead of dropped.
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.lines = queue.Queue()
+        threading.Thread(target=self.run, name="outbox", daemon=True).start()
+
+    def put(self, chat, text):
+        if chat is None:
+            return
+        # Cut here rather than in `send`: a piece already gone must not be said again when a later one fails.
+        for piece in split(text):
+            self.lines.put((chat, piece))
+
+    def run(self):
+        while True:
+            chat, text = self.lines.get()
+            patience = RETRY
+            while True:
+                try:
+                    self.bot.send(chat, text)
+                except Gone as e:
+                    print(f"{time.strftime('%H:%M:%S')} send refused, dropped: {e}", flush=True)
+                    break
+                except BotError as e:
+                    print(f"{time.strftime('%H:%M:%S')} send failed, trying in {patience}s: {e}", flush=True)
+                    time.sleep(patience)
+                    patience = min(patience * 2, RETRY_CAP)
+                    continue
+                break
 def split(text):
     # One long body into messages Telegram accepts, cut at a paragraph or a line where one fits.
     text = (text or "").strip()

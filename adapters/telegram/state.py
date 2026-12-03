@@ -1,6 +1,8 @@
-# In-memory session state for the current bot process; nothing is written to disk.
+# The bot's own state: the token and the paired account outlive the process, everything else dies with it.
 
 import os
+
+import store
 
 START_CWD = os.getcwd()
 PROFILE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "default_profile.txt")
@@ -20,11 +22,31 @@ def default_profile():
 
 class State:
     def __init__(self):
-        self.bot_token = None
-        self.user = None
+        remembered = store.read()
+        self._token = remembered.get(store.TOKEN)
+        self._user = remembered.get(store.USER)
         self.hosted = []
         self.current = None
         self.draft = None
+
+    # The two facts written to disk: setting either one is what keeps it for the next process.
+    @property
+    def bot_token(self):
+        return self._token
+
+    @bot_token.setter
+    def bot_token(self, value):
+        self._token = value
+        store.put(store.TOKEN, value)
+
+    @property
+    def user(self):
+        return self._user
+
+    @user.setter
+    def user(self, value):
+        self._user = value
+        store.put(store.USER, value)
 
     def host(self, session):
         if session in self.hosted:

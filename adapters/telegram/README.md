@@ -18,8 +18,9 @@ A bot that speaks to the bridge and carries a conversation to Telegram. It is an
 - `attach.py` — the two attachments a phone sends, landed in the temp dir, and the line naming their path.
 - `turn.py` — one round: the block being written, the calls it made, its receipt.
 - `bridge.py` — the door: one frame with its answer, one connection's stream.
-- `bot.py` — the telegram api: one long body cut into messages, one file either way.
-- `state.py` — what the bot remembers between restarts.
+- `bot.py` — the telegram api: one long body cut into messages, one file either way, and the outbox that sends them in order.
+- `store.py` — the one file carried between runs, holding the token and the account and nothing else.
+- `state.py` — the bot's own state: those two facts read and written, everything else in memory.
 - `show.py` — how a fact is written for a phone.
 - `read.py` — the newest words a session wrote: round by round, ranges asked for.
 - `words.py` — every line the bot says, in two languages.
@@ -65,7 +66,7 @@ Voice, video, audio and stickers are answered as words the bot does not keep. Th
 
 The bot looks for it in three places, in this order:
 
-1. `~/.config/mypi/telegram-bridge.json`, which it writes itself once it has one;
+1. the bridge's own configuration root — `MYPI_CONFIG_DIR` when it is set, `%APPDATA%\mypi` on Windows, else `$XDG_CONFIG_HOME/mypi` or `~/.config/mypi` — in `telegram-bridge.json`, which it writes itself once it has one;
 2. `TG_BOT_TOKEN` in the environment;
 3. `token.txt` beside `app.py` — the file this repository does not carry.
 
@@ -73,7 +74,7 @@ Whichever it finds, it remembers. `token.txt` and the state file are both in `.g
 
 ## What it remembers
 
-`~/.config/mypi/telegram-bridge.json` holds the token, the person it answers, the sessions the door keeps for it and the draft. Its location follows the bridge's own config root, so `MYPI_CONFIG_DIR` moves both together. Delete it to start over.
+`telegram-bridge.json` holds the token and the account paired with it, and nothing else: the sessions the door keeps and the draft live in memory and die with the process. Its location follows the bridge's own config root, so `MYPI_CONFIG_DIR` moves both together. Delete it to start over.
 
 ```sh
 python -m adapters.telegram        # from the repository root

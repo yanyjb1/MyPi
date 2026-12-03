@@ -13,7 +13,7 @@ import attach
 import commands
 import read
 import words
-from bot import SEND, Bot, BotError
+from bot import SEND, Bot, BotError, Gone, Outbox
 from bridge import CLOSED, IDLE, Door, Refused, said
 from show import address, now, shorten, size, split_address, stamp
 from state import START_CWD, State
@@ -48,6 +48,10 @@ ADAPTER = "telegram"
 
 # How much of a round's words a phone shows when one line has to carry them.
 PREVIEW = 50
+
+# How long the bot waits for Telegram to name it before trying again, and the longest it ever waits.
+HELLO = 2
+HELLO_CAP = 30
 
 # This interpreter and this script, quoted so a space in either path survives: the head of the line a model runs to send a file back.
 def run_line():
@@ -180,7 +184,7 @@ class App:
         self.door = Door(HOST, PORT, ADAPTER, PATIENCE)
         self.lives = {}
         self.turns = {}
-        self.chat = None
+        self.chat = state.user
         self.picks = []
         self.picks_kind = None
         # The hand-overs whose one notice has already gone out.
@@ -188,6 +192,7 @@ class App:
         token = self.find_token()
         self.bot = Bot(token)
         self.state.bot_token = token
+        self.outbox = Outbox(self.bot)
 
     # The token: remembered, from the environment, or a `token.txt` beside this script.
     def find_token(self):
@@ -214,17 +219,16 @@ class App:
     def log(self, line):
         print(f"{time.strftime('%H:%M:%S')} {line}", flush=True)
 
+    # A line the phone is owed: it waits in the outbox, so a wire that drops loses nothing.
     def say(self, text):
-        if not self.chat or not text:
-            return
-        try:
-            self.bot.send(self.chat, text)
-        except BotError as e:
-            self.log(f"send failed: {e}")
+        self.outbox.put(self.chat, text)
 
     # Say what this process is, then become a fresh one: `execv` keeps the pid, so the door's child is still the door's child.
     def restart(self):
-        self.say(words.t("restarting"))
+        try:
+            self.bot.send(self.chat, words.t("restarting"))
+        except BotError as e:
+            self.log(f"cannot say it is restarting: {e}")
         sys.stdout.flush()
         os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
 
@@ -506,12 +510,30 @@ class App:
         self.say(note)
         self.send_to(session, text, sent)
 
+    # The handshake is asked again until it answers: a proxy that comes and goes is no reason to leave the phone in silence for good.
+    def hello(self):
+        patience = HELLO
+        while True:
+            try:
+                me = self.bot.me()
+            except Gone as e:
+                # Telegram named this token as bad: no wait turns it into a good one.
+                raise SystemExit(f"the bot token is refused: {e}")
+            except BotError as e:
+                self.log(f"cannot reach the bot api, trying in {patience}s: {e}")
+                time.sleep(patience)
+                patience = min(patience * 2, HELLO_CAP)
+                continue
+            self.log(f"bot @{me.get('username')}")
+            return
+
     def run(self):
-        me = self.bot.me()
-        self.log(f"bot @{me.get('username')}")
+        self.hello()
         self.bot.drop_webhook()
         self.bot.skip_backlog()
         self.speak()
+        # After the language is known, so the boot line arrives in it.
+        self.say(words.t("awake"))
         threading.Thread(target=self.poll, name="poll", daemon=True).start()
 
         while True:
@@ -537,11 +559,8 @@ class App:
                 self.log(f"paired with {self.chat}")
                 self.say(words.t("paired"))
             if chat.get("id") != self.state.user:
-                try:
-                    self.bot.send(chat.get("id"), words.t("not_yours"))
-                except BotError:
-                    pass
-                continue
+                self.outbox.put(chat.get("id"), words.t("not_yours"))
+            self.chat = self.state.user
             self.chat = self.state.user
             try:
                 self.handle(message)
