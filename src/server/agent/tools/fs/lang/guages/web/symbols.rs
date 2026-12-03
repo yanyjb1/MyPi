@@ -126,7 +126,7 @@ fn kind_word(kind: char) -> &'static str {
 fn calls(scanned: &js::Scanned, text: &str, kind: char, name: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (at, raw) in text.lines().enumerate() {
-        if !scanned.live.get(at).copied().unwrap_or(false) {
+        if !scanned.live(at) {
             continue;
         }
         let line = raw.trim();

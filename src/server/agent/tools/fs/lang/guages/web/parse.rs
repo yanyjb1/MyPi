@@ -129,29 +129,32 @@ fn parse(stderr: &str) -> Unparsed {
 
 // The line and the column inside a `stdin:1:7` position, when the sentence carries them.
 fn spot(said: &str) -> Option<(usize, Option<usize>)> {
-    let chars: Vec<char> = said.chars().collect();
-    for at in 0..chars.len() {
-        if chars[at] != ':' {
+    let bytes = said.as_bytes();
+    for at in 0..bytes.len() {
+        if bytes[at] != b':' {
             continue;
         }
-        let digits: String = chars[at + 1..]
-            .iter()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
+        let digits = digit_run(bytes, at + 1);
         let after = at + 1 + digits.len();
-        if digits.is_empty() || chars.get(after) != Some(&':') {
+        if digits.is_empty() || bytes.get(after) != Some(&b':') {
             continue;
         }
         let Ok(line) = digits.parse::<usize>() else {
             continue;
         };
-        let column: String = chars[after + 1..]
-            .iter()
-            .take_while(|c| c.is_ascii_digit())
-            .collect();
+        let column = digit_run(bytes, after + 1);
         return Some((line, column.parse().ok()));
     }
     None
+}
+
+// The run of ASCII digits starting at `at`, read straight off the bytes.
+fn digit_run(bytes: &[u8], at: usize) -> &str {
+    let end = bytes[at..]
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .map_or(bytes.len(), |n| at + n);
+    std::str::from_utf8(&bytes[at..end]).unwrap_or("")
 }
 
 // The verdicts this process has already reached, oldest first.

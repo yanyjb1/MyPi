@@ -20,8 +20,8 @@ fn scan(text: &str, path: &Path) -> Vec<Stained> {
 }
 
 // One whole text, walked char by char so a token may cross a line. The three readers share this walk and nothing else.
-pub(super) struct Painter {
-    pub(super) chars: Vec<char>,
+pub(super) struct Painter<'a> {
+    pub(super) text: &'a str,
     pub(super) at: usize,
     pub(super) line: usize,
     pub(super) col: usize,
@@ -37,10 +37,10 @@ struct Open {
     ink: Ink,
 }
 
-impl Painter {
-    pub(super) fn new(text: &str) -> Painter {
+impl<'a> Painter<'a> {
+    pub(super) fn new(text: &'a str) -> Painter<'a> {
         Painter {
-            chars: text.chars().collect(),
+            text,
             at: 0,
             line: 1,
             col: 0,
@@ -50,33 +50,34 @@ impl Painter {
     }
 
     pub(super) fn run(mut self, walk: fn(&mut Painter)) -> Vec<Stained> {
-        while self.at < self.chars.len() {
+        while !self.done() {
             walk(&mut self);
         }
         self.out
     }
 
+    // Whether the whole text has been read.
+    pub(super) fn done(&self) -> bool {
+        self.at >= self.text.len()
+    }
+
+    // The char the cursor stands on.
+    pub(super) fn cur(&self) -> char {
+        self.text[self.at..].chars().next().unwrap_or('\0')
+    }
+
     // Whether `want` stands here, whole.
     pub(super) fn starts(&self, want: &str) -> bool {
-        want.chars()
-            .enumerate()
-            .all(|(k, ch)| self.peek(k) == Some(ch))
+        self.text[self.at..].starts_with(want)
     }
 
     pub(super) fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     // The next char that is not a space, a tab or a line ending.
     pub(super) fn ahead(&self) -> Option<char> {
-        let mut at = self.at;
-        while let Some(ch) = self.chars.get(at) {
-            if !ch.is_whitespace() {
-                return Some(*ch);
-            }
-            at += 1;
-        }
-        None
+        self.text[self.at..].chars().find(|ch| !ch.is_whitespace())
     }
 
     pub(super) fn begin(&mut self, ink: Ink) {
@@ -107,8 +108,8 @@ impl Painter {
     // A word as these three languages name one, in the ink its reader gives it.
     pub(super) fn word(&mut self, ink: Ink) {
         let (line, from) = (self.line, self.col);
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while !self.done() {
+            let ch = self.cur();
             if ch.is_alphanumeric() || "_-:".contains(ch) {
                 self.eat(1);
             } else {
@@ -122,8 +123,8 @@ impl Painter {
     pub(super) fn quoted(&mut self, quote: char) {
         self.begin(Ink::String);
         self.eat(1);
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while !self.done() {
+            let ch = self.cur();
             if ch == '\\' {
                 self.eat(2);
                 continue;
@@ -140,9 +141,7 @@ impl Painter {
     // A number as a stylesheet and a script write one.
     pub(super) fn number(&mut self) {
         let (line, from) = (self.line, self.col);
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_ascii_alphanumeric() || ".+-%".contains(self.chars[self.at]))
-        {
+        while !self.done() && (self.cur().is_ascii_alphanumeric() || ".+-%".contains(self.cur())) {
             self.eat(1);
         }
         self.span(line, from, Ink::Number);
@@ -150,13 +149,13 @@ impl Painter {
 
     pub(super) fn eat(&mut self, n: usize) {
         for _ in 0..n {
-            let Some(ch) = self.chars.get(self.at).copied() else {
+            let Some(ch) = self.text[self.at..].chars().next() else {
                 return;
             };
             if ch == '\n' {
                 self.break_line();
             } else {
-                self.at += 1;
+                self.at += ch.len_utf8();
                 self.col += ch.len_utf16();
             }
         }

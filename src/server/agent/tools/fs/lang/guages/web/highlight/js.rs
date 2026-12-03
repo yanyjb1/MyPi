@@ -69,7 +69,7 @@ fn walk(p: &mut Painter) {
     };
     if ch == '/' && p.peek(1) == Some('/') {
         p.begin(Ink::Comment);
-        while p.at < p.chars.len() && p.chars[p.at] != '\n' {
+        while !p.done() && p.cur() != '\n' {
             p.eat(1);
         }
         p.end();
@@ -78,8 +78,8 @@ fn walk(p: &mut Painter) {
     if ch == '/' && p.peek(1) == Some('*') {
         p.begin(Ink::Comment);
         p.eat(2);
-        while p.at < p.chars.len() {
-            if p.chars[p.at] == '*' && p.peek(1) == Some('/') {
+        while !p.done() {
+            if p.cur() == '*' && p.peek(1) == Some('/') {
                 p.eat(2);
                 break;
             }
@@ -99,8 +99,8 @@ fn walk(p: &mut Painter) {
     if ch.is_alphabetic() || "_$".contains(ch) {
         let (line, from) = (p.line, p.col);
         let mut word = String::new();
-        while p.at < p.chars.len() {
-            let at = p.chars[p.at];
+        while !p.done() {
+            let at = p.cur();
             if at.is_alphanumeric() || "_$".contains(at) {
                 word.push(at);
                 p.eat(1);
@@ -124,7 +124,7 @@ fn walk(p: &mut Painter) {
     }
     if "+-*/%=<>!&|^~?".contains(ch) {
         let (line, from) = (p.line, p.col);
-        while p.at < p.chars.len() && "+-*/%=<>!&|^~?".contains(p.chars[p.at]) {
+        while !p.done() && "+-*/%=<>!&|^~?".contains(p.cur()) {
             p.eat(1);
         }
         p.span(line, from, Ink::Operator);

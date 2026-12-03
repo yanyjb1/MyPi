@@ -21,22 +21,40 @@ pub(crate) struct Sub {
     pub(crate) body: String,
 }
 
+// The code view of one text: comments, strings and subexpressions blanked to spaces, every line its own width as slices of one buffer.
+pub(crate) struct Code {
+    code: String,
+    spans: Vec<(usize, usize)>,
+}
+
+impl Code {
+    // The code of one line by its 0-based index.
+    pub(crate) fn at(&self, i: usize) -> &str {
+        self.spans.get(i).map_or("", |&(a, b)| &self.code[a..b])
+    }
+
+    // How many lines the text holds.
+    pub(crate) fn len(&self) -> usize {
+        self.spans.len()
+    }
+}
+
 // One text read: its code, the literals the code left out, and the subexpressions whose bodies are read again.
 pub(crate) struct Read {
-    // The text with its comments, strings and subexpressions blanked to spaces; every line keeps its own width.
-    pub(crate) code: Vec<String>,
+    pub(crate) code: Code,
     pub(crate) lits: Vec<Lit>,
     pub(crate) subs: Vec<Sub>,
 }
 
-// One text being blanked: a literal leaves its own width standing as spaces, so a line's chars map to its columns.
-struct Blank {
-    chars: Vec<char>,
+// One text being blanked: a `&str` cursor over the source, and one running buffer of its code.
+struct Blank<'a> {
+    text: &'a str,
     at: usize,
-    // How many chars of the current line are spent: where the next code char stands in it.
+    // How many chars of the current line are spent: the line buffer's own length.
     col: usize,
     line: String,
-    out: Vec<String>,
+    code: String,
+    spans: Vec<(usize, usize)>,
     lits: Vec<Lit>,
     // The literal being stepped over: the line it opened on, the char it opened at, and its ink.
     open: Option<(usize, usize, Ink)>,
@@ -47,22 +65,21 @@ struct Blank {
     record: bool,
 }
 
-impl Blank {
+impl<'a> Blank<'a> {
     // The character `k` ahead; a word that looks past the current one reads it here.
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     // Step one char past, inside a literal: a newline there ends the literal's segment and opens the next.
     fn cut(&mut self) {
-        if self.at >= self.chars.len() {
+        let Some(c) = self.peek(0) else {
             return;
-        }
-        if self.chars[self.at] == '\n' {
+        };
+        if c == '\n' {
             self.eol();
         } else {
-            self.at += 1;
-            self.col += 1;
+            self.blank(c);
         }
     }
 
@@ -72,35 +89,32 @@ impl Blank {
         }
     }
 
-    // One char of code, the blanks of a literal before it filled in.
+    // One char of code, kept as the text spells it.
     fn hold(&mut self, c: char) {
-        self.fill();
         self.line.push(c);
-        self.at += 1;
+        self.at += c.len_utf8();
         self.col += 1;
     }
 
-    // `n` chars of code, kept as the text spells them.
-
-    fn fill(&mut self) {
-        while self.line.chars().count() < self.col {
-            self.line.push(' ');
-        }
+    // One char of a literal, kept as a blank of its own width.
+    fn blank(&mut self, c: char) {
+        self.line.push(' ');
+        self.at += c.len_utf8();
+        self.col += 1;
     }
 
     fn begin(&mut self, ink: Ink) {
         if self.record {
-            self.open = Some((self.out.len(), self.col, ink));
+            self.open = Some((self.spans.len(), self.col, ink));
         }
     }
 
     // The literal ends here, on the line it reached.
     fn end(&mut self) {
-        self.fill();
         let Some((line, from, ink)) = self.open.take() else {
             return;
         };
-        if line == self.out.len() && self.col > from {
+        if line == self.spans.len() && self.col > from {
             self.lits.push(Lit {
                 line,
                 from,
@@ -112,9 +126,8 @@ impl Blank {
 
     // The line ends: an open literal closes its own segment here and opens the next line's.
     fn eol(&mut self) {
-        self.fill();
         if let Some((line, from, ink)) = self.open
-            && line == self.out.len()
+            && line == self.spans.len()
         {
             if self.col > from {
                 self.lits.push(Lit {
@@ -126,15 +139,19 @@ impl Blank {
             }
             self.open = Some((line + 1, 0, ink));
         }
-        self.out.push(std::mem::take(&mut self.line));
+        let start = self.code.len();
+        self.code.push_str(&std::mem::take(&mut self.line));
+        self.spans.push((start, self.code.len()));
         self.at += 1;
         self.col = 0;
     }
 
     fn skip_to_eol(&mut self) {
-        while self.at < self.chars.len() && self.chars[self.at] != '\n' {
-            self.at += 1;
-            self.col += 1;
+        while let Some(c) = self.peek(0) {
+            if c == '\n' {
+                break;
+            }
+            self.blank(c);
         }
     }
 
@@ -246,7 +263,7 @@ impl Blank {
     // A `$( … )` subexpression: its delimiters painted, its body blanked, and the body recorded for the stainer to read again unless an enclosing body already carries it.
     fn substitution(&mut self) {
         let recording = self.record;
-        let line = self.out.len();
+        let line = self.spans.len();
         let col = self.col;
         self.begin(Ink::Keyword);
         self.skip(2);
@@ -279,7 +296,7 @@ impl Blank {
             }
             self.cut();
         }
-        let body: String = self.chars[body_start..self.at].iter().collect();
+        let body = self.text[body_start..self.at].to_string();
         self.record = recording;
         self.begin(Ink::Keyword);
         self.skip(1);
@@ -298,21 +315,21 @@ impl Blank {
         self.begin(Ink::String);
         self.skip_to_eol();
         self.end();
-        if self.at >= self.chars.len() {
+        if self.at >= self.text.len() {
             return;
         }
         self.eol();
-        while self.at < self.chars.len() {
+        while self.at < self.text.len() {
             let mut end = self.at;
-            while end < self.chars.len() && self.chars[end] != '\n' {
+            while end < self.text.len() && self.text.as_bytes()[end] != b'\n' {
                 end += 1;
             }
-            let text: String = self.chars[self.at..end].iter().collect();
+            let text = &self.text[self.at..end];
             let done = text.chars().next() == Some(quote) && text.chars().nth(1) == Some('@');
             self.begin(Ink::String);
             self.skip_to_eol();
             self.end();
-            if self.at >= self.chars.len() {
+            if self.at >= self.text.len() {
                 break;
             }
             self.eol();
@@ -323,11 +340,16 @@ impl Blank {
     }
 
     fn finish(mut self) -> Read {
-        if !self.ended && !self.chars.is_empty() {
-            self.eol();
+        if !self.ended && !self.text.is_empty() {
+            let start = self.code.len();
+            self.code.push_str(&std::mem::take(&mut self.line));
+            self.spans.push((start, self.code.len()));
         }
         Read {
-            code: self.out,
+            code: Code {
+                code: self.code,
+                spans: self.spans,
+            },
             lits: self.lits,
             subs: self.subs,
         }
@@ -337,11 +359,12 @@ impl Blank {
 // Read one text; the here-strings it opens are owed from the line after the `@"` or `@'` that named them.
 pub(crate) fn read(text: &str) -> Read {
     let mut blank = Blank {
-        chars: text.chars().collect(),
+        text,
         at: 0,
         col: 0,
         line: String::new(),
-        out: Vec::new(),
+        code: String::with_capacity(text.len()),
+        spans: Vec::new(),
         lits: Vec::new(),
         open: None,
         ended: text.ends_with('\n'),

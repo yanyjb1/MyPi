@@ -12,8 +12,8 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
 }
 
 // One whole text, walked char by char so a comment or a CDATA body may cross a line.
-struct Painter {
-    chars: Vec<char>,
+struct Painter<'a> {
+    text: &'a str,
     at: usize,
     line: usize,
     col: usize,
@@ -29,10 +29,10 @@ struct Open {
     ink: Ink,
 }
 
-impl Painter {
-    fn new(text: &str) -> Painter {
+impl<'a> Painter<'a> {
+    fn new(text: &'a str) -> Painter<'a> {
         Painter {
-            chars: text.chars().collect(),
+            text,
             at: 0,
             line: 1,
             col: 0,
@@ -42,11 +42,11 @@ impl Painter {
     }
 
     fn run(mut self) -> Vec<Stained> {
-        while self.at < self.chars.len() {
+        while self.at < self.text.len() {
             if self.starts("<!--") {
                 self.begin(Ink::Comment);
                 self.eat(4);
-                while self.at < self.chars.len() && !self.starts("-->") {
+                while self.at < self.text.len() && !self.starts("-->") {
                     self.eat(1);
                 }
                 self.eat(3);
@@ -54,21 +54,21 @@ impl Painter {
             } else if self.starts("<![CDATA[") {
                 self.begin(Ink::String);
                 self.eat(9);
-                while self.at < self.chars.len() && !self.starts("]]>") {
+                while self.at < self.text.len() && !self.starts("]]>") {
                     self.eat(1);
                 }
                 self.eat(3);
                 self.end();
             } else if self.starts("<!") || self.starts("<?") {
                 self.begin(Ink::Keyword);
-                while self.at < self.chars.len() && self.chars[self.at] != '>' {
+                while self.at < self.text.len() && self.cur() != '>' {
                     self.eat(1);
                 }
                 self.eat(1);
                 self.end();
-            } else if self.chars[self.at] == '<' || self.chars[self.at] == '/' {
+            } else if self.cur() == '<' || self.cur() == '/' {
                 self.tag();
-            } else if self.chars[self.at] == '&' {
+            } else if self.cur() == '&' {
                 self.entity();
             } else {
                 self.eat(1);
@@ -80,12 +80,12 @@ impl Painter {
     // One tag: its own punctuation, the name it carries, and each attribute's name and value.
     fn tag(&mut self) {
         self.punct();
-        if self.chars[self.at] == '/' {
+        if self.cur() == '/' {
             self.punct();
         }
         self.name(Ink::Keyword);
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch == '>' {
                 self.punct();
                 return;
@@ -103,7 +103,7 @@ impl Painter {
             if ch == '"' || ch == '\'' {
                 self.begin(Ink::String);
                 self.eat(1);
-                while self.at < self.chars.len() && self.chars[self.at] != ch {
+                while self.at < self.text.len() && self.cur() != ch {
                     self.eat(1);
                 }
                 self.eat(1);
@@ -120,8 +120,8 @@ impl Painter {
 
     fn name(&mut self, ink: Ink) {
         let (line, from) = (self.line, self.col);
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch.is_alphanumeric() || "_-:.".contains(ch) {
                 self.eat(1);
             } else {
@@ -141,12 +141,10 @@ impl Painter {
     fn entity(&mut self) {
         let (line, from) = (self.line, self.col);
         self.eat(1);
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_alphanumeric() || "#".contains(self.chars[self.at]))
-        {
+        while self.at < self.text.len() && (self.cur().is_alphanumeric() || "#".contains(self.cur())) {
             self.eat(1);
         }
-        if self.chars.get(self.at) == Some(&';') {
+        if self.peek(0) == Some(';') {
             self.eat(1);
         }
         if self.line == line && self.col > from {
@@ -171,13 +169,15 @@ impl Painter {
     }
 
     fn starts(&self, want: &str) -> bool {
-        want.chars()
-            .enumerate()
-            .all(|(k, ch)| self.peek(k) == Some(ch))
+        self.text[self.at..].starts_with(want)
+    }
+
+    fn cur(&self) -> char {
+        self.text[self.at..].chars().next().unwrap_or('\0')
     }
 
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     fn begin(&mut self, ink: Ink) {
@@ -204,13 +204,13 @@ impl Painter {
 
     fn eat(&mut self, n: usize) {
         for _ in 0..n {
-            let Some(ch) = self.chars.get(self.at).copied() else {
+            let Some(ch) = self.text[self.at..].chars().next() else {
                 return;
             };
             if ch == '\n' {
                 self.break_line();
             } else {
-                self.at += 1;
+                self.at += ch.len_utf8();
                 self.col += ch.len_utf16();
             }
         }

@@ -10,116 +10,228 @@ pub(crate) struct Lit {
     pub(crate) ink: Ink,
 }
 
-// What one text reads as: its lines with every literal blanked, and the literals themselves.
+// What one text reads as: its lines with every literal blanked, the literals themselves, and the file's own lines.
 pub(crate) struct Read {
-    pub(crate) code: Vec<String>,
-    pub(crate) lits: Vec<Lit>,
-    pub(crate) raw: Vec<String>,
+    code: String,
+    code_spans: Vec<(usize, usize)>,
+    raw: String,
+    raw_spans: Vec<(usize, usize)>,
+    lits: Vec<Lit>,
 }
 
-// The char index each line begins at.
-fn starts(chars: &[char]) -> Vec<usize> {
-    let mut out = vec![0];
-    for (at, ch) in chars.iter().enumerate() {
-        if *ch == '\n' {
-            out.push(at + 1);
-        }
+impl Read {
+    // The code of one line by its 0-based index, literals blanked.
+    pub(crate) fn at(&self, i: usize) -> &str {
+        self.slice(&self.code, &self.code_spans, i)
     }
-    out
-}
 
-// The line a char index stands on.
-fn line_at(starts: &[usize], at: usize) -> usize {
-    starts
-        .partition_point(|start| *start <= at)
-        .saturating_sub(1)
-}
-
-// Blank every char of one range, leaving the width it occupied standing.
-fn cut(code: &mut [Vec<char>], starts: &[usize], from: usize, to: usize) {
-    for at in from..to {
-        let line = line_at(starts, at);
-        let col = at - starts[line];
-        if let Some(slot) = code.get_mut(line).and_then(|line| line.get_mut(col)) {
-            *slot = ' ';
-        }
+    // The file's own line by its 0-based index, literals intact.
+    pub(crate) fn raw_at(&self, i: usize) -> &str {
+        self.slice(&self.raw, &self.raw_spans, i)
     }
-}
 
-// One literal per line the range crosses.
-fn picks(lits: &mut Vec<Lit>, starts: &[usize], len: usize, from: usize, to: usize, ink: Ink) {
-    if from >= to {
-        return;
+    // How many lines the text holds.
+    pub(crate) fn len(&self) -> usize {
+        self.code_spans.len()
     }
-    for line in line_at(starts, from)..=line_at(starts, to - 1) {
-        let begin = starts[line];
-        let end = starts.get(line + 1).map_or(len, |next| next - 1);
-        let first = from.max(begin);
-        let last = to.min(end);
-        if last <= first {
-            continue;
-        }
-        lits.push(Lit {
-            line,
-            from: first - begin,
-            to: last - begin,
-            ink,
-        });
+
+    // The literals of one line, left to right.
+    pub(crate) fn lit_slice(&self, i: usize) -> &[Lit] {
+        let lo = self.lits.partition_point(|lit| lit.line < i);
+        let hi = self.lits.partition_point(|lit| lit.line <= i);
+        &self.lits[lo..hi]
+    }
+
+    // Whether one line holds a comment and nothing else: its code is blank and a comment lies on it.
+    pub(crate) fn noted(&self, i: usize) -> bool {
+        self.lit_slice(i)
+            .iter()
+            .any(|lit| matches!(lit.ink, Ink::Comment))
+            && self.at(i).trim().is_empty()
+    }
+
+    fn slice<'b>(&'b self, text: &'b str, spans: &[(usize, usize)], i: usize) -> &'b str {
+        spans.get(i).map_or("", |&(a, b)| &text[a..b])
     }
 }
 
-// The index one past the `*/` that closes a block comment opened at `at`.
-fn close_block(chars: &[char], at: usize) -> usize {
-    let mut probe = at + 2;
-    while probe + 1 < chars.len() {
-        if chars[probe] == '*' && chars[probe + 1] == '/' {
-            return probe + 2;
-        }
-        probe += 1;
-    }
-    chars.len()
+// One text being blanked: a `&str` cursor over the source and one running buffer of its code and its raw lines.
+struct Blank<'a> {
+    text: &'a str,
+    at: usize,
+    col: usize,
+    code: String,
+    raw: String,
+    code_start: usize,
+    raw_start: usize,
+    code_spans: Vec<(usize, usize)>,
+    raw_spans: Vec<(usize, usize)>,
+    lits: Vec<Lit>,
+    lit_on: bool,
+    lit_line: usize,
+    lit_from: usize,
+    lit_ink: Ink,
+    ended: bool,
 }
 
-// The index one past a quoted literal opened at `at`. An escape swallows the char after it, so a `\` at a line's end carries the literal onto the next line; a plain quote stops at that end, and a template carries its own newlines.
-fn close_quote(chars: &[char], at: usize, quote: char) -> usize {
-    let mut probe = at + 1;
-    while probe < chars.len() {
-        let ch = chars[probe];
-        if ch == '\\' {
-            probe += 2;
-            continue;
-        }
-        if ch == quote {
-            return probe + 1;
-        }
-        if ch == '\n' && quote != '`' {
-            return probe;
-        }
-        probe += 1;
+impl<'a> Blank<'a> {
+    fn peek(&self, k: usize) -> Option<char> {
+        self.text[self.at..].chars().nth(k)
     }
-    chars.len()
-}
 
-// The index one past a regular expression opened at `at`: a character class keeps its own slashes, and the literal never leaves its line.
-fn close_regex(chars: &[char], at: usize) -> usize {
-    let mut probe = at + 1;
-    let mut class = false;
-    while probe < chars.len() {
-        let ch = chars[probe];
-        if ch == '\\' {
-            probe += 2;
-            continue;
-        }
-        match ch {
-            '[' => class = true,
-            ']' => class = false,
-            '/' if !class => return probe + 1,
-            '\n' => return probe,
-            _ => {}
-        }
-        probe += 1;
+    // A carriage return that begins a CRLF, which a line's own text drops.
+    fn crlf(&self) -> bool {
+        self.peek(0) == Some('\r') && self.peek(1) == Some('\n')
     }
-    chars.len()
+
+    // Keep one character as code.
+    fn hold(&mut self, c: char) {
+        self.code.push(c);
+        self.raw.push(c);
+        self.col += 1;
+        self.at += c.len_utf8();
+    }
+
+    // Blank one character of a literal, keeping the width it stood on.
+    fn blank(&mut self, c: char) {
+        self.code.push(' ');
+        self.raw.push(c);
+        self.col += 1;
+        self.at += c.len_utf8();
+    }
+
+    fn open(&mut self, ink: Ink) {
+        self.lit_on = true;
+        self.lit_line = self.code_spans.len();
+        self.lit_from = self.col;
+        self.lit_ink = ink;
+    }
+
+    // Close the literal and record its last line's segment, skipping an empty one so a blank line inside it names nothing.
+    fn shut(&mut self) {
+        if self.lit_on && self.col > self.lit_from {
+            self.lits.push(Lit {
+                line: self.lit_line,
+                from: self.lit_from,
+                to: self.col,
+                ink: self.lit_ink,
+            });
+        }
+        self.lit_on = false;
+    }
+
+    // End the current line in both buffers and step over its newline, cutting this line's segment of a literal that crosses it.
+    fn eol(&mut self) {
+        if self.lit_on && self.col > self.lit_from {
+            self.lits.push(Lit {
+                line: self.lit_line,
+                from: self.lit_from,
+                to: self.col,
+                ink: self.lit_ink,
+            });
+        }
+        self.code_spans.push((self.code_start, self.code.len()));
+        self.code_start = self.code.len();
+        self.raw_spans.push((self.raw_start, self.raw.len()));
+        self.raw_start = self.raw.len();
+        self.at += 1;
+        self.col = 0;
+        if self.lit_on {
+            self.lit_line = self.code_spans.len();
+            self.lit_from = 0;
+        }
+    }
+
+    // A quoted literal from its opening char; a plain quote ends at the line, a template carries its own newlines.
+    fn quote(&mut self, open: char) {
+        self.open(Ink::String);
+        self.blank(open);
+        while let Some(c) = self.peek(0) {
+            if c == '\\' {
+                self.blank(c);
+                match self.peek(0) {
+                    Some('\n') => self.eol(),
+                    Some(_) if self.crlf() => {
+                        self.at += 1;
+                        self.eol();
+                    }
+                    Some(next) => self.blank(next),
+                    None => {}
+                }
+                continue;
+            }
+            if c == open {
+                self.blank(c);
+                break;
+            }
+            if c == '\n' {
+                if open == '`' {
+                    self.eol();
+                    continue;
+                }
+                break;
+            }
+            if self.crlf() {
+                self.at += 1;
+                if open == '`' {
+                    self.eol();
+                    continue;
+                }
+                break;
+            }
+            self.blank(c);
+        }
+        self.shut();
+    }
+
+    // A regular expression from its opening slash: a character class keeps its own slashes, and it never leaves its line.
+    fn regex(&mut self) {
+        self.open(Ink::String);
+        self.blank('/');
+        let mut class = false;
+        while let Some(c) = self.peek(0) {
+            if c == '\\' {
+                self.blank(c);
+                if let Some(next) = self.peek(0) {
+                    self.blank(next);
+                }
+                continue;
+            }
+            match c {
+                '[' => {
+                    class = true;
+                    self.blank(c);
+                }
+                ']' => {
+                    class = false;
+                    self.blank(c);
+                }
+                '/' if !class => {
+                    self.blank(c);
+                    break;
+                }
+                '\n' => break,
+                _ if self.crlf() => break,
+                _ => self.blank(c),
+            }
+        }
+        self.shut();
+    }
+
+    // Flush the last line a text without a closing newline leaves in the buffer, and hand back its read.
+    fn finish(mut self) -> Read {
+        if !self.ended && !self.text.is_empty() {
+            self.code_spans.push((self.code_start, self.code.len()));
+            self.raw_spans.push((self.raw_start, self.raw.len()));
+        }
+        Read {
+            code: self.code,
+            code_spans: self.code_spans,
+            raw: self.raw,
+            raw_spans: self.raw_spans,
+            lits: self.lits,
+        }
+    }
 }
 
 // Whether a `/` after this char of code opens a regular expression rather than dividing: only where a value cannot end, so never after a name, a number or a closing bracket.
@@ -127,55 +239,83 @@ fn regex_ok(prev: Option<char>) -> bool {
     prev.is_none_or(|ch| "([{,;:=!&|?+-*%<>~^".contains(ch))
 }
 
-// One text read as code and as literals.
+// Whether the slash here opens a regular expression that closes on its own line; one whose next char ends the line is ordinary division.
+fn regex_opens(blank: &Blank) -> bool {
+    !matches!(blank.peek(1), None | Some('\n'))
+}
+
+// One text read as code and as literals; the code keeps every line's width with each literal blanked in place.
 pub(crate) fn read(text: &str) -> Read {
-    let raw: Vec<String> = text.lines().map(str::to_string).collect();
-    let chars: Vec<char> = text.chars().collect();
-    let at_start = starts(&chars);
-    let mut code: Vec<Vec<char>> = raw.iter().map(|line| line.chars().collect()).collect();
-    let mut lits: Vec<Lit> = Vec::new();
-    let len = chars.len();
-    let mut at = 0usize;
+    let mut blank = Blank {
+        text,
+        at: 0,
+        col: 0,
+        code: String::with_capacity(text.len()),
+        raw: String::with_capacity(text.len()),
+        code_start: 0,
+        raw_start: 0,
+        code_spans: Vec::new(),
+        raw_spans: Vec::new(),
+        lits: Vec::new(),
+        lit_on: false,
+        lit_line: 0,
+        lit_from: 0,
+        lit_ink: Ink::Comment,
+        ended: text.ends_with('\n'),
+    };
     let mut prev: Option<char> = None;
-    while at < len {
-        let ch = chars[at];
-        let next = chars.get(at + 1).copied();
-        let ink = if ch == '/' && next == Some('/') {
-            let end = chars[at..]
-                .iter()
-                .position(|c| *c == '\n')
-                .map_or(len, |gap| at + gap);
-            Some((end, Ink::Comment))
-        } else if ch == '/' && next == Some('*') {
-            Some((close_block(&chars, at), Ink::Comment))
-        } else if ch == '\'' || ch == '"' || ch == '`' {
-            Some((close_quote(&chars, at, ch), Ink::String))
-        } else if ch == '/' && regex_ok(prev) {
-            let end = close_regex(&chars, at);
-            (end > at + 1).then_some((end, Ink::String))
-        } else {
-            None
-        };
-        match ink {
-            Some((end, ink)) => {
-                cut(&mut code, &at_start, at, end);
-                picks(&mut lits, &at_start, len, at, end, ink);
-                at = end;
-            }
-            None => {
-                if !ch.is_whitespace() {
-                    prev = Some(ch);
+    while let Some(c) = blank.peek(0) {
+        if c == '\n' {
+            blank.eol();
+            continue;
+        }
+        if blank.crlf() {
+            blank.at += 1;
+            continue;
+        }
+        if c == '/' && blank.peek(1) == Some('/') {
+            blank.open(Ink::Comment);
+            blank.blank('/');
+            blank.blank('/');
+            while let Some(ch) = blank.peek(0) {
+                if ch == '\n' || blank.crlf() {
+                    break;
                 }
-                at += 1;
+                blank.blank(ch);
+            }
+            blank.shut();
+        } else if c == '/' && blank.peek(1) == Some('*') {
+            blank.open(Ink::Comment);
+            blank.blank('/');
+            blank.blank('*');
+            while blank.at < blank.text.len() {
+                if blank.peek(0) == Some('*') && blank.peek(1) == Some('/') {
+                    blank.blank('*');
+                    blank.blank('/');
+                    break;
+                }
+                if blank.peek(0) == Some('\n') {
+                    blank.eol();
+                    continue;
+                }
+                if blank.crlf() {
+                    blank.at += 1;
+                    continue;
+                }
+                let ch = blank.peek(0).unwrap_or('\0');
+                blank.blank(ch);
+            }
+            blank.shut();
+        } else if c == '\'' || c == '"' || c == '`' {
+            blank.quote(c);
+        } else if c == '/' && regex_ok(prev) && regex_opens(&blank) {
+            blank.regex();
+        } else {
+            blank.hold(c);
+            if !c.is_whitespace() {
+                prev = Some(c);
             }
         }
     }
-    Read {
-        code: code
-            .into_iter()
-            .map(|line| line.into_iter().collect())
-            .collect(),
-        lits,
-        raw,
-    }
+    blank.finish()
 }

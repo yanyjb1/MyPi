@@ -50,13 +50,24 @@ pub(crate) fn shapes(text: &str) -> Vec<Shape> {
     let mut out: Vec<Shape> = Vec::new();
     let mut stack: Vec<Open> = Vec::new();
     for (at, line) in text.lines().enumerate() {
-        let raw: Vec<char> = line.chars().collect();
-        let scan = blanked(&raw);
-        for (col, one) in scan.iter().enumerate() {
-            match one {
+        let mut quoted = false;
+        let mut escaped = false;
+        for (col, ch) in line.char_indices() {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    quoted = false;
+                }
+                continue;
+            }
+            match ch {
+                '"' => quoted = true,
                 '{' | '[' => stack.push(Open {
                     line: at,
-                    key: key(&raw[..col]),
+                    key: key(&line[..col]),
                 }),
                 '}' | ']' => {
                     let Some(held) = stack.pop() else {
@@ -76,8 +87,7 @@ pub(crate) fn shapes(text: &str) -> Vec<Shape> {
 }
 
 // The key a bracket is introduced by: the last one named before it on its own line, so `{"a": 1, "b": {` names `b`.
-fn key(head: &[char]) -> Option<String> {
-    let head: String = head.iter().collect();
+fn key(head: &str) -> Option<String> {
     let (before, _) = head.rsplit_once(':')?;
     let before = before
         .rsplit([',', '{', '['])
@@ -86,31 +96,4 @@ fn key(head: &[char]) -> Option<String> {
         .trim();
     let key = before.strip_prefix('"')?.strip_suffix('"')?;
     (!key.is_empty()).then(|| key.to_string())
-}
-
-// One line with every string body turned to spaces, so a bracket inside a value opens nothing; the quotes themselves stay, so a key still reads as one.
-fn blanked(raw: &[char]) -> Vec<char> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut quoted = false;
-    let mut escaped = false;
-    for &one in raw {
-        if !quoted {
-            quoted = one == '"';
-            out.push(one);
-            continue;
-        }
-        if escaped {
-            escaped = false;
-            out.push(' ');
-        } else if one == '\\' {
-            escaped = true;
-            out.push(' ');
-        } else if one == '"' {
-            quoted = false;
-            out.push(one);
-        } else {
-            out.push(' ');
-        }
-    }
-    out
 }

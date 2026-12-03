@@ -13,44 +13,49 @@ const LITERALS: &[&str] = &["false", "null", "true"];
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     let mut out: Vec<Stained> = Vec::new();
     for (line, raw) in (1usize..).zip(text.lines()) {
-        let (at, _) = crate::server::agent::tools::fs::lang::units(raw);
-        let chars: Vec<char> = raw.chars().collect();
-        let mut index = 0usize;
+        let mut pos = 0usize;
         let mut col = 0usize;
-        while index < chars.len() {
-            let ch = chars[index];
+        while pos < raw.len() {
+            let ch = raw[pos..].chars().next().unwrap();
             if ch == '"' {
                 let from = col;
-                let mut step = index + 1;
-                while step < chars.len() {
-                    if chars[step] == '\\' {
-                        step += 2;
+                pos += ch.len_utf8();
+                col += ch.len_utf16();
+                while pos < raw.len() {
+                    let c = raw[pos..].chars().next().unwrap();
+                    if c == '\\' {
+                        pos += c.len_utf8();
+                        col += c.len_utf16();
+                        if pos < raw.len() {
+                            let next = raw[pos..].chars().next().unwrap();
+                            pos += next.len_utf8();
+                            col += next.len_utf16();
+                        }
                         continue;
                     }
-                    if chars[step] == '"' {
-                        step += 1;
+                    pos += c.len_utf8();
+                    col += c.len_utf16();
+                    if c == '"' {
                         break;
                     }
-                    step += 1;
                 }
-                let step = step.min(chars.len());
-                col = at[step];
                 out.push(Stained {
                     line,
                     from,
                     to: col,
                     ink: Ink::String,
                 });
-                index = step;
                 continue;
             }
             if ch.is_ascii_digit() || ch == '-' {
                 let from = col;
-                while index < chars.len()
-                    && (chars[index].is_ascii_digit() || "+-.eE".contains(chars[index]))
-                {
-                    col = at[index] + chars[index].len_utf16();
-                    index += 1;
+                while pos < raw.len() {
+                    let c = raw[pos..].chars().next().unwrap();
+                    if !(c.is_ascii_digit() || "+-.eE".contains(c)) {
+                        break;
+                    }
+                    pos += c.len_utf8();
+                    col += c.len_utf16();
                 }
                 out.push(Stained {
                     line,
@@ -62,13 +67,17 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
             }
             if ch.is_ascii_alphabetic() {
                 let from = col;
-                let start = index;
-                while index < chars.len() && chars[index].is_ascii_alphabetic() {
-                    index += 1;
+                let start = pos;
+                while pos < raw.len() {
+                    let c = raw[pos..].chars().next().unwrap();
+                    if !c.is_ascii_alphabetic() {
+                        break;
+                    }
+                    pos += c.len_utf8();
+                    col += c.len_utf16();
                 }
-                col = at[index];
-                let word: String = chars[start..index].iter().collect();
-                if LITERALS.contains(&word.as_str()) {
+                let word = &raw[start..pos];
+                if LITERALS.contains(&word) {
                     out.push(Stained {
                         line,
                         from,
@@ -80,18 +89,18 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
             }
             if "{}[],:".contains(ch) {
                 let from = col;
-                col = at[index] + ch.len_utf16();
+                pos += ch.len_utf8();
+                col += ch.len_utf16();
                 out.push(Stained {
                     line,
                     from,
                     to: col,
                     ink: Ink::Punctuation,
                 });
-                index += 1;
                 continue;
             }
-            col = at[index] + ch.len_utf16();
-            index += 1;
+            pos += ch.len_utf8();
+            col += ch.len_utf16();
         }
     }
     out

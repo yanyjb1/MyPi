@@ -2,7 +2,7 @@
 
 use crate::server::agent::tools::fs::lang::{Ink, Line, Table};
 
-use super::Read;
+use super::{Code, Read};
 
 // One control block of a file: the word that opened it, the line it opened on, and the line its brace closed on.
 #[derive(Clone, Copy)]
@@ -12,11 +12,11 @@ pub(super) struct Block {
 }
 
 // Every matched `{` … `}` in a text: the line and char its opener sits at, and the line its closer ends on.
-fn braces(code: &[String]) -> Vec<(usize, usize, usize)> {
+fn braces(code: &Code) -> Vec<(usize, usize, usize)> {
     let mut stack: Vec<(usize, usize)> = Vec::new();
     let mut out: Vec<(usize, usize, usize)> = Vec::new();
-    for (line, text) in code.iter().enumerate() {
-        for (col, ch) in text.chars().enumerate() {
+    for line in 0..code.len() {
+        for (col, ch) in code.at(line).chars().enumerate() {
             match ch {
                 '{' => stack.push((line, col)),
                 '}' => {
@@ -40,19 +40,20 @@ fn close_at(pairs: &[(usize, usize, usize)], line: usize, col: usize) -> Option<
 }
 
 // The `{` that opens the body of a head on this line: here when it stands here, else the first line of code after it that opens with one.
-fn body_brace(code: &[String], head: usize) -> Option<(usize, usize)> {
-    if let Some(col) = code[head].chars().position(|c| c == '{') {
+fn body_brace(code: &Code, head: usize) -> Option<(usize, usize)> {
+    if let Some(col) = code.at(head).chars().position(|c| c == '{') {
         return Some((head, col));
     }
     let mut line = head + 1;
-    while let Some(text) = code.get(line) {
-        let text = text.trim();
+    while line < code.len() {
+        let text = code.at(line).trim();
         if text.is_empty() {
             line += 1;
             continue;
         }
         if text.starts_with('{') {
-            return code[line]
+            return code
+                .at(line)
                 .chars()
                 .position(|c| c == '{')
                 .map(|col| (line, col));
@@ -63,11 +64,11 @@ fn body_brace(code: &[String], head: usize) -> Option<(usize, usize)> {
 }
 
 // Every control block a text opens, in the order it closes.
-pub(super) fn blocks(code: &[String]) -> Vec<Block> {
+pub(super) fn blocks(code: &Code) -> Vec<Block> {
     let pairs = braces(code);
     let mut out: Vec<Block> = Vec::new();
-    for (at, line) in code.iter().enumerate() {
-        if control_word(line).is_none() {
+    for at in 0..code.len() {
+        if control_word(code.at(at)).is_none() {
             continue;
         };
         let Some((open, col)) = body_brace(code, at) else {
@@ -112,10 +113,10 @@ fn control_word(line: &str) -> Option<&'static str> {
 const LONG: usize = 15;
 
 // Every function, filter, workflow, class and enum: the line it opens on, the line its body closes on, and the name it binds.
-pub(super) fn pieces(raw: &[&str], code: &[String], table: &mut Table) {
+pub(super) fn pieces(raw: &[&str], code: &Code, table: &mut Table) {
     let pairs = braces(code);
-    for (at, line) in code.iter().enumerate() {
-        let Some((kind, name)) = head_of(line) else {
+    for at in 0..code.len() {
+        let Some((kind, name)) = head_of(code.at(at)) else {
             continue;
         };
         let label = Some(format!("{name} {kind}"));
@@ -139,7 +140,7 @@ pub(super) fn hats(raw: &[&str], read: &Read, table: &mut Table) {
         read.lits
             .iter()
             .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
-            && read.code.get(at).is_none_or(|code| code.trim().is_empty())
+            && read.code.at(at).trim().is_empty()
     };
     let mut at = 0;
     while at < n {

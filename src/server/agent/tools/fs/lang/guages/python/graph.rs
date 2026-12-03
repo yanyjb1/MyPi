@@ -265,7 +265,7 @@ fn interface(path: &Path, loader: &Loader) -> Vec<String> {
 }
 
 // The names a top-level `__all__` lists, when its value is written out as string literals.
-fn all_names(scanned: &outline::Scanned) -> Option<Vec<String>> {
+fn all_names(scanned: &outline::Code) -> Option<Vec<String>> {
     let at = top_statements(scanned).into_iter().find(|at| {
         let folded = fold(scanned, *at);
         folded.starts_with("__all__")
@@ -296,26 +296,26 @@ fn all_names(scanned: &outline::Scanned) -> Option<Vec<String>> {
 }
 
 // Every line at the file's own top level, outside a folded run.
-fn top_statements(scanned: &outline::Scanned) -> Vec<usize> {
-    (0..scanned.code.len())
+fn top_statements(scanned: &outline::Code) -> Vec<usize> {
+    (0..scanned.len())
         .filter(|at| {
-            !scanned.carried.get(*at).copied().unwrap_or(false)
-                && !scanned.code[*at].trim().is_empty()
-                && scanned.code[*at].len() == scanned.code[*at].trim_start().len()
+            !scanned.carried(*at)
+                && !scanned.at(*at).trim().is_empty()
+                && scanned.at(*at).len() == scanned.at(*at).trim_start().len()
         })
         .collect()
 }
 
 // The top-level statements, and the imports an `if TYPE_CHECKING:` block holds.
-fn imports(scanned: &outline::Scanned) -> Vec<usize> {
+fn imports(scanned: &outline::Code) -> Vec<usize> {
     let mut out = top_statements(scanned);
     let mut guard = false;
-    for at in 0..scanned.code.len() {
-        let code = scanned.code[at].trim_start();
-        if scanned.carried.get(at).copied().unwrap_or(false) || code.trim().is_empty() {
+    for at in 0..scanned.len() {
+        let code = scanned.at(at).trim_start();
+        if scanned.carried(at) || code.trim().is_empty() {
             continue;
         }
-        let depth = scanned.code[at].len() - code.len();
+        let depth = scanned.at(at).len() - code.len();
         if depth == 0 {
             guard = TYPING.iter().any(|head| code.starts_with(head));
             continue;
@@ -330,13 +330,13 @@ fn imports(scanned: &outline::Scanned) -> Vec<usize> {
 }
 
 // One statement's own text, folded over the lines it continues onto.
-fn fold(scanned: &outline::Scanned, at: usize) -> String {
+fn fold(scanned: &outline::Code, at: usize) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut line = at;
     loop {
-        parts.push(scanned.code[line].trim());
+        parts.push(scanned.at(line).trim());
         let next = line + 1;
-        if scanned.carried.get(next).copied() != Some(true) {
+        if !scanned.carried(next) {
             break;
         }
         line = next;
@@ -386,7 +386,7 @@ fn constant(folded: &str) -> Option<String> {
 }
 
 // The public names an `__init__.py` forwards with a top-level `from … import …`.
-fn forwarded(scanned: &outline::Scanned) -> Vec<String> {
+fn forwarded(scanned: &outline::Code) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for at in top_statements(scanned) {
         let folded = fold(scanned, at);

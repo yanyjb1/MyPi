@@ -2,50 +2,71 @@
 // The Python sorter: which lines are key, what each piece is, and where its block ends.
 
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
 
 use super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
-// One text read by the scan: every line's code, and which lines merely continue one opened above.
-#[derive(Clone)]
-pub(crate) struct Scanned {
-    // Line count unchanged; a comment and a string stand as a blank.
-    pub(crate) code: Vec<String>,
-
+// The code view of one text: comments and strings blanked to spaces, code kept, its lines as slices of one buffer.
+pub(crate) struct Code {
+    code: String,
+    spans: Vec<(usize, usize)>,
     // True for a line that opened inside a bracket or a triple-quoted string of a line above it.
-    pub(crate) carried: Vec<bool>,
+    carried: Vec<bool>,
 }
 
-// One text being blanked.
-struct Blank {
-    chars: Vec<char>,
+impl Code {
+    // The code of one line by its 0-based index.
+    pub(crate) fn at(&self, i: usize) -> &str {
+        self.spans.get(i).map_or("", |&(a, b)| &self.code[a..b])
+    }
+
+    // How many lines the text holds.
+    pub(crate) fn len(&self) -> usize {
+        self.spans.len()
+    }
+
+    // Whether the line at `i` began inside a bracket or a triple-quoted string opened above it.
+    pub(crate) fn carried(&self, i: usize) -> bool {
+        self.carried.get(i).copied().unwrap_or(false)
+    }
+}
+
+// One text being blanked: a `&str` cursor over the source, and one running buffer of its code.
+struct Blank<'a> {
+    text: &'a str,
     at: usize,
     line: String,
-
     // This line began inside a bracket or a triple-quoted string opened above it.
     open: bool,
     depth: i64,
-
     // Inside a triple-quoted string this very moment.
-    text: bool,
-    code: Vec<String>,
+    triple: bool,
+    code: String,
+    spans: Vec<(usize, usize)>,
     carried: Vec<bool>,
     ended: bool,
 }
 
-impl Blank {
+impl<'a> Blank<'a> {
+    // The character `k` ahead; a token that looks past the current one reads it here.
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
+    // Step over `n` characters without keeping them.
     fn skip(&mut self, n: usize) {
-        self.at = (self.at + n).min(self.chars.len());
+        for _ in 0..n {
+            match self.text[self.at..].chars().next() {
+                Some(c) => self.at += c.len_utf8(),
+                None => break,
+            }
+        }
     }
 
+    // Keep one character as code.
     fn hold(&mut self, c: char) {
         self.line.push(c);
-        self.at += 1;
+        self.at += c.len_utf8();
     }
 
     // The blank left where a comment or a string stood.
@@ -55,23 +76,29 @@ impl Blank {
         }
     }
 
-    // End the current line and step over its newline; the next line knows what still holds it open.
+    // End the current line in the buffer and step over its newline; the next line knows what still holds it open.
     fn eol(&mut self) {
-        self.code.push(std::mem::take(&mut self.line));
+        let start = self.code.len();
+        self.code.push_str(&std::mem::take(&mut self.line));
+        self.spans.push((start, self.code.len()));
         self.carried.push(self.open);
         self.at += 1;
-        self.open = self.depth > 0 || self.text;
+        self.open = self.depth > 0 || self.triple;
     }
 
+    // Step to the end of this line, stopping on its newline.
     fn skip_to_eol(&mut self) {
-        while self.at < self.chars.len() && self.chars[self.at] != '\n' {
-            self.at += 1;
+        while let Some(c) = self.text[self.at..].chars().next() {
+            if c == '\n' {
+                break;
+            }
+            self.at += c.len_utf8();
         }
     }
 
     // Step past a one-line string: an escaped character holds nothing, an unclosed quote ends at the line.
     fn skip_quote(&mut self, close: char) {
-        while self.at < self.chars.len() {
+        while self.at < self.text.len() {
             match self.peek(0) {
                 Some('\n') => return,
                 Some('\\') => self.skip(2),
@@ -79,114 +106,74 @@ impl Blank {
                     self.at += 1;
                     return;
                 }
-                _ => self.at += 1,
+                Some(c) => self.at += c.len_utf8(),
+                None => return,
             }
         }
     }
 
     // Step past a triple-quoted body; it may run over any number of lines.
     fn skip_triple(&mut self, quote: char) {
-        self.text = true;
-        while self.at < self.chars.len() {
+        self.triple = true;
+        while self.at < self.text.len() {
             match self.peek(0) {
                 Some('\n') => self.eol(),
                 Some(c)
                     if c == quote && self.peek(1) == Some(quote) && self.peek(2) == Some(quote) =>
                 {
                     self.at += 3;
-                    self.text = false;
+                    self.triple = false;
                     self.gap();
                     return;
                 }
-                _ => self.at += 1,
+                Some(c) => self.at += c.len_utf8(),
+                None => break,
             }
         }
-        self.text = false;
+        self.triple = false;
     }
 
-    fn finish(mut self) -> Scanned {
-        if !self.ended && !self.chars.is_empty() {
-            self.code.push(std::mem::take(&mut self.line));
+    // Flush the last line a text without a closing newline leaves in the buffer, and hand back its code view.
+    fn finish(mut self) -> Code {
+        if !self.ended && !self.text.is_empty() {
+            let start = self.code.len();
+            self.code.push_str(&std::mem::take(&mut self.line));
+            self.spans.push((start, self.code.len()));
             self.carried.push(self.open);
         }
-        Scanned {
+        Code {
             code: self.code,
+            spans: self.spans,
             carried: self.carried,
         }
     }
 }
 
-// Blank one text, keeping its line count. One text is read once per process: the scan reads the text alone, and one graph query asks for the same file's text more than once.
-pub(crate) fn strip(text: &str) -> Scanned {
-    let key = (hash(text), text.len());
-    if let Some(hit) = remembered(&key) {
-        return hit;
-    }
-    let found = blank(text);
-    remember(key, &found);
-    found
-}
-
-// How many texts this process remembers.
-const CACHE: usize = 16;
-
-// The texts this process has already read, oldest first.
-static MEMO: LazyLock<Mutex<Vec<((u64, usize), Scanned)>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn remembered(key: &(u64, usize)) -> Option<Scanned> {
-    lock(&MEMO)
-        .iter()
-        .find(|(held, _)| held == key)
-        .map(|(_, found)| found.clone())
-}
-
-fn remember(key: (u64, usize), found: &Scanned) {
-    let mut held = lock(&MEMO);
-    while held.len() >= CACHE {
-        held.remove(0);
-    }
-    held.push((key, found.clone()));
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-// A text's content hash.
-fn hash(text: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
-}
-
-// One text blanked, keeping its line count.
-fn blank(text: &str) -> Scanned {
-    let mut scan = Blank {
-        chars: text.chars().collect(),
+// Blank one text, keeping its line count.
+pub(crate) fn strip(text: &str) -> Code {
+    let mut blank = Blank {
+        text,
         at: 0,
         line: String::new(),
         open: false,
         depth: 0,
-        text: false,
-        code: Vec::new(),
+        triple: false,
+        code: String::with_capacity(text.len()),
+        spans: Vec::new(),
         carried: Vec::new(),
         ended: text.ends_with('\n'),
     };
-    while let Some(c) = scan.peek(0) {
+    while let Some(c) = blank.peek(0) {
         if c == '\n' {
-            scan.eol();
+            blank.eol();
             continue;
         }
-        if token(&mut scan, c) {
+        if token(&mut blank, c) {
             continue;
         }
-        scan.hold(c);
+        blank.hold(c);
     }
-    scan.finish()
+    blank.finish()
 }
 
 // Python's delimiters: a `#` comment, a quoted string, a triple-quoted string, and the brackets that fold a line.
@@ -236,11 +223,11 @@ const LONG: usize = 15;
 
 // One file's line table.
 pub(crate) fn table(_path: &Path, text: &str) -> Table {
-    let scanned = strip(text);
-    let mut table = Table::new(scanned.code.len(), &LANGUAGE);
-    let indent = indents(&scanned);
-    pieces(&scanned, &indent, &mut table);
-    control(&scanned, &indent, &mut table);
+    let code = strip(text);
+    let mut table = Table::new(code.len(), &LANGUAGE);
+    let indent = indents(&code);
+    pieces(&code, &indent, &mut table);
+    control(&code, &indent, &mut table);
     table
 }
 
@@ -251,36 +238,34 @@ pub(crate) fn shape(line: &Line) -> Option<&str> {
 }
 
 // How far each line is pushed in; `None` for a blank line, a comment, or a folded continuation.
-fn indents(scanned: &Scanned) -> Vec<Option<usize>> {
-    scanned
-        .code
-        .iter()
-        .enumerate()
-        .map(|(at, code)| {
-            if scanned.carried.get(at).copied().unwrap_or(false) {
+fn indents(code: &Code) -> Vec<Option<usize>> {
+    (0..code.len())
+        .map(|at| {
+            if code.carried(at) {
                 return None;
             }
-            if code.trim().is_empty() {
+            let line = code.at(at);
+            if line.trim().is_empty() {
                 return None;
             }
-            Some(code.len() - code.trim_start().len())
+            Some(line.len() - line.trim_start().len())
         })
         .collect()
 }
 
 // Every definition, import, script guard and decorator block.
-fn pieces(scanned: &Scanned, indent: &[Option<usize>], table: &mut Table) {
+fn pieces(code: &Code, indent: &[Option<usize>], table: &mut Table) {
     let sig: Vec<usize> = (0..indent.len())
         .filter(|at| indent[*at].is_some())
         .collect();
     let mut k = 0usize;
     while k < sig.len() {
         let at = sig[k];
-        let code = scanned.code[at].trim_start();
-        if code.starts_with('@') {
+        let text = code.at(at).trim_start();
+        if text.starts_with('@') {
             // Decorators stand together: the run's first and last lines are key, and it binds nothing.
             let mut last = at;
-            while k + 1 < sig.len() && scanned.code[sig[k + 1]].trim_start().starts_with('@') {
+            while k + 1 < sig.len() && code.at(sig[k + 1]).trim_start().starts_with('@') {
                 k += 1;
                 last = sig[k];
             }
@@ -288,14 +273,14 @@ fn pieces(scanned: &Scanned, indent: &[Option<usize>], table: &mut Table) {
             k += 1;
             continue;
         }
-        let Some(kind) = head_of(code) else {
+        let Some(kind) = head_of(text) else {
             k += 1;
             continue;
         };
         let depth = indent[at].unwrap_or(0);
         let stop = end_of(&sig[k..], at, depth, indent);
-        let header = header_text(scanned, at);
-        table.span(at, stop, Some(label_of(code, kind)), Some(header));
+        let header = header_text(code, at);
+        table.span(at, stop, Some(label_of(text, kind)), Some(header));
         k += 1;
     }
 }
@@ -335,13 +320,13 @@ fn label_of(code: &str, kind: &'static str) -> String {
 }
 
 // A piece's header, folded lines joined and the block's own colon dropped.
-fn header_text(scanned: &Scanned, at: usize) -> String {
+fn header_text(code: &Code, at: usize) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut line = at;
     loop {
-        parts.push(scanned.code[line].trim());
+        parts.push(code.at(line).trim());
         let next = line + 1;
-        if scanned.carried.get(next).copied() != Some(true) {
+        if !code.carried(next) {
             break;
         }
         line = next;
@@ -352,7 +337,7 @@ fn header_text(scanned: &Scanned, at: usize) -> String {
 }
 
 // The blocks inside a long definition: its body's own first level, when the definition is long.
-fn control(scanned: &Scanned, indent: &[Option<usize>], table: &mut Table) {
+fn control(code: &Code, indent: &[Option<usize>], table: &mut Table) {
     let pieces: Vec<(usize, usize)> = table
         .pieces()
         .into_iter()
@@ -374,11 +359,12 @@ fn control(scanned: &Scanned, indent: &[Option<usize>], table: &mut Table) {
         let Some(body) = body else {
             continue;
         };
-        for (n, code) in scanned.code.iter().enumerate().take(end + 1).skip(at + 1) {
+        for n in (at + 1)..=end {
+            let line = code.at(n);
             if indent.get(n).copied().flatten() != Some(body) || table.key(n) {
                 continue;
             }
-            if !control_head(code.trim_start()) {
+            if !control_head(line.trim_start()) {
                 continue;
             }
             let stop = end_of(&(n..=end).collect::<Vec<_>>(), n, body, indent);

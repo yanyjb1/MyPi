@@ -37,9 +37,9 @@ fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> 
     let code = read.code;
     let mut before: Vec<i64> = Vec::with_capacity(code.len());
     let mut depth = 0i64;
-    for line in &code {
+    for at in 0..code.len() {
         before.push(depth);
-        for ch in line.chars() {
+        for ch in code.at(at).chars() {
             match ch {
                 '{' => depth += 1,
                 '}' => depth -= 1,
@@ -49,10 +49,10 @@ fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> 
     }
     let raw: Vec<&str> = text.lines().collect();
     let mut names: Vec<String> = Vec::new();
-    for (at, code_line) in code.iter().enumerate() {
+    for at in 0..code.len() {
         // The name lives in a quoted string the scan blanks, so it is read from the raw line, and the code line only tells a real `It` head from a commented one.
         let head = raw.get(at).copied().unwrap_or("");
-        let Some(name) = code_head(code_line).then(|| it_name(head)).flatten() else {
+        let Some(name) = code_head(code.at(at)).then(|| it_name(head)).flatten() else {
             continue;
         };
         let start = before[at];
@@ -68,10 +68,10 @@ fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> 
 }
 
 // The line an `It` block that opened at `at` closes on: the first later line that closes a brace back to the opener's own depth.
-fn close_of(before: &[i64], code: &[String], at: usize, start: i64) -> usize {
+fn close_of(before: &[i64], code: &super::outline::Code, at: usize, start: i64) -> usize {
     let mut line = at + 1;
-    while let Some(text) = code.get(line) {
-        if before[line] == start + 1 && text.contains('}') {
+    while line < code.len() {
+        if before[line] == start + 1 && code.at(line).contains('}') {
             return line;
         }
         line += 1;

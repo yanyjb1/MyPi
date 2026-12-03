@@ -21,7 +21,7 @@ fn walk(p: &mut Painter) {
     if p.starts("<!--") {
         p.begin(Ink::Comment);
         p.eat(4);
-        while p.at < p.chars.len() && !p.starts("-->") {
+        while !p.done() && !p.starts("-->") {
             p.eat(1);
         }
         p.eat(3);
@@ -31,7 +31,7 @@ fn walk(p: &mut Painter) {
     if p.starts("<![CDATA[") {
         p.begin(Ink::String);
         p.eat(9);
-        while p.at < p.chars.len() && !p.starts("]]>") {
+        while !p.done() && !p.starts("]]>") {
             p.eat(1);
         }
         p.eat(3);
@@ -40,7 +40,7 @@ fn walk(p: &mut Painter) {
     }
     if p.starts("<!") || p.starts("<?") {
         p.begin(Ink::Keyword);
-        while p.at < p.chars.len() && p.chars[p.at] != '>' {
+        while !p.done() && p.cur() != '>' {
             p.eat(1);
         }
         p.eat(1);
@@ -58,7 +58,7 @@ fn walk(p: &mut Painter) {
     if ch == '&' {
         let (line, from) = (p.line, p.col);
         p.eat(1);
-        while p.at < p.chars.len() && (p.chars[p.at].is_alphanumeric() || p.chars[p.at] == '#') {
+        while !p.done() && (p.cur().is_alphanumeric() || p.cur() == '#') {
             p.eat(1);
         }
         if p.peek(0) == Some(';') {
@@ -77,10 +77,10 @@ fn body(p: &mut Painter, name: &str) {
         "script" => js::scan,
         _ => return,
     };
-    let stop = closing(&p.chars, p.at, name);
-    let text: String = p.chars[p.at..stop].iter().collect();
+    let stop = closing(p.text, p.at, name);
     let (line, col) = (p.line, p.col);
-    for span in read(&text) {
+    let spans = read(&p.text[p.at..stop]);
+    for span in spans {
         let first = span.line == 1;
         p.out.push(Stained {
             line: if first { line } else { line + span.line - 1 },
@@ -95,20 +95,18 @@ fn body(p: &mut Painter, name: &str) {
 }
 
 // The place a body's own closing tag opens, or the page's end when it never closes.
-fn closing(chars: &[char], from: usize, name: &str) -> usize {
-    let want: Vec<char> = format!("</{name}").chars().collect();
+fn closing(text: &str, from: usize, name: &str) -> usize {
+    let want = format!("</{name}");
+    let need = want.as_bytes();
+    let bytes = text.as_bytes();
     let mut at = from;
-    while at + want.len() <= chars.len() {
-        let here = chars[at..at + want.len()]
-            .iter()
-            .zip(&want)
-            .all(|(have, want)| have.eq_ignore_ascii_case(want));
-        if here {
+    while at + need.len() <= bytes.len() {
+        if bytes[at..at + need.len()].eq_ignore_ascii_case(need) {
             return at;
         }
         at += 1;
     }
-    chars.len()
+    text.len()
 }
 
 // One tag: its own marks, the name it carries, and each attribute's name and value.
@@ -124,10 +122,7 @@ fn tag(p: &mut Painter) -> Option<Tag> {
     }
     let start = p.at;
     p.word(Ink::Keyword);
-    let name: String = p.chars[start..p.at]
-        .iter()
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let name = p.text[start..p.at].to_ascii_lowercase();
     while let Some(ch) = p.peek(0) {
         if ch == '>' {
             let (line, from) = (p.line, p.col);

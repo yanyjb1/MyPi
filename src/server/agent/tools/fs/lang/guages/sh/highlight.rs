@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::outline::{self, Lit};
-use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
+use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
@@ -56,18 +56,16 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
         cases: 0,
         pattern: false,
     };
-    for (at, code) in read.code.iter().enumerate() {
+    for at in 0..read.code.len() {
         let Some(text) = raw.get(at) else {
             continue;
         };
         // A newline ends the statement, so a new line's first word stands where a command would.
         mood.head = true;
-        let covered = covered(at, text, &read.lits);
-        let mut marks = words(code, &covered, &mut mood);
+        let mut marks = words(read.code.at(at), read.lit_slice(at), &mut mood);
         marks.extend(
-            read.lits
+            read.lit_slice(at)
                 .iter()
-                .filter(|lit| lit.line == at)
                 .map(|lit| (lit.from, lit.to, lit.ink)),
         );
         marks.sort_by_key(|(from, _, _)| *from);
@@ -76,8 +74,7 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     for sub in &read.subs {
         let base = {
             let line = raw.get(sub.line).copied().unwrap_or("");
-            let (at, _) = units(line);
-            at.get(sub.col).copied().unwrap_or(0)
+            col_at(line, sub.col)
         };
         for stain in scan(&sub.body, _path) {
             let line = sub.line + stain.line;
@@ -97,79 +94,100 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     out
 }
 
-// Which chars of one line stand inside a literal, and are read no further.
-fn covered(line: usize, raw: &str, lits: &[Lit]) -> Vec<bool> {
-    let mut out = vec![false; raw.chars().count()];
-    for lit in lits.iter().filter(|lit| lit.line == line) {
-        for at in lit.from..lit.to.min(out.len()) {
-            out[at] = true;
-        }
-    }
-    out
+// The literal segment covering a char index, and where it ends.
+fn lit_to(lits: &[Lit], i: usize) -> Option<usize> {
+    lits.iter()
+        .find(|lit| lit.from <= i && i < lit.to)
+        .map(|lit| lit.to)
 }
 
 // One line's code, cut into the spans a reader sees; `mood` carries what its first word stands in from the line before.
-fn words(code: &str, covered: &[bool], mood: &mut Mood) -> Vec<(usize, usize, Ink)> {
-    let chars: Vec<char> = code.chars().collect();
+fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> {
     let mut out: Vec<(usize, usize, Ink)> = Vec::new();
-    let mut at = 0usize;
-
-    while at < chars.len() {
-        let ch = chars[at];
-
-        if covered.get(at).copied().unwrap_or(false) {
-            while covered.get(at).copied().unwrap_or(false) {
-                at += 1;
+    let mut b = 0usize;
+    let mut i = 0usize;
+    while let Some(ch) = code[b..].chars().next() {
+        if let Some(to) = lit_to(lits, i) {
+            while i < to {
+                match code[b..].chars().next() {
+                    Some(c) => {
+                        b += c.len_utf8();
+                        i += 1;
+                    }
+                    None => break,
+                }
             }
             mood.head = false;
             continue;
         }
         if ch.is_whitespace() {
-            at += 1;
+            b += ch.len_utf8();
+            i += 1;
             continue;
         }
         if ch == '$' {
-            let (from, to) = variable(&chars, at);
+            let (from, to) = variable(code, i);
             out.push((from, to, Ink::Keyword));
-            at = to;
+            while i < to {
+                match code[b..].chars().next() {
+                    Some(c) => {
+                        b += c.len_utf8();
+                        i += 1;
+                    }
+                    None => break,
+                }
+            }
             mood.head = false;
             continue;
         }
         if ch.is_ascii_digit() {
-            let from = at;
-            while at < chars.len() && (chars[at].is_ascii_digit() || chars[at] == '.') {
-                at += 1;
+            let from = i;
+            while let Some(c) = code[b..].chars().next() {
+                if c.is_ascii_digit() || c == '.' {
+                    b += c.len_utf8();
+                    i += 1;
+                } else {
+                    break;
+                }
             }
-            out.push((from, at, Ink::Number));
+            out.push((from, i, Ink::Number));
             mood.head = false;
             continue;
         }
         if name(ch) {
-            let from = at;
-            while at < chars.len() && name(chars[at]) {
-                at += 1;
+            let from = i;
+            let word_at = b;
+            while let Some(c) = code[b..].chars().next() {
+                if name(c) {
+                    b += c.len_utf8();
+                    i += 1;
+                } else {
+                    break;
+                }
             }
-            let word: String = chars[from..at].iter().collect();
-            if KEYWORDS.contains(&word.as_str()) {
-                out.push((from, at, Ink::Keyword));
+            let word = &code[word_at..b];
+            if KEYWORDS.contains(&word) {
+                out.push((from, i, Ink::Keyword));
             // A word where a command stands is the command; its arguments are plain, and so is an assignment's own name.
-            } else if mood.head && !mood.pattern && chars.get(at) != Some(&'=') {
-                out.push((from, at, Ink::Function));
+            } else if mood.head && !mood.pattern && code[b..].chars().next() != Some('=') {
+                out.push((from, i, Ink::Function));
             }
-            mood.word(&word);
+            mood.word(word);
             continue;
         }
         if ";|&<>!".contains(ch) {
             // `;;` closes a branch and opens the next pattern; a lone `;` ends the command.
-            if ch == ';' && mood.cases > 0 && chars.get(at + 1) == Some(&';') {
-                out.push((at, at + 2, Ink::Operator));
-                at += 2;
+            if ch == ';' && mood.cases > 0 && code[b + 1..].chars().next() == Some(';') {
+                out.push((i, i + 2, Ink::Operator));
+                b += 2;
+                i += 2;
                 mood.pattern = true;
                 mood.head = false;
                 continue;
             }
-            out.push((at, at + 1, Ink::Operator));
-            at += 1;
+            out.push((i, i + 1, Ink::Operator));
+            b += ch.len_utf8();
+            i += 1;
             mood.head = match ch {
                 // A pattern's `|` joins its alternatives; a pipeline's `|` opens a command.
                 '|' => !mood.pattern,
@@ -181,9 +199,10 @@ fn words(code: &str, covered: &[bool], mood: &mut Mood) -> Vec<(usize, usize, In
         if "(){}[]=".contains(ch) {
             // A `(` right after `=` opens a data list; anywhere else it opens a subshell, where a command stands.
             let data =
-                ch == '(' && chars[..at].iter().rev().find(|c| !c.is_whitespace()) == Some(&'=');
-            out.push((at, at + 1, Ink::Punctuation));
-            at += 1;
+                ch == '(' && code[..b].chars().rev().find(|c| !c.is_whitespace()) == Some('=');
+            out.push((i, i + 1, Ink::Punctuation));
+            b += ch.len_utf8();
+            i += 1;
             mood.head = match ch {
                 '(' => !data,
                 ')' => {
@@ -195,7 +214,8 @@ fn words(code: &str, covered: &[bool], mood: &mut Mood) -> Vec<(usize, usize, In
             };
             continue;
         }
-        at += 1;
+        b += ch.len_utf8();
+        i += 1;
         mood.head = false;
     }
     out
@@ -206,35 +226,78 @@ fn name(ch: char) -> bool {
     ch.is_alphanumeric() || "_-.:+@/".contains(ch)
 }
 
-// One line's marks, in its own UTF-16 columns.
+// One line's marks, in its own UTF-16 columns: the char edges of each span walked once, left to right.
 fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Stained> {
-    let (at, _) = units(raw);
-    let last = at.len() - 1;
-    marks
-        .into_iter()
-        .filter_map(|(from, to, ink)| {
-            let (from, to) = (at[from.min(last)], at[to.min(last)]);
-            (to > from).then_some(Stained {
+    let mut out: Vec<Stained> = Vec::new();
+    let mut chars = raw.chars();
+    let mut idx = 0usize;
+    let mut col = 0usize;
+    let mut cur = chars.next();
+    for (from, to, ink) in marks {
+        while idx < from {
+            let Some(c) = cur else {
+                break;
+            };
+            col += c.len_utf16();
+            idx += 1;
+            cur = chars.next();
+        }
+        let begin = col;
+        while idx < to {
+            let Some(c) = cur else {
+                break;
+            };
+            col += c.len_utf16();
+            idx += 1;
+            cur = chars.next();
+        }
+        let end = col;
+        if end > begin {
+            out.push(Stained {
                 line,
-                from,
-                to,
+                from: begin,
+                to: end,
                 ink,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    out
+}
+
+// The UTF-16 column of a char index on a line, or 0 when the index reaches past its end.
+fn col_at(line: &str, index: usize) -> usize {
+    let mut col = 0usize;
+    let mut chars = line.chars();
+    let mut i = 0usize;
+    while i < index {
+        match chars.next() {
+            Some(c) => {
+                col += c.len_utf16();
+                i += 1;
+            }
+            None => return 0,
+        }
+    }
+    col
 }
 
 // One variable reference, its `$` included: a name runs to its last name char, `$@`, `$?` and their kin are one char wider, and a lone `$` names nothing.
-fn variable(chars: &[char], start: usize) -> (usize, usize) {
+fn variable(code: &str, start: usize) -> (usize, usize) {
     let mut at = start + 1;
-    match chars.get(at) {
-        Some(c) if c.is_alphanumeric() || *c == '_' => {
-            while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
-                at += 1;
+    let mut rest = code.chars().skip(at);
+    match rest.next() {
+        Some(c) if c.is_alphanumeric() || c == '_' => {
+            at += 1;
+            while let Some(c) = rest.next() {
+                if c.is_alphanumeric() || c == '_' {
+                    at += 1;
+                } else {
+                    break;
+                }
             }
         }
         Some(_) => at += 1,
         None => {}
     }
-    (start, at.min(chars.len()))
+    (start, at)
 }

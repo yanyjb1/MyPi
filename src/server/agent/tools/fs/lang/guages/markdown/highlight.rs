@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::server::agent::tools::fs::lang::{self, Highlight, Ink, Stained, units};
+use crate::server::agent::tools::fs::lang::{self, Highlight, Ink, Stained};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight {
@@ -21,24 +21,20 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
             if super::outline::closes(line, open.mark, open.run) {
                 let open = fence.take().expect("an open fence");
                 out.extend(open.stains(&raw[open.from..at]));
-                let (begins, width) = units(line);
-                let indent = line.len() - line.trim_start().len();
                 out.push(Stained {
                     line: number,
-                    from: begins[indent],
-                    to: width,
+                    from: lead(line).col,
+                    to: width(line),
                     ink: Ink::Punctuation,
                 });
             }
             continue;
         }
         if let Some((mark, run)) = super::outline::fence(line) {
-            let (begins, width) = units(line);
-            let indent = line.len() - line.trim_start().len();
             out.push(Stained {
                 line: number,
-                from: begins[indent],
-                to: width,
+                from: lead(line).col,
+                to: width(line),
                 ink: Ink::Punctuation,
             });
             fence = Some(Open {
@@ -50,7 +46,7 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
             });
             continue;
         }
-        out.extend(line_spans(number, line));
+        line_spans(number, line, &mut out);
     }
     if let Some(open) = fence {
         out.extend(open.stains(&raw[open.from.min(raw.len())..]));
@@ -127,127 +123,188 @@ fn fence_path(one: &lang::Language, name: &str) -> PathBuf {
     PathBuf::from(format!("fence.{suffix}"))
 }
 
-fn line_spans(line: usize, raw: &str) -> Vec<Stained> {
-    let (at, width) = crate::server::agent::tools::fs::lang::units(raw);
-    let chars: Vec<char> = raw.chars().collect();
-    let mut out: Vec<Stained> = Vec::new();
-    let indent = raw.len() - raw.trim_start().len();
-    let mut index = indent.min(chars.len());
-
+fn line_spans(line: usize, raw: &str, out: &mut Vec<Stained>) {
+    let mut at = lead(raw);
     // A heading is its own mark and its whole text.
-    if index < chars.len() && chars[index] == '#' {
-        let mut level = index;
-        while level < chars.len() && chars[level] == '#' {
-            level += 1;
+    if at.peek() == Some('#') {
+        let mut marks = at;
+        while marks.peek() == Some('#') {
+            marks.bump();
         }
-        if level < chars.len() && chars[level] == ' ' {
+        if marks.peek() == Some(' ') {
             out.push(Stained {
                 line,
-                from: at[index],
-                to: width,
+                from: at.col,
+                to: width(raw),
                 ink: Ink::Keyword,
             });
-            return out;
+            return;
         }
     }
-    if index < chars.len() && chars[index] == '>' {
+    if at.peek() == Some('>') {
         out.push(Stained {
             line,
-            from: at[index],
-            to: width,
+            from: at.col,
+            to: width(raw),
             ink: Ink::Comment,
         });
-        return out;
+        return;
     }
-    if index < chars.len() && "-*+".contains(chars[index]) {
-        let bullet = index + 1;
-        if bullet >= chars.len() || chars[bullet] == ' ' || chars[bullet] == '\t' {
+    if let Some('-') | Some('*') | Some('+') = at.peek() {
+        let mut bullet = at;
+        bullet.bump();
+        if matches!(bullet.peek(), None | Some(' ' | '\t')) {
             out.push(Stained {
                 line,
-                from: at[index],
-                to: at[bullet.min(at.len() - 1)],
+                from: at.col,
+                to: bullet.col,
                 ink: Ink::Punctuation,
             });
-            index = bullet;
+            at = bullet;
         }
     }
-    if chars[index..]
-        .iter()
-        .take_while(|ch| ch.is_ascii_digit())
-        .count()
-        > 0
-    {
-        let mut step = index;
-        while step < chars.len() && (chars[step].is_ascii_digit() || chars[step] == '.') {
-            step += 1;
+    if at.peek().is_some_and(|ch| ch.is_ascii_digit()) {
+        let mut step = at;
+        while step
+            .peek()
+            .is_some_and(|ch| ch.is_ascii_digit() || ch == '.')
+        {
+            step.bump();
         }
-        if step > index && chars.get(step) == Some(&' ') {
+        if step.peek() == Some(' ') {
             out.push(Stained {
                 line,
-                from: at[index],
-                to: at[step.min(at.len() - 1)],
+                from: at.col,
+                to: step.col,
                 ink: Ink::Punctuation,
             });
-            index = step;
+            at = step;
         }
     }
-    while index < chars.len() {
-        let ch = chars[index];
+    while let Some(ch) = at.peek() {
         if ch == '`' {
-            let close = chars[index + 1..].iter().position(|c| *c == '`');
-            let Some(close) = close else {
-                index += 1;
+            let mut end = at;
+            end.bump();
+            let mut closed = false;
+            while let Some(one) = end.peek() {
+                if one == '`' {
+                    closed = true;
+                    break;
+                }
+                end.bump();
+            }
+            if !closed {
+                at.bump();
                 continue;
-            };
-            let end = index + 1 + close + 1;
+            }
+            end.bump();
             out.push(Stained {
                 line,
-                from: at[index],
-                to: at[end],
+                from: at.col,
+                to: end.col,
                 ink: Ink::String,
             });
-            index = end;
+            at = end;
             continue;
         }
-        if ch == '[' && chars[index + 1..].contains(&']') {
-            let close = index
-                + 1
-                + chars[index + 1..]
-                    .iter()
-                    .position(|c| *c == ']')
-                    .unwrap_or(0);
-            let after = close + 1;
-            if chars.get(after) == Some(&'(') {
-                let mut tail = after + 1;
-                while tail < chars.len() && chars[tail] != ')' {
-                    tail += 1;
+        if ch == '[' {
+            let mut close = at;
+            close.bump();
+            let mut marked = false;
+            while let Some(one) = close.peek() {
+                if one == ']' {
+                    marked = true;
+                    break;
                 }
-                let end = (tail + 1).min(chars.len());
-                out.push(Stained {
-                    line,
-                    from: at[index],
-                    to: at[end],
-                    ink: Ink::Function,
-                });
-                index = end;
-                continue;
+                close.bump();
+            }
+            if marked {
+                let mut after = close;
+                after.bump();
+                if after.peek() == Some('(') {
+                    let mut tail = after;
+                    tail.bump();
+                    while let Some(one) = tail.peek() {
+                        if one == ')' {
+                            break;
+                        }
+                        tail.bump();
+                    }
+                    let mut end = tail;
+                    if end.peek() == Some(')') {
+                        end.bump();
+                    }
+                    out.push(Stained {
+                        line,
+                        from: at.col,
+                        to: end.col,
+                        ink: Ink::Function,
+                    });
+                    at = end;
+                    continue;
+                }
             }
         }
         if ch == '*' || ch == '_' || ch == '~' {
-            let mut run = index;
-            while run < chars.len() && chars[run] == ch {
-                run += 1;
+            let mut run = at;
+            while run.peek() == Some(ch) {
+                run.bump();
             }
             out.push(Stained {
                 line,
-                from: at[index],
-                to: at[run],
+                from: at.col,
+                to: run.col,
                 ink: Ink::Operator,
             });
-            index = run;
+            at = run;
             continue;
         }
-        index += 1;
+        at.bump();
     }
-    out
+}
+
+// A line's indent, read the way a front end counts: its bytes taken as a count of chars.
+fn lead(line: &str) -> Cursor<'_> {
+    Cursor::opened(line, line.len() - line.trim_start().len())
+}
+
+// A line's width in a front end's units, which counts a char by what it costs there.
+fn width(line: &str) -> usize {
+    line.chars().map(char::len_utf16).sum()
+}
+
+// A byte cursor carrying the column a front end counts, so no line is copied out to scan it.
+#[derive(Clone, Copy)]
+struct Cursor<'a> {
+    text: &'a str,
+    at: usize,
+    col: usize,
+}
+
+impl<'a> Cursor<'a> {
+    // The cursor standing on this line's `nth` char; a line shorter than that leaves it at the end.
+    fn opened(text: &'a str, nth: usize) -> Self {
+        let mut held = Self {
+            text,
+            at: 0,
+            col: 0,
+        };
+        for _ in 0..nth {
+            if held.bump().is_none() {
+                break;
+            }
+        }
+        held
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.text[self.at..].chars().next()
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.at += ch.len_utf8();
+        self.col += ch.len_utf16();
+        Some(ch)
+    }
 }

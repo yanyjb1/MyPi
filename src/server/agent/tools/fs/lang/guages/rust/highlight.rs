@@ -26,8 +26,8 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
 }
 
 // One whole text, walked char by char so a comment or a string may cross a line.
-struct Painter {
-    chars: Vec<char>,
+struct Painter<'a> {
+    text: &'a str,
     at: usize,
     line: usize,
     col: usize,
@@ -43,10 +43,10 @@ struct Open {
     ink: Ink,
 }
 
-impl Painter {
-    fn new(text: &str) -> Painter {
+impl<'a> Painter<'a> {
+    fn new(text: &'a str) -> Painter<'a> {
         Painter {
-            chars: text.chars().collect(),
+            text,
             at: 0,
             line: 1,
             col: 0,
@@ -56,8 +56,8 @@ impl Painter {
     }
 
     fn run(mut self) -> Vec<Stained> {
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if let Some((len, hashes)) = self.raw() {
                 self.begin(Ink::String);
                 self.eat(len);
@@ -65,7 +65,7 @@ impl Painter {
                 self.end();
             } else if ch == '/' && self.take(1) == Some('/') {
                 self.begin(Ink::Comment);
-                while self.at < self.chars.len() && self.chars[self.at] != '\n' {
+                while self.at < self.text.len() && self.cur() != '\n' {
                     self.eat(1);
                 }
                 self.end();
@@ -89,7 +89,7 @@ impl Painter {
                 self.word();
             } else if "+-*/%=<>!&|^?~".contains(ch) {
                 self.begin(Ink::Operator);
-                while self.at < self.chars.len() && "+-*/%=<>!&|^?~".contains(self.chars[self.at]) {
+                while self.at < self.text.len() && "+-*/%=<>!&|^?~".contains(self.cur()) {
                     self.eat(1);
                 }
                 self.end();
@@ -128,9 +128,7 @@ impl Painter {
             self.take(1) == Some('\\') || (self.peek(1).is_some() && self.peek(2) == Some('\''));
         if !quoted {
             self.eat(1);
-            while self.at < self.chars.len()
-                && (self.chars[self.at].is_alphanumeric() || self.chars[self.at] == '_')
-            {
+            while self.at < self.text.len() && (self.cur().is_alphanumeric() || self.cur() == '_') {
                 self.eat(1);
             }
             return;
@@ -144,10 +142,8 @@ impl Painter {
     fn word(&mut self) {
         let (line, from) = (self.line, self.col);
         let mut text = String::new();
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_alphanumeric() || self.chars[self.at] == '_')
-        {
-            text.push(self.chars[self.at]);
+        while self.at < self.text.len() && (self.cur().is_alphanumeric() || self.cur() == '_') {
+            text.push(self.cur());
             self.eat(1);
         }
         let ink = if KEYWORDS.contains(&text.as_str()) {
@@ -178,8 +174,8 @@ impl Painter {
 
     fn number(&mut self) {
         let mut last = '\0';
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch.is_alphanumeric() || ch == '_' {
                 last = ch;
                 self.eat(1);
@@ -198,11 +194,11 @@ impl Painter {
     fn block(&mut self) {
         self.eat(2);
         let mut depth = 1usize;
-        while self.at < self.chars.len() && depth > 0 {
-            if self.chars[self.at] == '/' && self.take(1) == Some('*') {
+        while self.at < self.text.len() && depth > 0 {
+            if self.cur() == '/' && self.take(1) == Some('*') {
                 depth += 1;
                 self.eat(2);
-            } else if self.chars[self.at] == '*' && self.take(1) == Some('/') {
+            } else if self.cur() == '*' && self.take(1) == Some('/') {
                 depth -= 1;
                 self.eat(2);
             } else {
@@ -213,8 +209,8 @@ impl Painter {
 
     // Past the closing quote, and the hashes a raw string closes on.
     fn until(&mut self, close: char, hashes: usize) {
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch == '\\' && hashes == 0 {
                 self.eat(2);
                 continue;
@@ -229,18 +225,18 @@ impl Painter {
 
     // The next char that is not a space or a tab.
     fn ahead(&self) -> Option<char> {
-        let mut at = self.at;
-        while let Some(ch) = self.chars.get(at) {
-            if *ch != ' ' && *ch != '\t' {
-                return Some(*ch);
-            }
-            at += 1;
-        }
-        None
+        self.text[self.at..]
+            .chars()
+            .find(|&ch| ch != ' ' && ch != '\t')
+    }
+
+    // The char the cursor stands on.
+    fn cur(&self) -> char {
+        self.text[self.at..].chars().next().unwrap_or('\0')
     }
 
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     fn take(&self, k: usize) -> Option<char> {
@@ -271,13 +267,13 @@ impl Painter {
 
     fn eat(&mut self, n: usize) {
         for _ in 0..n {
-            let Some(ch) = self.chars.get(self.at).copied() else {
+            let Some(ch) = self.text[self.at..].chars().next() else {
                 return;
             };
             if ch == '\n' {
                 self.break_line();
             } else {
-                self.at += 1;
+                self.at += ch.len_utf8();
                 self.col += ch.len_utf16();
             }
         }

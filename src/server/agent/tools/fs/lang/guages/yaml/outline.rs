@@ -21,11 +21,24 @@ pub(crate) enum Kind {
 
 // How a line reads: its indentation in spaces, and what it opens. YAML forbids a tab in indentation and its parser refuses such a document whole, so a line carrying one opens nothing and no shape is guessed for it.
 pub(crate) fn read(line: &str) -> (usize, Kind) {
-    let lead = line
-        .chars()
-        .take_while(|one| *one == ' ' || *one == '\t')
-        .count();
-    let indent = line.chars().take_while(|one| *one == ' ').count();
+    let mut lead = 0;
+    let mut indent = 0;
+    let mut spaces = true;
+    for one in line.chars() {
+        match one {
+            ' ' => {
+                lead += 1;
+                if spaces {
+                    indent += 1;
+                }
+            }
+            '\t' => {
+                lead += 1;
+                spaces = false;
+            }
+            _ => break,
+        }
+    }
     if lead > indent {
         return (indent, Kind::Idle);
     }

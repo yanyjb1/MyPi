@@ -7,7 +7,7 @@ use crate::server::agent::tools::fs::lang::{Line, Table};
 mod scan;
 mod sort;
 
-pub(super) use scan::{Lit, Read, read};
+pub(super) use scan::{Code, Lit, Read, read};
 
 // The suffixes this sorter answers to: a script, a module body, and a module manifest.
 pub(crate) const SUFFIXES: &[&str] = &["ps1", "psm1", "psd1"];

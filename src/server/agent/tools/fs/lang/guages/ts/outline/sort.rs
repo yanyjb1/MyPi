@@ -1,6 +1,6 @@
 // The TypeScript sorter: which lines are key, what each piece is, and where its brace body ends.
 
-use crate::server::agent::tools::fs::lang::{Ink, Line, Table};
+use crate::server::agent::tools::fs::lang::{Line, Table};
 
 use super::Read;
 
@@ -52,11 +52,11 @@ struct Pair {
 }
 
 // Every matched `{` … `}` in one text.
-fn braces(code: &[String]) -> Vec<Pair> {
+fn braces(read: &Read) -> Vec<Pair> {
     let mut stack: Vec<(usize, usize)> = Vec::new();
     let mut out: Vec<Pair> = Vec::new();
-    for (line, text) in code.iter().enumerate() {
-        for (at, ch) in text.chars().enumerate() {
+    for line in 0..read.len() {
+        for (at, ch) in read.at(line).chars().enumerate() {
             match ch {
                 '{' => stack.push((line, at)),
                 '}' => {
@@ -76,12 +76,12 @@ fn braces(code: &[String]) -> Vec<Pair> {
 }
 
 // The brace depth of every line, counted before that line's own braces open.
-fn depths(code: &[String]) -> Vec<i32> {
-    let mut out: Vec<i32> = Vec::with_capacity(code.len());
+fn depths(read: &Read) -> Vec<i32> {
+    let mut out: Vec<i32> = Vec::with_capacity(read.len());
     let mut depth = 0i32;
-    for line in code {
+    for line in 0..read.len() {
         out.push(depth);
-        for ch in line.chars() {
+        for ch in read.at(line).chars() {
             match ch {
                 '{' => depth += 1,
                 '}' => depth -= 1,
@@ -101,10 +101,10 @@ fn close_at(pairs: &[Pair], line: usize, at: usize) -> Option<usize> {
 }
 
 // The `{` that opens a head's body: the first one standing outside any bracket, before the head's own statement ends. A type literal inside parentheses is no body.
-fn body_brace(code: &[String], head: usize) -> Option<(usize, usize)> {
+fn body_brace(read: &Read, head: usize) -> Option<(usize, usize)> {
     let mut depth = 0i32;
-    for line in head..code.len().min(head + NEAR) {
-        for (at, ch) in code[line].chars().enumerate() {
+    for line in head..read.len().min(head + NEAR) {
+        for (at, ch) in read.at(line).chars().enumerate() {
             match ch {
                 '(' | '[' => depth += 1,
                 ')' | ']' => depth -= 1,
@@ -118,17 +118,17 @@ fn body_brace(code: &[String], head: usize) -> Option<(usize, usize)> {
 }
 
 // The line a statement opens on and the line it ends on, folded from a head.
-fn statement_end(code: &[String], at: usize) -> usize {
+fn statement_end(read: &Read, at: usize) -> usize {
     let mut depth = 0i32;
-    for line in at..code.len().min(at + NEAR) {
-        for ch in code[line].chars() {
+    for line in at..read.len().min(at + NEAR) {
+        for ch in read.at(line).chars() {
             match ch {
                 '(' | '[' | '{' => depth += 1,
                 ')' | ']' | '}' => depth -= 1,
                 _ => {}
             }
         }
-        let text = code[line].trim_end();
+        let text = read.at(line).trim_end();
         if depth <= 0 && (text.ends_with(';') || (line > at && !continues(text))) {
             return line;
         }
@@ -147,10 +147,10 @@ fn continues(text: &str) -> bool {
 }
 
 // One piece's own header, folded over the lines it continues onto.
-fn header(raw: &[String], head: usize, end: usize) -> String {
+fn header(read: &Read, head: usize, end: usize) -> String {
     let mut text = String::new();
-    for line in raw.iter().take(end + 1).skip(head) {
-        let line = line.trim();
+    for line in head..=end {
+        let line = read.raw_at(line).trim();
         if line.is_empty() {
             continue;
         }
@@ -204,17 +204,19 @@ fn assignment(tail: &str) -> Option<String> {
 // Whether a binding's value is a function: `() => …`, or a `function` expression.
 fn is_function(value: &str) -> bool {
     let head = value.trim_start();
+
     if head.starts_with("function") || head.starts_with("async function") {
         return true;
     }
-    let chars: Vec<char> = head.chars().collect();
+
     let mut depth = 0i32;
-    for at in 0..chars.len() {
-        match chars[at] {
+    let mut chars = head.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth -= 1,
             ';' if depth <= 0 => return false,
-            '=' if depth <= 0 && chars.get(at + 1) == Some(&'>') => return true,
+            '=' if depth <= 0 && chars.peek() == Some(&'>') => return true,
             _ => {}
         }
     }
@@ -264,12 +266,14 @@ fn head_of(code: &str) -> Option<(&'static str, String)> {
     if let Some(rest) = strip_word(text, "export") {
         let rest = rest.trim_start();
         let plain = strip_word(rest, "type").map_or(rest, str::trim_start);
+
         if plain.starts_with('*') || plain.starts_with('{') {
             return Some(("export", specifier(plain)));
         }
         body = rest;
     }
     let text = leaders(body);
+
     for (word, kind) in [
         ("function", "fn"),
         ("class", "class"),
@@ -284,6 +288,7 @@ fn head_of(code: &str) -> Option<(&'static str, String)> {
             return Some((kind, name));
         }
     }
+
     if let Some(rest) = strip_word(text, "type") {
         let (name, _) = ident_after(rest)?;
         return Some(("type", name));
@@ -293,6 +298,7 @@ fn head_of(code: &str) -> Option<(&'static str, String)> {
             continue;
         };
         let rest = rest.trim_start();
+
         if let Some(rest) = strip_word(rest, "enum") {
             let (name, _) = ident_after(rest)?;
             return Some(("enum", name));
@@ -303,8 +309,8 @@ fn head_of(code: &str) -> Option<(&'static str, String)> {
 }
 
 // One declaration's piece: its span and its own text.
-fn one(raw: &[String], code: &[String], pairs: &[Pair], table: &mut Table, at: usize) {
-    let Some((kind, name)) = head_of(&code[at]) else {
+fn one(read: &Read, pairs: &[Pair], table: &mut Table, at: usize) {
+    let Some((kind, name)) = head_of(read.at(at)) else {
         return;
     };
     let label = Some(if name.is_empty() {
@@ -314,28 +320,28 @@ fn one(raw: &[String], code: &[String], pairs: &[Pair], table: &mut Table, at: u
     });
     // A specifier and a type alias are one statement, and their own line carries the whole of what they say.
     if matches!(kind, "import" | "export" | "type") {
-        let end = statement_end(code, at);
-        table.span(at, end, label, Some(header(raw, at, end)));
+        let end = statement_end(read, at);
+        table.span(at, end, label, Some(header(read, at, end)));
         return;
     }
-    let Some((open, col)) = body_brace(code, at) else {
-        let end = statement_end(code, at);
-        table.span(at, end, label, Some(header(raw, at, end)));
+    let Some((open, col)) = body_brace(read, at) else {
+        let end = statement_end(read, at);
+        table.span(at, end, label, Some(header(read, at, end)));
         return;
     };
     match close_at(pairs, open, col) {
-        Some(close) if close > at => table.span(at, close, label, Some(header(raw, at, open))),
-        _ => table.span(at, at, label, Some(header(raw, at, at))),
+        Some(close) if close > at => table.span(at, close, label, Some(header(read, at, open))),
+        _ => table.span(at, at, label, Some(header(read, at, at))),
     }
 }
 
 // The pieces of one file: its own declarations, and those a namespace body declares.
-pub(super) fn pieces(raw: &[String], code: &[String], table: &mut Table) {
-    let depth = depths(code);
-    let pairs = braces(code);
-    for at in 0..code.len() {
+pub(super) fn pieces(read: &Read, table: &mut Table) {
+    let depth = depths(read);
+    let pairs = braces(read);
+    for at in 0..read.len() {
         if depth[at] == 0 {
-            one(raw, code, &pairs, table, at);
+            one(read, &pairs, table, at);
         }
     }
     let bodies: Vec<(usize, usize)> = table
@@ -344,11 +350,13 @@ pub(super) fn pieces(raw: &[String], code: &[String], table: &mut Table) {
         .filter(|(_, line)| shape(line) == Some("namespace"))
         .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
         .collect();
+
     for (head, close) in bodies {
         let body = depth.get(head).copied().unwrap_or(0) + 1;
+
         for at in head + 1..close {
             if depth.get(at).copied() == Some(body) {
-                one(raw, code, &pairs, table, at);
+                one(read, &pairs, table, at);
             }
         }
     }
@@ -356,28 +364,24 @@ pub(super) fn pieces(raw: &[String], code: &[String], table: &mut Table) {
 
 // Comment runs: their first and last lines are key, whatever they hold. A line whose code is blank and whose text carries a comment is one.
 pub(super) fn hats(read: &Read, table: &mut Table) {
-    let n = read.raw.len();
-    let note = |at: usize| {
-        read.lits
-            .iter()
-            .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
-            && read.code.get(at).is_none_or(|code| code.trim().is_empty())
-    };
+    let n = read.len();
     let mut at = 0;
+
     while at < n {
-        if !note(at) {
+        if !read.noted(at) {
             at += 1;
             continue;
         }
         let start = at;
         let mut end = at;
         let mut probe = at + 1;
-        while probe < n && note(probe) {
+
+        while probe < n && read.noted(probe) {
             end = probe;
             probe += 1;
         }
         // A run that owns nothing is a note to the reader and gets no number, except at the file's own head, which a change can name.
-        if start == 0 || (end + 1 < n && !read.raw[end + 1].trim().is_empty()) {
+        if start == 0 || (end + 1 < n && !read.raw_at(end + 1).trim().is_empty()) {
             table.span(start, end, None, None);
         }
         at = end + 1;
@@ -400,49 +404,53 @@ fn member(line: &str) -> Option<(&'static str, String)> {
 }
 
 // The members a class body declares, one piece each.
-pub(super) fn members(raw: &[String], code: &[String], table: &mut Table) {
-    let depth = depths(code);
-    let pairs = braces(code);
+pub(super) fn members(read: &Read, table: &mut Table) {
+    let depth = depths(read);
+    let pairs = braces(read);
     let classes: Vec<(usize, usize)> = table
         .pieces()
         .into_iter()
         .filter(|(_, line)| shape(line) == Some("class"))
         .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
         .collect();
+
     for (head, close) in classes {
         let body = depth.get(head).copied().unwrap_or(0) + 1;
+
         for at in head + 1..close {
             if depth.get(at).copied() != Some(body) || table.key(at) {
                 continue;
             }
-            let Some((kind, name)) = member(&code[at]) else {
+            let Some((kind, name)) = member(read.at(at)) else {
                 continue;
             };
             let label = Some(format!("{name} {kind}"));
-            let body = body_brace(code, at).and_then(|(open, col)| {
+
+            let body = body_brace(read, at).and_then(|(open, col)| {
                 close_at(&pairs, open, col)
                     .filter(|last| *last < close)
                     .map(|end| (open, end))
             });
             match body {
                 Some((open, end)) if end > at => {
-                    table.span(at, end, label, Some(header(raw, at, open)));
+                    table.span(at, end, label, Some(header(read, at, open)));
                 }
-                _ => table.span(at, at, label, Some(header(raw, at, at))),
+                _ => table.span(at, at, label, Some(header(read, at, at))),
             }
         }
     }
 }
 
 // A long function's own blocks: the branches, loops and groups of its body.
-pub(super) fn control(code: &[String], table: &mut Table) {
-    let pairs = braces(code);
+pub(super) fn control(read: &Read, table: &mut Table) {
+    let pairs = braces(read);
     let long: Vec<(usize, usize)> = table
         .pieces()
         .into_iter()
         .filter(|(_, line)| shape(line) == Some("fn"))
         .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
         .collect();
+
     for (head, close) in long {
         if close <= head + LONG {
             continue;

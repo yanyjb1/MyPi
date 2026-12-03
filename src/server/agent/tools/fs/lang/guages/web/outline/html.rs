@@ -46,43 +46,37 @@ pub(crate) struct Tag {
 
 // Every tag of one text, in line order.
 pub(crate) fn scan(text: &str) -> Vec<Tag> {
-    let chars: Vec<char> = text.chars().collect();
     let mut at = 0usize;
     let mut line = 0usize;
     let mut out: Vec<Tag> = Vec::new();
-    while at < chars.len() {
-        match chars[at] {
+    while at < text.len() {
+        let ch = text[at..].chars().next().unwrap();
+        match ch {
             '\n' => {
                 line += 1;
                 at += 1;
             }
             '<' => {
                 let start = line;
-                if starts(&chars, at, "<!--") {
-                    let stop = seek(&chars, at + 4, "-->");
-                    line += chars[at..stop.min(chars.len())]
-                        .iter()
-                        .filter(|c| **c == '\n')
-                        .count();
+                if starts(text, at, "<!--") {
+                    let stop = seek(text, at + 4, "-->");
+                    line += newlines(text, at, stop.min(text.len()));
                     at = stop;
                     continue;
                 }
-                if matches!(chars.get(at + 1), Some('!' | '?')) {
-                    let stop = seek(&chars, at + 2, ">");
-                    line += chars[at..stop.min(chars.len())]
-                        .iter()
-                        .filter(|c| **c == '\n')
-                        .count();
+                if matches!(text.as_bytes().get(at + 1), Some(b'!' | b'?')) {
+                    let stop = seek(text, at + 2, ">");
+                    line += newlines(text, at, stop.min(text.len()));
                     at = stop;
                     continue;
                 }
-                let close = chars.get(at + 1) == Some(&'/');
+                let close = text.as_bytes().get(at + 1) == Some(&b'/');
                 let mut k = if close { at + 2 } else { at + 1 };
                 let mut name = String::new();
-                while let Some(c) = chars.get(k)
+                while let Some(c) = text[k..].chars().next()
                     && (c.is_ascii_alphanumeric() || matches!(c, '-' | ':' | '_'))
                 {
-                    name.push(*c);
+                    name.push(c);
                     k += 1;
                 }
                 if name.is_empty() {
@@ -91,23 +85,23 @@ pub(crate) fn scan(text: &str) -> Vec<Tag> {
                 }
                 let attrs = k;
                 let mut single = false;
-                while k < chars.len() && chars[k] != '>' {
-                    match chars[k] {
+                while k < text.len() && text.as_bytes()[k] != b'>' {
+                    match text[k..].chars().next().unwrap() {
                         '\n' => {
                             line += 1;
                             k += 1;
                         }
-                        '"' | '\'' => k = skip_quoted(&chars, k),
-                        '/' if chars.get(k + 1) == Some(&'>') => {
+                        '"' | '\'' => k = skip_quoted(text, k),
+                        '/' if text.as_bytes().get(k + 1) == Some(&b'>') => {
                             single = true;
                             k += 1;
                         }
-                        _ => k += 1,
+                        c => k += c.len_utf8(),
                     }
                 }
-                let attr: String = chars[attrs..k.min(chars.len())].iter().collect();
+                let attr = text[attrs..k.min(text.len())].to_string();
                 let end = line;
-                at = (k + 1).min(chars.len());
+                at = (k + 1).min(text.len());
                 let lower = name.to_ascii_lowercase();
                 let void = VOID.contains(&lower.as_str());
                 out.push(Tag {
@@ -123,67 +117,64 @@ pub(crate) fn scan(text: &str) -> Vec<Tag> {
                 });
                 if !close && RAW.contains(&lower.as_str()) {
                     let stop = format!("</{lower}");
-                    let found = find_ci(&chars, at, &stop);
-                    line += chars[at..found.min(chars.len())]
-                        .iter()
-                        .filter(|c| **c == '\n')
-                        .count();
+                    let found = find_ci(text, at, &stop);
+                    line += newlines(text, at, found.min(text.len()));
                     at = found;
                 }
             }
-            _ => at += 1,
+            c => at += c.len_utf8(),
         }
     }
     out
 }
 
 // Whether the text at `at` opens with `want`.
-fn starts(chars: &[char], at: usize, want: &str) -> bool {
-    let want: Vec<char> = want.chars().collect();
-    chars.len() >= at + want.len() && chars[at..at + want.len()] == want[..]
+fn starts(text: &str, at: usize, want: &str) -> bool {
+    text[at..].starts_with(want)
 }
 
 // The place just past `want`, found at or after `from`.
-fn seek(chars: &[char], from: usize, want: &str) -> usize {
-    let want: Vec<char> = want.chars().collect();
-    let mut at = from;
-    while at + want.len() <= chars.len() {
-        if chars[at..at + want.len()] == want[..] {
-            return at + want.len();
-        }
-        at += 1;
+fn seek(text: &str, from: usize, want: &str) -> usize {
+    match text[from..].find(want) {
+        Some(at) => from + at + want.len(),
+        None => text.len(),
     }
-    chars.len()
 }
 
 // The place `want` stands at or after `from`, matched without regard to case; the text's end when it stands nowhere.
-fn find_ci(chars: &[char], from: usize, want: &str) -> usize {
-    let want: Vec<char> = want.chars().flat_map(char::to_lowercase).collect();
+fn find_ci(text: &str, from: usize, want: &str) -> usize {
+    let bytes = text.as_bytes();
+    let need = want.as_bytes();
     let mut at = from;
-    while at + want.len() <= chars.len() {
-        let here: Vec<char> = chars[at..at + want.len()]
-            .iter()
-            .flat_map(|c| c.to_lowercase())
-            .collect();
-        if here == want {
+    while at + need.len() <= bytes.len() {
+        if bytes[at..at + need.len()].eq_ignore_ascii_case(need) {
             return at;
         }
         at += 1;
     }
-    chars.len()
+    text.len()
 }
 
 // The place just past a quoted attribute value the scan meets at `at`.
-fn skip_quoted(chars: &[char], at: usize) -> usize {
-    let mark = chars[at];
-    let mut k = at + 1;
-    while k < chars.len() {
-        match chars[k] {
-            c if c == mark => return k + 1,
-            _ => k += 1,
+fn skip_quoted(text: &str, at: usize) -> usize {
+    let mark = text[at..].chars().next().unwrap();
+    let mut k = at + mark.len_utf8();
+    while k < text.len() {
+        let c = text[k..].chars().next().unwrap();
+        if c == mark {
+            return k + c.len_utf8();
         }
+        k += c.len_utf8();
     }
-    chars.len()
+    text.len()
+}
+
+// How many line endings stand in one range of the text.
+fn newlines(text: &str, from: usize, to: usize) -> usize {
+    text.as_bytes()[from..to]
+        .iter()
+        .filter(|c| **c == b'\n')
+        .count()
 }
 
 // One attribute's value, written either quoted or bare.
@@ -194,6 +185,7 @@ fn attribute(attr: &str, want: &str) -> Option<String> {
         let before = rest[..at].chars().next_back();
         let after = rest[at + want.len()..].trim_start();
         let bound = before.is_none_or(|c| c.is_whitespace());
+
         if !bound {
             rest = &rest[at + want.len()..];
             continue;
@@ -203,6 +195,7 @@ fn attribute(attr: &str, want: &str) -> Option<String> {
             continue;
         };
         let value = value.trim_start();
+
         let text = match value.chars().next() {
             Some(mark @ ('"' | '\'')) => {
                 let inner = &value[mark.len_utf8()..];
@@ -225,14 +218,17 @@ pub(crate) fn table(text: &str) -> Table {
     let tags = scan(text);
     let mut table = Table::new(text.lines().count(), &LANGUAGE);
     let mut stack: Vec<usize> = Vec::new();
+
     for (index, tag) in tags.iter().enumerate() {
         if tag.close {
             let found = stack.iter().rposition(|at| tags[*at].name == tag.name);
+
             let Some(found) = found else {
                 continue;
             };
             let open = stack.remove(found);
             let head = &tags[open];
+
             if PIECES.contains(&head.name.as_str()) {
                 let exact = format!("<{}>", head.name);
                 table.span(head.line, tag.end, Some(head.name.clone()), Some(exact));
@@ -270,12 +266,14 @@ pub(crate) fn table(text: &str) -> Table {
 // The ids and classes this page names, with the line each stands on.
 pub(crate) fn anchors(tags: &[Tag]) -> Vec<(char, String, usize)> {
     let mut out: Vec<(char, String, usize)> = Vec::new();
+
     for tag in tags {
         if let Some(id) = &tag.id
             && !out.contains(&('#', id.clone(), tag.line))
         {
             out.push(('#', id.clone(), tag.line));
         }
+
         if let Some(class) = &tag.class {
             for name in class.split_whitespace() {
                 if !out.contains(&('.', name.to_string(), tag.line)) {
@@ -290,6 +288,7 @@ pub(crate) fn anchors(tags: &[Tag]) -> Vec<(char, String, usize)> {
 // Every stylesheet and script this page pulls in, as written, with the line it stands on.
 pub(crate) fn refs(tags: &[Tag]) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
+
     for tag in tags {
         if tag.close {
             continue;
@@ -301,6 +300,7 @@ pub(crate) fn refs(tags: &[Tag]) -> Vec<(usize, String)> {
             "script" => {}
             "link" => {
                 let rel = tag.rel.as_deref().unwrap_or("");
+
                 if !rel.split_whitespace().any(|word| word == "stylesheet") {
                     continue;
                 }

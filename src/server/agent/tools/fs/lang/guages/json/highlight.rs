@@ -12,28 +12,48 @@ const LITERALS: &[&str] = &["false", "null", "true"];
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     let mut out: Vec<Stained> = Vec::new();
-    for (line, text) in (1usize..).zip(text.lines()) {
-        let (at, width) = crate::server::agent::tools::fs::lang::units(text);
-        let chars: Vec<char> = text.chars().collect();
-        let mut index = 0usize;
+    for (line, raw) in (1usize..).zip(text.lines()) {
+        let mut at = 0usize;
         let mut col = 0usize;
-        while index < chars.len() {
-            let ch = chars[index];
+        while at < raw.len() {
+            let ch = raw[at..].chars().next().unwrap();
             if ch == '"' {
-                let (from, to) = string(&chars, &at, &mut index, &mut col, width);
+                let from = col;
+                at += 1;
+                col += 1;
+                while at < raw.len() {
+                    let c = raw[at..].chars().next().unwrap();
+                    if c == '\\' {
+                        at += 1;
+                        col += 1;
+                        if at < raw.len() {
+                            let next = raw[at..].chars().next().unwrap();
+                            at += next.len_utf8();
+                            col += next.len_utf16();
+                        }
+                        continue;
+                    }
+                    at += c.len_utf8();
+                    col += c.len_utf16();
+                    if c == '"' {
+                        break;
+                    }
+                }
                 out.push(Stained {
                     line,
                     from,
-                    to,
+                    to: col,
                     ink: Ink::String,
                 });
             } else if ch.is_ascii_digit() || ch == '-' {
                 let from = col;
-                while index < chars.len()
-                    && (chars[index].is_ascii_digit() || "+-.eE".contains(chars[index]))
-                {
-                    col = at[index] + chars[index].len_utf16();
-                    index += 1;
+                while at < raw.len() {
+                    let c = raw[at..].chars().next().unwrap();
+                    if !(c.is_ascii_digit() || "+-.eE".contains(c)) {
+                        break;
+                    }
+                    at += c.len_utf8();
+                    col += c.len_utf16();
                 }
                 out.push(Stained {
                     line,
@@ -43,13 +63,17 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                 });
             } else if ch.is_ascii_alphabetic() {
                 let from = col;
-                let start = index;
-                while index < chars.len() && chars[index].is_ascii_alphabetic() {
-                    index += 1;
+                let start = at;
+                while at < raw.len() {
+                    let c = raw[at..].chars().next().unwrap();
+                    if !c.is_ascii_alphabetic() {
+                        break;
+                    }
+                    at += c.len_utf8();
+                    col += c.len_utf16();
                 }
-                col = at[index];
-                let word: String = chars[start..index].iter().collect();
-                if LITERALS.contains(&word.as_str()) {
+                let word = &raw[start..at];
+                if LITERALS.contains(&word) {
                     out.push(Stained {
                         line,
                         from,
@@ -59,47 +83,19 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                 }
             } else if "{}[],:".contains(ch) {
                 let from = col;
-                col = at[index] + ch.len_utf16();
+                at += ch.len_utf8();
+                col += ch.len_utf16();
                 out.push(Stained {
                     line,
                     from,
                     to: col,
                     ink: Ink::Punctuation,
                 });
-                index += 1;
             } else {
-                col = at[index] + ch.len_utf16();
-                index += 1;
+                at += ch.len_utf8();
+                col += ch.len_utf16();
             }
         }
     }
     out
-}
-
-// One quoted string, its escapes and its units, as one span.
-fn string(
-    chars: &[char],
-    at: &[usize],
-    index: &mut usize,
-    col: &mut usize,
-    width: usize,
-) -> (usize, usize) {
-    let from = *col;
-    *col = at[*index] + 1;
-    *index += 1;
-    while *index < chars.len() {
-        let ch = chars[*index];
-        if ch == '\\' {
-            let step = chars.get(*index + 1).map_or(1, |_| 2);
-            *col = at[(*index + step).min(chars.len())];
-            *index += step;
-            continue;
-        }
-        *col = at[*index] + ch.len_utf16();
-        *index += 1;
-        if ch == '"' {
-            break;
-        }
-    }
-    (from, (*col).min(width))
 }

@@ -1,4 +1,4 @@
-// The R language's own staining: comments, quotes, keywords, calls, known types and marks.
+// The R language's own staining: comments, quotes, keywords, calls, numbers, operators and marks.
 
 use std::path::Path;
 
@@ -30,23 +30,29 @@ const KEYWORDS: &[&str] = &[
     "while",
 ];
 
+// The operators a reader meets between names, in one word.
+const OPERATORS: &str = "%+*/=<>!&|^~:?@$-";
+
+// The brackets and separators that cut code into pieces.
+const PUNCTUATION: &str = "()[]{},;";
+
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     Painter::new(text).run()
 }
 
 // One whole text, walked char by char so a quoted name may cross no line but a scan still reads the whole file.
-struct Painter {
-    chars: Vec<char>,
+struct Painter<'a> {
+    text: &'a str,
     at: usize,
     line: usize,
     col: usize,
     out: Vec<Stained>,
 }
 
-impl Painter {
-    fn new(text: &str) -> Painter {
+impl<'a> Painter<'a> {
+    fn new(text: &'a str) -> Painter<'a> {
         Painter {
-            chars: text.chars().collect(),
+            text,
             at: 0,
             line: 1,
             col: 0,
@@ -55,11 +61,10 @@ impl Painter {
     }
 
     fn run(mut self) -> Vec<Stained> {
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while let Some(ch) = self.peek(0) {
             if ch == '#' {
                 let (line, from) = (self.line, self.col);
-                while self.at < self.chars.len() && self.chars[self.at] != '\n' {
+                while self.peek(0).is_some_and(|c| c != '\n') {
                     self.eat(1);
                 }
                 self.push(line, from, Ink::Comment);
@@ -71,17 +76,15 @@ impl Painter {
                 let (line, from) = (self.line, self.col);
                 self.number();
                 self.push(line, from, Ink::Number);
-            } else if ch.is_alphanumeric() || ch == '_' || ch == '.' {
+            } else if named(ch) {
                 self.word();
-            } else if "%+*/=<>!&|^~:?@$-".contains(ch) {
+            } else if OPERATORS.contains(ch) {
                 let (line, from) = (self.line, self.col);
-                while self.at < self.chars.len()
-                    && "%+*/=<>!&|^~:?@$-".contains(self.chars[self.at])
-                {
+                while self.peek(0).is_some_and(|c| OPERATORS.contains(c)) {
                     self.eat(1);
                 }
                 self.push(line, from, Ink::Operator);
-            } else if "()[]{},;".contains(ch) {
+            } else if PUNCTUATION.contains(ch) {
                 let (line, from) = (self.line, self.col);
                 self.eat(1);
                 self.push(line, from, Ink::Punctuation);
@@ -95,8 +98,7 @@ impl Painter {
     fn quote(&mut self, close: char) {
         let (line, from) = (self.line, self.col);
         self.eat(1);
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while let Some(ch) = self.peek(0) {
             if ch == '\\' {
                 self.eat(2);
                 continue;
@@ -113,26 +115,19 @@ impl Painter {
     }
 
     fn number(&mut self) {
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
-            if ch.is_alphanumeric() || ch == '_' || ch == '.' {
-                self.eat(1);
-            } else {
-                break;
-            }
+        while self.peek(0).is_some_and(named) {
+            self.eat(1);
         }
     }
 
     fn word(&mut self) {
         let (line, from) = (self.line, self.col);
-        let mut text = String::new();
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_alphanumeric() || "._".contains(self.chars[self.at]))
-        {
-            text.push(self.chars[self.at]);
+        let start = self.at;
+        while self.peek(0).is_some_and(named) {
             self.eat(1);
         }
-        let ink = if KEYWORDS.contains(&text.as_str()) {
+        let word = &self.text[start..self.at];
+        let ink = if KEYWORDS.contains(&word) {
             Ink::Keyword
         } else if self.ahead() == Some('(') {
             Ink::Function
@@ -155,23 +150,19 @@ impl Painter {
 
     // The next char that is not a space or a tab.
     fn ahead(&self) -> Option<char> {
-        let mut at = self.at;
-        while let Some(ch) = self.chars.get(at) {
-            if *ch != ' ' && *ch != '\t' {
-                return Some(*ch);
-            }
-            at += 1;
-        }
-        None
+        self.text[self.at..]
+            .chars()
+            .find(|ch| *ch != ' ' && *ch != '\t')
     }
 
+    // The character `k` ahead.
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     fn eat(&mut self, n: usize) {
         for _ in 0..n {
-            let Some(ch) = self.chars.get(self.at).copied() else {
+            let Some(ch) = self.text[self.at..].chars().next() else {
                 return;
             };
             if ch == '\n' {
@@ -179,9 +170,14 @@ impl Painter {
                 self.line += 1;
                 self.col = 0;
             } else {
-                self.at += 1;
+                self.at += ch.len_utf8();
                 self.col += ch.len_utf16();
             }
         }
     }
+}
+
+// Whether a char belongs to a name: a letter, a digit, a dot or an underscore.
+fn named(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_' || ch == '.'
 }

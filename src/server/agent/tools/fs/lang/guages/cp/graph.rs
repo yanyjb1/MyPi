@@ -191,7 +191,8 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
 fn includes(text: &str) -> Vec<(usize, String, bool)> {
     let mut out: Vec<(usize, String, bool)> = Vec::new();
     let code = outline::strip(text, comments);
-    for (at, line) in code.iter().enumerate() {
+    let (lines, _) = code.lines();
+    for (at, line) in lines.enumerate() {
         let rest = line.trim_start();
         let Some(rest) = rest.strip_prefix('#') else {
             continue;

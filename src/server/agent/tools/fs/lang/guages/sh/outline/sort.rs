@@ -2,7 +2,7 @@
 
 use crate::server::agent::tools::fs::lang::{Ink, Table};
 
-use super::{Read, shape};
+use super::{Code, Read, shape};
 
 // One block of a file: the word that opened it, the line it opened on, and the line that closed it.
 #[derive(Clone, Copy)]
@@ -14,13 +14,13 @@ pub(super) struct Block {
 }
 
 // Every block a text opens, in the order it closes. A block the text never closed ends on its own opening line.
-pub(super) fn blocks(code: &[String]) -> Vec<Block> {
+pub(super) fn blocks(code: &Code) -> Vec<Block> {
     let mut stack: Vec<Block> = Vec::new();
     let mut out: Vec<Block> = Vec::new();
-    for (at, line) in code.iter().enumerate() {
+    for at in 0..code.len() {
         // Whether the next word stands where a command would: only there may a word open or close a block.
         let mut head = true;
-        for word in tokens(line) {
+        for word in tokens(code.at(at)) {
             if let Some(kind) = head.then(|| opener(word)).flatten() {
                 stack.push(Block {
                     kind,
@@ -126,9 +126,9 @@ fn keeps(word: &str) -> bool {
 const LONG: usize = 15;
 
 // Every function: the line it opens on, the line its body closes on, and the name it binds.
-pub(super) fn pieces(raw: &[&str], code: &[String], blocks: &[Block], table: &mut Table) {
-    for (at, line) in code.iter().enumerate() {
-        let Some(name) = head_of(line) else {
+pub(super) fn pieces(raw: &[&str], code: &Code, blocks: &[Block], table: &mut Table) {
+    for at in 0..code.len() {
+        let Some(name) = head_of(code.at(at)) else {
             continue;
         };
         // A body written on a later line still belongs to this head; one with no brace at all is the one command after it.
@@ -154,7 +154,7 @@ pub(super) fn hats(raw: &[&str], read: &Read, table: &mut Table) {
         read.lits
             .iter()
             .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
-            && read.code.get(at).is_none_or(|code| code.trim().is_empty())
+            && read.code.at(at).trim().is_empty()
             && raw
                 .get(at)
                 .is_some_and(|line| line.trim_start().starts_with('#'))
@@ -226,13 +226,13 @@ fn head_of(line: &str) -> Option<String> {
 }
 
 // The line the body's brace opens on: this one when it stands here, else the first line of code after the head that opens with one.
-fn brace_at(code: &[String], at: usize) -> Option<usize> {
-    if code[at].contains('{') {
+fn brace_at(code: &Code, at: usize) -> Option<usize> {
+    if code.at(at).contains('{') {
         return Some(at);
     }
     let mut line = at + 1;
-    while let Some(text) = code.get(line) {
-        let text = text.trim();
+    while line < code.len() {
+        let text = code.at(line).trim();
         if text.is_empty() {
             line += 1;
             continue;

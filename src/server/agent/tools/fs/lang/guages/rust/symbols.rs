@@ -459,21 +459,21 @@ fn type_name(text: &str) -> Option<String> {
 // Past a generic list: the text after its matching `>`.
 fn skip_angle(text: &str) -> Option<&str> {
     let mut depth = 1i64;
-    let chars: Vec<char> = text.chars().collect();
-    for (k, c) in chars.iter().enumerate() {
+    let mut prev = '\0';
+    for (at, c) in text.char_indices() {
         match c {
             '<' => depth += 1,
             '>' => {
-                if !matches!(chars.get(k.wrapping_sub(1)), Some('-' | '=')) {
+                if !matches!(prev, '-' | '=') {
                     depth -= 1;
                 }
                 if depth == 0 {
-                    let offset: usize = chars[..=k].iter().map(|c| c.len_utf8()).sum();
-                    return Some(&text[offset..]);
+                    return Some(&text[at + 1..]);
                 }
             }
             _ => {}
         }
+        prev = c;
     }
     None
 }

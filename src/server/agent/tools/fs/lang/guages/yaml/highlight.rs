@@ -14,167 +14,152 @@ const LITERALS: &[&str] = &[
 ];
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
+    let rows: Vec<&str> = text.lines().collect();
     let mut out: Vec<Stained> = Vec::new();
-    let mut rows: Vec<&str> = text.lines().collect();
-    let mut line = 1usize;
-    while let Some(raw) = rows.first().copied() {
-        let (held, spent) = scalar(raw, &rows);
-        out.extend(one(line, &held));
-        line += spent;
-        rows.drain(..spent);
+    let mut at = 0usize;
+    while at < rows.len() {
+        let line = at + 1;
+        out.extend(head_line(line, rows[at]));
+        let spent = scalar(rows[at], &rows[at..]);
+        let stop = (at + spent).min(rows.len());
+        for (k, body) in rows[at + 1..stop].iter().enumerate() {
+            let (edges, width) = crate::server::agent::tools::fs::lang::units(body);
+            let indent = body.len() - body.trim_start().len();
+            let from = edges.get(indent).copied().unwrap_or(width);
+            if from < width {
+                out.push(Stained {
+                    line: line + k + 1,
+                    from,
+                    to: width,
+                    ink: Ink::String,
+                });
+            }
+        }
+        at += spent;
     }
     out
 }
 
-// A block scalar's own lines, when this one opens it: its body is a string from the next line down, until the indent falls back.
-fn scalar(raw: &str, rows: &[&str]) -> (String, usize) {
+// How many rows a block scalar at `raw` swallows: its marker line plus every body line indented deeper, blank lines included.
+fn scalar(raw: &str, rows: &[&str]) -> usize {
     let trimmed = raw.trim_start();
     let (key, _) = match trimmed.split_once(':') {
         Some(pair) => pair,
-        None => return (raw.to_string(), 1),
+        None => return 1,
     };
     let value = key.len() + 1;
     let tail = trimmed[value..].trim();
     if tail.is_empty() || !(tail.starts_with('|') || tail.starts_with('>')) {
-        return (raw.to_string(), 1);
+        return 1;
     }
     let indent = raw.len() - raw.trim_start().len();
-    let mut held = raw.to_string();
     let mut spent = 1usize;
     for next in &rows[1..] {
         let lead = next.len() - next.trim_start().len();
         if !next.trim().is_empty() && lead <= indent {
             break;
         }
-        held.push('\n');
-        held.push_str(next);
         spent += 1;
     }
-    (held, spent)
-}
-
-// One line, its block-scalar body included: a scalar body is all string, and everything else reads as a document line.
-fn one(line: usize, text: &str) -> Vec<Stained> {
-    let mut out: Vec<Stained> = Vec::new();
-    let mut rows = text.split('\n');
-    if let Some(head) = rows.next() {
-        out.extend(head_line(line, head));
-    }
-    for (back, body) in rows.enumerate() {
-        let (at, width) = crate::server::agent::tools::fs::lang::units(body);
-        let indent = body.len() - body.trim_start().len();
-        let from = at.get(indent).copied().unwrap_or(width);
-        if from < width {
-            out.push(Stained {
-                line: line + back + 1,
-                from,
-                to: width,
-                ink: Ink::String,
-            });
-        }
-    }
-    out
+    spent
 }
 
 fn head_line(line: usize, text: &str) -> Vec<Stained> {
-    let (at, width) = crate::server::agent::tools::fs::lang::units(text);
-    let chars: Vec<char> = text.chars().collect();
+    let width: usize = text.chars().map(char::len_utf16).sum();
     let mut out: Vec<Stained> = Vec::new();
-    let mut index = 0usize;
+    let mut pos = 0usize;
+    let mut ci = 0usize;
     let mut col = 0usize;
-    while index < chars.len() {
-        let ch = chars[index];
-        if ch == '#' && (index == 0 || chars[index - 1].is_whitespace()) {
-            out.push(Stained {
-                line,
-                from: col,
-                to: width,
-                ink: Ink::Comment,
-            });
+    while pos < text.len() {
+        let ch = text[pos..].chars().next().unwrap();
+        if ch == '#' && (pos == 0 || text[..pos].chars().next_back().is_some_and(char::is_whitespace)) {
+            out.push(Stained { line, from: col, to: width, ink: Ink::Comment });
             break;
         }
         if ch == '"' || ch == '\'' {
             let from = col;
-            let start = index;
-            index += 1;
-            while index < chars.len() {
-                if chars[index] == '\\' {
-                    index += 2;
+            let start = ci;
+            pos += ch.len_utf8();
+            ci += 1;
+            col += ch.len_utf16();
+            while pos < text.len() {
+                let c = text[pos..].chars().next().unwrap();
+                if c == '\\' {
+                    pos += c.len_utf8();
+                    ci += 1;
+                    col += c.len_utf16();
+                    if pos < text.len() {
+                        let n = text[pos..].chars().next().unwrap();
+                        pos += n.len_utf8();
+                        ci += 1;
+                        col += n.len_utf16();
+                    }
                     continue;
                 }
-                if chars[index] == ch || chars[index] == '\n' {
-                    index += 1;
+                pos += c.len_utf8();
+                ci += 1;
+                col += c.len_utf16();
+                if c == ch || c == '\n' {
                     break;
                 }
-                index += 1;
             }
-            col = at[index.min(at.len() - 1)];
-            if index > start + 1 {
-                out.push(Stained {
-                    line,
-                    from,
-                    to: col,
-                    ink: Ink::String,
-                });
+            if ci > start + 1 {
+                out.push(Stained { line, from, to: col, ink: Ink::String });
             }
             continue;
         }
         if ch == '&' || ch == '*' || ch == '!' {
             let from = col;
-            while index < chars.len() && !chars[index].is_whitespace() {
-                index += 1;
+            while pos < text.len() {
+                let c = text[pos..].chars().next().unwrap();
+                if c.is_whitespace() {
+                    break;
+                }
+                pos += c.len_utf8();
+                ci += 1;
+                col += c.len_utf16();
             }
-            col = at[index.min(at.len() - 1)];
-            out.push(Stained {
-                line,
-                from,
-                to: col,
-                ink: Ink::Type,
-            });
+            out.push(Stained { line, from, to: col, ink: Ink::Type });
             continue;
         }
         if ch.is_ascii_alphanumeric() || ch == '_' || ch == '~' {
             let from = col;
-            let start: usize = index;
-            while index < chars.len()
-                && (chars[index].is_ascii_alphanumeric() || "_-~".contains(chars[index]))
-            {
-                index += 1;
+            let start = pos;
+            while pos < text.len() {
+                let c = text[pos..].chars().next().unwrap();
+                if !(c.is_ascii_alphanumeric() || "_-~".contains(c)) {
+                    break;
+                }
+                pos += c.len_utf8();
+                ci += 1;
+                col += c.len_utf16();
             }
-            col = at[index.min(at.len() - 1)];
-            let word: String = chars[start..index].iter().collect();
-            let key = chars
-                .get(index)
-                .is_some_and(|next| *next == ':' || *next == ' ' || *next == '\n');
-            let ink = if LITERALS.contains(&word.as_str()) {
+            let word = &text[start..pos];
+            let key = text[pos..]
+                .chars()
+                .next()
+                .is_some_and(|next| next == ':' || next == ' ' || next == '\n');
+            let ink = if LITERALS.contains(&word) {
                 Ink::Keyword
             } else if key {
                 Ink::Function
             } else {
                 continue;
             };
-            out.push(Stained {
-                line,
-                from,
-                to: col,
-                ink,
-            });
+            out.push(Stained { line, from, to: col, ink });
             continue;
         }
         if "-[]{},:|>".contains(ch) {
             let from = col;
-            col = at[index] + ch.len_utf16();
-            out.push(Stained {
-                line,
-                from,
-                to: col,
-                ink: Ink::Punctuation,
-            });
-            index += 1;
+            pos += ch.len_utf8();
+            ci += 1;
+            col += ch.len_utf16();
+            out.push(Stained { line, from, to: col, ink: Ink::Punctuation });
             continue;
         }
-        col = at[index] + ch.len_utf16();
-        index += 1;
+        pos += ch.len_utf8();
+        ci += 1;
+        col += ch.len_utf16();
     }
     out
 }

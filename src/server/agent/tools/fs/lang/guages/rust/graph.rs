@@ -272,13 +272,15 @@ fn resolve_child(dir: &Path, name: &str, loader: &Loader) -> Option<(PathBuf, bo
 }
 
 // One text's code view: comments and literals blanked, one line each, the same view the sorter reads.
-fn code_of(text: &str) -> Vec<String> {
+fn code_of(text: &str) -> outline::Code {
     outline::strip(text, outline::token)
 }
 
 // Does this text declare a module that lives in its own file? An inline `mod x { … }` and a `#[cfg]`-hidden declaration both stay out: the first has no file, the second no answer.
 pub(super) fn declares_modules(text: &str) -> bool {
-    code_of(text).iter().any(|line| {
+    let code = code_of(text);
+    let (lines, _) = code.lines();
+    lines.into_iter().any(|line| {
         let line = strip_vis(strip_attrs(line.trim_start()));
         line.strip_prefix("mod ").is_some_and(|rest| {
             let rest = rest.trim_end();
@@ -291,7 +293,8 @@ pub(super) fn declares_modules(text: &str) -> bool {
 fn declarations(text: &str) -> Vec<(usize, (String, String))> {
     let mut out = Vec::new();
     let code = code_of(text);
-    for (at, line) in code.iter().enumerate() {
+    let (lines, _) = code.lines();
+    for (at, line) in lines.enumerate() {
         let raw = strip_attrs(line.trim_start());
         let vis = if raw.starts_with("pub") {
             let rest = strip_vis(raw);
@@ -372,7 +375,7 @@ fn re_exports(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < code.len() {
-        let raw = strip_attrs(code[i].trim_start());
+        let raw = strip_attrs(code.at(i).trim_start());
         if !raw.starts_with("pub") || !strip_vis(raw).starts_with("use ") {
             i += 1;
             continue;
@@ -380,8 +383,7 @@ fn re_exports(text: &str) -> Vec<String> {
         let mut buf = raw.to_string();
         while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
-            buf.push(' ');
-            buf.push_str(code[i].trim());
+            buf.push_str(code.at(i).trim());
         }
         out.push(buf.split(';').next().unwrap_or("").trim().to_string());
         i += 1;
@@ -395,7 +397,7 @@ fn uses(text: &str) -> Vec<(usize, Vec<Vec<String>>, bool)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < code.len() {
-        let raw = strip_attrs(code[i].trim_start());
+        let raw = strip_attrs(code.at(i).trim_start());
         let public = raw.starts_with("pub");
         let stripped = strip_vis(raw);
         let Some(rest) = stripped.strip_prefix("use ") else {
@@ -407,7 +409,7 @@ fn uses(text: &str) -> Vec<(usize, Vec<Vec<String>>, bool)> {
         while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
             buf.push(' ');
-            buf.push_str(code[i].trim());
+            buf.push_str(code.at(i).trim());
         }
         let body = buf.split(';').next().unwrap_or("");
         out.push((start + 1, expand(body), public));
@@ -568,7 +570,7 @@ fn pub_uses(text: &str) -> Vec<(Vec<String>, String)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < code.len() {
-        let raw = strip_attrs(code[i].trim_start());
+        let raw = strip_attrs(code.at(i).trim_start());
         if !raw.starts_with("pub") || !strip_vis(raw).starts_with("use ") {
             i += 1;
             continue;
@@ -577,7 +579,7 @@ fn pub_uses(text: &str) -> Vec<(Vec<String>, String)> {
         while !buf.contains(';') && i + 1 < code.len() {
             i += 1;
             buf.push(' ');
-            buf.push_str(code[i].trim());
+            buf.push_str(code.at(i).trim());
         }
         out.extend(expand_named(buf.split(';').next().unwrap_or("")));
         i += 1;

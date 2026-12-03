@@ -24,19 +24,19 @@ const HEADS: &[&str] = &["it", "test", "specify"];
 
 // The tests this text declares inside those 1-based line ranges, by name.
 fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
-    let code = super::outline::read(text).code;
-    let before = depths(&code);
+    let read = super::outline::read(text);
+    let before = depths(&read);
     let raw: Vec<&str> = text.lines().collect();
     let mut names: Vec<String> = Vec::new();
-    for (at, line) in code.iter().enumerate() {
-        if !head(line) {
+    for at in 0..read.len() {
+        if !head(read.at(at)) {
             continue;
         }
         // The name lives in a quoted string the scan blanks, so it is read from the file's own line.
         let Some(name) = declared(raw.get(at).copied().unwrap_or("")) else {
             continue;
         };
-        let last = close_of(&before, &code, at);
+        let last = close_of(&before, &read, at);
         let hit = ranges
             .iter()
             .any(|(from, to)| at < *to && *from <= last + 1);
@@ -48,12 +48,12 @@ fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> 
 }
 
 // The brace depth of every line, counted before that line's own braces open.
-fn depths(code: &[String]) -> Vec<i64> {
-    let mut out: Vec<i64> = Vec::with_capacity(code.len());
+fn depths(read: &super::outline::Read) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::with_capacity(read.len());
     let mut held = 0i64;
-    for line in code {
+    for at in 0..read.len() {
         out.push(held);
-        for ch in line.chars() {
+        for ch in read.at(at).chars() {
             match ch {
                 '{' => held += 1,
                 '}' => held -= 1,
@@ -92,11 +92,11 @@ fn declared(line: &str) -> Option<String> {
 }
 
 // The line a test block that opened at `at` closes on: the first later line that closes a brace back to the opener's own depth.
-fn close_of(before: &[i64], code: &[String], at: usize) -> usize {
+fn close_of(before: &[i64], read: &super::outline::Read, at: usize) -> usize {
     let start = before.get(at).copied().unwrap_or(0);
     let mut line = at + 1;
-    while let Some(text) = code.get(line) {
-        if before[line] == start + 1 && text.contains('}') {
+    while line < read.len() {
+        if before[line] == start + 1 && read.at(line).contains('}') {
             return line;
         }
         line += 1;
@@ -151,10 +151,8 @@ fn declares(file: &Path, loader: &Loader) -> bool {
     loader
         .read(file)
         .map(|text| {
-            super::outline::read(&text)
-                .code
-                .iter()
-                .any(|line| head(line))
+            let read = super::outline::read(&text);
+            (0..read.len()).any(|at| head(read.at(at)))
         })
         .unwrap_or(false)
 }

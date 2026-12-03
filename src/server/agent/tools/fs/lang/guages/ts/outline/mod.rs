@@ -15,11 +15,11 @@ pub(crate) const SUFFIXES: &[&str] = &["ts", "mts", "cts"];
 // One file's line table.
 pub(crate) fn table(_path: &Path, text: &str) -> Table {
     let read = read(text);
-    let mut table = Table::new(read.raw.len(), &super::LANGUAGE);
-    sort::pieces(&read.raw, &read.code, &mut table);
+    let mut table = Table::new(read.len(), &super::LANGUAGE);
+    sort::pieces(&read, &mut table);
     sort::hats(&read, &mut table);
-    sort::members(&read.raw, &read.code, &mut table);
-    sort::control(&read.code, &mut table);
+    sort::members(&read, &mut table);
+    sort::control(&read, &mut table);
     table
 }
 

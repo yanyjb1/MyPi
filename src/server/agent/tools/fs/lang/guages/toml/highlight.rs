@@ -15,8 +15,8 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
 }
 
 // One whole text, walked char by char so a multi-line string may cross a line.
-struct Painter {
-    chars: Vec<char>,
+struct Painter<'a> {
+    text: &'a str,
     at: usize,
     line: usize,
     col: usize,
@@ -32,10 +32,10 @@ struct Open {
     ink: Ink,
 }
 
-impl Painter {
-    fn new(text: &str) -> Painter {
+impl<'a> Painter<'a> {
+    fn new(text: &'a str) -> Painter<'a> {
         Painter {
-            chars: text.chars().collect(),
+            text,
             at: 0,
             line: 1,
             col: 0,
@@ -45,11 +45,11 @@ impl Painter {
     }
 
     fn run(mut self) -> Vec<Stained> {
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch == '#' {
                 self.begin(Ink::Comment);
-                while self.at < self.chars.len() && self.chars[self.at] != '\n' {
+                while self.at < self.text.len() && self.cur() != '\n' {
                     self.eat(1);
                 }
                 self.end();
@@ -57,9 +57,8 @@ impl Painter {
                 self.string(ch);
             } else if ch.is_ascii_digit() {
                 self.begin(Ink::Number);
-                while self.at < self.chars.len()
-                    && (self.chars[self.at].is_ascii_alphanumeric()
-                        || "+-.:_".contains(self.chars[self.at]))
+                while self.at < self.text.len()
+                    && (self.cur().is_ascii_alphanumeric() || "+-.:_".contains(self.cur()))
                 {
                     self.eat(1);
                 }
@@ -83,8 +82,8 @@ impl Painter {
         let many = self.peek(1) == Some(quote) && self.peek(2) == Some(quote);
         self.eat(if many { 3 } else { 1 });
         let mut marks = 0usize;
-        while self.at < self.chars.len() {
-            let ch = self.chars[self.at];
+        while self.at < self.text.len() {
+            let ch = self.cur();
             if ch == '\\' && quote == '"' {
                 self.eat(2);
                 continue;
@@ -115,20 +114,22 @@ impl Painter {
 
     fn word(&mut self) {
         let (line, from) = (self.line, self.col);
-        let mut text = String::new();
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_ascii_alphanumeric() || self.chars[self.at] == '_')
-        {
-            text.push(self.chars[self.at]);
+        let start = self.at;
+        while self.at < self.text.len() && (self.cur().is_ascii_alphanumeric() || self.cur() == '_') {
             self.eat(1);
         }
-        if LITERALS.contains(&text.as_str()) {
+        let word = &self.text[start..self.at];
+        if LITERALS.contains(&word) {
             self.span(line, from, Ink::Keyword);
         }
     }
 
+    fn cur(&self) -> char {
+        self.text[self.at..].chars().next().unwrap_or('\0')
+    }
+
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     fn begin(&mut self, ink: Ink) {
@@ -158,13 +159,13 @@ impl Painter {
 
     fn eat(&mut self, n: usize) {
         for _ in 0..n {
-            let Some(ch) = self.chars.get(self.at).copied() else {
+            let Some(ch) = self.text[self.at..].chars().next() else {
                 return;
             };
             if ch == '\n' {
                 self.break_line();
             } else {
-                self.at += 1;
+                self.at += ch.len_utf8();
                 self.col += ch.len_utf16();
             }
         }

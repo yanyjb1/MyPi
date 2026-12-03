@@ -1,7 +1,6 @@
-// Markdown's facts for the graph: one note is one unit, and every note or file it names hangs under it.
-// The references a Markdown text writes: wikilinks, relative links, and file names in code spans.
-// The note's narration: what it names, the notes it gathers, and who names it.
+// Markdown's facts for the graph: one note is one unit, the notes and files it names, and its narration.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -212,34 +211,29 @@ pub(super) fn read(path: &Path, text: &str, loader: &Loader) -> Vec<Ref> {
             fenced = Some((mark, run));
             continue;
         }
-        let start = out.len();
-        spans(line, at, &mut out);
-
+        let floor = out.len();
+        spans(line, at, floor, &mut out);
         // A code span's text is a file name or a specimen of syntax, never a live reference: it is blanked before the two syntax scans read the line.
         let prose = blank(line);
-        wikis(&prose, at, &mut out);
-        links(&prose, at, &mut out);
-        let mut seen: Vec<(String, Kind)> = Vec::new();
-        let fresh: Vec<Ref> = out
-            .split_off(start)
-            .into_iter()
-            .filter(|one| {
-                let key = (one.wrote.clone(), one.kind);
-                !seen.contains(&key) && {
-                    seen.push(key);
-                    true
-                }
-            })
-            .collect();
-        out.extend(fresh);
+        wikis(&prose, at, floor, &mut out);
+        links(&prose, at, floor, &mut out);
     }
     // A code span names a file that must be there; the other two may name a note not written yet.
     out.retain(|one| one.kind != Kind::Code || lands(path, &one.wrote, loader).is_some());
     out
 }
 
+// Whether this line has not written this reference yet: the first spelling of a name is the one kept.
+fn first(of: &[Ref], one: &Ref) -> bool {
+    !of.iter()
+        .any(|held| held.kind == one.kind && held.wrote == one.wrote)
+}
+
 // One line with every code span's own text blanked. A backtick with no partner leaves the rest of the line alone.
-fn blank(line: &str) -> String {
+fn blank(line: &str) -> Cow<'_, str> {
+    if !line.contains('`') {
+        return Cow::Borrowed(line);
+    }
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(open) = rest.find('`') {
@@ -253,11 +247,11 @@ fn blank(line: &str) -> String {
         rest = &after[close + 1..];
     }
     out.push_str(rest);
-    out
+    Cow::Owned(out)
 }
 
 // The code spans on one line whose text names a file of a kind this build sorts.
-fn spans(line: &str, at: usize, out: &mut Vec<Ref>) {
+fn spans(line: &str, at: usize, floor: usize, out: &mut Vec<Ref>) {
     let mut rest = line;
     while let Some(open) = rest.find('`') {
         let after = &rest[open + 1..];
@@ -266,14 +260,16 @@ fn spans(line: &str, at: usize, out: &mut Vec<Ref>) {
         };
         let inner = &after[..close];
         rest = &after[close + 1..];
-
         if let Some(wrote) = code_path(inner) {
-            out.push(Ref {
+            let one = Ref {
                 line: at,
                 wrote,
                 anchor: None,
                 kind: Kind::Code,
-            });
+            };
+            if first(&out[floor..], &one) {
+                out.push(one);
+            }
         }
     }
 }
@@ -289,7 +285,7 @@ fn code_path(inner: &str) -> Option<String> {
 }
 
 // `[[name]]`, `[[name|alias]]`, `[[name#Heading]]` and their embedded form, anywhere on one line.
-fn wikis(line: &str, at: usize, out: &mut Vec<Ref>) {
+fn wikis(line: &str, at: usize, floor: usize, out: &mut Vec<Ref>) {
     let mut rest = line;
     while let Some(open) = rest.find("[[") {
         let after = &rest[open + 2..];
@@ -300,55 +296,48 @@ fn wikis(line: &str, at: usize, out: &mut Vec<Ref>) {
         rest = &after[close + 2..];
         let name = inner.split('|').next().unwrap_or(inner).trim();
         let (wrote, anchor) = split_anchor(name);
-
         if wrote.is_empty() {
             continue;
         }
-        out.push(Ref {
+        let one = Ref {
             line: at,
             wrote,
             anchor,
             kind: Kind::Wiki,
-        });
+        };
+        if first(&out[floor..], &one) {
+            out.push(one);
+        }
     }
 }
 
 // `[text](path)`: the target between `](` and the closing paren.
-fn links(line: &str, at: usize, out: &mut Vec<Ref>) {
-    let chars: Vec<char> = line.chars().collect();
-    let mut at_char = 0usize;
-    while at_char < chars.len() {
-        if chars[at_char] != ']' || chars.get(at_char + 1) != Some(&'(') {
-            at_char += 1;
-            continue;
-        }
-        let start = at_char + 2;
-        let mut end = start;
-        while end < chars.len() && chars[end] != ')' {
-            end += 1;
-        }
-        if end >= chars.len() {
+fn links(line: &str, at: usize, floor: usize, out: &mut Vec<Ref>) {
+    let mut rest = line;
+    while let Some(open) = rest.find("](") {
+        let after = &rest[open + 2..];
+        let Some(close) = after.find(')') else {
             return;
-        }
-        let target: String = chars[start..end].iter().collect();
-        at_char = end + 1;
-        let target = target.trim();
-
+        };
+        rest = &after[close + 1..];
+        let target = after[..close].trim();
         // A target carrying a title, or a scheme, names no file in this workspace.
         if target.contains(char::is_whitespace) || target.contains("://") {
             continue;
         }
         let (wrote, anchor) = split_anchor(target);
-
         if wrote.is_empty() {
             continue;
         }
-        out.push(Ref {
+        let one = Ref {
             line: at,
             wrote,
             anchor,
             kind: Kind::Link,
-        });
+        };
+        if first(&out[floor..], &one) {
+            out.push(one);
+        }
     }
 }
 

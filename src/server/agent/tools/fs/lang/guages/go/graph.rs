@@ -252,10 +252,11 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
 }
 
 // Every import a file writes, as the 0-based line it stands on and the path it names: `import "fmt"`, an `import (` group with one row each, and a row with an alias in front.
-pub(super) fn imports(code: &[String], raw: &[&str]) -> Vec<(usize, String)> {
+pub(super) fn imports(code: &outline::Code, raw: &[&str]) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     let mut inside = false;
-    for (at, line) in code.iter().enumerate() {
+    let (lines, _) = code.lines();
+    for (at, line) in lines.enumerate() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("import") {
             let rest = rest.trim_start();

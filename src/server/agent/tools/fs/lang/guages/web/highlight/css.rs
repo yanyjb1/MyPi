@@ -59,8 +59,8 @@ fn walk(p: &mut Painter) {
     if ch == '/' && p.peek(1) == Some('*') {
         p.begin(Ink::Comment);
         p.eat(2);
-        while p.at < p.chars.len() {
-            if p.chars[p.at] == '*' && p.peek(1) == Some('/') {
+        while !p.done() {
+            if p.cur() == '*' && p.peek(1) == Some('/') {
                 p.eat(2);
                 break;
             }
@@ -77,8 +77,8 @@ fn walk(p: &mut Painter) {
         let (line, from) = (p.line, p.col);
         p.eat(1);
         let mut word = String::new();
-        while p.at < p.chars.len() && (p.chars[p.at].is_alphanumeric() || p.chars[p.at] == '-') {
-            word.push(p.chars[p.at]);
+        while !p.done() && (p.cur().is_alphanumeric() || p.cur() == '-') {
+            word.push(p.cur());
             p.eat(1);
         }
         let ink = if AT_RULES.contains(&word.as_str()) {
@@ -96,8 +96,8 @@ fn walk(p: &mut Painter) {
     if ch.is_alphanumeric() || ch == '_' && ch != '-' {
         let (line, from) = (p.line, p.col);
         let mut word = String::new();
-        while p.at < p.chars.len() {
-            let at = p.chars[p.at];
+        while !p.done() {
+            let at = p.cur();
             if at.is_alphanumeric() || at == '_' || at == '-' {
                 word.push(at);
                 p.eat(1);

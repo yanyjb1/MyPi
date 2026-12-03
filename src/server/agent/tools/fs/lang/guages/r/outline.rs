@@ -6,83 +6,122 @@ use std::path::Path;
 use super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
-// One text being blanked.
-pub(super) struct Blank {
-    chars: Vec<char>,
+// The code view of one text: comments and literals blanked, code kept, its lines as slices of one buffer.
+struct Code {
+    code: String,
+    spans: Vec<(usize, usize)>,
+}
+
+impl Code {
+    // The code of one line by its 0-based index.
+    fn at(&self, i: usize) -> &str {
+        self.get(i).unwrap_or("")
+    }
+
+    // The code of one line, or nothing when the text holds fewer.
+    fn get(&self, i: usize) -> Option<&str> {
+        self.spans.get(i).map(|&(a, b)| &self.code[a..b])
+    }
+
+    // How many lines the text holds.
+    fn len(&self) -> usize {
+        self.spans.len()
+    }
+}
+
+// One text being blanked: a `&str` cursor over the source, and one running buffer of its code.
+struct Blank<'a> {
+    text: &'a str,
     at: usize,
-    line: String,
-    out: Vec<String>,
+    code: String,
+    spans: Vec<(usize, usize)>,
+    // The byte the current line opened at.
+    head: usize,
     ended: bool,
 }
 
-impl Blank {
+impl<'a> Blank<'a> {
     fn peek(&self, k: usize) -> Option<char> {
-        self.chars.get(self.at + k).copied()
+        self.text[self.at..].chars().nth(k)
     }
 
     fn skip(&mut self, n: usize) {
-        self.at = (self.at + n).min(self.chars.len());
-    }
-
-    fn hold(&mut self, c: char) {
-        self.line.push(c);
-        self.at += 1;
-    }
-
-    // The blank left where a comment or a literal stood.
-    fn gap(&mut self) {
-        if !self.line.ends_with(' ') {
-            self.line.push(' ');
-        }
-    }
-
-    fn eol(&mut self) {
-        self.out.push(std::mem::take(&mut self.line));
-        self.at += 1;
-    }
-
-    fn skip_to_eol(&mut self) {
-        while self.at < self.chars.len() && self.chars[self.at] != '\n' {
-            self.at += 1;
-        }
-    }
-
-    // Step past a quoted literal: a backslash holds the next character, and a literal left open ends at its line.
-    fn skip_quote(&mut self, close: char) {
-        while self.at < self.chars.len() {
-            match self.peek(0) {
-                Some('\n') => return,
-                Some('\\') => self.skip(2),
-                Some(c) if c == close => {
-                    self.at += 1;
-                    return;
-                }
-                _ => self.at += 1,
+        for _ in 0..n {
+            match self.text[self.at..].chars().next() {
+                Some(c) => self.at += c.len_utf8(),
+                None => return,
             }
         }
     }
 
-    fn finish(mut self) -> Vec<String> {
-        if !self.ended && !self.chars.is_empty() {
-            self.out.push(std::mem::take(&mut self.line));
+    fn hold(&mut self, c: char) {
+        self.code.push(c);
+        self.at += c.len_utf8();
+    }
+
+    // The blank left where a comment or a literal stood.
+    fn gap(&mut self) {
+        if !self.code[self.head..].ends_with(' ') {
+            self.code.push(' ');
         }
-        self.out
+    }
+
+    fn eol(&mut self) {
+        self.spans.push((self.head, self.code.len()));
+        self.head = self.code.len();
+        self.skip(1);
+    }
+
+    fn skip_to_eol(&mut self) {
+        self.at = self.text[self.at..]
+            .find('\n')
+            .map_or(self.text.len(), |n| self.at + n);
+    }
+
+    // Step past a quoted literal: a backslash holds the next character, and a literal left open ends at its line.
+    fn skip_quote(&mut self, close: char) {
+        loop {
+            let Some(n) = self.text[self.at..].find(|c| c == '\n' || c == '\\' || c == close)
+            else {
+                self.at = self.text.len();
+                return;
+            };
+            self.at += n;
+            match self.peek(0) {
+                Some('\n') => return,
+                Some('\\') => self.skip(2),
+                _ => {
+                    self.skip(1);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> Code {
+        if !self.ended && !self.text.is_empty() {
+            self.spans.push((self.head, self.code.len()));
+        }
+        Code {
+            code: self.code,
+            spans: self.spans,
+        }
     }
 }
 
 // A byte order mark leads a file an editor on Windows wrote; it belongs to no line of code.
-pub(super) fn body(text: &str) -> &str {
+fn body(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 // Blank one text, keeping its line count. A backtick name stays code: it names a binding, not a value.
-pub(super) fn strip(text: &str) -> Vec<String> {
-    let text = body(text);
+fn strip(text: &str) -> Code {
     let mut blank = Blank {
-        chars: text.chars().collect(),
+        text,
         at: 0,
-        line: String::new(),
-        out: Vec::new(),
+        code: String::with_capacity(text.len()),
+        spans: Vec::new(),
+        head: 0,
         ended: text.ends_with('\n'),
     };
     while let Some(c) = blank.peek(0) {
@@ -106,23 +145,61 @@ pub(super) fn strip(text: &str) -> Vec<String> {
     blank.finish()
 }
 
-// Each opening line's closing line; a line that opens twice keeps the wider pair.
-pub(super) fn ends(code: &[String], open: char, close: char) -> Vec<Option<usize>> {
-    let mut stack: Vec<usize> = Vec::new();
-    let mut out: Vec<Option<usize>> = vec![None; code.len()];
-    for (at, line) in code.iter().enumerate() {
-        for ch in line.chars() {
-            if ch == open {
-                stack.push(at);
-            } else if ch == close
-                && let Some(opened) = stack.pop()
-                && let Some(slot) = out.get_mut(opened)
-            {
-                *slot = Some(slot.map_or(at, |held| held.max(at)));
+// How the brackets of one text pair up, and the depth every line opens at.
+struct Frames {
+    braces: Vec<Option<usize>>,
+    parens: Vec<Option<usize>>,
+    depth: Vec<i64>,
+}
+
+// One walk over every char of the code: each opening line's closing line, wider pair kept where a line opens twice.
+fn frames(code: &Code) -> Frames {
+    let mut braces: Vec<Option<usize>> = vec![None; code.len()];
+    let mut parens: Vec<Option<usize>> = vec![None; code.len()];
+    let mut open_braces: Vec<usize> = Vec::new();
+    let mut open_parens: Vec<usize> = Vec::new();
+    let mut depth: Vec<i64> = Vec::with_capacity(code.len());
+    let mut brace = 0i64;
+    let mut paren = 0i64;
+    for at in 0..code.len() {
+        depth.push(brace + paren);
+        for ch in code.at(at).chars() {
+            match ch {
+                '{' => {
+                    brace += 1;
+                    open_braces.push(at);
+                }
+                '}' => {
+                    brace = (brace - 1).max(0);
+                    pair(&mut open_braces, &mut braces, at);
+                }
+                '(' => {
+                    paren += 1;
+                    open_parens.push(at);
+                }
+                ')' => {
+                    paren = (paren - 1).max(0);
+                    pair(&mut open_parens, &mut parens, at);
+                }
+                _ => {}
             }
         }
     }
-    out
+    Frames {
+        braces,
+        parens,
+        depth,
+    }
+}
+
+// Close the innermost opener recorded, keeping the widest pair when the line opens more than once.
+fn pair(open: &mut Vec<usize>, out: &mut [Option<usize>], at: usize) {
+    let Some(opened) = open.pop() else {
+        return;
+    };
+    if let Some(slot) = out.get_mut(opened) {
+        *slot = Some(slot.map_or(at, |held| held.max(at)));
+    }
 }
 
 // The suffixes this sorter answers to. R's own convention is the upper-case `.R`, and lower case is written too.
@@ -140,28 +217,27 @@ const BLOCKS: &[&str] = &["if", "for", "while", "repeat"];
 // One file's line table. Only the file's own level is a piece: a definition inside a call or a body belongs to whatever holds it.
 pub(crate) fn table(_path: &Path, text: &str) -> Table {
     let text = body(text);
-    let raw: Vec<&str> = text.lines().collect();
     let code = strip(text);
-    let braces = ends(&code, '{', '}');
-    let parens = ends(&code, '(', ')');
-    let depth = depths(&code);
-    let mut table = Table::new(raw.len(), &LANGUAGE);
-    for (at, line) in code.iter().enumerate() {
-        let trimmed = line.trim_start();
-        if depth[at] != 0 || trimmed.is_empty() || trimmed.starts_with('}') {
+    let frames = frames(&code);
+    let mut table = Table::new(text.lines().count(), &LANGUAGE);
+    let mut raw = text.lines();
+    for at in 0..code.len() {
+        let raw_line = raw.next().unwrap_or("");
+        let trimmed = code.at(at).trim_start();
+        if frames.depth[at] != 0 || trimmed.is_empty() || trimmed.starts_with('}') {
             continue;
         }
         let Some((kind, name)) = kind_of(trimmed) else {
             continue;
         };
-        let close = span(&code, &braces, &parens, at);
+        let close = span(&code, &frames, at);
         // An `if` handed over to an `else` is one piece: the branch after it belongs to the same block.
         let close = if kind == "if" {
-            else_tail(&code, &braces, close)
+            else_tail(&code, &frames.braces, close)
         } else {
             close
         };
-        let exact = header_text(&code, &raw, at, close, kind);
+        let exact = header_text(&code, raw_line, at, close, kind);
         let label = match name {
             Some(name) => format!("{name} {kind}"),
             None => kind.to_string(),
@@ -187,26 +263,6 @@ pub(super) fn named(line: &Line) -> Option<&str> {
     let label = line.label.as_deref()?;
     let name = label.rsplit_once(' ')?.0;
     (!name.is_empty()).then_some(name)
-}
-
-// The brace and paren depth each line starts at, so a piece is taken only where the file's own level is.
-fn depths(code: &[String]) -> Vec<i64> {
-    let mut out = Vec::with_capacity(code.len());
-    let mut brace = 0i64;
-    let mut paren = 0i64;
-    for line in code {
-        out.push(brace + paren);
-        for ch in line.chars() {
-            match ch {
-                '{' => brace += 1,
-                '}' => brace = (brace - 1).max(0),
-                '(' => paren += 1,
-                ')' => paren = (paren - 1).max(0),
-                _ => {}
-            }
-        }
-    }
-    out
 }
 
 // What a line opens, and what it binds: a definition on the right of an assignment, a call that defines in its own name, or a block that binds nothing.
@@ -267,11 +323,11 @@ fn binding(left: &str) -> Option<String> {
 }
 
 // The line a piece ends on: the widest body or call it opens, or the line it stands whole on.
-fn span(code: &[String], braces: &[Option<usize>], parens: &[Option<usize>], at: usize) -> usize {
-    let tail = parens.get(at).copied().flatten().unwrap_or(at);
+fn span(code: &Code, frames: &Frames, at: usize) -> usize {
+    let tail = frames.parens.get(at).copied().flatten().unwrap_or(at);
     let mut end = tail;
     for line in at..=tail {
-        if let Some(close) = braces.get(line).copied().flatten() {
+        if let Some(close) = frames.braces.get(line).copied().flatten() {
             end = end.max(close);
         }
     }
@@ -287,27 +343,27 @@ fn span(code: &[String], braces: &[Option<usize>], parens: &[Option<usize>], at:
         .get(line)
         .is_some_and(|text| text.trim_start().starts_with('{'))
     {
-        return braces.get(line).copied().flatten().unwrap_or(line);
+        return frames.braces.get(line).copied().flatten().unwrap_or(line);
     }
     end
 }
 
 // An `if` that hands over to an `else` runs to the end of every branch it names, wherever that branch starts.
-fn else_tail(code: &[String], braces: &[Option<usize>], close: usize) -> usize {
+fn else_tail(code: &Code, braces: &[Option<usize>], close: usize) -> usize {
     let mut end = close;
     loop {
         // The hand-over stands on the closing brace's own line, or on the first line of code after it.
-        let branch = if hands_over(&code[end]) {
+        let branch = if hands_over(code.at(end)) {
             end
         } else {
             let Some(next) = next_code(code, end + 1) else {
                 return end;
             };
-            if !hands_over(&code[next]) {
+            if !hands_over(code.at(next)) {
                 return end;
             }
             // A bare `else` hands over to the body written under it.
-            if code[next].trim() == "else" {
+            if code.at(next).trim() == "else" {
                 next_code(code, next + 1).unwrap_or(next)
             } else {
                 next
@@ -337,19 +393,17 @@ fn hands_over(line: &str) -> bool {
 }
 
 // The next line that holds any code, blank lines passed over.
-fn next_code(code: &[String], from: usize) -> Option<usize> {
-    (from..code.len()).find(|at| !code[*at].trim().is_empty())
+fn next_code(code: &Code, from: usize) -> Option<usize> {
+    (from..code.len()).find(|at| !code.at(*at).trim().is_empty())
 }
 
 // A piece's own header, folded over the lines it continues onto, the body's opener dropped.
-fn header_text(code: &[String], raw: &[&str], at: usize, close: usize, kind: &str) -> String {
+fn header_text(code: &Code, raw: &str, at: usize, close: usize, kind: &str) -> String {
     // A call's own line names it whole; only a definition spelled `function` or `\(` runs its signature over several lines.
     if kind != "function" {
-        return raw
-            .get(at)
-            .map_or(String::new(), |line| line.trim().to_string());
+        return raw.trim().to_string();
     }
-    let mut text: Vec<&str> = Vec::new();
+    let mut folded = String::new();
     let mut depth = 0i64;
     for line in at..=close {
         let Some(code_line) = code.get(line) else {
@@ -360,7 +414,10 @@ fn header_text(code: &[String], raw: &[&str], at: usize, close: usize, kind: &st
         let cut = piece.find('{');
         let head = cut.map_or(piece, |at| piece[..at].trim_end()).trim();
         if !head.is_empty() {
-            text.push(head);
+            if !folded.is_empty() {
+                folded.push(' ');
+            }
+            folded.push_str(head);
         }
         if cut.is_some() {
             break;
@@ -377,15 +434,22 @@ fn header_text(code: &[String], raw: &[&str], at: usize, close: usize, kind: &st
             break;
         }
     }
-    tidy(&text.join(" "))
+    tidy(&folded)
 }
 
 // A header's own spacing: one space where a fold met the text, none inside the signature's brackets.
 fn tidy(text: &str) -> String {
-    let joined: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let opened = joined.replace("( ", "(").replace(" )", ")");
-    opened
-        .replace(" ,", ",")
-        .replace("[ ", "[")
-        .replace(" ]", "]")
+    let mut out = String::with_capacity(text.len());
+    let mut words = text.split_whitespace();
+    while let Some(word) = words.next() {
+        if !out.is_empty() {
+            let holds = matches!(out.chars().next_back(), Some('(' | '['));
+            let meets = matches!(word.chars().next(), Some(')' | ']' | ','));
+            if !holds && !meets {
+                out.push(' ');
+            }
+        }
+        out.push_str(word);
+    }
+    out
 }

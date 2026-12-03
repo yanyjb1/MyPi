@@ -73,14 +73,14 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<Stained> = Vec::new();
     let mut mood = Mood { head: true };
-    for (at, code) in read.code.iter().enumerate() {
+    for at in 0..read.code.len() {
         let Some(text) = raw.get(at) else {
             continue;
         };
         // A newline ends the statement, so a new line's first word stands where a command would.
         mood.head = true;
         let covered = covered(at, text, &read.lits);
-        let mut marks = words(code, &covered, &mut mood);
+        let mut marks = words(read.code.at(at), &covered, &mut mood);
         marks.extend(
             read.lits
                 .iter()

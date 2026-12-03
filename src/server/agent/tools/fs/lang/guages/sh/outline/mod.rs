@@ -7,7 +7,7 @@ use crate::server::agent::tools::fs::lang::{Line, Table};
 mod scan;
 mod sort;
 
-pub(super) use scan::{Lit, Read, read};
+pub(super) use scan::{Code, Lit, Read, read};
 
 // The suffixes this sorter answers to: a POSIX script, and the two shells whose structure it reads alike.
 pub(crate) const SUFFIXES: &[&str] = &["sh", "bash", "zsh"];

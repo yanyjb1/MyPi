@@ -36,19 +36,146 @@ pub(crate) fn cells(text: &str) -> Vec<Cell> {
         let Some(start) = opening(&lines, at, close) else {
             break;
         };
-        let Some(end) = matching(&lines, start, b'{', close) else {
+        let Some(scan) = scan_cell(&lines, start, close) else {
             break;
         };
         out.push(Cell {
             index: out.len() + 1,
-            kind: kind(&lines, start, end),
+            kind: scan.kind,
             open: start + 1,
-            close: end + 1,
-            rows: rows(&lines, start, end),
+            close: scan.end + 1,
+            rows: scan.rows,
         });
-        at = end + 1;
+        at = scan.end + 1;
     }
     out
+}
+
+// What one pass over a cell read: the line it closes on, the word it is, and the file line each source row stands on.
+struct CellScan {
+    end: usize,
+    kind: String,
+    rows: Vec<usize>,
+}
+
+// One walk over a cell's rows: the brace count finds the close, and the same walk reads `cell_type` and the `source` array as it passes them.
+fn scan_cell(lines: &[&str], start: usize, close: usize) -> Option<CellScan> {
+    let last = close.min(lines.len().saturating_sub(1));
+    let mut depth = 0isize;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut end: Option<usize> = None;
+    let mut kind: Option<String> = None;
+    let mut src_seen = false;
+    let mut src_track = false;
+    let mut src_depth = 0isize;
+    let mut src_quoted = false;
+    let mut src_escaped = false;
+    let mut src_open = 0usize;
+    let mut src_done = false;
+    let mut src_rows: Vec<usize> = Vec::new();
+    for (at, line) in lines.iter().enumerate().take(last + 1).skip(start) {
+        let text = *line;
+        if !src_seen {
+            if let Some(found) = key(text, "source") {
+                src_seen = true;
+                src_open = at;
+                if let Some((_, value)) = text[found + "\"source\"".len()..].split_once(':') {
+                    let value = value.trim_start();
+                    if !value.starts_with('[') {
+                        if value.starts_with('"') {
+                            src_rows = vec![at + 1; rows_of(value)];
+                        }
+                    } else {
+                        src_track = true;
+                        if let Some(first) = value.strip_prefix('[').map(str::trim_start)
+                            && first.starts_with('"')
+                        {
+                            src_rows.extend(std::iter::repeat_n(at + 1, rows_of(first)));
+                        }
+                    }
+                }
+            }
+        }
+        if src_track && !src_done && at > src_open {
+            let element = text.trim_start();
+            if element.starts_with('"') {
+                src_rows.extend(std::iter::repeat_n(at + 1, rows_of(element)));
+            }
+        }
+        for byte in text.bytes() {
+            if escaped {
+                escaped = false;
+            } else if quoted {
+                match byte {
+                    b'\\' => escaped = true,
+                    b'"' => quoted = false,
+                    _ => {}
+                }
+            } else {
+                match byte {
+                    b'"' => quoted = true,
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth -= 1;
+                        if depth == 0 && end.is_none() {
+                            end = Some(at);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if src_track && !src_done {
+                if src_escaped {
+                    src_escaped = false;
+                } else if src_quoted {
+                    match byte {
+                        b'\\' => src_escaped = true,
+                        b'"' => src_quoted = false,
+                        _ => {}
+                    }
+                } else {
+                    match byte {
+                        b'"' => src_quoted = true,
+                        b'[' => src_depth += 1,
+                        b']' => {
+                            src_depth -= 1;
+                            if src_depth == 0 {
+                                src_done = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if kind.is_none()
+            && let Some(word) = cell_type(text)
+        {
+            kind = Some(word);
+        }
+        if let Some(close_at) = end {
+            return Some(CellScan {
+                end: close_at,
+                kind: kind.unwrap_or_else(|| "raw".to_string()),
+                rows: src_rows,
+            });
+        }
+    }
+    None
+}
+
+// The word a cell writes as its `cell_type`, when its line carries one.
+fn cell_type(line: &str) -> Option<String> {
+    let at = key(line, "cell_type")?;
+    let (_, value) = line[at + "\"cell_type\"".len()..].split_once(':')?;
+    let word: String = value
+        .trim()
+        .trim_start_matches('"')
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect();
+    (!word.is_empty()).then_some(word)
 }
 
 // The `cells` array, 0-based: the line its first cell stands on, and the line its `]` closes on.
@@ -101,61 +228,6 @@ fn matching(lines: &[&str], open: usize, opener: u8, end: usize) -> Option<usize
     None
 }
 
-// One cell's own word, from the `cell_type` it writes; `raw` for a cell that names none.
-fn kind(lines: &[&str], open: usize, close: usize) -> String {
-    for line in &lines[open..=close] {
-        let Some(at) = key(line, "cell_type") else {
-            continue;
-        };
-        let Some((_, value)) = line[at + "\"cell_type\"".len()..].split_once(':') else {
-            continue;
-        };
-        let word: String = value
-            .trim()
-            .trim_start_matches('"')
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect();
-        if !word.is_empty() {
-            return word;
-        }
-    }
-    "raw".to_string()
-}
-
-// The file line of each row a cell's `source` holds, in row order: an array of one string per line, or one bare string holding them all on the key's own line.
-fn rows(lines: &[&str], open: usize, close: usize) -> Vec<usize> {
-    let Some((at, found)) =
-        (open..=close).find_map(|at| key(lines[at], "source").map(|found| (at, found)))
-    else {
-        return Vec::new();
-    };
-    let Some((_, value)) = lines[at][found + "\"source\"".len()..].split_once(':') else {
-        return Vec::new();
-    };
-    let value = value.trim_start();
-    if !value.starts_with('[') {
-        return match value.starts_with('"') {
-            true => vec![at + 1; rows_of(value)],
-            false => Vec::new(),
-        };
-    }
-    let mut out: Vec<usize> = Vec::new();
-    if let Some(first) = value.strip_prefix('[').map(str::trim_start)
-        && first.starts_with('"')
-    {
-        out.extend(std::iter::repeat_n(at + 1, rows_of(first)));
-    }
-    let stop = matching(lines, at, b'[', close).unwrap_or(close);
-    for (line, element) in lines.iter().enumerate().take(stop + 1).skip(at + 1) {
-        let element = element.trim_start();
-        if element.starts_with('"') {
-            out.extend(std::iter::repeat_n(line + 1, rows_of(element)));
-        }
-    }
-    out
-}
-
 // How many rows one JSON string literal carries: each `\n` escape closes a row, and the one it ends on closes the last.
 fn rows_of(literal: &str) -> usize {
     let body = literal.strip_prefix('"').unwrap_or(literal);
@@ -195,16 +267,20 @@ pub(crate) fn place(cell: &Cell, row: usize) -> usize {
 
 // Where one line names a JSON key, when it does: a quoted word that is not itself inside a quoted value, and that a colon follows. A cell's outputs quote whole texts, and a key is the one place its quotes stand unescaped.
 fn key(line: &str, name: &str) -> Option<usize> {
-    let quoted = format!("\"{name}\"");
+    let bytes = line.as_bytes();
     let mut from = 0usize;
-    while let Some(at) = line[from..].find(&quoted) {
-        let at = from + at;
-        let escaped = at > 0 && line.as_bytes()[at - 1] == b'\\';
-        let tail = line[at + quoted.len()..].trim_start();
-        if !escaped && tail.starts_with(':') {
-            return Some(at);
+    while let Some(rel) = line[from..].find('"') {
+        let at = from + rel;
+        let after = at + 1;
+        let end = after + name.len();
+        if line.get(after..end) == Some(name) && bytes.get(end) == Some(&b'"') {
+            let escaped = at > 0 && bytes[at - 1] == b'\\';
+            let tail = line[end + 1..].trim_start();
+            if !escaped && tail.starts_with(':') {
+                return Some(at);
+            }
         }
-        from = at + quoted.len();
+        from = at + 1;
     }
     None
 }
