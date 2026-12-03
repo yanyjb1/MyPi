@@ -99,7 +99,13 @@ mod architecture {
         ),
         (
             "ui::bridge",
-            &["ipc::client", "ipc::contract", "ipc::endpoint", "platform"],
+            &[
+                "ipc::client",
+                "ipc::contract",
+                "ipc::endpoint",
+                "platform",
+                "ui::session",
+            ],
         ),
     ];
 

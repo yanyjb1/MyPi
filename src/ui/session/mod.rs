@@ -1,6 +1,5 @@
-// The front end's half of the wire: one session, one structural window, one outbox.
+// The front end's half of the wire: one session, one connection, one structural window.
 
-mod down;
 mod session;
 mod structure;
 mod up;

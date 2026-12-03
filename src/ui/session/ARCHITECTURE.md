@@ -4,26 +4,23 @@ What is here, what each file holds, who calls whom. Current state only.
 
 ## Files
 
-| path | holds | outside |
-|---|---|---|
-| `mod.rs` | the module list and the re-exports | public |
-| `up.rs` | `Up`: the connection, frames out, frames in, whether it lives, this front end's name | private |
-| `down.rs` | `Down`: the outbox, and the window a front end borrows | private |
-| `session.rs` | `Session`: the identity, attach and detach, send, receive, the ingest of each payload | public |
-| `structure.rs` | `Turn`, `Structure`, `ranges_of`: the rounds, their ranges, the snapshot, the cut | public |
+1. `mod.rs` — the module list and the re-exports; public.
+2. `up.rs` — `Up`: the connection, frames out, the blocking next, and this front end's name; private.
+3. `session.rs` — `Session`: the identity, attach and detach, send, next, the window, close and hang-up; public.
+4. `structure.rs` — `Turn`, `Structure`, `ranges_of`: the rounds, their ranges, the snapshot, the cut; public.
 
 ## What it talks to
 
-- **`ipc::client`**: one connection; `connect`, `send`, `drain`, `alive`.
+- **`ipc::client`**: one connection; `connect`, `send`, `next`, `close`.
 - **`ipc::contract`**: `Frame` only.
 - **`ipc::endpoint`**: where the server listens; the session does not start it.
 - **Knows nothing about**: terminals, zones, block fields beyond an id, doors' payloads beyond the round and the cut.
 
 ## Inside
 
-`Session` holds the identity, the two halves, and whether the read half has already reported its death. `Up` writes and drains; `Down` keeps the outbox and the window.
+`Session` holds the identity and the window, each behind a lock, over the one connection. `Up` writes, blocks on the next frame, and names the connection.
 
-`receive` drains the connection, folds each payload into the window, then hands the frames back whole and in order. `send` fills in the session id and does nothing else.
+`next` takes the next frame off the connection and folds its payload into the window before handing it back whole. `send` fills in the session id and does nothing else.
 
 ## Must stay in sync
 
@@ -34,4 +31,3 @@ What is here, what each file holds, who calls whom. Current state only.
 ## Not wired
 
 1. A frame for another conversation is not recognised: one connection follows one conversation.
-2. Nothing here asks the window anything: the borrow exists for the front end that wants it.

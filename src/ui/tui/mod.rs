@@ -13,6 +13,7 @@ mod signal;
 pub mod term;
 pub mod text;
 pub mod theme;
+mod wake;
 pub mod zone;
 
 pub use config::TodoFold;

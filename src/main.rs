@@ -173,5 +173,5 @@ fn run(session: mypi::ui::session::Session, cli: &Cli) -> anyhow::Result<()> {
     } else {
         tui::app::Startup::main(cwd, model)
     };
-    tui::run(session, startup)
+    tui::run(std::sync::Arc::new(session), startup)
 }

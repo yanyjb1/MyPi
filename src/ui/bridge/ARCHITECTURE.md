@@ -6,13 +6,13 @@ What is here, what each file holds, who calls whom. Current state only.
 
 1. `mod.rs` is the module list and the three exports.
 2. `run.rs` is `Options` and `run`: the listener, the accept loop, the sweep, and the adapters' own programs.
-3. `manager/` holds the conversations the door keeps: `hub.rs` the table, `held.rs` one connection's question, its listeners and its round.
+3. `manager/` holds the conversations the door keeps: `hub.rs` the table, `held.rs` one session's question, its listeners and its round.
 4. `http/` is the door itself: `read.rs` one request, `respond.rs` one answer, `serve.rs` one connection answered, `route.rs` who may come, `rpc.rs` one body to a frame, `local.rs` the door's own look at this machine, `title.rs` the name a cited page gives itself, `host.rs` the door's own keeping of a session.
 5. `adapter/` is everything that speaks for a front end: `manifest.rs` reads `adapters.yml`, `events.rs` is what one adapter is fed, `web.rs` and `web/` are the webui.
 
 ## What it talks to
 
-- **`ipc::client`**: `Client::connect`, `send`, `next`, `drain`, `alive`, `close` — one connection per held conversation, and one more that follows nothing.
+- **`ui::session::Session`**: one session per held conversation, and one more that follows nothing; `send`, `next`, `close`, `hang_up`.
 - **`ipc::contract`**: `Frame`, and nothing of its payloads.
 - **`ipc::endpoint`**: where the server listens. The bridge does not start the server.
 - **Knows nothing about**: the backend, the database, the agent loop, the terminal.
@@ -32,12 +32,12 @@ bridge::run
  └── wait_for_stop     ── a signal ends the programs, then every conversation
 ```
 
-- `Hub::get` opens a conversation's connection on first use and watches that conversation; `Hub::bare` is the connection every question without a `session` uses. Each carries its own viewer name, so the server sees one front end per conversation.
-- `Held::ask` takes the connection's one question slot, sends the frame, and waits for the reply that carries that kind and name. `Held::read` blocks on `Client::next` and hands a matching reply to the question and every other frame to the listeners.
+- `Hub::get` opens a conversation's session on first use and watches that conversation; `Hub::bare` is the session every question without a `session` uses. Each is its own front end, so the server sees one viewer per conversation.
+- `Held::ask` takes the session's one question slot, sends the frame, and waits for the reply that carries that kind and name. `Held::read` blocks on `Session::next` and hands a matching reply to the question and every other frame to the listeners.
 - `Held::fanout` keeps a round's frames until the receipt that carries `ranges` arrives, so a listener joining mid-turn sees the round from its first piece.
 - `Held::book` is the promise that a connection stays open with nobody watching it, and the whole of what hosting is; `Held::unbook` takes it back. `Hub::host` books the connection it opens, `Hub::watch` unbooks the one it hands out, so any front end following the session takes it back. `Hub::kept` is the table read for the connections still booked, with whether a round runs in each.
 - `Hub::sweep` lets go of a conversation whose connection died, and of one with no listener, no running round and no booking after ten minutes; letting go means a `watch` with no session and a `bye`, which unbooks it on the server along with its jobs and browser tabs.
-- `Held::close` shuts the socket down after its last words, which is what wakes the blocked reader.
+- `Held::close` sends its last words, closes the session, then hangs up the socket, which is what wakes the blocked reader.
 - `follow` keeps a second handle on the peer's socket and reads it in its own thread: the read returns only when the peer leaves, and that is when the listener it added is taken off the conversation again. Without it a closed browser tab would keep its conversation held forever.
 - `serve` reads the method first: `GET` is a file of `webui/`, answered without naming any adapter. `POST` names its adapter in the head, is checked against that adapter's rules, becomes a frame, and then either opens a stream — the frame is `subscribe` / `watch` — or is answered and closed. Frames of kind `local` and `host` are answered by the door itself and never cross.
 - `events::take` is the one place an adapter's declarations are honoured: pieces it switched off go nowhere, and a text piece is cut to its own length. Nothing is assembled: a round's frames reach the adapter as they arrived.

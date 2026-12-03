@@ -77,9 +77,9 @@ a token it leaves out, keeps the default.
 
 ```text
 resize?  -> local / resized
-pump     -> session.receive() -> a reply to its writer, a push to the showing zone
+wake     -> a key, a focus change, a stop signal, or a server frame, whichever rings the doorbell
 draw     -> the showing zone's rows and cursor
-poll     -> one action or one focus change
+sleep    -> until a door rings, or the showing zone's next animation frame falls due
 ```
 
 A failed draw ends the loop; nothing tries to draw again.

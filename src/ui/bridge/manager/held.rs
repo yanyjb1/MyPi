@@ -1,22 +1,22 @@
-// One held conversation: its connection, the question in flight, its listeners, its round, and whether it is booked.
+// One held conversation: the session behind it, the question in flight, its listeners, its round, and whether it is booked.
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::ipc::client::Client;
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Session;
 
 // How long a question waits for its answer before the connection is called dead.
 const WAIT: Duration = Duration::from_secs(30);
 
-// One held conversation: its connection, the question in flight, its listeners, and the round.
+// One held conversation: the session behind it, the question in flight, its listeners, and the round.
 pub struct Held {
-    pub session: Option<i64>,
-    client: Client,
+    session: Option<i64>,
+    conn: Session,
     state: Mutex<State>,
     // One question at a time: a reply names only kind and name, so a second would take the first's answer.
     job: Mutex<()>,
@@ -39,11 +39,10 @@ struct State {
 
 impl Held {
     pub(super) fn open(endpoint: &Endpoint, session: Option<i64>) -> Result<Held, String> {
-        let viewer = viewer(session);
-        let client = Client::connect(endpoint, &viewer).map_err(|e| e.to_string())?;
+        let conn = Session::open(endpoint.clone(), session).map_err(|e| e.to_string())?;
         let held = Held {
             session,
-            client,
+            conn,
             state: Mutex::new(State {
                 pending: None,
                 listeners: Vec::new(),
@@ -68,19 +67,17 @@ impl Held {
     }
 
     // One question and its answer, or nothing when the connection died or the answer never came.
-    pub fn ask(&self, mut frame: Frame) -> Result<Frame, String> {
+    pub fn ask(&self, frame: Frame) -> Result<Frame, String> {
         let _job = self.job.lock().unwrap_or_else(|e| e.into_inner());
-        if let (Some(session), Some(object)) = (self.session, frame.payload.as_object_mut())
-            && !object.contains_key("session")
-        {
-            object.insert("session".to_string(), json!(session));
+        if self.is_dead() {
+            return Err("upstream_closed".to_string());
         }
         let (tx, rx) = mpsc::channel();
         {
             let mut state = self.state();
             state.pending = Some((frame.kind.clone(), frame.name.clone(), tx));
         }
-        if self.client.send(frame.clone()).is_err() {
+        if !self.conn.send(frame) {
             self.state().pending = None;
             return Err("upstream_closed".to_string());
         }
@@ -96,21 +93,21 @@ impl Held {
 
     // A frame the server answers nothing to.
     pub fn tell(&self, frame: Frame) {
-        let _ = self.client.send(frame);
+        self.conn.send(frame);
         self.touch();
     }
 
     // Nothing follows this connection any more: handing it back unbooks it, its jobs and tabs with it.
     pub fn close(&self) {
-        if let Some(_session) = self.session {
+        if self.session.is_some() {
             let _ = self
-                .client
+                .conn
                 .send(Frame::new("subscribe", "watch", json!({"session": null})));
         }
-        let _ = self.client.send(Frame::new("register", "bye", json!({})));
-        *self.dead.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.conn.close();
         // The read half is asleep in `next`: closing the socket is what wakes it.
-        self.client.close();
+        self.conn.hang_up();
+        *self.dead.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
 
     // The id this listener joined under, so a peer that leaves takes only its own stream.
@@ -183,11 +180,11 @@ impl Held {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    // The next frame the server says, handed to the question waiting for it or to whoever listens.
+    // The next frame the session says, handed to the question waiting for it or to whoever listens.
     // Waiting blocks until the next frame or until the connection is gone.
     pub(super) fn read(&self) {
         loop {
-            let Some(frame) = self.client.next() else {
+            let Some(frame) = self.conn.next() else {
                 *self.dead.lock().unwrap_or_else(|e| e.into_inner()) = true;
                 let notice = Frame::new("local", "disconnected", json!({}));
                 self.fanout(&notice);
@@ -248,16 +245,4 @@ impl Held {
 // The frame a turn closes with: the round's own ranges.
 fn closes_frame(frame: &Frame) -> bool {
     frame.name != "notice" && frame.name != "signal" && frame.payload.get("ranges").is_some()
-}
-
-// This connection's name on the wire; each held session is its own front end, so no two share one.
-fn viewer(session: Option<i64>) -> Value {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("the clock is after the epoch")
-        .as_nanos();
-    let tag = session
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "bare".to_string());
-    Value::String(format!("bridge-{}-{tag}-{now}", std::process::id()))
 }

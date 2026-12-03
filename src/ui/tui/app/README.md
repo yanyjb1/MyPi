@@ -40,7 +40,7 @@ The front end's centre: the registry, the display ledger, and the one post box b
 
 A zone posts a letter into the box it was handed; the box stamps the poster. After every delivery the app drains the box in posting order, hands each letter to the session, and remembers the poster for the answer that follows.
 
-`pump` takes what the connection produced. A reply goes to the zone that wrote that letter, and the poster is forgotten with it; a push (`stream`) or a `local` frame goes to the zone that shows, if it declared that kind. The order is exact because the server answers one request at a time: one letter out, one answer back.
+A server frame reaches the app one at a time off the doorbell. A reply goes to the zone that wrote that letter, and the poster is forgotten with it; a push (`stream`) or a `local` frame goes to the zone that shows, if it declared that kind. The order is exact because the server answers one request at a time: one letter out, one answer back.
 
 Two frames leave without entering the queue, because the server does not answer them: the watch sent on attach and detach, and the sign-off. The one letter the app writes that *is* answered — the `post mailbox` clear on detach — takes a place in the queue and its answer is dropped.
 

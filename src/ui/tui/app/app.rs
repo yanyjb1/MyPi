@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use ratatui::text::Line;
@@ -21,11 +22,13 @@ pub enum Input {
 
     // The terminal said something.
     Local(Frame),
+    // The server said something.
+    Frame(Frame),
 }
 
 // The whole front end's state: the session, the zones, and who shows.
 pub struct App {
-    pub(super) session: Session,
+    pub(super) session: Arc<Session>,
     pub(super) zones: Vec<Box<dyn Zone>>,
     pub(super) owner: Option<ZoneId>,
     pub(super) memo: Memo,
@@ -55,7 +58,7 @@ pub struct App {
 impl App {
     // Assemble the front end: the shared surface, the zones, then the first screen.
     pub fn boot(
-        session: Session,
+        session: Arc<Session>,
         size: TermSize,
         startup: Startup,
         mut zones: Vec<Box<dyn Zone>>,
@@ -100,13 +103,14 @@ impl App {
         self.finished
     }
 
-    // Take what the connection produced: an answer to whoever wrote it, a push to whoever shows.
-    pub fn pump(&mut self) {
-        for frame in self.session.receive() {
-            self.created(&frame);
-            self.route(&frame);
-        }
-        self.flush();
+    // How long the loop may sleep before the showing zone needs its next animation frame; `None` waits forever.
+    pub fn wait(&self) -> Option<std::time::Duration> {
+        let owner = self.owner?;
+        let anim = self.zones[owner.index()].anim()?;
+        Some(match self.drawn {
+            Some((_, at)) => anim.saturating_sub(at.elapsed()),
+            None => anim,
+        })
     }
 
     // One frame's side effects: the zone that shows settles, and what it asks leaves now.
@@ -146,6 +150,7 @@ impl App {
     pub fn input(&mut self, input: Input) {
         match input {
             Input::Action(action) => self.action(&action),
+            Input::Frame(frame) => self.pump_frame(frame),
             Input::Local(frame) => {
                 if frame.name == "resized"
                     && let Some(size) = TermSize::of(&frame.payload)
@@ -176,6 +181,13 @@ impl App {
         std::mem::take(&mut self.copy)
     }
 
+    // Take one frame already off the doorbell: an answer to its writer, a push to whoever shows, then ask.
+    fn pump_frame(&mut self, frame: Frame) {
+        self.created(&frame);
+        self.route(&frame);
+        self.flush();
+    }
+
     // A reply goes to the zone that wrote the letter; a push to the zone that shows.
     fn route(&mut self, frame: &Frame) {
         if frame.kind == "stream" || frame.kind == "local" {
@@ -202,6 +214,7 @@ impl App {
         }
         let locals = self.zones[index].event(frame);
         self.land_all(locals);
+        self.flush();
     }
 
     fn action(&mut self, action: &Action) {
