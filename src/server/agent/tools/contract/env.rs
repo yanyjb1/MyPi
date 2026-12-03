@@ -59,7 +59,7 @@ pub struct Env {
     // The commit message a batch asked for; the audit commits once its check has passed.
     pub pending: Option<String>,
 
-    // Everything this session has read of the tree, shared by `read` and `grep`: the walks are let go when a batch starts, and everything when a shell runs.
+    // Everything this batch has read of the tree, shared by `read` and `grep`: let go when the batch ends, and at once when a shell runs or a directory moves.
     pub(crate) lang: crate::server::agent::tools::fs::lang::graph::Loader,
 }
 

@@ -1,4 +1,4 @@
-// The session's read-only view of the tree: a text, its line table and a listing are answered again only while the disk still looks as they did, and the walks over the whole tree are let go whenever a batch starts.
+// One batch's read-only view of the tree: a text, its line table and a listing answer again only while the disk still looks as they did, and everything read is let go when the batch ends.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -8,16 +8,10 @@ use std::time::SystemTime;
 use parking_lot::RwLock;
 
 use super::super::registry;
-use super::super::table::{Line, Table};
+use super::super::table::Table;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
 pub(crate) const MAX_BYTES: u64 = 4 * 1024 * 1024;
-
-// The texts and line tables kept between batches; past this the least recently asked for is let go, and its next reader takes the disk again. Sized to hold a whole workspace, so a session that reads its own project twice reads the disk once.
-const HELD_BYTES: usize = 64 * 1024 * 1024;
-
-// What one line of a table costs, so a table is counted against the budget with its text.
-const LINE_BYTES: usize = std::mem::size_of::<Line>();
 
 // One directory entry, already sorted.
 #[derive(Clone)]
@@ -42,55 +36,44 @@ impl Names {
 // What the disk showed a text at, so a later look that differs takes the file again; `None` for a path that holds no readable text.
 type Stamp = Option<(SystemTime, u64)>;
 
-// One file as the cache holds it: what the disk showed, the text taken, the line table built from that text, and when it was last asked for.
+// One file as the cache holds it: what the disk showed, the text taken, and the line table built from that text.
 struct One {
     stamp: Stamp,
     text: Option<Arc<String>>,
     table: Option<Arc<Table>>,
-    at: u64,
 }
 
-// Every file held, with the bytes it costs and the clock that orders the asks.
+// Every file held this batch, by path.
 #[derive(Default)]
 struct Held {
     files: HashMap<PathBuf, One>,
-    bytes: usize,
-    clock: u64,
 }
 
 impl Held {
-    // The text held at this path, when the disk still shows what it showed when the text was taken; the ask makes it the recent one.
-    fn text(&mut self, path: &Path, stamp: Stamp) -> Option<Option<Arc<String>>> {
-        self.clock += 1;
-        let at = self.clock;
-        let one = self.files.get_mut(path)?;
+    // The text held at this path, when the disk still shows what it showed when the text was taken.
+    fn text(&self, path: &Path, stamp: Stamp) -> Option<Option<Arc<String>>> {
+        let one = self.files.get(path)?;
         if one.stamp != stamp {
             return None;
         }
-        one.at = at;
         Some(one.text.clone())
     }
 
     // Take a path as the disk shows it now: whatever was held of it before no longer speaks for it.
     fn put(&mut self, path: &Path, stamp: Stamp, text: Option<Arc<String>>) {
-        self.clock += 1;
-        let one = One {
-            stamp,
-            text,
-            table: None,
-            at: self.clock,
-        };
-        let gone = self.files.get(path).map_or(0, size);
-        self.bytes = self.bytes.saturating_sub(gone) + size(&one);
-        self.files.insert(path.to_path_buf(), one);
-        self.fit();
+        self.files.insert(
+            path.to_path_buf(),
+            One {
+                stamp,
+                text,
+                table: None,
+            },
+        );
     }
 
     // The line table held for this very text; a different text at the same path is a different table.
-    fn table(&mut self, path: &Path, text: &Arc<String>) -> Option<Arc<Table>> {
-        self.clock += 1;
-        let at = self.clock;
-        let one = self.files.get_mut(path)?;
+    fn table(&self, path: &Path, text: &Arc<String>) -> Option<Arc<Table>> {
+        let one = self.files.get(path)?;
         if !one
             .text
             .as_ref()
@@ -98,77 +81,38 @@ impl Held {
         {
             return None;
         }
-        one.at = at;
         one.table.clone()
     }
 
     // Hold a line table beside the very text it was built from; a path holding another text is no home for it.
     fn hold(&mut self, path: &Path, text: &Arc<String>, table: Arc<Table>) {
-        let weight = text.lines().count() * LINE_BYTES;
-        let added = {
-            let Some(one) = self.files.get_mut(path) else {
-                return;
-            };
-            if !one
-                .text
-                .as_ref()
-                .is_some_and(|held| Arc::ptr_eq(held, text))
-            {
-                return;
-            }
-            let added = one.table.is_none();
-            one.table = Some(table);
-            added
+        let Some(one) = self.files.get_mut(path) else {
+            return;
         };
-        if added {
-            self.bytes += weight;
-            self.fit();
+        if !one
+            .text
+            .as_ref()
+            .is_some_and(|held| Arc::ptr_eq(held, text))
+        {
+            return;
         }
+        one.table = Some(table);
     }
 
     // Let one path go.
     fn forget(&mut self, path: &Path) {
-        if let Some(gone) = self.files.remove(path) {
-            self.bytes = self.bytes.saturating_sub(size(&gone));
-        }
+        self.files.remove(path);
     }
 
     // Let every file go.
     fn clear(&mut self) {
         self.files.clear();
-        self.bytes = 0;
-    }
-
-    // Past the budget, the files asked for longest ago go whole, their tables with them; the newest stays, so a file larger than the budget still answers.
-    fn fit(&mut self) {
-        while self.bytes > HELD_BYTES && self.files.len() > 1 {
-            let Some(oldest) = self
-                .files
-                .iter()
-                .min_by_key(|(_, one)| one.at)
-                .map(|(path, _)| path.clone())
-            else {
-                return;
-            };
-            self.forget(&oldest);
-        }
     }
 }
 
-// The bytes one file costs: its text, plus a line of table for every line of that text once a table stands.
-fn size(one: &One) -> usize {
-    let Some(text) = &one.text else {
-        return 0;
-    };
-    match one.table {
-        Some(_) => text.len() + text.lines().count() * LINE_BYTES,
-        None => text.len(),
-    }
-}
-
-// The only door to the disk the machine and the languages share, shared by every reader of one session and safe across the threads `grep` reads on. It never writes.
+// The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
 pub(crate) struct Loader {
-    // Every text and line table the session holds, within its budget.
+    // Every text and line table this batch holds.
     held: RwLock<Held>,
     // Every directory listed, junk skipped, with the directory's own write time.
     dirs: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
@@ -333,14 +277,6 @@ impl Loader {
         self.files.write().retain(|dir, _| !path.starts_with(dir));
         self.trees.write().retain(|root, _| !path.starts_with(root));
         self.names.write().retain(|root, _| !path.starts_with(root));
-    }
-
-    // A batch starts: every walk over the whole tree is let go, since nothing tells it what the tree became while no tool was running; the texts, tables and listings stay, since the disk itself says when they no longer stand.
-    pub(crate) fn begin(&self) {
-        self.kinds.write().clear();
-        self.files.write().clear();
-        self.trees.write().clear();
-        self.names.write().clear();
     }
 
     // A shell may have changed the tree anywhere: everything read is let go, and the next reader takes the disk as it then stands.

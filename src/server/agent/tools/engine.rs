@@ -28,7 +28,7 @@ impl Batch for Engine {
         calls: &[ToolCall],
         out: Sender<Event>,
     ) -> Result<Vec<ToolResult>> {
-        env.lang.begin();
+        env.lang.clear();
         env.batch_len = calls.len();
         env.batch = calls.to_vec();
         env.handed.clear();
@@ -61,6 +61,8 @@ impl Batch for Engine {
         // The batch's one check: every written answer is finished here, and the crate's report
         // rides on the last written answer.
         fault::settle(env, &mut results);
+        // The batch is over: everything it read is let go, so nothing of it outlives the batch.
+        env.lang.clear();
         Ok(results)
     }
 }

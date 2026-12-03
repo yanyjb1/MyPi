@@ -141,7 +141,7 @@ Env {
   batch: Vec<ToolCall>,      // the calls now running, so one can merge with another in the same batch
   current: String,           // the call now running
   handed: BTreeMap<String, Answer>, // what a merged run already answered for a later call in the batch
-  lang: Loader,               // what this session read of the tree: held within a byte budget, the whole-tree walks let go when a batch starts
+  lang: Loader,               // what this batch read of the tree: let go when the batch ends, or at once when a shell runs
 }
 ```
 
