@@ -67,7 +67,10 @@ pub fn classify(failure: &Failure, emitted: bool, cancelled: bool) -> Class {
         Failure::BrokenCall { .. } => Class::Retry,
         _ if emitted => Class::Fatal,
         Failure::NoResponse { .. } => Class::Retry,
-        Failure::Http { status: 429, .. } => Class::Retry,
+        Failure::Http {
+            status: 400 | 403 | 429,
+            ..
+        } => Class::Retry,//暂时为了HW的傻逼400/403,加一下自动重试，否则我要心跳骤停了😅
         Failure::Http { .. } | Failure::Cancelled => Class::Fatal,
     }
 }
