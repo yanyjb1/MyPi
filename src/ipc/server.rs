@@ -183,7 +183,7 @@ fn handle(stream: Stream, api: Arc<Api>, id: u64) {
             }
         };
         if let Some(answer) = api.receive(&conn, frame)
-            && !conn.send(answer)
+            && !conn.send(Arc::new(answer))
         {
             break;
         }

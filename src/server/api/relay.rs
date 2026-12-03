@@ -22,7 +22,7 @@ pub(crate) struct Signal {
 struct Entry {
     viewer: Option<String>,
     session: Option<i64>,
-    tx: Sender<Frame>,
+    tx: Sender<Arc<Frame>>,
 }
 
 // The turn a session is in, the name that opened it, and the viewer that did.
@@ -38,7 +38,7 @@ struct State {
     active: HashMap<i64, Active>,
     // The viewer that put a message in the slot, waiting for the turn it opens.
     pending: HashMap<i64, String>,
-    buffers: HashMap<i64, Vec<Frame>>,
+    buffers: HashMap<i64, Vec<Arc<Frame>>>,
     // The sessions a connection followed at the last change.
     watched: HashSet<i64>,
 }
@@ -73,7 +73,7 @@ impl Relay {
         Ok((relay, events))
     }
 
-    pub(crate) fn attach(&self, conn: u64, tx: Sender<Frame>) {
+    pub(crate) fn attach(&self, conn: u64, tx: Sender<Arc<Frame>>) {
         self.state().conns.insert(
             conn,
             Entry {
@@ -424,7 +424,7 @@ impl Relay {
     // One frame for every connection following this session; the issuer never reads its own write.
     fn deliver(&self, session: i64, frame: Frame, issuer: Option<&str>) {
         let mut state = self.state();
-        let targets: Vec<(u64, Sender<Frame>)> = state
+        let targets: Vec<(u64, Sender<Arc<Frame>>)> = state
             .conns
             .iter()
             .filter(|(_, entry)| entry.session == Some(session))
@@ -437,37 +437,38 @@ impl Relay {
         if targets.is_empty() {
             return;
         }
+        let frame = Arc::new(frame);
         state
             .buffers
             .entry(session)
             .or_default()
-            .push(frame.clone());
+            .push(Arc::clone(&frame));
         self.fanout(state, targets, frame);
     }
 
     // One frame for one viewer's connection, never buffered: the writer's own copy of a signal.
     fn send_one(&self, session: i64, viewer: &str, frame: Frame) {
         let state = self.state();
-        let targets: Vec<(u64, Sender<Frame>)> = state
+        let targets: Vec<(u64, Sender<Arc<Frame>>)> = state
             .conns
             .iter()
             .filter(|(_, entry)| entry.session == Some(session))
             .filter(|(_, entry)| entry.viewer.as_deref() == Some(viewer))
             .map(|(id, entry)| (*id, entry.tx.clone()))
             .collect();
-        self.fanout(state, targets, frame);
+        self.fanout(state, targets, Arc::new(frame));
     }
 
     // Hand one frame to the targets, drop the dead connections, and report the sessions that just lost their last watcher.
     fn fanout(
         &self,
         mut state: MutexGuard<'_, State>,
-        targets: Vec<(u64, Sender<Frame>)>,
-        frame: Frame,
+        targets: Vec<(u64, Sender<Arc<Frame>>)>,
+        frame: Arc<Frame>,
     ) {
         let mut dead = Vec::new();
         for (id, tx) in targets {
-            if tx.send(frame.clone()).is_err() {
+            if tx.send(Arc::clone(&frame)).is_err() {
                 dead.push(id);
             }
         }

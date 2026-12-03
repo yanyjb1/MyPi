@@ -45,11 +45,11 @@ impl From<anyhow::Error> for Refuse {
 // One connection's outbound end.
 pub struct Conn {
     id: u64,
-    tx: Sender<Frame>,
+    tx: Sender<Arc<Frame>>,
 }
 
 impl Conn {
-    pub fn send(&self, frame: Frame) -> bool {
+    pub fn send(&self, frame: Arc<Frame>) -> bool {
         self.tx.send(frame).is_ok()
     }
 }
@@ -111,7 +111,7 @@ impl Api {
     }
 
     // Take one connection: its handle, and the queue its writer thread drains.
-    pub fn connect(&self) -> (Conn, Receiver<Frame>) {
+    pub fn connect(&self) -> (Conn, Receiver<Arc<Frame>>) {
         let (tx, rx) = mpsc::channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.relay.attach(id, tx.clone());
