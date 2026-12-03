@@ -9,7 +9,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `mod.rs` | module declarations and the entries' re-exports |
 | `types.rs` | the shared shapes: units, declarations, edges, children and one neighbourhood |
 | `builder.rs` | turning facts into a neighbourhood: the unit a file belongs to, unit lookup, child expansion, size, incoming/outgoing and declared-by |
-| `loader.rs` | the one read-only disk door: a per-call cache, filtered directory entries, the text cap, and the per-root name index a language naming a file by its stem reads |
+| `loader.rs` | the one read-only disk door: a per-call cache that holds each text once and hands out that one copy, filtered directory entries, the text cap, and the per-root name index a language naming a file by its stem reads |
 | `importers.rs` | the upward search: the deadline, whole-level drops and the boundary |
 | `view.rs` | the default narration and its printing parts: relative paths, plurals, clipping, headings, node/edge/boundary lines and grouped importers |
 
@@ -18,7 +18,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - **The language's module facts**: as callbacks. This layer never names a language.
 - **The language's suffixes**: the suffixes a walk may read, so foreign files are never parsed.
 - **The row shape every narration answers.**
-- **`read`**: the only consumer today; it decides when to build, keeps the per-unit primer memory and stamps the file it read.
+- **`read`**: the only consumer today; it decides when to build, hands the body it already holds to the cache, keeps the per-unit primer memory and stamps the file it read.
 - **Who calls it**: `read` through the language's module facts.
 
 ## Must stay in step

@@ -48,11 +48,20 @@ pub(crate) fn read_line(args: &str, result: Option<ToolOutcome<'_>>, cwd: &str) 
         let mut runs = head(State::of_item(result, index), "Read:");
         let path = partial::field(item, "path").unwrap_or_default();
         let mut named = relativize(cwd, &path);
-        if let Some(span) = read_range(item) {
-            named.push_str(&span);
-        }
-        if let Some(wanted) = partial::field(item, "item").filter(|w| !w.trim().is_empty()) {
-            named.push_str(&format!(" (item: {wanted})"));
+        // A suffix picks the mode: `:!item` shows its block header from `start`, an unsuffixed path shows a line range, and no other mode shows either.
+        match path.rfind(":!").map(|at| &path[at + 2..]) {
+            Some("item") => {
+                let wanted = partial::field(item, "start").unwrap_or_default();
+                if !wanted.trim().is_empty() {
+                    named.push_str(&format!(" (item: {wanted})"));
+                }
+            }
+            None => {
+                if let Some(span) = read_range(item) {
+                    named.push_str(&span);
+                }
+            }
+            Some(_) => {}
         }
         let ink = match read_failure(result, index) {
             Some(why) => {
@@ -110,16 +119,20 @@ pub(crate) fn cd_line(args: &str, result: Option<ToolOutcome<'_>>, cwd: &str) ->
     vec![Row::of(Lead::None, runs)]
 }
 
+// The `:start-limit` beside an ordinary window read. `start` is the window's first line, sent as text; a value that is not a line number draws no range.
 fn read_range(item: &Value) -> Option<String> {
-    let offset = item.get("offset").and_then(|o| o.as_u64());
+    let begin = item
+        .get("start")
+        .and_then(|o| o.as_str())
+        .and_then(|text| text.trim().parse::<u64>().ok());
     let limit = item.get("limit").and_then(|l| l.as_u64());
-    if offset.is_none() && limit.is_none() {
+    if begin.is_none() && limit.is_none() {
         return None;
     }
-    let start = offset.unwrap_or(1);
+    let begin = begin.unwrap_or(1);
     Some(match limit {
-        Some(n) => format!(":{}-{}", start, start + n.saturating_sub(1)),
-        None => format!(":{start}"),
+        Some(n) => format!(":{}-{}", begin, begin + n.saturating_sub(1)),
+        None => format!(":{begin}"),
     })
 }
 

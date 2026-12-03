@@ -8,9 +8,10 @@ bounds its own answer, which is why the front door never measures it.
 
 ### One call
 
-`files` is one item per path, each with its own `offset` (1-based, default 1), `limit` and `item`.
-Items are answered in the order the call names them. One item's failure is that item's: it answers a
-header, no body, and its error last, exactly like any other answer, and the ones after it still run.
+`files` is one item per path, each with its own `path`, `start` (1-based, default 1) and
+`limit`. Items are answered in the order the call names them. One item's failure is that item's: it
+answers a header, no body, and its error last, exactly like any other answer, and the ones after it
+still run.
 
 A file's budget comes from its kind; `limit` narrows the line count and never widens it.
 
@@ -29,7 +30,7 @@ call named.
 
 ### The memo
 
-A call that showed a sorted file's own lines answers `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, numbered by that file's own 1-based lines, its two edges in UTF-16 units and half-open. The gutter, the module view and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all. Item mode stains the lines of the pieces it drew.
+A call that showed a sorted file's own lines answers `{"spans": [{"path": ..., "spans": [[line, from, to, ink]]}]}`: one entry per file, each span on a line the answer drew, numbered by that file's own 1-based lines, its two edges in UTF-16 units and half-open. The gutter, the module view and the footer carry no spans, and a file whose language knows no syntax contributes no entry at all. `:!item` stains the lines of the pieces it drew, and `:!skeleton` the lines it kept.
 
 ### A file's body
 
@@ -57,13 +58,12 @@ The gutter is as wide as the file's own last line number plus one pipe, so a thr
 boundary between gutter and code visible. No minimum width is imposed; a seven-line file writes
 `7|`. An empty line is a newline and nothing else. The gutter's bytes are part of the body's budget.
 
-The footer carries the status line when the file continues: `[800 of 900 lines; next offset 801]`, or
-`[256 KiB cap; 161 of 200 lines; next offset 162]` when bytes ran out first. The numbers are the
-file's own budget, 800/256 KiB for a source file and 200/64 KiB for anything else. A line longer than
-the room left is cut at a character boundary and not counted, so the next read starts at that same
-line. A file that ended, and a window that starts past its end, answer no status line at all. The
-count is the file's own lines, not the page's: a fold spends lines without drawing them, and the
-offset it reports resumes past everything the fold stood for.
+The footer carries the status line when the file continues: `[800 of 900 lines; next start 801]`, or
+`[256 KiB cap; 161 of 200 lines; next start 162]` when bytes ran out first.
+The numbers are the file's own budget, 800/256 KiB for a source file and 200/64 KiB for anything
+else. A line longer than the room left is cut at a character boundary and not counted, so the next
+read starts at that same line. A file that ended, and a window that starts past its end, answer no
+status line at all. The count is the file's own lines, not the page's: a fold spends lines without drawing them, and the start it reports resumes past everything the fold stood for.
 
 A file whose head names a known image format (PNG, JPEG, GIF, WEBP; the bytes decide, never the
 name) answers no text at all: its bytes go as an image part and nothing else. The gate is the
@@ -132,22 +132,30 @@ level from being vouched for, and it is stamped like any other file when the lev
 holding no document at all is vouched for, so an ordinary source directory answers as it always
 did. A file whose moment cannot be read leaves its level unjudged, which stamps the level.
 
-### Item mode
+### A path's mode
 
-An item that names `item` turns its path into a scope: every piece under it whose own header equals
-that text answers whole, every line numbered, in line order. What is matched is the header as the
-file writes it, up to its `{` (`impl Shout for Dumb`) — and the match is equality, not containment.
-Runs of whitespace collapse on both sides; nothing else is normalized. Copying the header from the
-first line of an earlier answer is the way to name one: it prints that header itself.
+A path's last `:!` and the word after it pick how that path is shown; a suffix that names neither
+mode is an error rather than a guess, and no suffix at all answers the window.
 
-A piece's own line and its span follow in parentheses: `fn walk(&self) (impl List)  2..5`. A
-directory scopes every file a language reads under it, and each answer's file is named above its
-first piece: `==> src/a/b.rs`.
+#### `:!item`
 
-`offset` and `limit` belong to the body read: `item` replaces the window, so both are ignored, and
-the header says so in one line when the call stated either. The answer is not budgeted — equality
-bounds how many pieces can share one header — so nothing is ever folded away here. Every file it
-drew from is stamped as read, as a body read stamps one, so `splice` needs no second read.
+`path:!item` names a file or a directory and takes the block header from `start`: every piece whose own header equals that text answers whole, every line numbered, in line order. What is matched is the header as the file writes it, up to its `{` (`impl Shout for Dumb`) — and the match is equality, not containment. Runs of whitespace collapse on both sides; nothing else is normalized. Copying the header from the first line of an earlier answer is the way to name one: it prints that header itself.
+
+A piece's own line and its span follow in parentheses: `fn walk(&self) (impl List)  2..5`.
+
+`limit` belongs to the window read, so it does not apply. The answer is not budgeted — equality
+bounds how many pieces can share one header — so nothing is ever folded away here. The file it drew
+from is stamped as read, as a body read stamps one, so `splice` needs no second read.
+
+#### `:!skeleton`
+
+`path:!skeleton` draws only the lines its language's table calls key — every heading, both lines of a
+fence, a list's first and last line, a quote's two edges, an HTML block's tag pair, the front matter's
+pair of `---` — so one call carries a whole document's outline inside the window's ordinary budget.
+Every drawn line carries its number whatever the session's `splice` setting, since a key line without
+one says nothing. The lines between them take no room, and a file that continues past the window still
+answers its status line. No module view follows: the numbers already say where each piece closes. A
+directory and a file no sorter reads both refuse it.
 
 ### The module view
 

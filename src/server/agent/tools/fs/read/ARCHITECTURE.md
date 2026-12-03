@@ -7,9 +7,9 @@ What is here, what each file holds, who talks to whom. Current state only.
 | file | holds |
 |---|---|
 | `mod.rs` | module declarations and the one re-export |
-| `tool.rs` | the tool's face: the path array, the per-kind budgets and the per-item limit under them, one path's answer and the module view that follows a source body |
+| `tool.rs` | the tool's face: the path array, the mode a path's suffix names, the per-kind budgets and the per-item limit under them, one path's answer and the module view that follows a source body, sharing the body it already read |
 | `dir.rs` | directory listings: one level per directory, each level's stamp verdict, entry counts and the per-level fold |
-| `items.rs` | the item mode: the pieces whose own header equals the one the model named, under one file or a whole directory |
+| `items.rs` | the `:!item` mode: the pieces whose own header equals the one the model named, under the one file or directory it named |
 
 ## What it talks to
 

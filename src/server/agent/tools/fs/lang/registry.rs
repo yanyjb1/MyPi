@@ -253,7 +253,7 @@ pub(crate) fn trees(workspace: &Path) -> Vec<PathBuf> {
     let root = crate::server::agent::tools::workspace::canonicalize_lenient(workspace);
     let mut found: Vec<PathBuf> = Vec::new();
     let settled = vec![false; LANGUAGES.len()];
-    sweep_projects(&root, &mut found, &settled);
+    sweep_projects(&root, &root, &mut found, &settled);
     found.retain(|tree| tree.starts_with(&root) && tree != &root);
     found.sort();
     found.dedup();
@@ -273,7 +273,7 @@ pub(crate) fn trees(workspace: &Path) -> Vec<PathBuf> {
 }
 
 // One directory's turn in the sweep. A language's marker claims the project at this directory and stops that language's search below it; a language still unclaimed by any marker takes a directory that holds its files outright as one of its own trees. `settled` carries, as one flag per language, the languages whose project already stands above this directory.
-fn sweep_projects(dir: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
+fn sweep_projects(dir: &Path, root: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
     if dir
         .file_name()
         .is_some_and(|name| graph::loader::junk(&name.to_string_lossy()))
@@ -304,14 +304,15 @@ fn sweep_projects(dir: &Path, found: &mut Vec<PathBuf>, settled: &[bool]) {
                 continue;
             };
             if let Some(tree) = claim(dir) {
+                // A tree at the root is dropped below like every root tree, so it settles no language above the directories that follow.
+                settled[at] = tree != root;
                 found.push(tree);
-                settled[at] = true;
             }
         }
     }
     for entry in graph::loader::entries(dir) {
         if entry.dir {
-            sweep_projects(&entry.path, found, &settled);
+            sweep_projects(&entry.path, root, found, &settled);
         }
     }
 }

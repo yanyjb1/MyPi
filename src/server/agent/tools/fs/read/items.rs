@@ -1,10 +1,11 @@
-// The item mode: a header the model remembers, answered by every piece whose own text says it.
+// The `:!item` mode: a header the model remembers, answered by every piece whose own text says it.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
 use super::tool::header;
+
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::fs::lang::graph::loader;
 use crate::server::agent::tools::fs::lang::graph::view;
@@ -36,7 +37,7 @@ struct Rendered {
 
 fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
     let needle = summary::flat(wanted);
-    anyhow::ensure!(!needle.is_empty(), "`item` names no text");
+    anyhow::ensure!(!needle.is_empty(), "`:!item` names no block header");
 
     let mut out = String::new();
     let mut seen: Vec<(PathBuf, String)> = Vec::new();
@@ -59,7 +60,7 @@ fn render(path: &Path, cwd: &Path, wanted: &str) -> Result<Rendered> {
         let width = skeleton::width(raw.len());
         let drawn = mask::block(&raw);
 
-        // A directory names the file, because one header may stand in several of them.
+        // A directory names each file, because one header may stand in several of them.
         if path.is_dir() {
             if !out.is_empty() {
                 out.push('\n');
@@ -157,11 +158,11 @@ fn says(line: &Line, needle: &str) -> bool {
 fn empty(path: &Path, needle: &str, cwd: &Path) -> String {
     let named = view::rel(cwd, path);
     if path.is_file() && lang::owner(path).is_none() {
-        format!("[item] {named}: no sorter reads this file\n")
+        format!("`:!item` finds nothing: no sorter reads `{named}`\n")
     } else {
         format!(
-            "[item] no piece under {named} opens with the header `{needle}`; copy the piece's own \
-             line from an earlier answer, it is not cut short\n"
+            "`:!item` finds nothing: no piece under `{named}` opens with the header `{needle}`; copy \
+             a header from an earlier answer, it is not cut short\n"
         )
     }
 }

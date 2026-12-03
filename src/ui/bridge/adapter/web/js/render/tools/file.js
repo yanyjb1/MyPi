@@ -17,7 +17,7 @@ export function line(c) {
   const files = Array.isArray(c.args.files) ? c.args.files : [];
   if (!files.length) box.append(row("Read", c, ""));
   files.forEach((item, at) => {
-    const said = relativize(c.cwd, String(item.path || "")) + window(item) + scope(item);
+    const said = relativize(c.cwd, String(item.path || "")) + range(item);
     box.append(row("Read:", c, said, failure(c, at)));
   });
   return box;
@@ -49,18 +49,20 @@ function failure(c, index) {
   return said.replace(/\s+/g, " ");
 }
 
-// The window a read named: `:12-40`, or `:12` when only the start was given.
-function window(item) {
-  const offset = Number(item.offset) || 0;
+// The window or the block header a read names, by the path's `:!` suffix.
+function range(item) {
+  const path = String(item.path || "");
+  const cut = path.lastIndexOf(":!");
+  if (cut >= 0) {
+    if (path.slice(cut + 2) !== "item") return "";
+    const wanted = String(item.start || "").trim();
+    return wanted ? ` (item: ${wanted})` : "";
+  }
+  const start = Number(item.start) || 0;
   const limit = Number(item.limit) || 0;
-  if (!offset && !limit) return "";
-  const first = offset || 1;
+  if (!start && !limit) return "";
+  const first = start || 1;
   return limit ? `:${first}-${first + limit - 1}` : `:${first}`;
-}
-
-function scope(item) {
-  const wanted = String(item.item || "").trim();
-  return wanted ? ` (item: ${wanted})` : "";
 }
 
 // A path as this page spells it: below the session's own directory, or as it stands.

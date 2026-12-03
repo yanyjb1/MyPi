@@ -61,7 +61,7 @@ Unknown names error.
 
 ### Schema
 
-A tool declares `params: &[Param]`, where `Param { name, kind, default, about }` and `Kind = Text | Number | Line | Flag | Object | Choice(&[str]) | TextList | Numbers | Objects(&[Param])`.
+A tool declares `params: &[Param]`, where `Param { name, kind, default, about }` and `Kind = Text | Number | Axis | Flag | Object | Choice(&[str]) | TextList | Numbers | Objects(&[Param])`.
 Every call is one flat object, `intent` beside the tool's own fields all at one level, and `schema_of` adds `intent` once for every tool so that no tool declares it.
 `Objects` is an array of objects, and its items are the one place a field is read by name: a position indexes a call's top level only, its own `Param` table is rendered under the array's `items`, `Args::objects` hands back one `Item` per element taking defaults, kinds and enums from that same table, and an item error names itself as `files[2].path`.
 

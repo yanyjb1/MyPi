@@ -1,4 +1,4 @@
-//! What a tool is: its parameter table, one run, its summary, and what it hands back.
+// What a tool is: its parameter table, one run, its summary, and what it hands back.
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -7,50 +7,37 @@ use super::contract::env::Env;
 use super::contract::output::ToolOutput;
 use super::contract::view::CallRecord;
 
-// ---- parameters ----
-
-/// A parameter's type: it decides the manual's wording and how the value is read.
+// A parameter's type: it decides the manual's wording and how the value is read.
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
-    /// A string.
     Text,
-    /// An integer.
     Number,
-    /// A line number, 1-based.
-    Line,
 
-    /// A 1-based line number and the words that line opens with; a bare number names a blank
-    /// line, and the tool that reads it decides whether that is enough.
+    // A 1-based line number and the words that line opens with; a bare number names a blank line.
     Axis,
-    /// A boolean.
     Flag,
-    /// A JSON object.
     Object,
-    /// One of an enum.
     Choice(&'static [&'static str]),
-    /// An array of strings.
     TextList,
-    /// An array of integers.
     Numbers,
-    /// An array of objects, each with the fields in this table, read by name rather than position.
+    // An array of objects, each with the fields in this table, read by name rather than position.
     Objects(&'static [Param]),
 }
 
-/// One parameter's declaration. **Its position in the table is its index**: values are read by
-/// position, the model sees the name, and the name appears nowhere else.
+// One parameter's declaration: its position in the table is its index.
 #[derive(Debug, Clone, Copy)]
 pub struct Param {
-    /// The name, for the model.
+    // The name the model sees; nothing else names it.
     pub name: &'static str,
     pub kind: Kind,
-    /// The default, as text, converted per `kind`.
+    // The default, as text, converted per `kind`.
     pub default: Option<&'static str>,
-    /// The description, for the model.
+    // The description the model reads.
     pub about: &'static str,
 }
 
 impl Param {
-    /// No default: an absent value is absent, and the tool decides what that means.
+    // No default: an absent value is absent, and the tool decides what that means.
     pub const fn new(name: &'static str, kind: Kind, about: &'static str) -> Self {
         Self {
             name,
@@ -60,7 +47,7 @@ impl Param {
         }
     }
 
-    /// Absent means this text, converted per `kind`.
+    // Absent means this text, converted per `kind`.
     pub const fn df(
         name: &'static str,
         kind: Kind,
@@ -75,7 +62,7 @@ impl Param {
         }
     }
 
-    /// The node in the manual.
+    // The schema node this parameter takes.
     fn json(&self) -> Value {
         let about = match self.default {
             Some(default) => format!("{}. Omitted: {default}.", self.about.trim_end_matches('.')),
@@ -84,7 +71,6 @@ impl Param {
         match self.kind {
             Kind::Text => json!({"type": "string", "description": about}),
             Kind::Number => json!({"type": "integer", "description": about}),
-            Kind::Line => json!({"type": "integer", "description": about}),
             Kind::Axis => json!({
                 "type": ["integer", "string"],
                 "description": about,
@@ -116,10 +102,10 @@ impl Param {
         }
     }
 
-    /// The default as text, converted to a JSON value per its kind.
+    // The default as text, converted to a JSON value per its kind.
     fn typed_default(&self, text: &str) -> Value {
         match self.kind {
-            Kind::Number | Kind::Line | Kind::Axis => {
+            Kind::Number | Kind::Axis => {
                 text.parse::<i64>().map(|n| json!(n)).unwrap_or(Value::Null)
             }
             Kind::Flag => json!(text == "true" || text == "1"),
@@ -128,8 +114,7 @@ impl Param {
     }
 }
 
-/// One parameter table → the schema's properties, `intent` first. No `required` array for the
-/// fields: which ones a call needs is stated in the schema's description, per `type`.
+// One parameter table → the schema's properties, `intent` first; which fields a call needs is stated per `type`.
 fn properties_of(tool: &Tool) -> serde_json::Map<String, Value> {
     let mut properties = serde_json::Map::new();
     properties.insert(
@@ -146,8 +131,7 @@ fn properties_of(tool: &Tool) -> serde_json::Map<String, Value> {
     properties
 }
 
-/// One tool's manual: `intent` beside the tool's own fields, all at one level. `intent` is injected
-/// here, once for every tool, so no tool writes it out itself.
+// One tool's manual: `intent` beside the tool's own fields, injected once here so no tool writes it out.
 pub fn schema_of(tool: &Tool) -> Value {
     json!({
         "type": "object",
@@ -157,23 +141,21 @@ pub fn schema_of(tool: &Tool) -> Value {
     })
 }
 
-// ---- reading values ----
-
-/// The argument names a call may carry: `intent` plus the table, in table order.
+// The argument names a call may carry: `intent` plus the table, in table order.
 fn taken(params: &'static [Param]) -> String {
     let mut names: Vec<&str> = vec!["intent"];
     names.extend(params.iter().map(|p| p.name));
     names.join(", ")
 }
 
-/// One call's arguments, laid out by the parameter table's positions.
+// One call's arguments, laid out by the parameter table's positions.
 pub struct Args {
     params: &'static [Param],
     values: Vec<Value>,
 }
 
 impl Args {
-    /// Raw text → ordered arguments: read by table, fill defaults.
+    // Raw text → ordered arguments: read by table, fill defaults.
     pub fn fill(params: &'static [Param], raw: &str) -> Result<Self> {
         let text = raw.trim();
         let parsed: Value = if text.is_empty() {
@@ -187,8 +169,7 @@ impl Args {
         Self::from_map(params, &map)
     }
 
-    /// A table + one object → ordered arguments. A value for an object parameter that arrived as a
-    /// string is read once as JSON, so a host that stringifies nested values costs nothing.
+    // A table plus one object → ordered arguments; a stringified object parameter is read once as JSON.
     fn from_map(params: &'static [Param], map: &serde_json::Map<String, Value>) -> Result<Self> {
         // A field the table does not hold is a mistake about this tool, never a guess to drop.
         for key in map.keys() {
@@ -221,7 +202,7 @@ impl Args {
         Ok(Self { params, values })
     }
 
-    /// An array of strings; empty when absent.
+    // An array of strings; empty when absent.
     pub fn str_list(&self, i: usize) -> Result<Vec<String>> {
         let Some(value) = self.maybe(i) else {
             return Ok(Vec::new());
@@ -245,7 +226,7 @@ impl Args {
         self.params.get(i).map(|p| p.name).unwrap_or("?")
     }
 
-    /// An array of objects: one [`Item`] per element, its fields read by name. Empty when absent.
+    // An array of objects: one Item per element, its fields read by name. Empty when absent.
     pub fn objects(&self, i: usize) -> Result<Vec<Item>> {
         let fields = match self.params.get(i).map(|p| p.kind) {
             Some(Kind::Objects(fields)) => fields,
@@ -298,7 +279,7 @@ impl Args {
         }
     }
 
-    /// Whether this one was given (for optional parameters).
+    // Whether this one was given, for an optional parameter.
     fn maybe(&self, i: usize) -> Option<&Value> {
         self.values.get(i).filter(|v| !v.is_null())
     }
@@ -307,7 +288,6 @@ impl Args {
         anyhow!("argument `{}` must be {want}", self.name(i))
     }
 
-    /// A string.
     pub fn str(&self, i: usize) -> Result<String> {
         self.at(i)?
             .as_str()
@@ -315,21 +295,18 @@ impl Args {
             .ok_or_else(|| self.wrong(i, "a string"))
     }
 
-    /// An integer.
     pub fn int(&self, i: usize) -> Result<i64> {
         self.at(i)?
             .as_i64()
             .ok_or_else(|| self.wrong(i, "an integer"))
     }
 
-    /// A boolean.
     pub fn flag(&self, i: usize) -> Result<bool> {
         self.at(i)?
             .as_bool()
             .ok_or_else(|| self.wrong(i, "a boolean"))
     }
 
-    /// One of an enum.
     pub fn choice(&self, i: usize) -> Result<String> {
         let s = self.str(i)?;
         match self.params.get(i).map(|p| p.kind) {
@@ -340,12 +317,11 @@ impl Args {
         }
     }
 
-    /// A value as is, given or not.
+    // A value as is, given or not.
     pub fn opt_any(&self, i: usize) -> Option<&Value> {
         self.maybe(i)
     }
 
-    /// An optional string.
     pub fn opt_str(&self, i: usize) -> Result<Option<String>> {
         match self.values.get(i) {
             None | Some(Value::Null) => Ok(None),
@@ -357,13 +333,9 @@ impl Args {
     }
 }
 
-// ---- one item of an object array ----
-
-/// One element of an object array. Its fields are named, not positional: a table's order only
-/// indexes a call's top level. Defaults and kinds come from the same table the schema is built
-/// from, so a field is declared once.
+// One element of an object array: its fields are named, read from the same table the schema is built from.
 pub struct Item {
-    /// The array's own parameter name, and this element's 1-based position, for error messages.
+    // The array's own parameter name, and this element's 1-based position.
     outer: &'static str,
     at: usize,
     fields: &'static [Param],
@@ -371,12 +343,12 @@ pub struct Item {
 }
 
 impl Item {
-    /// `files[2]`: what an error calls this element.
+    // `files[2]`: what an error calls this element.
     pub fn label(&self) -> String {
         format!("{}[{}]", self.outer, self.at)
     }
 
-    /// `files[2].path`: how an error names one field of one item.
+    // `files[2].path`: how an error names one field of one item.
     fn field_path(&self, name: &str) -> String {
         format!("{}.{name}", self.label())
     }
@@ -388,7 +360,7 @@ impl Item {
             .ok_or_else(|| anyhow!("`{}` has no field `{name}`", self.outer))
     }
 
-    /// The value as it stands, with the table's default filled in.
+    // The value as it stands, with the table's default filled in.
     fn value(&self, name: &str) -> Result<Value> {
         let p = self.param(name)?;
         let mut value = self.map.get(name).cloned().unwrap_or(Value::Null);
@@ -404,7 +376,6 @@ impl Item {
         anyhow!("`{}` must be {want}", self.field_path(name))
     }
 
-    /// A string.
     pub fn text(&self, name: &str) -> Result<String> {
         self.value(name)?
             .as_str()
@@ -412,12 +383,6 @@ impl Item {
             .ok_or_else(|| self.wrong(name, "a string"))
     }
 
-    /// Whether the call stated this field, table default or not.
-    pub fn gave(&self, name: &str) -> bool {
-        self.map.contains_key(name)
-    }
-
-    /// An optional string.
     pub fn opt_str(&self, name: &str) -> Result<Option<String>> {
         match self.value(name)? {
             Value::Null => Ok(None),
@@ -426,14 +391,12 @@ impl Item {
         }
     }
 
-    /// An integer.
     pub fn int(&self, name: &str) -> Result<i64> {
         self.value(name)?
             .as_i64()
             .ok_or_else(|| self.wrong(name, "an integer"))
     }
 
-    /// An optional integer.
     pub fn opt_int(&self, name: &str) -> Result<Option<i64>> {
         match self.value(name)? {
             Value::Null => Ok(None),
@@ -444,17 +407,7 @@ impl Item {
         }
     }
 
-    /// A line number (1-based).
-    pub fn line(&self, name: &str) -> Result<usize> {
-        let n = self.int(name)?;
-        if n < 1 {
-            bail!("`{}` is 1-based", self.field_path(name));
-        }
-        Ok(n as usize)
-    }
-
-    /// A 1-based line number and the words the line opens with: an integer reads as the line
-    /// alone, a string as `line + expected words`, trimmed, empty for a bare number.
+    // A 1-based line number and the words the line opens with; an integer reads as the line alone.
     pub fn axis(&self, name: &str) -> Result<(usize, String)> {
         let one = |raw: &str| -> Result<(usize, String)> {
             let text = raw.trim();
@@ -478,7 +431,6 @@ impl Item {
         }
     }
 
-    /// One of an enum.
     pub fn choice(&self, name: &str) -> Result<String> {
         let text = self.text(name)?;
         match self.param(name)?.kind {
@@ -493,7 +445,7 @@ impl Item {
         }
     }
 
-    /// A JSON object, or the string form of one.
+    // A JSON object, or the string form of one.
     pub fn object(&self, name: &str) -> Result<Option<serde_json::Map<String, Value>>> {
         match self.value(name)? {
             Value::Null => Ok(None),
@@ -507,40 +459,37 @@ impl Item {
     }
 }
 
-// ---- one tool ----
-
-/// One call's live moments, beyond the start and the end the front door adds.
+// One call's live moments, beyond the start and the end the front door adds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolProgress {
-    /// More output. An increment; a front end appends it to a bounded buffer.
+    // More output. An increment; a front end appends it to a bounded buffer.
     Output(String),
 }
 
-/// The signature of one run: the environment, the arguments, the progress line.
+// The signature of one run: the environment, the arguments, the progress line.
 pub type Run = fn(&mut Env, &Args, &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput>;
 
-/// How one call reads in a history listing.
+// How one call reads in a history listing.
 pub type Summary = fn(&CallRecord) -> String;
 
-/// One tool.
 #[derive(Clone, Copy)]
 pub struct Tool {
-    /// The name the model calls it by, and the key the profile list uses.
+    // The name the model calls it by, and the key the profile list uses.
     pub name: &'static str,
-    /// What the tool does, when to reach for it, what it answers. No field list.
+    // What the tool does, when to reach for it, what it answers. No field list.
     pub about: &'static str,
-    /// The schema's description: the fields each `type` needs, and what an omission means.
+    // The schema's description: the fields each `type` needs, and what an omission means.
     pub fields: &'static str,
-    /// The parameter table; position is the index.
+    // The parameter table; position is the index.
     pub params: &'static [Param],
-    /// The one entry point.
+    // The one entry point.
     pub run: Run,
-    /// The history summary; one per tool, no fallback.
+    // The history summary; one per tool, no fallback.
     pub summary: Summary,
 }
 
 impl Tool {
-    /// The model-visible entry: name + manual + the flat argument schema (`intent` beside the fields).
+    // The model-visible entry: name, manual, and the flat argument schema.
     pub fn definition(&self) -> crate::server::agent::request::message::ToolDef {
         crate::server::agent::request::message::ToolDef::function(
             self.name,

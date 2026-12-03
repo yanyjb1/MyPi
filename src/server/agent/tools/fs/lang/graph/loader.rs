@@ -44,7 +44,7 @@ fn gather(dir: &Path, into: &mut HashMap<String, Vec<PathBuf>>) {
 
 // The only door to the disk the machine and the languages share. It never writes.
 pub(crate) struct Loader {
-    cache: RefCell<HashMap<PathBuf, Option<String>>>,
+    cache: RefCell<HashMap<PathBuf, Option<Rc<String>>>>,
     // The one name index this loader built: a loader lives a single read call, so nothing written later can leave it stale.
     names: RefCell<Option<Rc<Names>>>,
 }
@@ -57,16 +57,21 @@ impl Loader {
         }
     }
 
-    // One file's text; a missing, unreadable or oversized file answers `None`.
-    pub(crate) fn read(&self, path: &Path) -> Option<String> {
+    // One file's text, held once: every reader of a path shares the same copy.
+    pub(crate) fn read(&self, path: &Path) -> Option<Rc<String>> {
         if let Some(hit) = self.cache.borrow().get(path) {
             return hit.clone();
         }
-        let text = text(path);
+        let text = text(path).map(Rc::new);
         self.cache
             .borrow_mut()
             .insert(path.to_path_buf(), text.clone());
         text
+    }
+
+    // Take a text the caller already holds, so this loader never reads that path again.
+    pub(crate) fn hold(&self, path: PathBuf, text: Rc<String>) {
+        self.cache.borrow_mut().insert(path, Some(text));
     }
 
     // One directory's entries, junk skipped, directories first, names case-insensitive.

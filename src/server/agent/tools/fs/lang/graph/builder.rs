@@ -1,6 +1,7 @@
 // The builder: language facts turned into one unit's neighbourhood. No language is named here.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use super::importers;
 use super::view;
@@ -32,7 +33,7 @@ fn resolve_unit(graph: &ModuleGraph, file: &Path) -> Unit {
 }
 
 // The files whose text speaks for a unit: its entry, its file, or every file under its directory.
-pub(crate) fn unit_texts(unit: &Unit, loader: &Loader) -> Vec<(PathBuf, String)> {
+pub(crate) fn unit_texts(unit: &Unit, loader: &Loader) -> Vec<(PathBuf, Rc<String>)> {
     if let Some(entry) = &unit.entry {
         return loader
             .read(entry)

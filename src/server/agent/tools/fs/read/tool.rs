@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use super::{dir, items};
@@ -40,22 +41,21 @@ const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
 
 const FILE_FIELDS: &[Param] = &[
-    Param::new("path", Kind::Text, "File or directory path."),
+    Param::new(
+        "path",
+        Kind::Text,
+        "File or directory path. A `:!item` or `:!skeleton` suffix picks how it is shown.",
+    ),
     Param::df(
-        "offset",
-        Kind::Line,
-        "1-based starting line (default: 1). Ignored in `item` mode.",
+        "start",
+        Kind::Text,
+        "1-based starting line (default: 1); under `:!item`, the block header to fetch instead.",
         "1",
     ),
     Param::new(
         "limit",
         Kind::Number,
-        "Max lines to return (capped at 800 for source files, 200 otherwise). Ignored in `item` mode.",
-    ),
-    Param::new(
-        "item",
-        Kind::Text,
-        "Exact block header from an earlier output (e.g. `impl Shout for Dumb`). Returns every matching block whole with all lines numbered.",
+        "Max lines to return (capped at 800 for source files, 200 otherwise). Ignored under `:!item`.",
     ),
 ];
 
@@ -67,11 +67,11 @@ const PARAMS: &[Param] = &[Param::new(
 
 pub(crate) const TOOL: Tool = Tool {
     name: "read",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Reads files or directories and grants edit/delete authorization for every file read. Under `splice`, registered languages return structural key line numbers (use `item` for full line-numbered blocks, or `grep` to pinpoint an interior line); read a directory to inspect layout and module dependencies.",
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Reads files or directories and grants edit/delete authorization for every file read. Under `splice`, registered languages return structural key line numbers (use `:!item` for full line-numbered blocks, or `grep` to pinpoint an interior line); read a directory to inspect layout and module dependencies.",
     fields: "Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
              - File mode: Supported source files (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `R`, `Jupyter Notebook`, `JSON`, `TOML`, `YAML`, `XML`) default to an 800-line / 256 KiB cap; `Markdown` and all other files cap at 200 lines / 64 KiB. When a language supports module graphs (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `Markdown`), a neighbourhood view (`exports`, dependencies, callers) is appended once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
              - Directory mode: Lists immediate children (files with line counts) plus one level deeper, collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.\n\
-             - Item mode: When `item` is set, `path` acts as a scope (file or directory). Every block whose header matches `item` is returned in full with every line numbered, ignoring `offset` and `limit`.",
+             - A path ending `:!item` names a file or a directory and reads `start` as a block header: every block whose own header equals it answers whole with every line numbered, and `limit` does not apply. A path ending `:!skeleton` draws only the lines its language calls structural, each with its line number, so one call outlines a whole document; no module view follows it.",
     params: PARAMS,
     run,
     summary,
@@ -84,13 +84,13 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
 
     let total = items.len();
     // Resolve first: the module view folds a child that this same call reads.
-    let mut targets: Vec<Result<PathBuf>> = Vec::with_capacity(total);
+    let mut targets: Vec<Result<Said>> = Vec::with_capacity(total);
     for item in &items {
-        targets.push(resolved(env, item));
+        targets.push(said(env, item));
     }
     let batch: BTreeSet<PathBuf> = targets
         .iter()
-        .filter_map(|one| one.as_ref().ok().cloned())
+        .filter_map(|one| one.as_ref().ok().map(|held| held.path.clone()))
         .collect();
 
     let mut out = String::new();
@@ -102,10 +102,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let mut stained: Vec<Value> = Vec::new();
     for (item, target) in items.iter().zip(targets) {
         let result = match target {
-            Ok(path) => match item.opt_str("item") {
-                Ok(Some(wanted)) => named(env, item, &path, &wanted, &mut stained),
-                Ok(None) => block(env, &batch, item, &path, &mut stained),
-                Err(e) => Err(e),
+            Ok(held) => match &held.mode {
+                Mode::Item(wanted) => named(env, &held.path, &held.shown, wanted, &mut stained),
+                Mode::Window => block(env, &batch, item, &held, false, &mut stained),
+                Mode::Skeleton => block(env, &batch, item, &held, true, &mut stained),
             },
             Err(e) => Err(e),
         };
@@ -145,25 +145,70 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     Ok(produced)
 }
 
-fn resolved(env: &Env, item: &Item) -> Result<PathBuf> {
+// How one path is shown: its window whole, one block the call names, or the key lines alone.
+enum Mode {
+    Window,
+    Item(String),
+    Skeleton,
+}
+
+// One path as the call wrote it, with the real path it stands for and the mode it carries.
+struct Said {
+    path: PathBuf,
+    shown: String,
+    mode: Mode,
+}
+
+// The path a call named, and how it is shown.
+fn said(env: &Env, item: &Item) -> Result<Said> {
     let raw = item.text("path")?;
     anyhow::ensure!(!raw.trim().is_empty(), "`{}` has no path", item.label());
-    env.workspace.resolve_any(&raw, true)
+    let (named, mode) = way(&raw, item)?;
+    Ok(Said {
+        path: env.workspace.resolve_any(&named, true)?,
+        shown: raw,
+        mode,
+    })
+}
+
+// One call's path and its mode: a `:!item` or `:!skeleton` suffix names the mode, and a suffix that names neither is that item's error.
+fn way(raw: &str, item: &Item) -> Result<(String, Mode)> {
+    let Some(at) = raw.rfind(":!") else {
+        return Ok((raw.to_string(), Mode::Window));
+    };
+    let (named, suffix) = raw.split_at(at);
+    let mode = match &suffix[2..] {
+        "item" => Mode::Item(item.text("start")?),
+        "skeleton" => Mode::Skeleton,
+        other => bail!(
+            "`{}` ends in `:!{other}`, which names no mode: a path takes `:!item` or `:!skeleton`",
+            item.label()
+        ),
+    };
+    Ok((named.to_string(), mode))
+}
+
+// The 1-based line a window starts on. `start` is text so that `:!item` can carry a block header instead, and a number is all a window accepts.
+fn start(item: &Item) -> Result<usize> {
+    let raw = item.text("start")?;
+    let at = raw.trim().parse::<usize>().map_err(|_| {
+        anyhow!(
+            "`{}.start` must be a line number; only `:!item` takes a block header",
+            item.label()
+        )
+    })?;
+    anyhow::ensure!(at >= 1, "`{}.start` is 1-based", item.label());
+    Ok(at)
 }
 
 fn named(
     env: &mut Env,
-    item: &Item,
     path: &Path,
+    shown: &str,
     wanted: &str,
     stained: &mut Vec<Value>,
 ) -> Result<(String, Vec<ImagePart>)> {
-    let raw = item.text("path")?;
-    let mut text = header(&raw);
-    // The scope replaced the window: the fields that shape a window are spent, and saying so is cheaper than a refused call.
-    if item.gave("offset") || item.gave("limit") {
-        text.push_str("[i] item mode: `offset` and `limit` do not apply\n");
-    }
+    let mut text = header(shown);
     let (answer, spans) = items::answer(env, path, wanted)?;
     for (file, spans) in spans {
         stained.push(json!({ "path": file.display().to_string(), "spans": lang::spans(&spans) }));
@@ -223,15 +268,18 @@ fn block(
     env: &mut Env,
     batch: &BTreeSet<PathBuf>,
     item: &Item,
-    path: &Path,
-
-    // Where this file's own stains land, when its language has any.
+    held: &Said,
+    key_only: bool,
     stained: &mut Vec<Value>,
 ) -> Result<(String, Vec<ImagePart>)> {
-    let raw = item.text("path")?;
-    let offset = item.line("offset")?;
-
+    let path = held.path.as_path();
+    let raw = held.shown.as_str();
+    let offset = start(item)?;
     if path.is_dir() {
+        anyhow::ensure!(
+            !key_only,
+            "`:!skeleton` names one file; a directory answers its own listing"
+        );
         let (counts, body) = dir::listing(path, &env.workspace.cwd(), &env.persistent_docs)?;
         return Ok((titled(&format!("{raw}  {counts}"), &body), Vec::new()));
     }
@@ -247,38 +295,51 @@ fn block(
     let limit = window(item, if source { MAX_LINES_SOURCE } else { MAX_LINES })?;
     let max_bytes = if source { MAX_BYTES_SOURCE } else { MAX_BYTES };
     let whole = if language.is_some() {
-        graph::loader::text(path)
+        graph::loader::text(path).map(Rc::new)
     } else {
         None
     };
-    let body = if let Some(text) = &whole {
-        let lines: Vec<&str> = text.lines().collect();
-        let total = lines.len();
-        let table = lang::table(path, text);
-        let numbers = if splice {
-            Numbers::Table(&table)
-        } else {
-            Numbers::None
-        };
-        assemble(
-            offset,
-            total,
-            limit,
-            lines.into_iter().skip(offset.saturating_sub(1)),
-            &numbers,
-            max_bytes,
-        )
-    } else {
-        let streamed = streamed(path, offset, limit, max_bytes)?;
-        let numbers = if splice { Numbers::All } else { Numbers::None };
-        assemble(
-            offset,
-            streamed.total,
-            limit,
-            streamed.lines.iter().map(String::as_str),
-            &numbers,
-            max_bytes,
-        )
+
+    let body = match &whole {
+        Some(text) => {
+            let lines: Vec<&str> = text.lines().collect();
+            let total = lines.len();
+            let table = lang::table(path, text);
+            // A window draws every line it holds; a skeleton keeps the ones its table calls structural.
+            let drawn: Vec<Option<&str>> = if key_only {
+                (0..total)
+                    .map(|at| table.key(at).then(|| lines[at]))
+                    .collect()
+            } else {
+                lines.iter().copied().map(Some).collect()
+            };
+            // A skeleton numbers every line it draws, since a key line with no number says nothing; a window numbers what a change may name.
+            let numbers = if key_only {
+                Numbers::All
+            } else if splice {
+                Numbers::Table(&table)
+            } else {
+                Numbers::None
+            };
+            assemble(
+                offset,
+                total,
+                limit,
+                drawn.iter().skip(offset.saturating_sub(1)).copied(),
+                &numbers,
+                max_bytes,
+            )
+        }
+        None => {
+            anyhow::ensure!(
+                !key_only,
+                "`:!skeleton` needs a language's table, and no sorter reads this file"
+            );
+            let streamed = streamed(path, offset, limit, max_bytes)?;
+            let numbers = if splice { Numbers::All } else { Numbers::None };
+            let lines = streamed.lines.iter().map(|line| Some(line.as_str()));
+            assemble(offset, streamed.total, limit, lines, &numbers, max_bytes)
+        }
     };
 
     if let Some(text) = &whole {
@@ -288,10 +349,16 @@ fn block(
     // The body, then the module view, then the footer: what was left out comes last.
     let mut text = body.text;
 
-    if let Some(graph) = lang::module_graph(path)
+    // A skeleton stands alone: its numbers already say where every piece closes.
+    if !key_only
+        && let Some(graph) = lang::module_graph(path)
         && let Some(unit) = graph::unit(graph, path)
     {
         let loader = Loader::new();
+        if let Some(text) = &whole {
+            // The body already holds this file: the view shares it rather than reading the disk again.
+            loader.hold(path.to_path_buf(), Rc::clone(text));
+        }
         let is_entry = unit.entry.as_deref() == Some(path);
         if is_entry {
             text.push_str(&sketch(graph, &loader, path, batch));
@@ -311,7 +378,7 @@ fn block(
     {
         stained.push(one);
     }
-    Ok((titled(&raw, &text), Vec::new()))
+    Ok((titled(raw, &text), Vec::new()))
 }
 
 // One file's stains, kept to the lines this window drew: the module view and the footer below them are no part of its text.
@@ -384,7 +451,7 @@ fn assemble<'a>(
     first: usize,
     total: usize,
     limit: usize,
-    lines: impl Iterator<Item = &'a str>,
+    lines: impl Iterator<Item = Option<&'a str>>,
     numbers: &Numbers<'_>,
     max_bytes: usize,
 ) -> Body {
@@ -393,20 +460,27 @@ fn assemble<'a>(
     let mut bytes = 0usize;
     let mut shown = 0usize;
     let mut by_bytes = false;
-    // The file line this window reaches last: a fold spends lines without drawing them, and the next offset counts the file, not the page.
+    // The file line this window reaches last: a fold spends lines without drawing them, and the next start counts the file, not the page.
     let mut last = first.saturating_sub(1);
-    let file: Vec<&str> = lines.collect();
-    let drawn = mask::block(&file);
-    for (index, held) in drawn.iter().enumerate() {
+    // A skeleton keeps most lines out: they take no room and only advance the file line, so only a window's own text ever reaches the mask.
+    let drawn: Vec<Option<&'a str>> = lines.collect();
+    let filled: Vec<&str> = drawn.iter().map(|line| line.unwrap_or("")).collect();
+    let masked = mask::block(&filled);
+    for (index, held) in masked.into_iter().enumerate() {
         if shown >= limit {
             break;
         }
         let at = first + index;
-        // A folded run draws its own first line and spends the rest: the numbers it skips are the point, and they lie behind the window all the same.
         let mask::Shown::Line(line) = held else {
+            // A folded run draws its own first line and spends the rest: the numbers it skips are the point, and they lie behind the window all the same.
             last = at;
             continue;
         };
+        // The skeleton kept this line out: it draws nothing and takes no room.
+        if drawn[index].is_none() {
+            last = at;
+            continue;
+        }
         let line = line.as_ref();
         let blank = line.trim().is_empty();
         let number = numbers.numbered(at);
@@ -432,7 +506,7 @@ fn assemble<'a>(
         } else {
             String::new()
         };
-        format!("[{cap}{last} of {total} lines; next offset {}]", last + 1)
+        format!("[{cap}{last} of {total} lines; next start {}]", last + 1)
     });
     Body { text, last, status }
 }
