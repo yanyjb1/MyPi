@@ -1,5 +1,6 @@
 // One request on the session's own connection: send its bytes, hand the body back as a line reader.
 
+use std::borrow::Cow;
 use std::io::BufRead;
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ pub(crate) fn send(
         method: Method::Post,
         url: wire.url.clone(),
         headers: wire.headers.clone(),
-        body: wire.body.as_ref().clone(),
+        body: Cow::Borrowed(wire.body.as_ref()),
     };
     let mut response = link
         .exchange(&request, client.retry.timeout, SILENCE)

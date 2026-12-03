@@ -56,7 +56,7 @@ pub(crate) fn open(port: u16, url: &str) -> anyhow::Result<Tab> {
         method: Method::Put,
         url: endpoint,
         headers: vec![("Host".to_string(), format!("127.0.0.1:{port}"))],
-        body: Vec::new(),
+        body: Vec::new().into(),
     };
     let mut response =
         http::fetch(request, Some(SHORT)).map_err(|e| anyhow!("json/new failed: {e}"))?;

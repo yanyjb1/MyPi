@@ -1,5 +1,6 @@
 // The hand-written HTTP/1.1 client: TLS, chunked bodies, one reusable connection, and a stop that cuts a blocked read.
 
+use std::borrow::Cow;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,20 +35,20 @@ impl Method {
     }
 }
 
-pub struct Request {
+pub struct Request<'a> {
     pub method: Method,
     pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: Cow<'a, [u8]>,
 }
 
-impl Request {
+impl Request<'_> {
     pub fn get(url: impl Into<String>) -> Self {
         Self {
             method: Method::Get,
             url: url.into(),
             headers: Vec::new(),
-            body: Vec::new(),
+            body: Cow::Borrowed(&[]),
         }
     }
 }
@@ -162,7 +163,7 @@ impl Connector {
 
     pub fn exchange(
         &mut self,
-        req: &Request,
+        req: &Request<'_>,
         stop: Option<&Arc<Stop>>,
         keep_alive: bool,
         timeout: Option<Duration>,
@@ -194,9 +195,7 @@ impl Connector {
                     if let Some(shared) = &self.shared {
                         shared.alive.store(false, Ordering::Release);
                     }
-                    // A stale keep-alive socket fails at the head; one fresh retry settles it.
-                    // A pooled socket the host already dropped fails at once (broken pipe, EOF); one fresh dial
-                    // settles it. A read timeout is not that: dialing again would resend a request the host may have taken.
+                    // A stale keep-alive socket fails at the head, and one fresh dial settles it; a read timeout does not, since dialing again would resend a request the host may already hold.
                     if reused && attempt == 0 && !timed_out(&e) {
                         attempt += 1;
                         continue;
@@ -210,7 +209,7 @@ impl Connector {
     fn try_exchange(
         &self,
         target: &Target,
-        req: &Request,
+        req: &Request<'_>,
         stop: Option<&Arc<Stop>>,
         keep_alive: bool,
         timeout: Option<Duration>,
@@ -266,7 +265,7 @@ impl Connector {
 }
 
 // A one-shot request on its own connection; the body keeps the socket open until it is read or dropped.
-pub fn fetch(req: Request, timeout: Option<Duration>) -> anyhow::Result<Response> {
+pub fn fetch(req: Request<'_>, timeout: Option<Duration>) -> anyhow::Result<Response> {
     let mut connector = Connector::new();
     connector.exchange(&req, None, false, timeout)
 }
@@ -524,7 +523,7 @@ fn tls_config() -> Arc<ClientConfig> {
 
 fn write_request(
     conn: &mut Conn,
-    req: &Request,
+    req: &Request<'_>,
     target: &Target,
     keep_alive: bool,
 ) -> anyhow::Result<()> {
@@ -555,9 +554,7 @@ fn write_request(
     });
     head.push_str(&format!("Content-Length: {}\r\n\r\n", req.body.len()));
     conn.write_all(head.as_bytes())?;
-    if !req.body.is_empty() {
-        conn.write_all(&req.body)?;
-    }
+    conn.write_all(&req.body)?;
     conn.flush()?;
     Ok(())
 }
