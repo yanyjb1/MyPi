@@ -29,8 +29,8 @@ the template and the focus when the round opened.
 original turn, in block order.
 
 Blocks have four kinds: assistant text, reasoning, one per tool call, one per tool result. A reply's
-last block carries that reply's usage, whatever kind it is. The block also carries the landing
-timestamp.
+last block carries that reply's usage, whatever kind it is; an interrupted reply carries none, since
+nothing was billed for it. The block also carries the landing timestamp.
 
 The live line is one channel with three kinds, `Stream`, `Notice` and `ToolEvent`. Request produces
 the first two:

@@ -109,7 +109,7 @@ impl Ask for Request {
         let outcome = client.complete(&req, &mut forward, &line, &input.stop, &input.link);
         let message = match outcome {
             Ok(message) => {
-                forward.finish(message.usage)?;
+                forward.finish((!message.interrupted).then_some(message.usage))?;
                 message
             }
             Err(e) => {
@@ -333,10 +333,10 @@ impl<'a> Forward<'a> {
         }
     }
 
-    // Close the lap: the held block takes the bill and lands. A write that failed mid-lap surfaces here.
-    fn finish(&mut self, usage: Usage) -> Result<()> {
+    // Close the lap: the held block takes the bill (never on an interrupt) and lands. A write that failed mid-lap surfaces here.
+    fn finish(&mut self, usage: Option<Usage>) -> Result<()> {
         self.flush();
-        self.land_pending(Some(usage));
+        self.land_pending(usage);
         match self.failure.take() {
             Some(e) => Err(e),
             None => Ok(()),
