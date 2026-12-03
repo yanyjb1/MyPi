@@ -229,14 +229,15 @@ impl HistoryZone {
                 missing,
             } => {
                 let rows = self.with_draw(|local, run, _, _| {
-                    run.trim(top, top + height);
-                    let reach = run.reach();
-                    local.set_reach(reach);
+                    // Read the rows while the run still carries their indices: trim renumbers it from zero, so painting after it reads the wrong rows.
                     let mut lines: Vec<Line<'static>> = run
                         .rows(top, shown)
                         .into_iter()
                         .map(|row| row.paint(accent))
                         .collect();
+                    run.trim(top, top + height);
+                    let reach = run.reach();
+                    local.set_reach(reach);
                     while lines.len() < height {
                         lines.push(Line::default());
                     }
