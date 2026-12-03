@@ -7,7 +7,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - `mod.rs` — module declarations and the registry's re-exports.
 - `registry.rs` — the registry: the language contract, the language list, the suffix and name lookups, the workspace's source trees and each directory's files as the session's loader enumerates them, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks.
 - `graph/` — the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language.
-- `table.rs` — one file's line table: stamps, paired lines, labels and the queries over them.
+- `table.rs` — one file's line table: stamps, paired lines, labels, the pieces a skeleton draws and the ones only a hit closes on, and the queries over them.
 - `verdict.rs` — what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts.
 - `guages/mod.rs` — declares the languages.
 - `guages/rust/` — Rust's declaration and its own knowledge.
@@ -49,3 +49,4 @@ Every language directory keeps at most nine files: `mod.rs` (its declaration), `
 8. A stainer produces spans in UTF-16 units, one line each; a consumer that paints must not recount a line's units on its own, and a language's stainer never consults another language's.
 9. A fence's body is stained by the language its info string names, and Markdown is what asks: it reads the info string, cuts the body, calls that language and shifts its line numbers back into the whole document. The shared layer carries no fence knowledge, and two fences never consult each other.
 10. A language's code runs and its stains agree: a language that names no run stains its whole text, so the constructor keeps every span; Markdown names its fences, so only a fenced line reaches a consumer.
+11. A sorter's `veil` and a skeleton's `in_skeleton` agree: whatever a sorter veils stays a key line for `grep`, `splice` and `change`, and reaches no outline.

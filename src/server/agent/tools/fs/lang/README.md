@@ -32,6 +32,8 @@ A **stamp** is one of four: open, close, single, plain. A **label** is the head'
 
 A piece's last line may be a key line of its own — Rust's `}`, a fence's second line, a list's last line — or ordinary prose, which carries no number. A sorter says which by how it writes the piece.
 
+**Key and drawn are two questions.** `span` registers a piece a skeleton draws as well; `veil` registers one whose lines stay key, so `grep` closes a hit on it and `splice` anchors a change on it, though no outline ever shows it. Local structure — a fence, a list, a run of prose — is veiled; a declaration is spanned.
+
 Suffixes point at languages. A file whose suffix meets none is a table where every line is its own piece, and no declaration is there to read.
 
 **Data and config languages declare less and still carry a table.** JSON, TOML, YAML and XML are shapes a model navigates by: a container, a table, a key, an element. They carry no graph, no symbol index, no checker, no tests and no formatter, because a document has no units to build, and a rewrite would cost the comments and the quoting the user wrote.

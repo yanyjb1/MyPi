@@ -10,22 +10,35 @@ pub(crate) fn table(_path: &Path, text: &str) -> Table {
     let raw: Vec<&str> = text.lines().collect();
     let mut out = Table::new(raw.len(), &LANGUAGE);
     let mut headings: Vec<(usize, usize)> = Vec::new();
+    // The first line of the paragraph being gathered: ordinary prose that no other piece covers.
+    let mut prose: Option<usize> = None;
     let mut at = front(&raw, &mut out);
     while at < raw.len() {
-        if let Some((mark, run)) = fence(raw[at]) {
-            at = fenced(&raw, &mut out, at, mark, run);
+        let held = prose.take();
+        let (end, body) = if let Some((mark, run)) = fence(raw[at]) {
+            (fenced(&raw, &mut out, at, mark, run), false)
         } else if let Some(level) = heading(raw[at]) {
             headings.push((at, level));
-            at += 1;
+            (at + 1, false)
         } else if quoted(raw[at]) {
-            at = quote(&raw, &mut out, at);
+            (quote(&raw, &mut out, at), false)
         } else if let Some(tag) = html(raw[at]) {
-            at = block(&raw, &mut out, at, &tag);
+            (block(&raw, &mut out, at, &tag), false)
         } else if marker(raw[at]) {
-            at = listed(&raw, &mut out, at);
+            (listed(&raw, &mut out, at), false)
         } else {
-            at += 1;
+            (at + 1, !raw[at].trim().is_empty())
+        };
+        match (body, held) {
+            (true, Some(open)) => prose = Some(open),
+            (true, None) => prose = Some(at),
+            (false, Some(open)) => out.veil(open, at.saturating_sub(1), None, None),
+            (false, None) => {}
         }
+        at = end;
+    }
+    if let Some(open) = prose {
+        out.veil(open, raw.len().saturating_sub(1), None, None);
     }
     sections(&raw, &mut out, &headings);
     out
@@ -43,7 +56,7 @@ fn front(raw: &[&str], table: &mut Table) -> usize {
     }
     for (at, line) in raw.iter().enumerate().skip(1) {
         if line.trim_end() == "---" {
-            table.span(0, at, Some("front".to_string()), Some("---".to_string()));
+            table.veil(0, at, Some("front".to_string()), Some("---".to_string()));
             return at + 1;
         }
     }
@@ -71,10 +84,10 @@ pub(super) fn closes(line: &str, mark: char, run: usize) -> bool {
 fn fenced(raw: &[&str], table: &mut Table, open: usize, mark: char, run: usize) -> usize {
     let info = info(raw[open], mark);
     if let Some(close) = (open + 1..raw.len()).find(|at| closes(raw[*at], mark, run)) {
-        table.span(open, close, Some("fence".to_string()), info);
+        table.veil(open, close, Some("fence".to_string()), info);
         close + 1
     } else {
-        table.span(open, open, Some("fence".to_string()), info);
+        table.veil(open, open, Some("fence".to_string()), info);
         open + 1
     }
 }
@@ -108,7 +121,7 @@ fn quote(raw: &[&str], table: &mut Table, open: usize) -> usize {
         at += 1;
     }
     let first = raw[open].trim().to_string();
-    table.span(open, at - 1, Some("quote".to_string()), Some(first));
+    table.veil(open, at - 1, Some("quote".to_string()), Some(first));
     at
 }
 
@@ -132,7 +145,7 @@ fn block(raw: &[&str], table: &mut Table, open: usize, tag: &str) -> usize {
         .find(|at| raw[*at].contains(closing.as_str()))
         .unwrap_or(open);
     let exact = format!("<{tag}>");
-    table.span(open, close, Some("html".to_string()), Some(exact));
+    table.veil(open, close, Some("html".to_string()), Some(exact));
     close + 1
 }
 
@@ -188,12 +201,12 @@ fn listed(raw: &[&str], table: &mut Table, open: usize) -> usize {
         at += 1;
     }
     let first = raw[open].trim().to_string();
-    table.span(open, body, Some("list".to_string()), Some(first));
+    table.veil(open, body, Some("list".to_string()), Some(first));
     if nested {
         for item in outer {
             // An item line already heading the run's own piece keeps it; only blank lines get one.
             if !table.line(item).is_some_and(Line::head) {
-                table.span(item, item, None, None);
+                table.veil(item, item, None, None);
             }
         }
     }

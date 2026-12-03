@@ -24,6 +24,8 @@ pub(crate) struct Line {
     pub(crate) exact: Option<String>,
     // The other end of the piece: an opening line's closing line, and back.
     pub(crate) mate: Option<usize>,
+    // Whether a skeleton draws this line: a piece only `grep` closes its hits on stays out.
+    pub(crate) in_skeleton: bool,
 }
 
 impl Line {
@@ -33,6 +35,7 @@ impl Line {
             label: None,
             exact: None,
             mate: None,
+            in_skeleton: true,
         }
     }
 
@@ -84,6 +87,13 @@ impl Table {
         self.stamp(at) != Stamp::Plain
     }
 
+    // Whether a skeleton draws this line: a key line does, unless its sorter veiled the piece it opens.
+    pub(crate) fn in_skeleton(&self, at: usize) -> bool {
+        self.lines
+            .get(at)
+            .is_some_and(|line| line.in_skeleton && line.stamp != Stamp::Plain)
+    }
+
     pub(crate) fn line(&self, at: usize) -> Option<&Line> {
         self.lines.get(at)
     }
@@ -102,18 +112,18 @@ impl Table {
         label: Option<String>,
         exact: Option<String>,
     ) {
-        if end <= at {
-            self.set(at, Stamp::Single, label, exact, Some(at));
-            return;
-        }
-        self.set(at, Stamp::Open, label, exact, Some(end));
-        // A line that already opens a piece of its own keeps it: `} else if cond {`.
-        if let Some(line) = self.lines.get_mut(end)
-            && line.stamp == Stamp::Plain
-        {
-            line.stamp = Stamp::Close;
-            line.mate = Some(at);
-        }
+        self.piece(at, end, label, exact, true);
+    }
+
+    // One piece a skeleton never draws, though its lines stay key: a fence, a list, a run of prose under a heading.
+    pub(crate) fn veil(
+        &mut self,
+        at: usize,
+        end: usize,
+        label: Option<String>,
+        exact: Option<String>,
+    ) {
+        self.piece(at, end, label, exact, false);
     }
 
     // One piece that reaches to `end` without keying that line: a heading's section ends on ordinary prose, and prose carries no number of its own.
@@ -125,10 +135,33 @@ impl Table {
         exact: Option<String>,
     ) {
         if end <= at {
-            self.set(at, Stamp::Single, label, exact, Some(at));
+            self.set(at, Stamp::Single, label, exact, Some(at), true);
             return;
         }
-        self.set(at, Stamp::Open, label, exact, Some(end));
+        self.set(at, Stamp::Open, label, exact, Some(end), true);
+    }
+
+    fn piece(
+        &mut self,
+        at: usize,
+        end: usize,
+        label: Option<String>,
+        exact: Option<String>,
+        drawn: bool,
+    ) {
+        if end <= at {
+            self.set(at, Stamp::Single, label, exact, Some(at), drawn);
+            return;
+        }
+        self.set(at, Stamp::Open, label, exact, Some(end), drawn);
+        // A line that already opens a piece of its own keeps it: `} else if cond {`.
+        if let Some(line) = self.lines.get_mut(end)
+            && line.stamp == Stamp::Plain
+        {
+            line.stamp = Stamp::Close;
+            line.mate = Some(at);
+            line.in_skeleton = drawn;
+        }
     }
 
     fn set(
@@ -138,12 +171,14 @@ impl Table {
         label: Option<String>,
         exact: Option<String>,
         mate: Option<usize>,
+        drawn: bool,
     ) {
         if let Some(line) = self.lines.get_mut(at) {
             line.stamp = stamp;
             line.label = label;
             line.exact = exact;
             line.mate = mate;
+            line.in_skeleton = drawn;
         }
     }
 

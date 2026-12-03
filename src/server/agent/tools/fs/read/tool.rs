@@ -48,13 +48,13 @@ const FILE_FIELDS: &[Param] = &[
     Param::df(
         "start",
         Kind::Text,
-        "String parameter (default: `\"1\"`). Pass a 1-based line number string (e.g. `\"1\"`, `\"120\"`) for normal reads, or pass a block header string (e.g. `\"pub fn open\"`) when `path` ends with `:!item`.",
+        "String parameter (default: `\"1\"`). Pass a 1-based line number string (e.g. `\"1\"`, `\"120\"`) for window reads, or pass a block header string (e.g. `\"pub fn open\"`) when `path` ends with `:!item`.",
         "1",
     ),
     Param::new(
         "limit",
         Kind::Number,
-        "Max lines to return in window mode (capped at 800 for source files, 200 otherwise).",
+        "Max lines to return in window mode as a JSON integer without quotes (capped at 800 for source/config files, 200 for Markdown and plain text).",
     ),
 ];
 
@@ -68,8 +68,8 @@ pub(crate) const TOOL: Tool = Tool {
     name: "read",
     about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Reads files or directories and grants edit/delete authorization for every file read. Under `splice`, registered languages return structural key line numbers (use `:!item` for full line-numbered blocks, or `grep` to pinpoint an interior line); read a directory to inspect layout and module dependencies.",
     fields: "Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
-             - File mode: Supported source files (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `R`, `Jupyter Notebook`, `JSON`, `TOML`, `YAML`, `XML`) default to an 800-line / 256 KiB cap; `Markdown` and all other files cap at 200 lines / 64 KiB. When a language supports module graphs (`Rust`, `Python`, `Go`, `C/C++`, `HTML/CSS/JS`, `Markdown`), a neighbourhood view (`exports`, dependencies, callers) is appended once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
-             - Directory mode: Lists immediate children (files with line counts) plus one level deeper, collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.\n\
+             - File mode: Programming/script source and structured data/config files default to an 800-line / 256 KiB cap with structural parsing (`:!skeleton`, `:!item`, and key line numbers under `splice`); structured prose documents (e.g. Markdown) and unparsed plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). Files with module or reference graphs append a neighbourhood view (`exports`, dependencies, callers) once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
+             - Directory mode: Lists immediate children (files with line counts) plus one level deeper at the session root or inside an indexed source/document tree, collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.\n\
              - A path ending `:!item` names a file or a directory and reads `start` as a block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`): every block whose own header equals it answers whole with every line numbered. A path ending `:!skeleton` (e.g. `path: \"src/lib.rs:!skeleton\"`) draws only the lines its language calls structural, each with its line number, so one call outlines a whole document.",
     params: PARAMS,
     run,
@@ -128,7 +128,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
                     out.push('\n');
                 }
                 let _ = write!(out, "{}[error: {e:#}]", header(&path));
-                outcomes.push(ItemOk::failed(format!("{e:#}")));
+                let outcome = if item.text("path").is_ok_and(|raw| !raw.trim().is_empty()) {
+                    format!("{path}: {e:#}")
+                } else {
+                    format!("{e:#}")
+                };
+                outcomes.push(ItemOk::failed(outcome));
             }
         }
     }
@@ -305,10 +310,10 @@ fn block(
             let lines: Vec<&str> = text.lines().collect();
             let total = lines.len();
             let table = env.lang.table(path, text);
-            // A window draws every line it holds; a skeleton keeps the ones its table calls structural.
+            // A window draws every line it holds; a skeleton keeps the ones its table draws as structure.
             let drawn: Vec<Option<&str>> = if key_only {
                 (0..total)
-                    .map(|at| table.key(at).then(|| lines[at]))
+                    .map(|at| table.in_skeleton(at).then(|| lines[at]))
                     .collect()
             } else {
                 lines.iter().copied().map(Some).collect()
@@ -333,7 +338,7 @@ fn block(
         None => {
             anyhow::ensure!(
                 !key_only,
-                "`:!skeleton` needs a language's table, and no sorter reads this file"
+                "`:!skeleton` requires a supported structured file; this file type has no structural outline"
             );
             let streamed = streamed(path, offset, limit, max_bytes)?;
             let numbers = if splice { Numbers::All } else { Numbers::None };

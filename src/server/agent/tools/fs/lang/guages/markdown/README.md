@@ -7,7 +7,8 @@ A note is a unit, and the notes it names are what hangs under it.
 - Suffixes: `.md`, `.markdown`.
 - A directory that holds a note outright and names no project of another language is a tree of its own; the root a note's names are searched from is the repository it sits in, the nearest directory above it holding `.git`, or its own directory when there is none.
 - A unit is one note. Its name is its stem — the word another note calls it by.
-- The line table reads front matter, headings, fences, lists, quotes and HTML blocks; a heading's reach stops before the next heading of the same or a shallower level, trailing blank lines aside.
+- The line table reads front matter, headings, fences, lists, quotes and HTML blocks; a heading's reach stops before the next heading of the same or a shallower level, trailing blank lines aside. Everything but a heading is veiled: it closes a `grep` hit and anchors a change, yet no skeleton draws it, so `:!skeleton` answers the headings alone.
+- The prose no other piece covers is a piece per paragraph, named by nothing: a hit on one paragraph closes there instead of on the whole section.
 - Three references are read, always outside a fenced block:
   - `[[name]]`, `[[name|alias]]`, `[[name#Heading]]`, and the embedded form: a bare note name, searched by stem across the repository. Every note carrying that stem is a landing file of its own, so an ambiguous name shows every note it may mean.
   - `[text](path)`: a path relative to the note's own directory, with `.md` understood when the text leaves it off. A target with a title, a scheme other than none, or a space names nothing.

@@ -13,7 +13,7 @@ The `grep` tool: one query over every source tree the workspace's languages clai
 - Structure comes from the language sorter (`fs/lang`), the same table `read`, `splice` and `edit`
   read: comments and literals blanked, braces paired, head words recognized. Each line carries a
   stamp, the shape it reads by, and the line it names. A Markdown document is read by its own
-  grammar: headings, fences, lists, quotes. Nothing here knows a language's own words.
+  grammar: headings, fences, lists, quotes, and the prose under a heading, one piece per paragraph. Nothing here knows a language's own words.
 - A hit is a line. Every matching line counts once, whatever it holds — comment, literal, prose —
   and several matches inside one line are still one hit.
 - A drawn line goes through the same mask `read` uses: a base64 image payload past 512 characters
@@ -21,10 +21,7 @@ The `grep` tool: one query over every source tree the workspace's languages clai
   equal-width payload lines folds into one line and the lines under it are not drawn, so a payload a
   notebook carries shows as the gap it occupies. It is a printing fact alone — the stamp keeps the
   file's own text, so `splice` still holds its licence.
-- An item is the drawn unit.
-  joins it, and a later span that swallows it widens it to that outer piece. So an item is the
-  smallest piece holding its run of nested hits, and pieces that merely stand side by side never
-  merge. A hit no piece holds is its own one-line item. Every hit belongs to exactly one item.
+- An item is the drawn unit. A hit takes the innermost piece holding it, a span landing inside an item joins it, and a later span that swallows it widens it to that outer piece. So an item is the smallest piece holding its run of nested hits, and pieces that merely stand side by side never merge. A hit no piece holds is its own one-line item. Every hit belongs to exactly one item. Every piece counts, drawn into an outline or veiled alike: a paragraph a sorter veils still closes a hit on it.
 - The answer opens with two header lines: the counts, mode and tier, then what it searched — the trees by name (`==> src/, adapters/telegram/`, or `==> 5 source trees` past three), or `==> N paths, M used: …` listing the scope as the call wrote it with repeats dropped, so the footer's skips have a denominator. The sections the language's own relation index fills follow, in that language's own words, then the items.
 - Tiers are judged by the answer's item count, against `deepMax` and `foldMax`:
   - Tier 1 — up to `deepMax` items: every line of every item, whole, whatever their length. Only

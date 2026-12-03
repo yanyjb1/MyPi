@@ -15,10 +15,8 @@ still run.
 
 A file's budget comes from its kind; `limit` narrows the line count and never widens it.
 
-| kind | lines | bytes |
-|---|---|---|
-| a source file | 800 | 256 KiB |
-| anything else | 200 | 64 KiB |
+1. A source file: 800 lines, 256 KiB.
+2. Anything else: 200 lines, 64 KiB.
 
 ### The three parts
 
@@ -103,11 +101,9 @@ tree holds. The header carries the listed directory's own counts.
 A level is one directory's own files, and every level is judged alone. Only files its language does
 not call source take a part (`.md` for Markdown):
 
-| kind | what it is |
-|---|---|
-| a document | upper case: no lower-case letter in the stem, at least one upper-case one |
-| a kept document | a document whose stem the user listed in `config.server.agent.tools.read.persistentDocs` |
-| anything else | every other file, and every directory |
+1. A document: upper case, no lower-case letter in the stem and at least one upper-case one.
+2. A kept document: a document whose stem the user listed in `config.server.agent.tools.read.persistentDocs`.
+3. Anything else: every other file, and every directory.
 
 A level whose documents are all newer than every other file beside it is vouched for: no file at
 that level carries a stamp, and each document says what it is instead.
@@ -149,13 +145,7 @@ from is stamped as read, as a body read stamps one, so `splice` needs no second 
 
 #### `:!skeleton`
 
-`path:!skeleton` draws only the lines its language's table calls key — every heading, both lines of a
-fence, a list's first and last line, a quote's two edges, an HTML block's tag pair, the front matter's
-pair of `---` — so one call carries a whole document's outline inside the window's ordinary budget.
-Every drawn line carries its number whatever the session's `splice` setting, since a key line without
-one says nothing. The lines between them take no room, and a file that continues past the window still
-answers its status line. No module view follows: the numbers already say where each piece closes. A
-directory and a file no sorter reads both refuse it.
+A skeleton draws the lines its language's table draws as structure: every line a sorter registers with `span`, minus the pieces it `veil`s. For Markdown that leaves its headings alone, since fences, lists, quotes, HTML blocks, front matter and the prose under a heading are key lines a skeleton veils: they still close a `grep` hit on the paragraph or block they cover, and they never crowd a document's outline out of the window's ordinary budget. Every drawn line carries its number whatever the session's `splice` setting, since a structured line without one says nothing. The lines between them take no room, and a file that continues past the window still answers its status line. No module view follows: the numbers already say where each piece closes. A directory and a file no sorter reads both refuse it.
 
 ### The module view
 
@@ -214,6 +204,4 @@ compare itself.
 
 ## 4. Config fields
 
-| key | use |
-|---|---|
-| `config.server.agent.tools.read.persistentDocs` | the document stems the user keeps current: upper-cased, `.md` understood, default `DESIGN` |
+1. `config.server.agent.tools.read.persistentDocs`: the document stems the user keeps current, upper-cased, `.md` understood, default `DESIGN`.

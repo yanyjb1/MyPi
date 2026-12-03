@@ -4,12 +4,9 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, suffixes, table, the note graph, the source flag and the stainer; no marker, parser, checker or tests |
-| `outline.rs` | the line table: front matter, headings and their reach, fences, lists, quotes and HTML blocks |
-| `graph.rs` | the graph facts and the narration, with the reference scan: notes as units, the repository as the domain, a note-holding directory as a loose tree, wikilinks, relative links and file names in code spans as edges, named notes as territory, headings as the interface; and the note's own view — its headings, the notes it gathers, its links out, its links back |
-| `highlight.rs` | the stainer: headings, quote and list marks, emphasis, links and inline code; a fenced body is handed to the registry, which asks the language the fence named |
+1. `mod.rs`: the language's registration — its name, suffixes, table, the note graph, the source flag and the stainer; no marker, parser, checker or tests.
+2. `outline.rs`: the line table — front matter, headings and their reach, fences, lists, quotes, HTML blocks, and the prose no other piece covers, one piece per paragraph; a heading is drawn into an outline and everything else is veiled.
+4. `highlight.rs`: the stainer — headings, quote and list marks, emphasis, links and inline code; a fenced body is handed to the registry, which asks the language the fence named.
 
 ## Relations
 
