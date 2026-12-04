@@ -197,6 +197,10 @@ fn laps(
         if lap.calls.is_empty() {
             let (_, landed_blocks) = blocks.flush()?;
             transcript.append(landed_blocks)?;
+            // An interrupted lap must settle as `Stop::User` without draining the mailbox, so the scheduler opens a fresh turn for any queued letter.
+            if lap.stop == Stop::User || handle.stop.is_stopped() {
+                return Ok(Stop::User);
+            }
             // A turn is over only when the model asked for nothing and both boxes are empty; what landed while this lap ran is taken here, and gets a lap of its own.
             if take_mail(inner, handle, turn, transcript)? {
                 continue;

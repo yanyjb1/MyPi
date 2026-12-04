@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
-use crate::server::agent::request::message::{AssistantMessage, INTERRUPTED_REPLY, Usage};
+use crate::server::agent::request::message::{AssistantMessage, Usage};
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
@@ -154,17 +154,15 @@ pub(crate) fn decode(
     }
 
     if placed.is_empty() {
-        let body = if !content.is_empty() {
-            content.clone()
-        } else if interrupted {
-            INTERRUPTED_REPLY.to_string()
-        } else {
-            match silence(finish.as_deref()) {
+        if !content.is_empty() {
+            out.block(blocks::assistant(&content));
+        } else if !interrupted {
+            let body = match silence(finish.as_deref()) {
                 Ok(text) => text.to_string(),
                 Err(why) => return Err(fault(out, why)),
-            }
-        };
-        out.block(blocks::assistant(&body));
+            };
+            out.block(blocks::assistant(&body));
+        }
     } else {
         if !content.is_empty() {
             out.block(blocks::assistant(&content));
