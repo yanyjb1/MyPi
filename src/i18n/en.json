@@ -131,7 +131,7 @@
   "hint_delete": "delete",
   "hint_scope": "scope",
   "hint_clear": "clear the filter",
-  "hint_rewind": "rewind to here",
+  "hint_rewind": "cut from here down",
   "hint_focus": "focus in the transcript",
   "hint_only_user": "user messages only",
   "hint_all_blocks": "every block",

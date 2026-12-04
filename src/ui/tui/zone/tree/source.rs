@@ -1,4 +1,4 @@
-//! Project the structure and the blocks into tree rows.
+// Project the structure and the blocks into tree rows.
 
 use std::collections::BTreeMap;
 
@@ -7,38 +7,33 @@ use super::rows::Row;
 use super::zone::Node;
 use crate::ui::tui::zone::Structure;
 
-/// Rows in tree order. `only_user` keeps user messages.
+// Rows in tree order. `only_user` keeps user messages.
 pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool) -> Vec<Row> {
-    // Every shaped block id, with the round that owns it; a block the window did not carry
-    // still gets a row, only without a summary.
-    let mut held: BTreeMap<i64, (i64, bool, Option<&Node>)> = BTreeMap::new();
+    // Every shaped block id, and whether it opens its round; a block the window did not carry still gets a row, only without a summary.
+    let mut held: BTreeMap<i64, (bool, Option<&Node>)> = BTreeMap::new();
     for turn in structure.turns() {
         let first = turn.ranges.first().map(|[lo, _]| *lo);
         for [lo, hi] in &turn.ranges {
             for id in *lo..=*hi {
-                held.entry(id).or_insert((turn.id, Some(id) == first, None));
+                held.entry(id).or_insert((Some(id) == first, None));
             }
         }
     }
     for (id, node) in blocks {
-        let (turn, first) = held
-            .get(id)
-            .map(|(turn, first, _)| (*turn, *first))
-            .unwrap_or((0, false));
-        held.insert(*id, (turn, first, Some(node)));
+        let first = held.get(id).map(|(first, _)| *first).unwrap_or(false);
+        held.insert(*id, (first, Some(node)));
     }
 
     let selected: Vec<(i64, Row)> = held
         .into_iter()
-        .filter(|(_, (_, first, node))| {
+        .filter(|(_, (first, node))| {
             !only_user || *first || node.is_some_and(|node| node.kind == "user")
         })
-        .map(|(id, (turn, first, node))| {
+        .map(|(id, (first, node))| {
             let row = match node {
                 Some(node) => Row {
                     geom: Default::default(),
                     block_id: id,
-                    turn,
                     text: node.text.clone(),
                     body: node.body.clone(),
                     fork: 0,
@@ -47,7 +42,6 @@ pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool
                 None => Row {
                     geom: Default::default(),
                     block_id: id,
-                    turn,
                     text: format!("block: #{id}"),
                     body: None,
                     fork: 0,

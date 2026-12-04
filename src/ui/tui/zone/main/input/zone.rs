@@ -429,11 +429,6 @@ impl InputZone {
             name::TICK => {
                 self.notify(event, content);
             }
-            name::PREFILL => {
-                if let Some(text) = content.get("text").and_then(Value::as_str) {
-                    self.prefill(text);
-                }
-            }
             name::BUSY => {
                 self.data.busy = content.get("on").and_then(Value::as_bool).unwrap_or(false);
                 if !self.data.busy {

@@ -64,8 +64,8 @@ other row is kept only once it is known to be a user block. So the filter costs 
 | `↑` / `↓`, `PageUp` / `PageDown`, `Home` / `End` | move |
 | wheel / `Shift+wheel` | one block / ten |
 | `Tab` | toggle user messages only |
-| `Enter` | rewind to the row; `Shift+Enter` focuses it in the transcript instead |
-| `Shift+Enter` | with `cherishYourWords` on, rewinds instead of focusing |
+| `Enter` | cut the row and everything after it; `Shift+Enter` focuses it in the transcript instead |
+| `Shift+Enter` | with `cherishYourWords` on, cuts instead of focusing |
 | printable characters, `Backspace`, `Ctrl+U`, paste | edit the filter |
 | `Esc` | back to `Main` |
 
@@ -75,8 +75,10 @@ that swap follow `cherishYourWords`.
 
 ### Requests
 
-`start` asks for the structural window, `cherishYourWords` and `config.ui.lang`; `Enter` (rewind)
-sends `post meta` with `rewind`.
+`start` asks for the structural window, `cherishYourWords` and `config.ui.lang`; `Enter` (cut) sends
+`post meta rewind` naming the block just before the row and its round, because the request keeps
+everything up to the block it names. A user row's body also goes to the clipboard. The first block
+of the conversation has nothing before it, so it cuts nothing.
 
 ## 2. Design intent
 

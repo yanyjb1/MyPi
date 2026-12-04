@@ -52,8 +52,8 @@ implies. The picker in turn knows nothing of blocks, turns, forks or the rewind.
    language, so the picker is rebuilt whenever `lang` or the rows change.
 7. `render::hints` and the keys `keys()` claims, including the two that follow `cherish`.
 8. `accent` and the panel: the renderer reads the live color off the palette on every draw.
-9. `wanted` and the picker's window: the ask covers the rows the draw will show, so it settles the
-   window before it reads it.
+9. `blocks` and the structure it is joined with: a fresh snapshot drops every node it no longer names.
+10. `before` and the request: it names the block ahead of the row, because the request keeps everything up to the block it names.
 
 ## Not wired
 

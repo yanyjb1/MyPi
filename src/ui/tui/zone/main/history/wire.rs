@@ -578,10 +578,6 @@ fn drop_unowned(zone: &mut HistoryZone) {
     }
     zone.run.clear();
     zone.local.drop_products();
-    if let Some(text) = zone.local.last_user_text() {
-        zone.shouts
-            .push(Shout::new(name::PREFILL, json!({"text": text})));
-    }
 }
 
 // A frame's ranges: `[[lo, hi], …]`.

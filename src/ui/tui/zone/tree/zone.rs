@@ -226,6 +226,22 @@ impl TreeZone {
             .map(|[lo, hi]| (*lo, *hi))
     }
 
+    // The block and the round just before this one, oldest round first.
+    fn before(&self, id: i64) -> Option<(i64, i64)> {
+        let mut previous = None;
+        for turn in self.structure.turns().rev() {
+            for [lo, hi] in &turn.ranges {
+                for at in *lo..=*hi {
+                    if at == id {
+                        return previous;
+                    }
+                    previous = Some((at, turn.id));
+                }
+            }
+        }
+        None
+    }
+
     fn row(&self) -> Option<&Row> {
         self.picker.row()
     }
@@ -297,6 +313,9 @@ impl TreeZone {
                 if let Some(snapshot) = frame.payload.get("structure") {
                     self.structure = Structure::of(snapshot);
                     self.asking.clear();
+                    // The snapshot is authoritative: a block it no longer names cannot come back.
+                    let structure = &self.structure;
+                    self.blocks.retain(|id, _| structure.owns(*id));
                     self.stale = true;
                 }
                 if let Some(rows) = frame.payload.get("blocks") {
@@ -367,23 +386,25 @@ impl TreeZone {
                 KeyCode::Enter => {
                     let rewind = key.mods.shift == self.cherish;
                     if rewind {
-                        if let Some(row) = self.picker.row()
-                            && let Some(session) = self.session
-                        {
-                            let content = json!({
-                                "name": "rewind",
-                                "content": {
-                                    "session": session,
-                                    "turn": row.turn,
-                                    "block": row.block_id,
-                                },
-                            });
-                            self.shared.mail.send(Frame::new("post", "meta", content));
-                            return (self.handover(), Vec::new());
+                        let (Some(row), Some(session)) = (self.picker.row(), self.session) else {
+                            return (Outcome::Stay, Vec::new());
+                        };
+                        // The request keeps everything up to the block it names, so the row itself is the cut.
+                        let Some((block, turn)) = self.before(row.block_id) else {
+                            return (Outcome::Stay, Vec::new());
+                        };
+                        let mut locals = Vec::new();
+                        if let Some(text) = row.body.clone().filter(|text| !text.is_empty()) {
+                            locals.push(Local::Copy(text));
                         }
-                    } else {
-                        return (self.handover_focusing(), Vec::new());
+                        let content = json!({
+                            "name": "rewind",
+                            "content": {"session": session, "turn": turn, "block": block},
+                        });
+                        self.shared.mail.send(Frame::new("post", "meta", content));
+                        return (self.handover(), locals);
                     }
+                    return (self.handover_focusing(), Vec::new());
                 }
                 KeyCode::Esc => return (self.handover(), Vec::new()),
                 KeyCode::Backspace => self.picker.edit_filter(

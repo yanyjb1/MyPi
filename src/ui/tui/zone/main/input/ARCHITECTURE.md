@@ -64,7 +64,7 @@ InputZone
 - `hang` is `command::wants(before, word)`: the same pure rule the completion engine lists by, so the hire and the candidates never disagree.
 - A metadata write lands the moment it leaves; only `/model` and `/compact` wait in `pending_notice` for their door's answer, and speak only when it carries no error.
 - `deliver_event` decodes only the frames it named: `call init`, `call meta`, `call config`, `call usage`, `post meta`, `post default_model`, `subscribe compact`, `subscribe submit`, and the app's `local` answers to a draft's writes. It declares no `stream` and no `notice`: the conversation's live frames are not its business.
-- `hear` takes `cwd`, `usage`, `tick`, `busy`, `prefill`, and `signal` — the slot taken and the fields another front end changed — and the statusline hears the rest.
+- `hear` takes `cwd`, `usage`, `tick`, `busy`, and `signal` — the slot taken and the fields another front end changed — and the statusline hears the rest.
 - The thinking effort is memory-only and belongs to the row: a draft's copy rides `post init`, a session's comes from `call init` and every `/effort` receipt, and an unset one reads `auto` in the pill, since a draft never receives `call init`.
 
 ## Must stay in sync

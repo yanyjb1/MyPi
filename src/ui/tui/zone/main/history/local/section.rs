@@ -1,4 +1,4 @@
-//! The local section: render order and the content each position holds.
+// The local section: render order and the content each position holds.
 
 use std::collections::BTreeMap;
 
@@ -9,25 +9,29 @@ use super::slot::{Held, Level, Life, Slot, SlotKind};
 use crate::ui::tui::zone::main::history::product::compact;
 use crate::ui::tui::zone::main::history::product::{self, Opts, Phase, Product, Shape};
 
-/// Where one render position sits.
+// Where one render position sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Idx {
-    /// A block of the finished conversation: -N..-1, then 0..M.
+    // A block of the finished conversation: -N..-1, then 0..M.
     Fixed(i64),
-    /// A block of the running turn, by position; it moves as the turn grows.
+
+    // A block of the running turn, by position; it moves as the turn grows.
     Turn(u32),
 }
 
-/// The whole conversation, in render order, and the content behind it.
+// The whole conversation, in render order, and the content behind it.
 #[derive(Default)]
 pub struct Local {
     fixed: Immutable,
     running: Mutable,
-    /// The oldest and newest finished positions the prefetch layer still holds rows for.
+
+    // The oldest and newest finished positions the prefetch layer still holds rows for.
     reach: Option<(i64, i64)>,
-    /// A compaction is in flight: its summary lays as rows, not segments.
+
+    // A compaction is in flight: its summary lays as rows, not segments.
     compacting: bool,
-    /// The blocks a finished compaction round holds, and what its banners read.
+
+    // The blocks a finished compaction round holds, and what its banners read.
     marks: BTreeMap<i64, compact::Mark>,
 }
 
@@ -40,24 +44,24 @@ impl Local {
         self.marks.clear();
     }
 
-    /// A compaction started: the running summary stops being an ordinary reply.
+    // A compaction started: the running summary stops being an ordinary reply.
     pub fn set_compacting(&mut self, on: bool) {
         self.compacting = on;
     }
 
-    /// Whether the running round is the compaction.
+    // Whether the running round is the compaction.
     pub fn compacting(&self) -> bool {
         self.compacting
     }
 
-    /// The blocks of one compacted round take their banner, unless they already have one.
+    // The blocks of one compacted round take their banner, unless they already have one.
     pub fn mark_compact(&mut self, blocks: &[i64], mark: compact::Mark) {
         for block in blocks {
             self.marks.entry(*block).or_insert(mark);
         }
     }
 
-    /// The figure a compaction left behind, on the blocks of that round that have none yet.
+    // The figure a compaction left behind, on the blocks of that round that have none yet.
     pub fn set_after(&mut self, blocks: &[i64], after: Option<u64>) {
         for block in blocks {
             if let Some(mark) = self.marks.get_mut(block)
@@ -68,12 +72,12 @@ impl Local {
         }
     }
 
-    /// What this block's round reads, when it is a compaction at all.
+    // What this block's round reads, when it is a compaction at all.
     pub fn mark_of(&self, block: i64) -> Option<compact::Mark> {
         self.marks.get(&block).copied()
     }
 
-    /// One finished block, appended above zero.
+    // One finished block, appended above zero.
     pub fn append(&mut self, block: Block) -> Idx {
         self.note_pair(&block);
         let id = block.id;
@@ -88,7 +92,7 @@ impl Local {
         }))
     }
 
-    /// The exchange index follows the content: a request or a result names its half.
+    // The exchange index follows the content: a request or a result names its half.
     fn note_pair(&mut self, block: &Block) {
         let Some(call) = block.call_id.clone() else {
             return;
@@ -101,17 +105,17 @@ impl Local {
         }
     }
 
-    /// One block of the restored history: newest is -1. Its content comes later.
+    // One block of the restored history: newest is -1. Its content comes later.
     pub fn append_older(&mut self, id: i64) -> Idx {
         Idx::Fixed(self.fixed.append_older(SlotKind::Block { id, held: None }))
     }
 
-    /// A line only this front end has to say: it enters the mutable region like everything else.
+    // A line only this front end has to say: it enters the mutable region like everything else.
     pub fn notice(&mut self, text: String, level: Level, life: Life) -> Idx {
         Idx::Turn(self.running.notice(text, level, life) as u32)
     }
 
-    /// A notice that waits past the turn it arrived in.
+    // A notice that waits past the turn it arrived in.
     pub fn append_notice(&mut self, text: String, level: Level, life: Life) -> Idx {
         Idx::Fixed(self.fixed.append(SlotKind::Notice { text, level, life }))
     }
@@ -120,7 +124,7 @@ impl Local {
         self.fixed.kill_short()
     }
 
-    /// A rewind: the position keeps its number and draws nothing.
+    // A rewind: the position keeps its number and draws nothing.
     pub fn dead(&mut self, idx: Idx) {
         let Idx::Fixed(num) = idx else { return };
         self.fixed.dead(num);
@@ -133,19 +137,17 @@ impl Local {
         }
     }
 
-    /// One slot by number.
+    // One slot by number.
     pub fn at(&self, num: i64) -> Option<&Slot> {
         self.fixed.at(num)
     }
 
-    /// The prefetch layer's reach moved: it is what tells the walk where the screen stops.
+    // The prefetch layer's reach moved: it is what tells the walk where the screen stops.
     pub fn set_reach(&mut self, reach: Option<(i64, i64)>) {
         self.reach = reach;
     }
 
-    /// The blocks past the prefetch layer's reach in one direction that hold no content: the slot
-    /// itself says it, so nothing here needs an index. A walk that runs into the running region
-    /// stops there, because a running block has no id to ask for.
+    // The blocks past the prefetch layer's reach in one direction that hold no content: the slot itself says it, so nothing here needs an index. A walk that runs into the running region stops there, because a running block has no id to ask for.
     pub fn dry(&self, older: bool, count: usize) -> Vec<i64> {
         let Some((far, near)) = self.reach else {
             return Vec::new();
@@ -169,7 +171,7 @@ impl Local {
         out
     }
 
-    /// Where a result's card is drawn: its request's position, while both sit in the running turn.
+    // Where a result's card is drawn: its request's position, while both sit in the running turn.
     pub fn card_at(&self, idx: Idx) -> Option<Idx> {
         let Idx::Turn(at) = idx else { return None };
         let block = self.running.block(at as usize)?;
@@ -180,7 +182,7 @@ impl Local {
         self.running.request_at(call).map(|at| Idx::Turn(at as u32))
     }
 
-    /// The ids of the exchange this block belongs to, its own included.
+    // The ids of the exchange this block belongs to, its own included.
     pub fn exchange(&self, block: i64) -> [Option<i64>; 2] {
         let call = self
             .num_of(block)
@@ -192,13 +194,13 @@ impl Local {
         }
     }
 
-    /// A block's content: it takes the slot its id already has.
+    // A block's content: it takes the slot its id already has.
     pub fn put(&mut self, block: Block) {
         self.note_pair(&block);
         self.fixed.bind(block.id, block);
     }
 
-    /// The receipt's own numbering: a position per id, in range order, content still to come.
+    // The receipt's own numbering: a position per id, in range order, content still to come.
     pub fn reserve(&mut self, ranges: &[[i64; 2]]) {
         for [lo, hi] in ranges {
             for id in *lo..=*hi {
@@ -209,13 +211,13 @@ impl Local {
         }
     }
 
-    /// Whether this block's content is in hand.
+    // Whether this block's content is in hand.
     pub fn has(&self, id: i64) -> bool {
         self.num_of(id)
             .is_some_and(|num| self.fixed.block(num).is_some())
     }
 
-    /// Whether this position holds a block, content or not.
+    // Whether this position holds a block, content or not.
     pub fn holds_block(&self, idx: Idx) -> bool {
         match idx {
             Idx::Fixed(num) => matches!(
@@ -226,14 +228,14 @@ impl Local {
         }
     }
 
-    /// Whether the held copy of this block differs from the new one.
+    // Whether the held copy of this block differs from the new one.
     pub fn differs(&self, block: &Block) -> bool {
         self.num_of(block.id)
             .and_then(|num| self.fixed.block(num))
             .is_some_and(|old| old != block)
     }
 
-    /// Numbers of the slots whose block the conversation no longer owns.
+    // Numbers of the slots whose block the conversation no longer owns.
     pub fn unowned(&self, owns: impl Fn(i64) -> bool) -> Vec<Idx> {
         self.fixed
             .iter()
@@ -244,7 +246,7 @@ impl Local {
             .collect()
     }
 
-    /// The position this block id sits on, if it has one.
+    // The position this block id sits on, if it has one.
     pub fn idx_of(&self, block: i64) -> Option<Idx> {
         self.fixed.num_of(block).map(Idx::Fixed)
     }
@@ -253,36 +255,19 @@ impl Local {
         self.fixed.num_of(block)
     }
 
-    /// The newest finished position.
+    // The newest finished position.
     pub fn newest(&self) -> Option<i64> {
         self.fixed.newest()
     }
 
-    /// The oldest finished position.
+    // The oldest finished position.
     pub fn oldest(&self) -> Option<i64> {
         self.fixed.oldest()
     }
 
-    /// Whether this session's own blocks have positions already.
+    // Whether this session's own blocks have positions already.
     pub fn has_now(&self) -> bool {
         self.fixed.has_now()
-    }
-
-    /// The newest user message in hand, for the input box after a rewind.
-    pub fn last_user_text(&self) -> Option<String> {
-        self.fixed
-            .iter()
-            .filter_map(|slot| match &slot.kind {
-                SlotKind::Block {
-                    held: Some(held), ..
-                } if held.block.kind == BlockKind::User => held
-                    .block
-                    .content
-                    .clone()
-                    .or_else(|| held.block.text.clone()),
-                _ => None,
-            })
-            .last()
     }
 
     pub fn running(&self) -> &Mutable {
@@ -293,7 +278,7 @@ impl Local {
         &mut self.running
     }
 
-    /// Build the product this position hands over, once per change.
+    // Build the product this position hands over, once per change.
     pub fn prepare(&mut self, idx: Idx, opts: &Opts<'_>, width: usize) {
         match idx {
             Idx::Turn(at) => {
@@ -322,7 +307,7 @@ impl Local {
         }
     }
 
-    /// What this position draws, as the run takes it.
+    // What this position draws, as the run takes it.
     pub fn shape(&self, idx: Idx) -> Shape<'_> {
         match idx {
             Idx::Turn(at) => {
@@ -367,7 +352,7 @@ impl Local {
         }
     }
 
-    /// How many segments this position takes; `1` while its content is missing.
+    // How many segments this position takes; `1` while its content is missing.
     pub fn count(&mut self, idx: Idx, opts: &Opts<'_>, width: usize) -> usize {
         self.prepare(idx, opts, width);
         match self.shape(idx) {
@@ -379,7 +364,7 @@ impl Local {
         }
     }
 
-    /// The product this position handed over goes; the content stays.
+    // The product this position handed over goes; the content stays.
     pub fn drop_product(&mut self, idx: Idx) {
         match idx {
             Idx::Fixed(num) => self.fixed.drop_product(num),
@@ -387,13 +372,13 @@ impl Local {
         }
     }
 
-    /// Every built product goes: the options or the width moved.
+    // Every built product goes: the options or the width moved.
     pub fn drop_products(&mut self) {
         self.fixed.drop_products();
         self.running.drop_products();
     }
 
-    /// Drop content past the region's budget; the returned numbers lost theirs.
+    // Drop content past the region's budget; the returned numbers lost theirs.
     pub fn evict(&mut self, budget: usize, keep: impl Fn(i64, i64) -> bool) -> Vec<i64> {
         self.fixed.evict(budget, keep)
     }

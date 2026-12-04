@@ -33,7 +33,7 @@ One vocabulary: `(name, content)`. A sub-zone puts events in its own `shouts`; t
 the same; `flush` hands each to the other two and repeats until the queue is dry. A shouter never
 hears its own event, and a shout raised during delivery lands on the same queue instead of nesting.
 
-Names today: `cwd`, `usage`, `busy`, `prefill`, `queue`, `echo`, `retract`, `notice`
+Names today: `cwd`, `usage`, `busy`, `queue`, `echo`, `retract`, `notice`
 (`zone::contract::shout::name`).
 
 ### Rows
@@ -72,8 +72,7 @@ A `local / disconnected` frame becomes `Local::Quit`: no session, no screen wort
 
 1. The usage gauge's denominator costs one `call config` per model; a missing answer leaves the
    gauge hidden.
-2. A rewind's prefill is guessed: history shouts the newest user block it still owns.
-3. Terminal-too-small behaviour is clamping, not a designed degradation.
+2. Terminal-too-small behaviour is clamping, not a designed degradation.
 
 ## 4. Config fields
 
