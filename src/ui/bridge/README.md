@@ -66,7 +66,7 @@ adapters:
 
 The one front end that is written here rather than declared. Its files are seeded into `webui/` under the global config directory on the first start and served from disk afterwards, so a reader may edit the page without rebuilding anything; a deleted file falls back to the built-in copy and is written back on the next start.
 
-The page talks over one WebSocket and nothing else: a question carries an `id` the door echoes back, and a frame without one belongs to the conversation the page follows. A broken socket is dialled again on a rising delay, and the door replays the round in flight to whoever follows it late, so a reload loses nothing and a page moving to another conversation keeps the socket it has.
+The page talks over one WebSocket and nothing else: a question carries an `id` the door echoes back, and a frame without one belongs to the conversation the page follows. The door keeps no copy of a running round: a page that reconnects is given the frames the server has not stored yet, and the rows the page lost it reads back from storage, so a reload loses nothing and a page moving to another conversation keeps the socket it has.
 
 The tab keeps the conversation it stood in, in its own storage: a reload comes back to it, while a second tab opens on a draft of its own. A conversation the server no longer has is forgotten rather than drawn.
 

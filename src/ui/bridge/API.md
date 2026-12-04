@@ -68,10 +68,11 @@ A frame's `name` says what it is, and its `payload` says what it carries:
    goes out.
 
 The last is the receipt. `closed: true` is the one that says the round ended; `closed: false` names a
-batch of a round still running, whose rows are already stored, so a front end asking for its ranges
-is asking for what storage holds. A round a front end missed the beginning of is given the round's
-frames from its first piece the moment it starts following, so a receipt always closes what the
-front end has actually seen.
+batch of a round still running, whose rows are already stored, so a front end asking for its ranges is
+asking for what storage holds. A round a front end missed the beginning of is given whatever of it the
+server has not stored yet the moment it starts following, so a front end reads the round whole: the
+batches that were stored from the conversation's own blocks, the tail that has not landed from the
+stream.
 
 `kind` in a live piece is one of:
 

@@ -1,4 +1,4 @@
-// One held conversation: the session behind it, the question in flight, its listeners, its round, and whether it is booked.
+// One held conversation: the session behind it, the question in flight, its listeners, and whether it is booked.
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, MutexGuard};
@@ -8,12 +8,13 @@ use serde_json::json;
 
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
+use crate::platform::mem;
 use crate::ui::session::Session;
 
 // How long a question waits for its answer before the connection is called dead.
 const WAIT: Duration = Duration::from_secs(30);
 
-// One held conversation: the session behind it, the question in flight, its listeners, and the round.
+// One held conversation: the session behind it, the question in flight, and its listeners.
 pub struct Held {
     session: Option<i64>,
     conn: Session,
@@ -30,10 +31,12 @@ struct State {
     // Every event connection reading this session, under the id it joined with.
     listeners: Vec<(u64, Sender<Frame>)>,
     next: u64,
-    // The round now running, as it was said: a listener that arrives late still sees all of it.
-    round: Vec<Frame>,
+    // A round is running on this conversation, as its own frames have said.
     busy: bool,
-    // Booked by an adapter that handed it over: nobody watching, and still not handed back.
+    // A reader has listened on this connection before, so the watch `open` sent is the one that has run and a later listener needs its own.
+    listened: bool,
+
+    // Booked
     hosted: bool,
 }
 
@@ -47,8 +50,8 @@ impl Held {
                 pending: None,
                 listeners: Vec::new(),
                 next: 0,
-                round: Vec::new(),
                 busy: false,
+                listened: false,
                 hosted: false,
             }),
             job: Mutex::new(()),
@@ -111,18 +114,20 @@ impl Held {
     }
 
     // The id this listener joined under, so a peer that leaves takes only its own stream.
+    // The first listener after a gap makes this connection follow again: the server answers with the round's frames it has not stored yet, which is what a page that lost its socket cannot read back.
     pub fn listen(&self, out: Sender<Frame>) -> Option<u64> {
-        let mut state = self.state();
-        // Everything the round has said so far, so a listener joining mid-turn loses nothing.
-        for frame in state.round.iter() {
-            if out.send(frame.clone()).is_err() {
-                return None;
-            }
+        let (id, again, session) = {
+            let mut state = self.state();
+            state.next += 1;
+            let id = state.next;
+            let again = state.listeners.is_empty() && state.listened;
+            state.listeners.push((id, out));
+            state.listened = true;
+            (id, again, self.session)
+        };
+        if again && let Some(session) = session {
+            self.tell(Frame::new("subscribe", "watch", json!({"session": session})));
         }
-        state.next += 1;
-        let id = state.next;
-        state.listeners.push((id, out));
-        drop(state);
         self.touch();
         Some(id)
     }
@@ -214,18 +219,12 @@ impl Held {
         self.fanout(&frame);
     }
 
-    // One frame: buffered as the round's own while a round runs, then handed to every listener.
+    // One frame to every listener; the receipt that ends the turn leaves the session idle, and the memory the round held goes with it.
     fn fanout(&self, frame: &Frame) {
         let mut state = self.state();
+        let closed = frame.kind == "stream" && closes(frame);
         if frame.kind == "stream" {
-            // The receipt that ends the turn leaves last, and the round it described is gone; every other frame, a batch receipt included, belongs to a round still running and is kept so a page that reconnects loses nothing.
-            if closes(frame) {
-                state.busy = false;
-                state.round.clear();
-            } else {
-                state.busy = true;
-                state.round.push(frame.clone());
-            }
+            state.busy = !closed;
         }
         let mut dead = Vec::new();
         for (at, (_, listener)) in state.listeners.iter().enumerate() {
@@ -238,6 +237,9 @@ impl Held {
         }
         drop(state);
         self.touch();
+        if closed {
+            mem::reclaim();
+        }
     }
 }
 

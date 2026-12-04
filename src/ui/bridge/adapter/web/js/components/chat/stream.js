@@ -53,12 +53,14 @@ export function absorb(held, frame) {
   if (payload.usage && payload.usage.prompt > 0) bill(held.id);
   // The round closed: its rows are blocks now, so the composer that showed it running lets go too.
   if (payload.ranges) {
-    // Only the receipt that ends the turn takes the live pieces away; a batch receipt names rows already stored while the rest of the round still streams.
+    // The receipt that ends the turn takes the live pieces away; a batch receipt is the same handover for the rows it names, while the rest of the round still streams.
     if (payload.closed !== false) {
       closed(held, payload);
       state.streaming = false;
-      announce();
+    } else {
+      stored(held, payload);
     }
+    announce();
     return;
   }
   // The first piece of a round arms the composer's stop, so the page is laid whole; every piece after it moves the tail alone.
@@ -183,6 +185,28 @@ function newest(said) {
     if (rows[i].trim()) return rows[i].trim();
   }
   return "";
+}
+
+// One batch of a running round landed: its rows are storage's now, so the live pieces go and the rows are read back. The shape they were drawn in stands as this round's node until the rows are in hand, so nothing the reader was reading is taken off the page.
+function stored(held, payload) {
+  const ranges = payload.ranges || [];
+  if (!ranges.length) return;
+  const round = { turn: payload.turn, ranges, compact: !!payload.compact };
+  const at = held.structure.findIndex((one) => one.turn === round.turn);
+  if (at >= 0) held.structure[at] = round;
+  else held.structure.push(round);
+  // The shape the pieces were drawn in stands as this round's node until the rows are in hand, so what the reader was reading is never taken off the page to be laid again.
+  const node = held.liveNode;
+  if (node && !loaded(held, round)) {
+    node.classList.remove("live");
+    for (const cursor of node.querySelectorAll(".cursor")) cursor.classList.remove("cursor");
+    held.view.set(round.turn, node);
+  }
+  held.liveNode = null;
+  held.live = held.live.filter((item) => item.type === "notice");
+  calls.clear();
+  const missing = ranges.filter((r) => !loaded(held, { ranges: [r] }));
+  if (missing.length) blocks(held.id, missing);
 }
 
 // The round closed: its rows come from storage now, so the live pieces go and the ranges are asked for.

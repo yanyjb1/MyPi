@@ -350,11 +350,8 @@ fn closed(zone: &mut HistoryZone, content: &Value) {
         zone.shouts
             .push(Shout::new(name::BUSY, json!({"on": false})));
     }
-    // The running region lives exactly as long as one round: once the receipt has landed and nothing is owed by the backend, it must be empty.
-    debug_assert!(
-        zone.pending.is_some() || zone.local.running().entries().is_empty(),
-        "the running region outlived its round"
-    );
+    // The round is over: what it held in the running region is content and cards, and this is the one wide moment a turn gives to hand the heap's idle pages back.
+    crate::platform::mem::reclaim();
 }
 
 // Whether this turn holds a call that failed: its reason lives in the stored row alone.

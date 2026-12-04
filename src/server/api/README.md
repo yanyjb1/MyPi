@@ -195,9 +195,10 @@ is the one with `closed: true`, and it is the only one that ends the writer's sl
 - A compaction opens with no words of the user's, so the other front ends are told the round is running
   as `signal: compact` with its `turn`: the issuer, which already knows, is skipped. Live output,
   notices and structure go to everyone watching.
-- The buffer belongs to the session, holds everything this turn said since its last structure receipt,
-  and is handed to a connection that starts watching mid-turn. It is emptied when a structure receipt
-  goes out, since what it held is stored by then, and dropped when the last watcher leaves.
+- The buffer belongs to the session, holds what this turn said since its last structure receipt, and is
+  handed to a connection that starts watching mid-turn. It is emptied at every structure receipt, a
+  batch's included, since what it held is stored by then; the heap's idle pages go back at the same
+  moment. It is dropped when the last watcher leaves.
 
 ### The writer
 

@@ -24,9 +24,14 @@ export async function enter(id, from = null) {
   reset(held);
   keep(id);
   announce();
+  // A socket that broke mid-round lost the batches it missed: the pieces go, and the round's stored rows are read back whole.
   state.follow = follow(id, {
     frame: (frame) => absorb(held, frame),
-    again: () => reset(held),
+    again: () => {
+      const running = held.busy;
+      reset(held);
+      if (running) open(held.id);
+    },
   });
   state.streaming = true;
   await open(id);
@@ -47,13 +52,13 @@ export async function enter(id, from = null) {
 
 // A spawned conversation is read with the one that spawned it held by nobody, so it is not let go with its workers.
 
-// The round a conversation was saying, dropped whole: the socket replays it from its first frame, so every piece laid here before belongs to a copy that is about to be written again.
+// The round a conversation was saying, dropped whole: the pieces go, and the round's stored rows are read back by the caller, since the server hands over only what it has not stored yet.
 function reset(held) {
   held.live = [];
   held.liveNode = null;
   held.busy = false;
   held.liveTurn = null;
-  // The replay says a compaction's round anew, so any in-flight compaction mark is dropped with the pieces.
+  // The round is said anew from storage, so any in-flight compaction mark goes with the pieces.
   held.compacting = null;
   forget();
 }

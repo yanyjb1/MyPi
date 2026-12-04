@@ -113,6 +113,7 @@ fn run_server(db: &Path) -> anyhow::Result<()> {
 // adapters is the global one and nothing else: a bridge with no list serves nobody, so it refuses
 // to start rather than guess.
 fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
     let root = cfg
         .paths()
         .global_root()
@@ -163,6 +164,7 @@ fn init_home(cfg: &Config) {
 
 // The front end on an open connection: read the launch directory, pick the first zone, go.
 fn run(session: mypi::ui::session::Session, cli: &Cli) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let model = cli.model.clone();
     let startup = if let Some(id) = cli.attach {
