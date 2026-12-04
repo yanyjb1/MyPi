@@ -405,8 +405,11 @@ impl<'a> Blank<'a> {
             self.begin(Ink::String);
             self.skip_to_eol();
             self.end();
+            if self.at >= self.text.len() {
+                break;
+            }
             self.eol();
-            if done || self.at >= self.text.len() {
+            if done {
                 break;
             }
         }
