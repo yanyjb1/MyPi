@@ -13,6 +13,8 @@ pub(crate) trait SearchProvider: Sync {
     fn name(&self) -> &'static str;
     fn page_url(&self, query: &str, page: u32) -> String;
     fn parse(&self, html: &str) -> Vec<Hit>;
+    // How many results the page draws right now, asked in the page so a poll costs no DOM transfer.
+    fn count(&self) -> &'static str;
     fn normal(&self, html: &str) -> bool;
     // The page says in its own words that the query found nothing; empty without it may still paint.
     fn barren(&self, html: &str) -> bool;

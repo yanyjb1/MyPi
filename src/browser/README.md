@@ -50,6 +50,8 @@ Launch argv, Chromium first and Firefox second; whichever the executable accepts
 ```text
 <bin> --user-data-dir=<profile> --remote-debugging-port=<port>
       --remote-debugging-address=127.0.0.1 --no-first-run --no-default-browser-check
+      --disable-backgrounding-occluded-windows --disable-renderer-backgrounding
+      --disable-background-timer-throttling
 <bin> -profile <profile> -no-remote --remote-debugging-port <port>
 ```
 
@@ -74,7 +76,7 @@ A click is a real pointer event, never a page script calling `el.click()`: the b
 Three engines, one per call, `google`, `bing` and `baidu`, and the loop walks pages 1..=`pages`, stopping at the first page that adds nothing new, with a 1.5–3 s pause between pages.
 
 ```text
-google  https://www.google.com/search?q=…&udm=14&pws=0&start=10×(n-1)
+google  https://www.google.com/search?q=…&num=10&hl=en&gl=us&udm=14&pws=0&start=10×(n-1)
 bing    https://www.bing.com/search?q=…&first=10×(n-1)+1
 baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 ```
@@ -82,7 +84,7 @@ baidu   https://www.baidu.com/s?wd=…&pn=10×(n-1)
 - An engine's own knowledge stays in its own file: its result selector, the containers it hides, its empty-page marks and its tracking-link shape all live in `search/providers/`, and the loop knows none of them.
 - A result's `href` is not always a destination, because Google mints `/goto?url=<token>` and Baidu mints `/link?url=<token>`; `provider::settle` asks once per hit and drops what does not resolve to an external page, while Bing's `a1<base64url>` is decoded locally.
 - Hiding is not removing, because a serialized DOM holds what the page does not draw, so each provider deletes its own empty result containers and re-reads the document.
-- A results page may paint after its body settles, so a page keeps being asked until it shows hits; an empty-page mark only settles the walk once the budget runs out, never before the page had a chance to load.
+- A results page may paint after its body settles, so a page counts its hits in the page itself until the count holds still and only then reads its DOM once; an empty-page mark only settles the walk once the budget runs out, never before the page had a chance to load.
 - A gate is not diagnosed: `normal()` only answers whether the DOM is the engine's own results page, and anything else is something a human has to clear; once cleared, the page is read where it stands rather than navigated again.
 - A stopped walk keeps what it already read: the pages fetched so far are rendered with a line saying the walk was cut short.
 

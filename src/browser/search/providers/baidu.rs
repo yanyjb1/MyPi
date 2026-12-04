@@ -85,6 +85,11 @@ impl SearchProvider for Baidu {
         !self.parse(html).is_empty() || self.barren(html)
     }
 
+    // The same basis this provider parses: one card per result.
+    fn count(&self) -> &'static str {
+        "document.querySelectorAll('div.c-container').length"
+    }
+
     fn barren(&self, html: &str) -> bool {
         EMPTY.iter().any(|marker| html.contains(marker))
     }

@@ -50,10 +50,10 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 - `search/mod.rs` — declares the search modules and re-exports `run` and the engine list.
 - `search/run.rs` — the page walk: pages 1..=N, deduplication, the gate handoff.
-- `search/page.rs` — one result page: navigate, wait until it paints its hits, tidy, and the recovered page after a gate.
+- `search/page.rs` — one result page: navigate, count the hits in the page until the count holds, then read the DOM once, tidy, and the recovered page after a gate.
 - `search/output.rs` — the answer text: provider, the page range, the count and a numbered list.
 - `search/pace.rs` — the pauses between pages and between redirect lookups.
-- `search/provider.rs` — `SearchProvider`, provider lookup, redirect settling, external-host filtering.
+- `search/provider.rs` — `SearchProvider`, including the page-side count each engine answers, provider lookup, redirect settling, external-host filtering.
 - `search/hit.rs` — `Hit`, the dedup key, first-seen deduplication.
 - `search/providers/` — Google, Bing and Baidu in their own files, and `table.rs`, the static registry of names and providers.
 

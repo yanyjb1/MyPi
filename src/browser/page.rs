@@ -16,7 +16,8 @@ const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
 
 // How long one look at the page waits before it looks again, and how quiet the body must stay.
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
-const QUIET: u64 = 500;
+// A body that holds still this long is settled: a page painting its hits in batches leaves gaps of a few hundred milliseconds, and a shorter window reads a half-painted page.
+const QUIET: u64 = 1_500;
 
 // Whether a page was read once it had settled, or only when the budget ran out.
 #[derive(Clone, Copy, PartialEq, Eq)]

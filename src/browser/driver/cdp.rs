@@ -103,6 +103,10 @@ impl Cdp {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
+        // The page is told it is being watched, so asking whether it has focus answers like a person's window.
+        view.wire
+            .call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}), SHORT)
+            .ok();
         Ok(view)
     }
 
@@ -270,16 +274,18 @@ impl View for Cdp {
     }
 
     fn insert(&mut self, text: &str) -> anyhow::Result<()> {
+        // A long value arrives at once: that is a paste, not a hand spelling out every letter.
         self.wire
             .call("Input.insertText", json!({"text": text}), SHORT)
             .map(|_| ())
     }
 
-    // One character through the same call, which reads a whole cluster without spelling out a key for it.
+    // One character as a real press: the down carries the text, and the up ends it.
     fn type_char(&mut self, cluster: &str) -> anyhow::Result<()> {
-        self.wire
-            .call("Input.insertText", json!({"text": cluster}), SHORT)
-            .map(|_| ())
+        let (code, points) = physical(cluster);
+        let down = json!({"type": "keyDown", "key": cluster, "code": code, "windowsVirtualKeyCode": points, "text": cluster, "unmodifiedText": cluster});
+        self.wire.call("Input.dispatchKeyEvent", down, SHORT)?;
+        self.key_event("keyUp", cluster, &code, points)
     }
 
     fn key(&mut self, key: Key) -> anyhow::Result<()> {
@@ -299,5 +305,31 @@ impl View for Cdp {
         };
         self.key_event("rawKeyDown", name, code, points)?;
         self.key_event("keyUp", name, code, points)
+    }
+}
+
+// The US layout's code and virtual key for one cluster; a cluster with no key of its own still arrives on the down.
+fn physical(cluster: &str) -> (String, i64) {
+    let mut chars = cluster.chars();
+    let (Some(only), None) = (chars.next(), chars.next()) else {
+        return (String::new(), 0);
+    };
+    let upper = only.to_ascii_uppercase();
+    match only {
+        'a'..='z' | 'A'..='Z' => (format!("Key{upper}"), upper as i64),
+        '0'..='9' => (format!("Digit{only}"), only as i64),
+        ' ' => ("Space".to_string(), 32),
+        '.' => ("Period".to_string(), 190),
+        ',' => ("Comma".to_string(), 188),
+        ';' => ("Semicolon".to_string(), 186),
+        '\'' => ("Quote".to_string(), 222),
+        '`' => ("Backquote".to_string(), 192),
+        '-' => ("Minus".to_string(), 189),
+        '=' => ("Equal".to_string(), 187),
+        '[' => ("BracketLeft".to_string(), 219),
+        ']' => ("BracketRight".to_string(), 221),
+        '\\' => ("Backslash".to_string(), 220),
+        '/' => ("Slash".to_string(), 191),
+        _ => (String::new(), 0),
     }
 }

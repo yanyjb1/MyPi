@@ -8,13 +8,16 @@ use anyhow::Result;
 use super::provider::SearchProvider;
 use crate::browser::driver::World;
 use crate::browser::lifecycle;
-use crate::browser::page::{Page, RENDER_WAIT};
+use crate::browser::page::Page;
 use crate::browser::tabs;
 use crate::platform::stop::Stop;
 
 // How long a result page gets to paint its hits, and how often it is asked again.
 const SETTLE: Duration = Duration::from_secs(20);
 const SETTLE_POLL: Duration = Duration::from_millis(500);
+
+// How long the count of hits must hold still before the page is called painted.
+const STEADY: Duration = Duration::from_millis(1_500);
 
 // One result page: navigate, let it settle, then read the hits rather than a still-blank body.
 pub(super) fn fetch(
@@ -27,34 +30,45 @@ pub(super) fn fetch(
     tabs::with_search(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
         page.navigate(url)?;
-        let (html, results) = settled(page, provider, stop)?;
-        if !results && !provider.normal(&html) {
-            return Ok(html);
-        }
-        // A hidden result is still in the serialized DOM, so the page says which containers have no box and deletes them before the read.
-        tidy_html(page, provider)
+        settled(page, provider, stop)
     })
 }
 
-// Wait until the page paints its results: one that paints them is read at once, and one that stays blank is read as it stands after the budget.
 fn settled(
     page: &Page,
     provider: &'static dyn SearchProvider,
     stop: &Arc<Stop>,
-) -> Result<(String, bool)> {
+) -> Result<String> {
     let deadline = Instant::now() + SETTLE;
+    let mut count = drawn(page, provider)?;
+    let mut still = Instant::now();
     loop {
-        let html = page.wait(RENDER_WAIT, stop)?.0;
-        if !provider.parse(&html).is_empty() {
-            return Ok((html, true));
+        if Instant::now() >= deadline || !stop.pause(SETTLE_POLL) {
+            return tidy_html(page, provider);
         }
-        if !provider.normal(&html) || Instant::now() >= deadline {
-            return Ok((html, false));
+        let now = drawn(page, provider)?;
+        if now != count {
+            count = now;
+            still = Instant::now();
+            continue;
         }
-        if !stop.pause(SETTLE_POLL) {
-            return Ok((html, false));
+        if still.elapsed() >= STEADY {
+            if count > 0 {
+                return tidy_html(page, provider);
+            }
+            // Nothing drawn for a while: the page is empty, a gate, or still painting, and only its DOM tells which.
+            let html = page.html()?;
+            if !provider.normal(&html) {
+                return Ok(html);
+            }
+            return tidy_html(page, provider);
         }
     }
+}
+
+fn drawn(page: &Page, provider: &'static dyn SearchProvider) -> Result<usize> {
+    let value = page.eval(provider.count(), World::Isolated)?;
+    Ok(value.as_u64().unwrap_or(0) as usize)
 }
 
 // The page's DOM with the containers it draws nothing in deleted, so a hidden result does not read as a visible one.

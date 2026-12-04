@@ -91,6 +91,11 @@ impl SearchProvider for Bing {
         !self.parse(html).is_empty() || self.barren(html)
     }
 
+    // The same basis this provider parses: one card per result.
+    fn count(&self) -> &'static str {
+        "document.querySelectorAll('li.b_algo').length"
+    }
+
     // The body's own mark is the only place this wording means a real empty page.
     fn barren(&self, html: &str) -> bool {
         let dom = tree::parse(html);

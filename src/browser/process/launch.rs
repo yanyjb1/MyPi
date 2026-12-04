@@ -74,6 +74,10 @@ fn chromium_args(profile: &Path) -> Vec<String> {
         "--remote-debugging-address=127.0.0.1".to_string(),
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
+        // A window a reader covers keeps painting and keeps its timers at the same pace as one in front.
+        "--disable-backgrounding-occluded-windows".to_string(),
+        "--disable-renderer-backgrounding".to_string(),
+        "--disable-background-timer-throttling".to_string(),
     ]
 }
 

@@ -96,6 +96,11 @@ impl SearchProvider for Google {
         !self.parse(html).is_empty() || self.barren(html)
     }
 
+    // The same basis this provider parses: one heading per result.
+    fn count(&self) -> &'static str {
+        "document.querySelectorAll('h3').length"
+    }
+
     // A page with no hits says so in its own words; one that says nothing may still be painting.
     fn barren(&self, html: &str) -> bool {
         EMPTY.iter().any(|marker| html.contains(marker))
