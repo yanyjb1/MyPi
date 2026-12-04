@@ -93,6 +93,7 @@ pub(crate) fn run(
         }
         settle(inner, handle, turn, Stop::Model, None)?;
         transcript.reload()?;
+        crate::platform::mem::reclaim();
         return Ok(Stop::Model);
     }
 

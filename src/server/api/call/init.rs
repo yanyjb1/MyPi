@@ -42,6 +42,8 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
             blocks.push(block);
         }
     }
+    drop(list);
+    crate::platform::mem::reclaim();
     structure.reverse();
     blocks.reverse();
 

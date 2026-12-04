@@ -244,6 +244,7 @@ impl Loop {
                 format!("session {session}: history reload failed: {e:#}"),
             );
         }
+        crate::platform::mem::reclaim();
         // A rewind cuts the rows behind aliases; the tool side holds a snapshot, so read it again.
         match self.inner.source.aliases(session) {
             Ok(aliases) => {
@@ -320,6 +321,7 @@ pub(crate) fn bind(inner: &Arc<Inner>, birth: Birth) -> Result<Arc<Handle>> {
         &own,
     )?;
     let handle = Arc::new(Handle::new(birth, env, cwd, transcript));
+    crate::platform::mem::reclaim();
     if !inner.slots.insert(handle.id, handle.clone()) {
         bail!("session {} is already booked", handle.id);
     }

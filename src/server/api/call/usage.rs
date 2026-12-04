@@ -173,6 +173,11 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     by_share(&mut sub_rows);
 
     let (context, estimated) = estimate::context(&ordered, &stamps, baseline);
+    drop(turns);
+    drop(list);
+    drop(ordered);
+    drop(stamps);
+    crate::platform::mem::reclaim();
 
     Ok(json!({
         "prompt_tokens": prompt,
