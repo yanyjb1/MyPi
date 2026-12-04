@@ -53,9 +53,12 @@ export function absorb(held, frame) {
   if (payload.usage && payload.usage.prompt > 0) bill(held.id);
   // The round closed: its rows are blocks now, so the composer that showed it running lets go too.
   if (payload.ranges) {
-    closed(held, payload);
-    state.streaming = false;
-    announce();
+    // Only the receipt that ends the turn takes the live pieces away; a batch receipt names rows already stored while the rest of the round still streams.
+    if (payload.closed !== false) {
+      closed(held, payload);
+      state.streaming = false;
+      announce();
+    }
     return;
   }
   // The first piece of a round arms the composer's stop, so the page is laid whole; every piece after it moves the tail alone.

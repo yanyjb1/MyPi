@@ -10,6 +10,7 @@ use super::local::content::{Block, Kind as BlockKind, Truncation, items_of};
 use super::local::mutable::Entry;
 use super::local::section::Idx;
 use super::local::slot::{Level, Life};
+use super::prefetch::Start;
 use super::product::Task;
 use super::zone::HistoryZone;
 
@@ -103,7 +104,15 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
         }
         _ => {
             if content.get("ranges").is_some() {
-                closed(zone, content);
+                let ended = content
+                    .get("closed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if ended {
+                    closed(zone, content);
+                } else {
+                    batch(zone, content);
+                }
                 return;
             }
             piece(zone, content);
@@ -260,6 +269,37 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
         name::CWD,
         json!({"path": path, "temporary": true}),
     ));
+}
+
+// One batch of a running turn is stored: its rows leave the running region for the fixed one, and nothing else about the round changes until the receipt that ends it.
+fn batch(zone: &mut HistoryZone, content: &Value) {
+    let ranges = content
+        .get("ranges")
+        .and_then(ranges_of)
+        .unwrap_or_default();
+    if ranges.is_empty() {
+        return;
+    }
+    if let Some(turn) = content.get("turn").and_then(Value::as_i64) {
+        zone.structure.update(Some(turn), &ranges, false);
+    }
+    // A reader standing on a running position keeps it: that position is about to move to the fixed side under it.
+    if let Start::At(id, _) = zone.range.start()
+        && matches!(id.idx, Idx::Turn(_))
+    {
+        return;
+    }
+    // A call that did not finish cleanly states why in the stored row, not in the stream, so the rows are read back once the handover has emptied the region.
+    let failed = has_failure(zone);
+    // A batch the running region does not line up with is left for the receipt that ends the round, which owns the refetch.
+    if !zone.local.handover(&ranges) {
+        return;
+    }
+    // The rows the handover just filled are the ones the run held under `Idx::Turn`, so every laid segment goes: the next draw lays the fixed side again.
+    zone.run.clear();
+    if failed {
+        ask_blocks(zone, &ranges);
+    }
 }
 
 // A round closed: the running turn's blocks take their numbers.

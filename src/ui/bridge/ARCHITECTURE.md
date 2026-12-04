@@ -34,7 +34,7 @@ bridge::run
 
 - `Hub::get` opens a conversation's session on first use and watches that conversation; `Hub::bare` is the session every question without a `session` uses. Each is its own front end, so the server sees one viewer per conversation.
 - `Held::ask` takes the session's one question slot, sends the frame, and waits for the reply that carries that kind and name. `Held::read` blocks on `Session::next` and hands a matching reply to the question and every other frame to the listeners.
-- `Held::fanout` keeps a round's frames until the receipt that carries `ranges` arrives, so a listener joining mid-turn sees the round from its first piece.
+- `Held::fanout` keeps a round's frames from its first piece on and gives them up only at the receipt that ends the turn, so a listener joining mid-turn sees the whole round, a batch receipt included.
 - `Held::book` is the promise that a connection stays open with nobody watching it, and the whole of what hosting is; `Held::unbook` takes it back. `Hub::host` books the connection it opens, `Hub::watch` unbooks the one it hands out, so any front end following the session takes it back. `Hub::kept` is the table read for the connections still booked, with whether a round runs in each.
 - `Hub::sweep` lets go of a conversation whose connection died, and of one with no listener, no running round and no booking after ten minutes; letting go means a `watch` with no session and a `bye`, which unbooks it on the server along with its jobs and browser tabs.
 - `Held::close` sends its last words, closes the session, then hangs up the socket, which is what wakes the blocked reader.
@@ -71,7 +71,7 @@ The three controls above the box speak for a session or for the draft. `#cwd`, `
 1. `adapters.yml`'s field names and `manifest::Entry`: `serde` refuses an unknown field, so a renamed field stops the bridge instead of being ignored.
 2. `Rule::parse`'s three kinds and the api's `route.rs`: a new kind on the wire is a new word here.
 3. `events::take`'s piece kinds and the relay's live payloads: a new `kind` needs its place on the `THINKING`/`TOOLS` lists, or it crosses every adapter unfiltered.
-4. `closes_frame` and the receipt the relay sends: the frame that ends a round is the one carrying `ranges`.
+4. `manager/held.rs`'s `closes` and the structure the relay sends: the frame that ends a round is the one carrying `ranges` with `closed: true`.
 5. `chat/stream.js`'s frame kinds and the relay's live payloads: a piece the page does not name is a piece it drops.
 6. One address, two methods: `GET` for a file and `POST` for a frame, and `README.md`'s own list.
 7. `rpc::KINDS` and the door's own branches in `http/serve.rs`: `local` and `host` are the two kinds that never reach the server, and `Rule::parse` knows only the three that do.

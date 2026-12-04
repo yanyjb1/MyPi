@@ -1,4 +1,4 @@
-//! The live line: what a watching front end hears while a request runs.
+// The live line: what a watching front end hears while a request runs.
 
 use std::sync::mpsc::Sender;
 
@@ -7,35 +7,34 @@ use crate::ipc::contract::Text;
 use super::contract::ItemOk;
 use super::message::Usage;
 
-/// One live moment, addressed to one session.
+// One live moment, addressed to one session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub session: i64,
     pub element: Element,
 }
 
-/// The kinds that share one channel: the stream, a notice, a tool's state, a turn opening.
+// The kinds that share one channel: the stream, a notice, a tool's state, a turn opening.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Stream(Stream),
     Notice(Notice),
     Tool(ToolEvent),
-    /// The front end's slot became this turn; the api names the frames after it. `text` is the
-    /// letter's own words, absent when the turn opened with no user block.
+    // The front end's slot became this turn; the api names the frames after it. `text` is the letter's own words, absent when the turn opened with no user block.
     Mailbox {
         turn: i64,
         text: Option<String>,
     },
-    /// A turn closed: the id ranges its blocks occupy, in landing order, and whether it is the
-    /// compaction that rewrote the history.
+    // A turn's structure: the id ranges its blocks occupy so far, in landing order, whether it is the compaction that rewrote the history, and whether the turn has ended. A receipt that has not ended names one batch of a turn still running.
     Structure {
         turn: i64,
         ranges: Vec<[i64; 2]>,
         compact: bool,
+        closed: bool,
     },
 }
 
-/// One piece of the reply as it arrives, or the end of a block.
+// One piece of the reply as it arrives, or the end of a block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stream {
     Text {
@@ -46,16 +45,16 @@ pub enum Stream {
         text: String,
         usage: Option<Usage>,
     },
-    /// Tool arguments, fragment by fragment; the name is empty until the provider states it.
+    // Tool arguments, fragment by fragment; the name is empty until the provider states it.
     Arguments {
         call_id: String,
         name: String,
         text: String,
         usage: Option<Usage>,
     },
-    /// One block ends here.
+    // One block ends here.
     Boundary,
-    /// One wake message: its own block, so each reminder keeps its own text.
+    // One wake message: its own block, so each reminder keeps its own text.
     Wake(String),
 }
 
@@ -88,13 +87,13 @@ impl Stream {
     }
 }
 
-/// Something said to whoever is watching. Never stored, never part of a request.
+// Something said to whoever is watching. Never stored, never part of a request.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
     pub text: Text,
 }
 
-/// One tool call's live moments. The loop fills these.
+// One tool call's live moments. The loop fills these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolEvent {
     Start {
@@ -109,7 +108,7 @@ pub enum ToolEvent {
     },
     End {
         call_id: String,
-        /// One outcome per item the call's arguments named.
+        // One outcome per item the call's arguments named.
         items: Vec<ItemOk>,
         result: String,
         memo: Option<String>,
@@ -118,14 +117,14 @@ pub enum ToolEvent {
     },
 }
 
-/// Size of the full text before the cut, not the part that stayed.
+// Size of the full text before the cut, not the part that stayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Truncation {
     pub lines: u64,
     pub bytes: u64,
 }
 
-/// The sending end, bound to one session.
+// The sending end, bound to one session.
 #[derive(Clone)]
 pub struct Line {
     tx: Sender<Event>,

@@ -218,13 +218,12 @@ impl Held {
     fn fanout(&self, frame: &Frame) {
         let mut state = self.state();
         if frame.kind == "stream" {
-            if closes_frame(frame) {
-                // The round is over: its receipt leaves last, and the round it described is gone.
+            // The receipt that ends the turn leaves last, and the round it described is gone; every other frame, a batch receipt included, belongs to a round still running and is kept so a page that reconnects loses nothing.
+            if closes(frame) {
                 state.busy = false;
                 state.round.clear();
             } else {
                 state.busy = true;
-                // Buffered whether or not anyone listens, so a page that reconnects loses nothing.
                 state.round.push(frame.clone());
             }
         }
@@ -242,7 +241,14 @@ impl Held {
     }
 }
 
-// The frame a turn closes with: the round's own ranges.
-fn closes_frame(frame: &Frame) -> bool {
-    frame.name != "notice" && frame.name != "signal" && frame.payload.get("ranges").is_some()
+// Whether a stream frame is the receipt that ends the turn: a frame carrying ranges and saying so.
+fn closes(frame: &Frame) -> bool {
+    if frame.name == "notice" || frame.name == "signal" || frame.payload.get("ranges").is_none() {
+        return false;
+    }
+    frame
+        .payload
+        .get("closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
 }

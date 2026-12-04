@@ -1,8 +1,8 @@
-//! One block row, decoded; and the pairing of a tool exchange.
+// One block row, decoded; and the pairing of a tool exchange.
 
 use serde_json::Value;
 
-/// What a block is. The wire's `kind` field, in this front end's words.
+// What a block is. The wire's `kind` field, in this front end's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     User,
@@ -27,7 +27,7 @@ impl Kind {
     }
 }
 
-/// What one item of a call answered: its own outcome, and its failure text when it failed.
+// What one item of a call answered: its own outcome, and its failure text when it failed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemOk {
     pub ok: bool,
@@ -35,7 +35,7 @@ pub struct ItemOk {
 }
 
 impl ItemOk {
-    /// One entry; a missing flag reads as failed, which is the safe direction.
+    // One entry; a missing flag reads as failed, which is the safe direction.
     fn of(value: &Value) -> ItemOk {
         ItemOk {
             ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
@@ -47,13 +47,13 @@ impl ItemOk {
     }
 }
 
-/// The outcomes a relayed result carries: one entry per item the call named.
+// The outcomes a relayed result carries: one entry per item the call named.
 pub fn items_of(value: &Value) -> Option<Vec<ItemOk>> {
     let list = value.as_array()?;
     Some(list.iter().map(ItemOk::of).collect())
 }
 
-/// One block row, every column this front end draws from.
+// One block row, every column this front end draws from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     pub id: i64,
@@ -64,8 +64,7 @@ pub struct Block {
     pub args: Option<String>,
     pub intent: Option<String>,
     pub call_id: Option<String>,
-    pub first: bool,
-    /// One entry per item a call named; `None` while it runs.
+    // One entry per item a call named; `None` while it runs.
     pub ok: Option<Vec<ItemOk>>,
     pub result: Option<String>,
     pub memo: Option<String>,
@@ -73,7 +72,7 @@ pub struct Block {
     pub truncated: Option<Truncation>,
 }
 
-/// How much a live result left behind when it was cut: the full text, not the part kept.
+// How much a live result left behind when it was cut: the full text, not the part kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Truncation {
     pub lines: u64,
@@ -81,7 +80,7 @@ pub struct Truncation {
 }
 
 impl Truncation {
-    /// The relay's `{lines, bytes}` object, when this frame carries one.
+    // The relay's `{lines, bytes}` object, when this frame carries one.
     pub fn of(value: Option<&Value>) -> Option<Truncation> {
         let value = value?.as_object()?;
         Some(Truncation {
@@ -92,7 +91,7 @@ impl Truncation {
 }
 
 impl Block {
-    /// Decode one row. An unknown `type` is a row this front end cannot draw.
+    // Decode one row. An unknown `type` is a row this front end cannot draw.
     pub fn of(row: &Value) -> Option<Block> {
         let id = row.get("id")?.as_i64()?;
         let kind = Kind::of(row.get("kind")?.as_str()?)?;
@@ -105,7 +104,6 @@ impl Block {
             args: text_of(row, "args"),
             intent: text_of(row, "intent"),
             call_id: text_of(row, "call_id"),
-            first: row.get("first").and_then(Value::as_bool).unwrap_or(false),
             ok: row.get("ok").and_then(items_of),
             result: text_of(row, "result"),
             memo: text_of(row, "memo"),

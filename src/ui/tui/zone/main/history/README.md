@@ -5,12 +5,10 @@
 Four parts: the local section, the prefetch layer, a display step, and the frame that decides when
 any of it runs.
 
-| part | holds | hands down | evicts |
-|---|---|---|---|
-| local section | positions, and each position's content plus its product | a position, and what it draws | content past `cacheMargin`, oldest admission first, the reader's window and blocks in use exempt |
-| prefetch layer | laid segments and gaps | rows, in screen order | by segment, whole segments only |
-| display | nothing | screen lines | nothing |
-| frame | the revision the last draw showed | `None` while nothing changed | nothing |
+1. The local section holds positions, and each position's content plus its product; it hands down a position and what it draws, and it evicts content past `cacheMargin`, oldest admission first, with the reader's window and blocks in use exempt.
+2. The prefetch layer holds laid segments and gaps; it hands down rows in screen order, and it evicts by segment, whole segments only.
+3. The display step holds nothing; it hands down screen lines and evicts nothing.
+4. The frame holds the revision the last draw showed; it hands down `None` while nothing changed, and evicts nothing.
 
 A draft draws none of the four: with no session attached, and until this front end puts a message
 out, the zone answers the wordmark instead — a fixed pixel grid drawn as half-blocks, centered, and
@@ -30,8 +28,8 @@ no content is one of the restored past whose rows have not been fetched, or one 
 back; both draw the `…` row and ask for the block.
 
 Content is one `Block`: id, kind, the text or arguments it carries, name, intent, call id, the
-result and its ok, memo, duration, and whether it opens its round. A tool exchange is two blocks: a
-request and the result that answers it.
+result and its ok, memo, and duration. A tool exchange is two blocks: a request and the result that
+answers it.
 
 A request finds its result by call id, never by position: the upstream writes every request of a
 round before any of its results, so two calls in one round sit next to each other. The pairing index
@@ -40,27 +38,34 @@ lives in the finished region; the running round answers from its own entries.
 The running round is an ordered list of entries; each entry is a block or a notice, and it carries
 the product derived from it. Entries take their places by arrival. A block entry takes an upstream
 id when the round's receipt arrives; a notice never does. The receipt is checked by count first: the
-number of ids must equal the number of block entries, notices are not counted.
+ids this front end does not hold yet must equal the number of block entries, notices are not counted.
+That is what lets a receipt naming a turn's earlier laps line up with a region they already emptied.
+
+A turn that runs several laps hands each lap's rows over as it goes: a structure receipt with
+`closed: false` names the turn's ids as they stand, and the ids this front end does not hold yet (the
+rows of the lap just stored) leave the running region for the fixed one, a notice keeping its place.
+A batch the running region does not line up with is left for the receipt that ends the turn.
 
 A receipt that does not line up means the turn was cut short: a tool call interrupted before its
 arguments were complete never ran, and a request that never ran leaves no row behind. The zone takes
-the receipt's numbering at once — one empty position per id — asks the database for those rows, and
+the receipt's numbering at once (one empty position per id), asks the database for those rows, and
 binds each row to its own position as it arrives. When the last one is in hand the turn's blocks go
 and its notices land after them. Until then the running round keeps the screen and the statusline
-stays busy, so nothing else grows beside it.
+stays busy, so nothing else grows beside it. Only the receipt with `closed: true` ends the round: it
+clears the pin, drops the busy flag and puts the idle call out.
 
 The two regions are the only holders of block content. What the budget takes away leaves the slot's
-|The two regions are the only holders of block content. What the budget takes away leaves the slot's
-|number and kind behind, so a later scroll asks for it again instead of keeping it twice.
+number and kind behind, so a later scroll asks for it again instead of keeping it twice.
 
-|### A user block
+### A user block
 
-|A message the reader's own front end sent is drawn from that front end's echo. A message another
-|front end sent arrives on the session stream as `signal: user` or `signal: mailbox` carrying its
-|`text`, and is drawn the same way. A `signal: mailbox` with no `text` says the server read this front
-|end as the writer: history asks input for the letter it holds and draws what comes back.
-
-A user line that arrives while the running region is owed a refetch is held back instead: that refetch wipes the region and asks only for the closed round's own ids, so a line belonging to the next round would be drawn and then lost. It takes its place once the wipe is done.
+A message the reader's own front end sent is drawn from that front end's echo. A message another front
+end sent arrives on the session stream as `signal: user` or `signal: mailbox` carrying its `text`, and
+is drawn the same way. A `signal: mailbox` with no `text` says the server read this front end as the
+writer: history asks input for the letter it holds and draws what comes back.
+A user line that arrives while the running region is owed a refetch is held back instead: that refetch
+wipes the region and asks only for the closed round's own ids, so a line belonging to the next round
+would be drawn and then lost. It takes its place once the wipe is done.
 
 ### Products
 
@@ -308,13 +313,12 @@ opens a natural line), or `Wrapped` (it is a continuation).
 
 ## 4. Config fields
 
-| key | use |
-|---|---|
-| `config.ui.tui.zone.main.history.cacheMargin` | blocks that keep their content and product |
-| `config.ui.tui.zone.main.history.focusLine` | rows above the sight line when a block is focused |
-| `config.ui.tui.zone.main.history.cardFoldBudget` | rows a card head or tail may take |
-| `config.ui.tui.zone.main.history.scrollHeight` | rows one wheel notch walks |
-| `config.ui.tui.zone.main.history.overscan` | blocks kept in hand past the edge the reader moves toward |
-| `config.ui.tui.zone.main.history.todoFold` | task-list folding policy |
-| `config.ui.tui.theme.syntax` | the palette file code is painted from |
-| `config.ui.lang` | the language a compaction banner's figures read in |
+1. `config.ui.tui.zone.main.history.cacheMargin` — blocks that keep their content and product.
+2. `config.ui.tui.zone.main.history.focusLine` — rows above the sight line when a block is focused.
+3. `config.ui.tui.zone.main.history.cardFoldBudget` — rows a card head or tail may take.
+4. `config.ui.tui.zone.main.history.scrollHeight` — rows one wheel notch walks.
+5. `config.ui.tui.zone.main.history.overscan` — blocks kept in hand past the edge the reader moves toward.
+6. `config.ui.tui.zone.main.history.todoFold` — task-list folding policy.
+7. `config.ui.tui.theme.syntax` — the palette file code is painted from.
+
+8. `config.ui.lang` — the language a compaction banner's figures read in.

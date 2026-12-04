@@ -29,7 +29,7 @@ One `Session` is shared by more than one reader at once: a terminal loop sleepin
 Three shapes reach it:
 
 1. carrying `structure` (a `call init` answer) replaces the window.
-2. carrying `turn` and `ranges` (a round's receipt) sets that round.
+2. carrying `turn` and `ranges` (a structure receipt, closed or not) sets that round.
 3. carrying `signal: rewind` and `block` drops everything after that block, keeping the round that owns it only to its head.
 
 `attach` and `detach` empty the window: a round belongs to one conversation. A frame naming another session changes nothing. `structure()` hands back a copy: a reference a reader keeps, not state it drives.

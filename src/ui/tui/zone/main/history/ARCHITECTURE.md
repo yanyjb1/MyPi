@@ -4,24 +4,26 @@ What each file holds, who calls it, and what it depends on. Current state only.
 
 ## Files
 
-| path | holds | outside |
-|---|---|---|
-| `mod.rs` | the module list | private |
-| `zone.rs` | `HistoryZone`, its state, the entry points `Main` calls, the `Pane` implementation | public |
-| `keys.rs` | `CLAIMS` and what each claimed key does to the layout | private |
-| `live.rs` | `Pin`, `Ask`, and what is still running: thoughts, calls, compactions | private |
-| `look.rs` | where the reader stands: one slot, one round, one round's first block | private |
-| `wire.rs` | frame dispatch: content to the local section, the checklist to its product, config to each part | private |
-| `row.rs` | `Row`, `Run`, `Ink`, `Lead`, and how a color slot becomes a terminal style | private |
-| `spans.rs` | `Spans`: a memo's per-line coordinates read into colors through the zone's syntax palette, and the one place a line is painted from them | private |
-| `markdown.rs` | markdown to runs: headings, lists, quotes, inline emphasis | private |
-| `display.rs` | laid rows to screen lines | private |
-| `banner.rs` | the wordmark a draft draws: a pixel grid rendered as half-blocks, and the gradient its body runs through | private |
-| `local/` | `section` (`Local`, `Idx`), `slot` (`Slot`, `SlotKind`, `Held`, `Level`, `Life`), `content` (`Block`, `ItemOk`, `Kind`), `mutable`, `immutable`, `handover`, `fetch` | private |
-| `product/` | `products` (`Product`, `Shape`, `Phase`, the derivation), `segment` (source to segments, each carrying its block's coordinate table and the 1-based line it starts at), `text` (a text block's closed segments and its open tail), `compact` (a compaction's banners, its folded summary and what the round measured), `natural`, `fold`, `opts`, `notice`, `user`, `table`, `todo`, `pin`, `card` | private |
-| `product/pin/` | `esc` (the running label's row), `sweep` (the accent band over that label) | private |
-| `product/card/` | `frame` (dispatch, the card frame, the text and argument helpers), `tool` (the renderer contract and the family table), `state` (the three phases and their colors), `partial` (fields of arguments still arriving), one file per tool family | private |
-| `prefetch/` | `run` (the laid segments), `range` (the start and the budget), `segment` (`SegId`, `Laid`), `trim`, `walk`, `color` | private |
+Each file's job, in the order they sit under `mod.rs`:
+
+1. `mod.rs` declares the modules.
+2. `zone.rs` holds `HistoryZone`, its state, the entry points `Main` calls, and the `Pane` implementation.
+3. `keys.rs` holds `CLAIMS` and what each claimed key does to the layout.
+4. `live.rs` holds `Pin`, `Ask`, and what is still running: thoughts, calls, compactions.
+5. `look.rs` holds where the reader stands: one slot, one round, one round's first block.
+6. `wire.rs` dispatches frames: content to the local section, the checklist to its product, config to each part.
+7. `row.rs` holds `Row`, `Run`, `Ink`, `Lead`, and how a color slot becomes a terminal style.
+8. `spans.rs` holds `Spans`: a memo's per-line coordinates read into colors through the zone's syntax palette, and the one place a line is painted from them.
+9. `markdown.rs` turns markdown into runs: headings, lists, quotes, inline emphasis.
+10. `display.rs` turns laid rows into screen lines.
+11. `banner.rs` draws the wordmark a draft shows: a pixel grid rendered as half-blocks, and the gradient its body runs through.
+12. `local/` holds `section` (`Local`, `Idx`), `slot` (`Slot`, `SlotKind`, `Held`, `Level`, `Life`), `content` (`Block`, `ItemOk`, `Kind`), `mutable`, `immutable`, `handover`, `fetch`.
+13. `product/` holds `products` (`Product`, `Shape`, `Phase`, the derivation), `segment` (source to segments, each carrying its block's coordinate table and the 1-based line it starts at), `text` (a text block's closed segments and its open tail), `compact` (a compaction's banners, its folded summary and what the round measured), `natural`, `fold`, `opts`, `notice`, `user`, `table`, `todo`, `pin`, `card`.
+14. `product/pin/` holds `esc` (the running label's row) and `sweep` (the accent band over that label).
+15. `product/card/` holds `frame` (dispatch, the card frame, the text and argument helpers), `tool` (the renderer contract and the family table), `state` (the three phases and their colors), `partial` (fields of arguments still arriving), and one file per tool family.
+16. `prefetch/` holds `run` (the laid segments), `range` (the start and the budget), `segment` (`SegId`, `Laid`), `trim`, `walk`, `color`.
+
+Every one of them is private to this zone except `zone.rs`.
 
 ## What it talks to
 
@@ -63,10 +65,11 @@ finished round holds with what its banners read.
 - `wire::read_frame` decodes one frame and never lays: a piece appends to the running entry and marks
   that entry's position (and the card position it draws), a text piece instead grows that position's
   product in place and records the piece the run must lay again, a block binds to the slot its id
-  owns.
-  `call init` lays the structure out before the blocks, so every id has its slot before its content
-  arrives. A receipt either hands the running entries their numbers or, when the count does not line
-  up, reserves its own positions and binds the fetched rows to them.
+  owns. `call init` lays the structure out before the blocks, so every id has its slot before its
+  content arrives. A structure receipt hands the running entries the numbers of the rows this front end
+  does not hold yet, so a turn that runs several laps moves each lap to the fixed side as it lands; a
+  receipt whose ids do not line up with the running region reserves its own positions and binds the
+  fetched rows to them.
 - `zone::tick` applies both sets once: a dirty position loses its laid rows and its product, a grown
   one loses the rows of its tail piece and every piece after it while its product stays, the content
   budget is settled against the window the last draw kept, and the blocks the last draw lacked leave
@@ -110,9 +113,9 @@ finished round holds with what its banners read.
     piece that grows the product in place must record the piece the run lays again.
 14. `Mutable::regrow`, `Text::grow` and `Local::prepare`: a text product is grown in place only
     while it is `Text`; every other product is dropped and rebuilt.
-15. A receipt and the rows fetched for it: the ids come from the receipt, the content from
-    `call blocks`, and the positions from the receipt alone. Nothing gives a position to content
-    that did not come from a receipt.
+15. A receipt and the rows fetched for it: the positions come from the receipt, the content from
+    `call blocks`, and only the ids this front end does not already hold are a receipt's own. Nothing
+    gives a position to content that did not come from a receipt.
 16. `product::compact::Mark`, `Local::mark_compact` and `wire::apply_structure`: a round's blocks
     take their banners from the structural window, and `zone::compact_closed` is what gives them
     the figures this front end measured.

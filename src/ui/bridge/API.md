@@ -64,12 +64,14 @@ A frame's `name` says what it is, and its `payload` says what it carries:
 2. `signal` carries the write's own fields, plus `signal` naming it.
 3. The name that opened the turn — `submit`, `mailbox`, `wake`, `compact` — carries `session`,
    `turn`, `kind`, and the piece.
-4. The same name carries `session`, `turn`, `ranges`, `compact` once the round is over.
+4. The same name carries `session`, `turn`, `ranges`, `compact` and `closed` when a structure receipt
+   goes out.
 
-The last is the receipt. It is the only frame that says a round ended: when its `payload` has
-`ranges`, the round is closed and everything before it belonged to that round. A front end that
-missed the beginning of a round is given the whole round from its first frame the moment it
-starts following, so a receipt always closes what the front end has actually seen.
+The last is the receipt. `closed: true` is the one that says the round ended; `closed: false` names a
+batch of a round still running, whose rows are already stored, so a front end asking for its ranges
+is asking for what storage holds. A round a front end missed the beginning of is given the round's
+frames from its first piece the moment it starts following, so a receipt always closes what the
+front end has actually seen.
 
 `kind` in a live piece is one of:
 
@@ -86,10 +88,10 @@ starts following, so a receipt always closes what the front end has actually see
 A tool's name arrives on `tool_start` and nowhere else; pair it with `tool_end` by `call_id`.
 `text` is the unit that opens and closes: `boundary` ends it, so a block of prose never spans one.
 
-|Signals name a write that landed: `signal: "model"` with the address, `"cwd"` with the path, `"name"`,
-|`"effort"`, `"rewind"` with `turn`/`block`/`cut`, `"user"` and `"mailbox"` with the opening words,
-|and `"compact"` with `turn` when another front end opens a compaction. A signal skips the front end
-|that issued the write; live output, notices and the receipt go to everyone watching.
+Signals name a write that landed: `signal: "model"` with the address, `"cwd"` with the path, `"name"`,
+`"effort"`, `"rewind"` with `turn`/`block`/`cut`, `"user"` and `"mailbox"` with the opening words, and
+`"compact"` with `turn` when another front end opens a compaction. A signal skips the front end that
+issued the write; live output, notices and the receipt go to everyone watching.
 
 ## 4. Reads
 
@@ -208,5 +210,5 @@ Four things here have a single owner elsewhere, and a change to one is a change 
    branches in `http/serve.rs`, `http/local.rs` and `http/host.rs`.
 2. The name tables in §4, §5, §6 and §7 — `src/server/api/route.rs`.
 3. The live `kind`s in §3 — the relay's payloads, and `adapter/events.rs`'s two lists.
-4. The receipt — the frame carrying `ranges`, which `manager/held.rs` also reads to know a round
-   ended.
+4. The receipt — the frame carrying `ranges` and `closed`, which `manager/held.rs` also reads to
+   know a round went on or ended.

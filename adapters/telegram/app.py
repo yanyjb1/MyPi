@@ -132,8 +132,11 @@ class Live:
             self.seen = 0
             self.skip = 0
         if payload.get("ranges") is not None:
-            self.skip = 0
-            self.close_round(turn)
+            # The door replays the round from its first frame until the turn ends, so a batch receipt is swallowed like the pieces around it; only the receipt that ends the turn resets the count and closes the round.
+            if payload.get("closed", True):
+                self.seen = 0
+                self.skip = 0
+                self.close_round(turn)
             return
         if self.skip:
             self.skip -= 1

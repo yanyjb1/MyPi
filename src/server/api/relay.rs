@@ -363,7 +363,8 @@ impl Relay {
                 turn,
                 ranges,
                 compact,
-            } => self.structure(session, turn, ranges, compact),
+                closed,
+            } => self.structure(session, turn, ranges, compact, closed),
         }
     }
 
@@ -400,21 +401,23 @@ impl Relay {
         self.deliver(session, Frame::new("stream", opened_by, payload), None);
     }
 
-    // The turn closed: its ranges go out last, then the buffer and the turn go.
-    fn structure(&self, session: i64, turn: i64, ranges: Vec<[i64; 2]>, compact: bool) {
+    // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
+    fn structure(&self, session: i64, turn: i64, ranges: Vec<[i64; 2]>, compact: bool, closed: bool) {
         let (_, opened_by) = self.turn_of(session);
         let payload = json!({
             "session": session,
             "turn": turn,
             "ranges": ranges,
             "compact": compact,
+            "closed": closed,
         });
         self.deliver(session, Frame::new("stream", opened_by, payload), None);
         let mut state = self.state();
         state.buffers.remove(&session);
-        state.active.remove(&session);
+        if closed {
+            state.active.remove(&session);
+        }
         drop(state);
-        // The turn is over: the wide, low moment to hand the freed pages back.
         mem::reclaim();
     }
 

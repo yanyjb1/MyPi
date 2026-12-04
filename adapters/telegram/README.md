@@ -33,7 +33,7 @@ The stream says a piece at a time. The bot sends a block when a `boundary` frame
 
 A block of the model's prose leaves as a rich Markdown message, cut at Telegram's larger rich-message ceiling; the bot's own notices stay plain text.
 
-The frame that closes a round is the one carrying `ranges`; a second receipt for a round already closed is ignored.
+The frame that closes a round is the one carrying `ranges` with `closed: true`; a receipt without it names rows already stored while the round runs, and a second receipt for a round already closed is ignored.
 
 ## Talking and hosting
 

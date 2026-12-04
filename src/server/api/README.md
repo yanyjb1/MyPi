@@ -158,12 +158,19 @@ the round carries the compaction mark; the loop sends both as `Element::Structur
 sender as everything else that turn said. A front end therefore hears the receipt before the next
 turn's first frame, always — not usually.
 
+A turn that runs several laps also sends an `Element::Structure` receipt after every lap's commit,
+with `closed: false` and the turn's ranges as they stand at that moment. Those rows are stored by
+then, so a front end hands them to its budget while the turn goes on; the receipt that ends the turn
+is the one with `closed: true`, and it is the only one that ends the writer's slot.
+
 1. write signal: `stream` / `signal`, the write's fields plus `signal`.
 2. live output: `stream` / the name that opened the turn, `session`, `turn`, `kind`, the piece.
 3. notice: `stream` / `notice`, `session`, `text`.
 4. slot taken: `stream` / `signal`, `signal: mailbox`, and `text` for every watcher but the writer.
 5. turn opened: `stream` / `signal`, `signal: user`, `text`.
 6. compaction opened: `stream` / `signal`, `signal: compact`, `turn`.
+7. structure: `stream` / the name that opened the turn, `session`, `turn`, `ranges`, `compact`,
+   `closed`.
 
 - `kind` in a live payload is one of `text`, `thinking`, `arguments`, `boundary`, `tool_start`,
   `tool_progress`, `tool_end`, `wake`. A `wake` piece is one job's reminder and keeps its own block.
@@ -188,15 +195,15 @@ turn's first frame, always — not usually.
 - A compaction opens with no words of the user's, so the other front ends are told the round is running
   as `signal: compact` with its `turn`: the issuer, which already knows, is skipped. Live output,
   notices and structure go to everyone watching.
-- The buffer belongs to the session, holds everything this turn said, and is handed to a connection
-  that starts watching mid-turn. It is emptied when the round structure goes out, and dropped when
-  the last watcher leaves.
+- The buffer belongs to the session, holds everything this turn said since its last structure receipt,
+  and is handed to a connection that starts watching mid-turn. It is emptied when a structure receipt
+  goes out, since what it held is stored by then, and dropped when the last watcher leaves.
 
 ### The writer
 
 A session is idle or busy. Idle: whoever submits first opens the turn and becomes the writer.
 Busy: the writer is fixed to the viewer that opened the turn; any other viewer's write answers
-`writer_required`. The slot is cleared when the round structure arrives, not when the connection
+`writer_required`. The slot is cleared when the receipt that ends the turn arrives, not when the connection
 goes away — but a session whose last watcher leaves keeps its turn and loses its name, so the next
 front end to write claims the slot. `interrupt` is not a write to the session and takes no slot: any
 front end watching the turn may stop it.

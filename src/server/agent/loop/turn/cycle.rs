@@ -143,6 +143,7 @@ fn settle(
             turn: piece.turn,
             ranges: piece.ranges,
             compact: piece.compact,
+            closed: true,
         },
     });
     Ok(())
@@ -203,6 +204,7 @@ fn laps(
             }
             // A turn is over only when the model asked for nothing and both boxes are empty; what landed while this lap ran is taken here, and gets a lap of its own.
             if take_mail(inner, handle, turn, transcript)? {
+                batch(inner, handle, turn);
                 continue;
             }
             if let Some(text) = child.as_ref().and_then(|child| child.nag()) {
@@ -212,6 +214,7 @@ fn laps(
                     content: text.to_string(),
                     suffix: None,
                 });
+                batch(inner, handle, turn);
                 continue;
             }
             return Ok(lap.stop);
@@ -294,8 +297,30 @@ fn laps(
         if stopped {
             return Ok(Stop::Finished);
         }
+        // The batch is stored and the turn goes on: its receipt hands those rows over before the next lap adds more.
+        batch(inner, handle, turn);
         fence.count();
     }
+}
+
+// A receipt the loop could not read is dropped: the turn's own settle still says where it stands, and a read error here must not fail a turn that is running fine.
+fn batch(inner: &Arc<Inner>, handle: &Handle, turn: i64) {
+    let Ok(reader) = inner.reader.reader() else {
+        return;
+    };
+    let Ok(ranges) = reader.turn_ranges(turn) else {
+        return;
+    };
+    drop(reader);
+    let _ = inner.out.send(Event {
+        session: handle.id,
+        element: Element::Structure {
+            turn,
+            ranges,
+            compact: false,
+            closed: false,
+        },
+    });
 }
 
 // Keep what a dead lap already produced: the stored turn matches what the front end showed.

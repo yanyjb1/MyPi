@@ -1,7 +1,4 @@
-//! The mutable region: the running turn's entries, still growing.
-//!
-//! Blocks here have no upstream id yet; the round's receipt gives them one. A notice is a line
-//! only this front end says: it takes no id and never goes upstream.
+// The mutable region: the running turn's entries, still growing; blocks here have no upstream id yet and the round's receipt gives them one, while a notice is a line only this front end says, which takes no id and never goes upstream.
 
 use std::collections::HashMap;
 
@@ -9,11 +6,11 @@ use super::content::{Block, ItemOk, Kind as BlockKind, Truncation};
 use super::slot::{Level, Life};
 use crate::ui::tui::zone::main::history::product::Product;
 
-/// One entry of the running turn, in source order.
+// One entry of the running turn, in source order.
 pub enum Entry {
-    /// A block the upstream will number.
+    // A block the upstream will number.
     Block(Block),
-    /// A line this front end has to say.
+    // A line this front end has to say.
     Notice {
         text: String,
         level: Level,
@@ -21,14 +18,14 @@ pub enum Entry {
     },
 }
 
-/// The running turn: the entries in arrival order, and the one still open.
+// The running turn: the entries in arrival order, and the one still open.
 #[derive(Default)]
 pub struct Mutable {
     entries: Vec<Entry>,
     open: Option<usize>,
-    /// The product each position handed over at the current width; only a text append keeps it.
+    // The product each position handed over at the current width; only a text append keeps it.
     products: HashMap<usize, Product>,
-    /// Positions whose text grew in place, and the piece the run must lay again from.
+    // Positions whose text grew in place, and the piece the run must lay again from.
     grown: HashMap<usize, usize>,
 }
 
@@ -37,7 +34,7 @@ impl Mutable {
         *self = Mutable::default();
     }
 
-    /// The product this position handed over, when it was built.
+    // The product this position handed over, when it was built.
     pub fn product(&self, at: usize) -> Option<&Product> {
         self.products.get(&at)
     }
@@ -50,7 +47,7 @@ impl Mutable {
         self.products.remove(&at);
     }
 
-    /// Every built product goes: the options or the width moved.
+    // Every built product goes: the options or the width moved.
     pub fn drop_products(&mut self) {
         self.products.clear();
     }
@@ -78,13 +75,13 @@ impl Mutable {
         }
     }
 
-    /// The result block of this call, when it is already in hand.
+    // The result block of this call, when it is already in hand.
     pub fn result_of(&self, call_id: &str) -> Option<&Block> {
         let at = self.find(BlockKind::ToolResult, call_id)?;
         self.block(at)
     }
 
-    /// The position of this call's request, when it is already in hand.
+    // The position of this call's request, when it is already in hand.
     pub fn request_at(&self, call_id: &str) -> Option<usize> {
         self.find(BlockKind::ToolRequest, call_id)
     }
@@ -108,7 +105,7 @@ impl Mutable {
         at
     }
 
-    /// A text position whose product grew in place: the run lays its tail again.
+    // A text position whose product grew in place: the run lays its tail again.
     pub fn take_grown(&mut self) -> Vec<(usize, usize)> {
         std::mem::take(&mut self.grown).into_iter().collect()
     }
@@ -117,7 +114,7 @@ impl Mutable {
         self.open = None;
     }
 
-    /// One wake message, its own block: the text names the reminder.
+    // One wake message, its own block: the text names the reminder.
     pub fn wake(&mut self, text: &str) -> usize {
         let mut block = blank(BlockKind::Wake, None);
         block.text = Some(text.to_string());
@@ -126,7 +123,7 @@ impl Mutable {
         self.entries.len() - 1
     }
 
-    /// A message this front end just put out: it takes its place by arrival, like everything else.
+    // A message this front end just put out: it takes its place by arrival, like everything else.
     pub fn echo(&mut self, text: &str) -> usize {
         self.open = None;
         let mut block = blank(BlockKind::User, None);
@@ -135,7 +132,7 @@ impl Mutable {
         self.entries.len() - 1
     }
 
-    /// The echo opened nothing: the user block this front end put out goes. `Some` = its position.
+    // The echo opened nothing: the user block this front end put out goes. `Some` = its position.
     pub fn retract(&mut self) -> Option<usize> {
         // Positions move down: every product is keyed by position.
         self.products.clear();
@@ -150,7 +147,7 @@ impl Mutable {
         Some(at)
     }
 
-    /// A line only this front end says: it closes whatever block was still growing.
+    // A line only this front end says: it closes whatever block was still growing.
     pub fn notice(&mut self, text: String, level: Level, life: Life) -> usize {
         self.open = None;
         self.entries.push(Entry::Notice { text, level, life });
@@ -216,7 +213,7 @@ impl Mutable {
         at
     }
 
-    /// The open text product takes the new piece: only its tail is split again.
+    // The open text product takes the new piece: only its tail is split again.
     fn regrow(&mut self, at: usize) {
         let Mutable {
             entries,
@@ -241,7 +238,7 @@ impl Mutable {
             .or_insert(from);
     }
 
-    /// Append to the open block of this kind, or open one.
+    // Append to the open block of this kind, or open one.
     fn grow(&mut self, kind: BlockKind, piece: &str) -> usize {
         let at = match self.open.filter(|at| {
             matches!(
@@ -306,7 +303,6 @@ fn blank(kind: BlockKind, call_id: Option<&str>) -> Block {
         args: None,
         intent: None,
         call_id: call_id.map(str::to_string),
-        first: false,
         ok: None,
         result: None,
         memo: None,
