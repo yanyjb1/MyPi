@@ -78,12 +78,15 @@ fn extras(reader: &Reader, row: Value) -> Result<Value, Refuse> {
     }
 }
 
+// How much of the first user message a list row carries: enough for a title, no more.
+const PREVIEW: usize = 20;
+
 // One session's figures, read from its own listed rounds.
 pub(crate) fn stats(reader: &Reader, session: i64) -> Result<Stats, Refuse> {
     let ranges = reader.ranges(session)?;
     let (first_user, bytes, last_ts, rounds, memos) = reader.session_stats(session, &ranges)?;
     Ok(Stats {
-        first_user,
+        first_user: first_user.map(|text| text.chars().take(PREVIEW).collect()),
         bytes,
         last_ts,
         rounds,

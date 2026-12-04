@@ -134,9 +134,7 @@ A `post meta` payload's `name` and `content`:
 4. `effort`: `session`, `effort` → `{"signal": "effort", "effort": ...}`.
 5. `rewind`: `session`, `turn`, `block` → `{"signal": "rewind", "turn", "block", "cut"}`.
 
-A `sessions` row is the session's own columns plus four the picker draws: `first_user` (the
-first non-empty user body), `bytes` (the UTF-8 size of every block body), `last_ts` (the time of
-the session's last block), and `memos` (how many distinct memo names the session holds).
+A `sessions` row is the session's own columns plus four the picker draws: `first_user` (the first non-empty user body, cut to its first twenty characters), `bytes` (the UTF-8 size of every block body), `last_ts` (the time of the session's last block), and `memos` (how many distinct memo names the session holds).
 
 `model` is `{"provider", "model"}` everywhere it appears. `usage`'s `groups` carry `address`,
 `provider`, `model`, `rounds`, four token counts, `share`, and `price` (`input`, `output`,
