@@ -126,7 +126,11 @@ impl Held {
             (id, again, self.session)
         };
         if again && let Some(session) = session {
-            self.tell(Frame::new("subscribe", "watch", json!({"session": session})));
+            self.tell(Frame::new(
+                "subscribe",
+                "watch",
+                json!({"session": session}),
+            ));
         }
         self.touch();
         Some(id)

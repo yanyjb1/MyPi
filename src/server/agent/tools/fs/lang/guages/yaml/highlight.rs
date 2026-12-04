@@ -72,8 +72,19 @@ fn head_line(line: usize, text: &str) -> Vec<Stained> {
     let mut col = 0usize;
     while pos < text.len() {
         let ch = text[pos..].chars().next().unwrap();
-        if ch == '#' && (pos == 0 || text[..pos].chars().next_back().is_some_and(char::is_whitespace)) {
-            out.push(Stained { line, from: col, to: width, ink: Ink::Comment });
+        if ch == '#'
+            && (pos == 0
+                || text[..pos]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_whitespace))
+        {
+            out.push(Stained {
+                line,
+                from: col,
+                to: width,
+                ink: Ink::Comment,
+            });
             break;
         }
         if ch == '"' || ch == '\'' {
@@ -104,7 +115,12 @@ fn head_line(line: usize, text: &str) -> Vec<Stained> {
                 }
             }
             if ci > start + 1 {
-                out.push(Stained { line, from, to: col, ink: Ink::String });
+                out.push(Stained {
+                    line,
+                    from,
+                    to: col,
+                    ink: Ink::String,
+                });
             }
             continue;
         }
@@ -119,7 +135,12 @@ fn head_line(line: usize, text: &str) -> Vec<Stained> {
                 ci += 1;
                 col += c.len_utf16();
             }
-            out.push(Stained { line, from, to: col, ink: Ink::Type });
+            out.push(Stained {
+                line,
+                from,
+                to: col,
+                ink: Ink::Type,
+            });
             continue;
         }
         if ch.is_ascii_alphanumeric() || ch == '_' || ch == '~' {
@@ -146,7 +167,12 @@ fn head_line(line: usize, text: &str) -> Vec<Stained> {
             } else {
                 continue;
             };
-            out.push(Stained { line, from, to: col, ink });
+            out.push(Stained {
+                line,
+                from,
+                to: col,
+                ink,
+            });
             continue;
         }
         if "-[]{},:|>".contains(ch) {
@@ -154,7 +180,12 @@ fn head_line(line: usize, text: &str) -> Vec<Stained> {
             pos += ch.len_utf8();
             ci += 1;
             col += ch.len_utf16();
-            out.push(Stained { line, from, to: col, ink: Ink::Punctuation });
+            out.push(Stained {
+                line,
+                from,
+                to: col,
+                ink: Ink::Punctuation,
+            });
             continue;
         }
         pos += ch.len_utf8();

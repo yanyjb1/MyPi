@@ -105,7 +105,11 @@ impl Cdp {
             .to_string();
         // The page is told it is being watched, so asking whether it has focus answers like a person's window.
         view.wire
-            .call("Emulation.setFocusEmulationEnabled", json!({"enabled": true}), SHORT)
+            .call(
+                "Emulation.setFocusEmulationEnabled",
+                json!({"enabled": true}),
+                SHORT,
+            )
             .ok();
         Ok(view)
     }

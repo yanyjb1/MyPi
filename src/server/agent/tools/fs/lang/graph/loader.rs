@@ -103,7 +103,6 @@ impl Held {
     fn forget(&mut self, path: &Path) {
         self.files.remove(path);
     }
-
 }
 
 // The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.

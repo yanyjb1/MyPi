@@ -34,11 +34,7 @@ pub(super) fn fetch(
     })
 }
 
-fn settled(
-    page: &Page,
-    provider: &'static dyn SearchProvider,
-    stop: &Arc<Stop>,
-) -> Result<String> {
+fn settled(page: &Page, provider: &'static dyn SearchProvider, stop: &Arc<Stop>) -> Result<String> {
     let deadline = Instant::now() + SETTLE;
     let mut count = drawn(page, provider)?;
     let mut still = Instant::now();

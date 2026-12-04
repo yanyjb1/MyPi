@@ -141,7 +141,9 @@ impl<'a> Painter<'a> {
     fn entity(&mut self) {
         let (line, from) = (self.line, self.col);
         self.eat(1);
-        while self.at < self.text.len() && (self.cur().is_alphanumeric() || "#".contains(self.cur())) {
+        while self.at < self.text.len()
+            && (self.cur().is_alphanumeric() || "#".contains(self.cur()))
+        {
             self.eat(1);
         }
         if self.peek(0) == Some(';') {

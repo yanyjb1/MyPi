@@ -115,7 +115,8 @@ impl<'a> Painter<'a> {
     fn word(&mut self) {
         let (line, from) = (self.line, self.col);
         let start = self.at;
-        while self.at < self.text.len() && (self.cur().is_ascii_alphanumeric() || self.cur() == '_') {
+        while self.at < self.text.len() && (self.cur().is_ascii_alphanumeric() || self.cur() == '_')
+        {
             self.eat(1);
         }
         let word = &self.text[start..self.at];
