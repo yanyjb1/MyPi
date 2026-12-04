@@ -20,5 +20,6 @@ pub(crate) fn answer(api: &Api, session: i64, ranges: Vec<[i64; 2]>) -> Result<V
         }
         found.extend(reader.blocks(&[[lo, hi]])?);
     }
+    crate::platform::mem::reclaim();
     Ok(json!({"session": session, "blocks": found}))
 }

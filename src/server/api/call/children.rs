@@ -32,5 +32,6 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         }
         out.push(row);
     }
+    crate::platform::mem::reclaim();
     Ok(json!({"session": session, "rows": out}))
 }

@@ -20,7 +20,7 @@ pub(crate) fn answer(
     name: Option<&str>,
 ) -> Result<Value, Refuse> {
     let reader = api.reader()?;
-    match op {
+    let answer = match op {
         "list" => Ok(json!({"memos": list(&reader, session)?})),
         "history" => {
             let scope = scope.ok_or_else(|| Refuse::new("memo_scope_missing"))?;
@@ -32,7 +32,9 @@ pub(crate) fn answer(
             }))
         }
         other => Err(Refuse::new("memo_op_unknown").args(json!({"op": other}))),
-    }
+    };
+    crate::platform::mem::reclaim();
+    answer
 }
 
 // One row per name and scope, carrying the newest version's content.

@@ -33,6 +33,7 @@ pub(crate) fn answer(api: &Api, under: Option<&str>) -> Result<Value, Refuse> {
         rows.push(extras(&reader, row)?);
     }
     rows.reverse();
+    crate::platform::mem::reclaim();
     Ok(json!({"rows": rows}))
 }
 
