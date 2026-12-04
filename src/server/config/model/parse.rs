@@ -106,6 +106,10 @@ pub fn parse(text: &str, file: &str) -> anyhow::Result<(ModelsConfig, Vec<Config
                 }
             },
         };
+        let custom_headers =
+            super::header::custom(map.get("custom_headers"), &key, file, &mut notices);
+        let retry_statuses =
+            super::header::retry(map.get("retry_statuses"), &key, file, &mut notices);
         let Some(list) = map.get("models").and_then(Yaml::as_sequence) else {
             notices.push(warn(
                 &key,
@@ -156,6 +160,8 @@ pub fn parse(text: &str, file: &str) -> anyhow::Result<(ModelsConfig, Vec<Config
             protocol,
             api_key,
             auth_header,
+            custom_headers,
+            retry_statuses,
             models: models.into(),
         });
     }

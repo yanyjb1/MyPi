@@ -72,6 +72,15 @@ providers:
     baseUrl: https://gateway.example.com/v1
     apiKey: ${VENDOR_API_KEY}        # reference the env var, never commit keys
     authHeader: true                 # 填key时必须填true
+    # Extra request lines, sent in this order; a name already sent replaces that line, and "" drops it.
+    # custom_headers:
+    #   - x-session: uuid_compact            # a lone bare word: 32 hex digits, over the scale session|compact|request|onetime
+    #   - x-trace: random8_request            # a lone bare word: 8 decimal digits, minted per round
+    #   - x-cli: "agent-{{random8_request}}"   # wrap a word in {{ }} to mix it with fixed text; quote the value
+    #   - x-plain: plain-value               # neither a bare word nor braces: sent exactly as written
+    #   - User-Agent: ""                      # send no User-Agent at all
+    # Statuses that retry on top of 429; the count, interval and timeout stay global.
+    # retry_statuses: [400, 403]
     models:
       - id: vendor-a/model-x
         name: Model X

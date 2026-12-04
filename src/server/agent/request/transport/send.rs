@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use super::client::Client;
+use super::headers::Round;
 use super::link::Link;
 use crate::platform::http::{Method, Request as Http};
 use crate::server::agent::request::protocol::WireRequest;
@@ -18,11 +19,12 @@ pub(crate) fn send(
     client: &Client,
     link: &Arc<Link>,
     wire: &WireRequest,
+    round: &mut Round<'_>,
 ) -> Result<Box<dyn BufRead>> {
     let request = Http {
         method: Method::Post,
         url: wire.url.clone(),
-        headers: wire.headers.clone(),
+        headers: round.lines(&wire.headers, client.custom()),
         body: Cow::Borrowed(wire.body.as_ref()),
     };
     let mut response = link

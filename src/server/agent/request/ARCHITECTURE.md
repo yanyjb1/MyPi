@@ -24,6 +24,7 @@
 - `transport/mod.rs` — module declarations and re-exports only; no logic
 - `transport/client.rs` — one provider connection: its protocol, retry loop, cancellable wait
 - `transport/link.rs` — `Link`: one session's reusable connection to its model host, the head timeout and the body's silence deadline, and the reset that drops a broken connection
+- `transport/headers.rs` — `Session` and `Round`: the reserved words one session keeps and the ones one round keeps, and the merge that turns a provider's `custom_headers` into one attempt's lines
 - `transport/send.rs` — one request on the session's connection: the serialized bytes in, the body as a line reader out, a status error as an `Http` failure
 
 ## Relations
@@ -33,7 +34,8 @@
 - A decoder writes pieces and closed blocks into `Output`; `Forward` forwards pieces to the live line and lands blocks through `BlockSink`, one behind, so the last one can carry the usage. An `Output` also drops its unlanded pieces on `reset`, so a resent lap starts clean.
 - `ask::Request::results` resolves citations through `History::holder`, writes each artifact, and lands one block per result.
 - `ask::Request::compact` plans the cut with `compact::plan`, builds with `assembly::compaction`, streams the summary, and checks the shrink before returning.
-- `transport::send` sends the serialized body on the session's `Link`, which reuses one connection across laps. It never retries; the head may wait the retry timeout, the body may sit silent the protocol's silence deadline.
+- `transport::send` sends the serialized body on the session's `Link`, which reuses one connection across laps. It never retries; the head may wait the retry timeout, the body may sit silent the protocol's silence deadline. Before the bytes go out it asks the round for this attempt's lines, which merges the built-in and protocol lines with the provider's `custom_headers` and mints whatever reserved word they hold.
+- A session's `Handle` owns the header `Session`, so a `session` or `compact` word belongs to that session and no other: the switch to a new model renews it, and so does every landed compaction. A `Round` lives as long as one lap or one compaction, which is what keeps a `request` word still across that round's retries and an `onetime` word fresh on each.
 - No protocol says what a model takes: `vision` and the effort rungs are the model entry's own declaration, read by the api and the tools before a write or a read is allowed through. A rung other than `auto` goes out as `reasoning_effort` on both hosts.
 - The request half opens no database, reads no configuration file, and never names a tool.
 

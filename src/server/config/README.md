@@ -87,9 +87,12 @@ This domain owns the keys below, and consumers ask it for values.
 7. `config.ui` — `lang`, `session.preloadCache` and `placeholder.*`.
 8. `config.ui.tui` — `fx.usdCny`, and `theme.syntax`.
 9. `config.ui.tui.zone.main.history` — `cacheMargin`, `focusLine`, `cardFoldBudget`, `scrollHeight` and `todoFold`.
-10. `models.provider.<name>` — `baseUrl`, `api`, `apiKey`, `authHeader` and `models`.
+10. `models.provider.<name>` — `baseUrl`, `api`, `apiKey`, `authHeader`, `custom_headers`, `retry_statuses` and `models`.
 11. `models.model.<provider>:<id>` — `id`, `name`, `contextWindow`, `maxOutputTokens`, `vision`, `subagent`, `reasoningEfforts`, `currency` and `cost.*`.
 
 `models.yml` has `providers` at its top level and nothing else, `baseUrl`, `api` and `models` are required, and `api` has no default.
 `currency` is `CNY` or `USD`, and `cost` is per 1M tokens where all-zero means no quote.
 `vision` says the model takes image parts, `reasoningEfforts` lists the thinking-effort rungs it takes with an absent list meaning none, and `subagent` says the `task` tool may offer the model to a child, absent being false while a session's own model is offered regardless.
+
+`custom_headers` is an ordered list of one-pair mappings, sent in the order written; a value that is one bare `uuid_<scale>` or `random<N>_<scale>` word is that reserved word, a word wrapped in double braces beside fixed text (`agent-{{random8_request}}`) is filled in where it sits, any other value goes out exactly as written, a name matching a built-in line replaces it, and an empty value drops that line. The scales are `session`, `compact`, `request` and `onetime`, so a word lives as long as its name says, and every value is minted in memory only.
+`retry_statuses` adds to `429`, which always retries; the retry count, interval and timeout stay global.

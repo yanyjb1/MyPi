@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::effort::Effort;
+use super::header::Header;
 use super::protocol::ProtocolId;
 
 #[derive(Debug, Clone)]
@@ -18,6 +19,10 @@ pub struct Provider {
     pub api_key: String,
     // False sends no credential header at all.
     pub auth_header: bool,
+    // Extra request lines, in the order they were written; a value may be a reserved word.
+    pub custom_headers: Vec<Header>,
+    // Statuses that retry on top of the built-in `429`.
+    pub retry_statuses: Vec<u16>,
     pub models: Arc<[ModelEntry]>,
 }
 

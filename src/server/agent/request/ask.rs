@@ -106,7 +106,15 @@ impl Ask for Request {
 
         let line = Line::new(input.live.clone(), input.session);
         let mut forward = Forward::new(&line, input.blocks.as_ref(), self.options.streaming);
-        let outcome = client.complete(&req, &mut forward, &line, &input.stop, &input.link);
+        let mut round = super::transport::headers::Round::new(&input.headers);
+        let outcome = client.complete(
+            &req,
+            &mut forward,
+            &line,
+            &input.stop,
+            &input.link,
+            &mut round,
+        );
         let message = match outcome {
             Ok(message) => {
                 forward.finish((!message.interrupted).then_some(message.usage))?;
@@ -227,7 +235,15 @@ impl Ask for Request {
             streaming: self.options.streaming,
             buffered: Vec::new(),
         };
-        let message = client.complete(&req, &mut forward, &line, &input.stop, &input.link)?;
+        let mut round = super::transport::headers::Round::new(&input.headers);
+        let message = client.complete(
+            &req,
+            &mut forward,
+            &line,
+            &input.stop,
+            &input.link,
+            &mut round,
+        )?;
         forward.finish();
 
         if message.interrupted {

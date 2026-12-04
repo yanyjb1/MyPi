@@ -66,6 +66,8 @@ keys! {
     PATTERN_MODELS_PROVIDER_API_KEY = "models", "provider.<name>", "apiKey", Text, DefaultValue::Text(""), "Credential; ${ENV_VAR} is expanded when it is used.", false;
     PATTERN_MODELS_PROVIDER_AUTH_HEADER = "models", "provider.<name>", "authHeader", Bool, DefaultValue::Bool(true), "Send Authorization: Bearer <apiKey>.", true;
     PATTERN_MODELS_PROVIDER_MODELS = "models", "provider.<name>", "models", List, DefaultValue::List(NO_ARGS), "The model ids this provider serves.", true;
+    PATTERN_MODELS_PROVIDER_CUSTOM_HEADERS = "models", "provider.<name>", "custom_headers", List, DefaultValue::List(NO_ARGS), "Extra request lines, in order; a value may be a reserved word such as uuid_session.", false;
+    PATTERN_MODELS_PROVIDER_RETRY_STATUSES = "models", "provider.<name>", "retry_statuses", List, DefaultValue::List(NO_ARGS), "Statuses that retry on top of 429.", false;
     PATTERN_MODELS_MODEL_ID = "models", "model.<address>", "id", Text, DefaultValue::Null, "The wire model id.", true;
     PATTERN_MODELS_MODEL_MAX_OUTPUT_TOKENS = "models", "model.<address>", "maxOutputTokens", Int, DefaultValue::Null, "max_tokens per request; absent is a startup error.", true;
     PATTERN_MODELS_MODEL_VISION = "models", "model.<address>", "vision", Bool, DefaultValue::Bool(false), "The model takes image parts in user and tool messages.", true;

@@ -58,8 +58,8 @@ pub enum Class {
     Fatal,
 }
 
-// What is worth another attempt: nothing arrived, the host asked us to slow down, or the calls came back torn. A torn call ignores `emitted`, since a resend first drops the half-written lap.
-pub fn classify(failure: &Failure, emitted: bool, cancelled: bool) -> Class {
+// What is worth another attempt: nothing arrived, the host named one of its retry statuses, or the calls came back torn. `429` always retries; a provider adds its own statuses on top. A torn call ignores `emitted`, since a resend first drops the half-written lap.
+pub fn classify(failure: &Failure, emitted: bool, cancelled: bool, statuses: &[u16]) -> Class {
     if cancelled {
         return Class::Fatal;
     }
@@ -67,11 +67,11 @@ pub fn classify(failure: &Failure, emitted: bool, cancelled: bool) -> Class {
         Failure::BrokenCall { .. } => Class::Retry,
         _ if emitted => Class::Fatal,
         Failure::NoResponse { .. } => Class::Retry,
-        Failure::Http {
-            status: 400 | 403 | 429,
-            ..
-        } => Class::Retry, //暂时为了HW的傻逼400/403,加一下自动重试，否则我要心跳骤停了😅
-        Failure::Http { .. } | Failure::Cancelled => Class::Fatal,
+        Failure::Http { status, .. } => {
+            let retry = *status == 429 || statuses.contains(status);
+            if retry { Class::Retry } else { Class::Fatal }
+        }
+        Failure::Cancelled => Class::Fatal,
     }
 }
 

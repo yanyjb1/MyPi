@@ -61,6 +61,7 @@ pub(crate) fn run(
             instruction: instruction.clone(),
             stop: handle.stop.clone(),
             link: handle.link.clone(),
+            headers: handle.headers.clone(),
             live: inner.out.clone(),
             effort: config.effort,
         }) {
@@ -85,6 +86,8 @@ pub(crate) fn run(
             usage,
             &reply.borrows,
         )?;
+        // The window this compaction opened is a new context: its own words are minted again.
+        handle.headers.renew_compact();
         // The conversation no longer holds what the reads showed: a module card may come again.
         {
             let mut env = handle.env();
@@ -187,6 +190,7 @@ fn laps(
             tools_json: config.tools_json.clone(),
             stop: handle.stop.clone(),
             link: handle.link.clone(),
+            headers: handle.headers.clone(),
             live: inner.out.clone(),
             effort: config.effort,
         })?;

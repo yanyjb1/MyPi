@@ -16,7 +16,7 @@ compact(CompactInput) -> CompactReply
 
 `LapInput` carries the session id, the history read port, the block write port, the transport
 (provider name and model id), the system prompt, the tool manuals as raw JSON, the thinking effort,
-the cancel flag, the session's connection to its model host, and the live line. `LapReply` carries why the model stopped (`Model` or `User`), the bill, and the calls
+the cancel flag, the session's connection to its model host, the reserved words that connection's session keeps, and the live line. `LapReply` carries why the model stopped (`Model` or `User`), the bill, and the calls
 it placed (call id, name, arguments verbatim, intent).
 
 `ResultsInput` carries the session id, the history (for citations already handed out), the artifact
@@ -104,7 +104,9 @@ prefix cache: the request archive is keyed by model, provider, system prompt and
 A model switch returns the session to `auto`, because the rung belonged to the model that declared
 it.
 
-**Retry belongs to one call.** Nothing arrived, 429, and a reply whose tool calls came back torn are retried. A torn call is re-sent even after a front end has drawn its pieces, because the resend first drops that whole half-written lap; any other failure already shown is never re-sent.
+**The head is assembled at the last moment, the body is not.** Each attempt's header lines are built just before the bytes go out: the built-in `User-Agent` and `Accept`, then the protocol's own lines, then the provider's `custom_headers` in the order its entry wrote them. A custom name that matches a line above replaces it, and an empty value drops it whole. Inside a value, a lone bare reserved word or one wrapped in `{{ }}` beside fixed text is filled in there and nowhere else, so a protocol never learns one exists, and a `session` or `compact` word is kept on the session's handle while an `onetime` word is minted per attempt. The serialized body stays untouched across retries.
+
+**Retry belongs to one call.**
 
 **An interrupt is one stop.** The child that owns the socket belongs to one session, so pressing Esc
 stops that session's tree and nothing else. The kernel closes the socket with the child, so
@@ -121,21 +123,17 @@ ending and fails the lap. The placeholder therefore means one thing only.
 
 ## 3. Unresolved
 
-## 3. Unresolved
-
 1. A non-2xx reply is read whole before it is turned into an `Http` failure; a refused stream of any real size waits for the full body rather than the first bytes.
 
 ## 4. Config Fields
 
-Consumers ask the configuration for these; the request half receives the values, it never reads a
-file.
+Consumers ask the configuration for these; the request half receives the values, it never reads a file.
 
-| key | meaning |
-|---|---|
-| `config.server.request.streaming` | `immediate` sends one piece per chunk, `buffered` one piece per block |
-| `config.server.request.compact.retainTail` | characters a compaction keeps when the caller names no budget |
-| `config.server.agent.loop.request.maxRetries` | retries after the first attempt |
-| `config.server.agent.loop.request.retryInterval` | fixed wait between attempts, in seconds |
-| `config.server.agent.loop.request.retryTimeout` | how long one attempt waits for the response head, in seconds |
+1. `config.server.request.streaming` — `immediate` sends one piece per chunk, `buffered` one piece per block.
+2. `config.server.request.compact.retainTail` — characters a compaction keeps when the caller names no budget.
+3. `config.server.agent.loop.request.maxRetries` — retries after the first attempt.
+4. `config.server.agent.loop.request.retryInterval` — fixed wait between attempts, in seconds.
+5. `config.server.agent.loop.request.retryTimeout` — how long one attempt waits for the response head, in seconds.
 
 The output cap is not a `config.yaml` key: the caller hands the per-address table in at startup.
+`models.provider.<name>` carries `custom_headers` and `retry_statuses`; the transport merges the former into every attempt's head and hands the latter to the retry decision, so neither a protocol nor a front end learns either.

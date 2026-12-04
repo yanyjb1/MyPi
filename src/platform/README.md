@@ -78,7 +78,11 @@ System identity is decided at compile time, because a binary is built for one ta
 
 ### What lives in memory
 
-Two things, and only these: the process's offset, and the log ring; a shell is resolved on demand and handed to its caller, so this layer keeps no default shell of its own.
+Three things, and only these: the process's offset, the log ring, and the entropy stream's counter; a shell is resolved on demand and handed to its caller, so this layer keeps no default shell of its own.
+
+### Entropy
+
+`entropy::hex(n)` and `entropy::digits(n)` answer `n` characters of a token; the stream is one counter stirred with the clock and the process id, seeded at first use. It is not a source of secrets and does not claim to be: it names requests, not protects them, so nothing here reaches for a random device or a crate.
 
 ## 2. Design intent
 

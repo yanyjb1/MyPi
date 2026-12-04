@@ -18,8 +18,8 @@ mod write;
 pub use load::BrowserOptions;
 pub use load::{Config, Effective};
 pub use model::{
-    Cost, Currency, Effort, ModelEntry, ModelsConfig, ProtocolError, ProtocolId, Provider,
-    ResolvedModel,
+    Cost, Currency, Effort, Header, ModelEntry, ModelsConfig, Part, ProtocolError, ProtocolId,
+    Provider, ResolvedModel, Scale,
 };
 pub use notice::ConfigNotice;
 pub use profile::{DEFAULT_PROFILE, ResolvedProfile};

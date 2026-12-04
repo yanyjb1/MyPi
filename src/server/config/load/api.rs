@@ -294,6 +294,8 @@ impl Config {
                 protocol: provider.protocol,
                 api_key: self.inner.models.resolve_key(provider),
                 auth_header: provider.auth_header,
+                custom_headers: provider.custom_headers.clone(),
+                retry_statuses: provider.retry_statuses.clone(),
                 models: provider.models.clone(),
             })
             .collect()

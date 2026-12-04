@@ -1,5 +1,5 @@
-//! mypi — a terminal coding agent: session service, agent loop, TUI.
-//! The module graph is a contract, and `mod architecture` below enforces it.
+// mypi — a terminal coding agent: session service, agent loop, TUI.
+// The module graph is a contract, and `mod architecture` below enforces it.
 
 pub mod ansi;
 #[cfg(feature = "browser")]
@@ -12,16 +12,13 @@ pub mod platform;
 pub mod server;
 pub mod ui;
 
-/// The layering rules as a test: a forbidden `crate::` reference has to fail something, and it
-/// fails here. Rules are path-prefix pairs, so they survive a file moving into a submodule.
+// The layering rules as a test: a forbidden `crate::` reference has to fail something, and it fails here. Rules are path-prefix pairs, so they survive a file moving into a submodule.
 #[cfg(test)]
 mod architecture {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    /// `(module prefix, module prefixes it may reference)`. Anything else a file names is a
-    /// violation, and a module with no row may reference nothing: placing a new module is a
-    /// deliberate act, not a default that happens to compile.
+    // `(module prefix, module prefixes it may reference)`. Anything else a file names is a violation, and a module with no row may reference nothing: placing a new module is a deliberate act, not a default that happens to compile.
     const ALLOWED: &[(&str, &[&str])] = &[
         // Leaves: the standard library only.
         ("ansi", &[]),
@@ -95,7 +92,14 @@ mod architecture {
         ),
         (
             "ui::tui",
-            &["ansi", "git", "i18n", "ipc::contract", "ui::session"],
+            &[
+                "ansi",
+                "git",
+                "i18n",
+                "ipc::contract",
+                "platform",
+                "ui::session",
+            ],
         ),
         (
             "ui::bridge",
@@ -109,8 +113,7 @@ mod architecture {
         ),
     ];
 
-    /// Every `.rs` file under `src/`, except sibling `tests.rs` files: a moved-out test half is not
-    /// production code, and test code is allowed to reach across layers.
+    // Every `.rs` file under `src/`, except sibling `tests.rs` files: a moved-out test half is not production code, and test code is allowed to reach across layers.
     fn rust_files(root: &Path) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let mut stack = vec![root.to_path_buf()];
@@ -132,8 +135,7 @@ mod architecture {
         out
     }
 
-    /// A file's module path: `src/server/agent/tools.rs` → `server::agent::tools`,
-    /// `src/server/ai/mod.rs` → `server::ai`.
+    // A file's module path: `src/server/agent/tools.rs` → `server::agent::tools`, `src/server/ai/mod.rs` → `server::ai`.
     fn module_path(root: &Path, file: &Path) -> String {
         let rel = file.strip_prefix(root).unwrap_or(file);
         let mut segs: Vec<String> = rel
@@ -149,8 +151,7 @@ mod architecture {
         segs.join("::")
     }
 
-    /// `crate::` reference paths in a source string. Comments are skipped — naming a layer is not
-    /// depending on it — and a braced `use` is expanded so it cannot hide an edge.
+    // `crate::` reference paths in a source string. Comments are skipped — naming a layer is not depending on it — and a braced `use` is expanded so it cannot hide an edge.
     fn refs(src: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
@@ -197,13 +198,12 @@ mod architecture {
         }
     }
 
-    /// Does `path` fall under `prefix` (`server::session` ⊄ `server::session2`)?
+    // Does `path` fall under `prefix` (`server::session` ⊄ `server::session2`)?
     fn under(path: &str, prefix: &str) -> bool {
         path == prefix || path.starts_with(&format!("{prefix}::"))
     }
 
-    /// A file's production half: `#[cfg(test)] mod …` blocks are dropped,
-    /// because test code legitimately reaches across layers.
+    // A file's production half: `#[cfg(test)] mod …` blocks are dropped, because test code legitimately reaches across layers.
     fn production_source(text: &str) -> String {
         const MARK: &str = "#[cfg(test)]";
         let mut out = String::new();
@@ -247,7 +247,7 @@ mod architecture {
         }
     }
 
-    /// What a region may reference: its row in ALLOWED, or nothing when it has no row.
+    // What a region may reference: its row in ALLOWED, or nothing when it has no row.
     fn allowed(region: &str) -> Vec<&'static str> {
         ALLOWED
             .iter()
@@ -256,9 +256,7 @@ mod architecture {
             .collect()
     }
 
-    /// A module's region: the unit a row in ALLOWED describes. The three deep trees are cut at
-    /// their second segment (`server::agent`, `ui::tui`, `ipc::client`); everything else is one
-    /// segment (`git`, `browser`, `platform`).
+    // A module's region: the unit a row in ALLOWED describes. The three deep trees are cut at their second segment (`server::agent`, `ui::tui`, `ipc::client`); everything else is one segment (`git`, `browser`, `platform`).
     fn region(module: &str) -> &str {
         let mut parts = module.split("::");
         let first = parts.next().unwrap_or(module);
@@ -271,7 +269,7 @@ mod architecture {
         }
     }
 
-    /// `module -> referenced path` for every undeclared edge.
+    // `module -> referenced path` for every undeclared edge.
     fn violations(root: &Path) -> Vec<String> {
         let mut found = Vec::new();
         for file in rust_files(root) {

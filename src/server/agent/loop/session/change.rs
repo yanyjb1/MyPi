@@ -1,4 +1,4 @@
-//! One field at a time, as the caller named it.
+// One field at a time, as the caller named it.
 
 use std::path::PathBuf;
 
@@ -8,17 +8,17 @@ use super::handle::Handle;
 use crate::server::agent::tools::contract::env::{Defaults, roster};
 use crate::server::storage::{Row, Submit, Writer};
 
-/// One session-scoped change.
+// One session-scoped change.
 #[derive(Debug, Clone)]
 pub enum Change {
     Model {
         provider: String,
         model: String,
-        /// Whether the new model takes image parts; a switch reaches the tool side too.
+        // Whether the new model takes image parts; a switch reaches the tool side too.
         vision: bool,
     },
     Cwd(PathBuf),
-    /// Purely in memory: an effort never reaches the rows.
+    // Purely in memory: an effort never reaches the rows.
     Effort(crate::server::config::Effort),
 }
 
@@ -44,6 +44,8 @@ pub(crate) fn apply(
                 config.model = model.clone();
                 config.effort = crate::server::config::Effort::Auto;
             }
+            // A new model is a new session for the headers: nothing minted survives the switch.
+            handle.headers.renew_session();
             handle.env().vision = vision;
             handle.env().models = roster(&defaults.models, &format!("{provider}:{model}"));
             writer.push(Submit {

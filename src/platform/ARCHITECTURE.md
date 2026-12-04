@@ -7,6 +7,7 @@ What the pieces are and how they relate; the design — what this layer is for, 
 - `mod.rs` — the declarations.
 - `os.rs` — which system this is: `Family`, `Os` (family, name, architecture) and `current()`, decided at compile time with no probing and no subprocess.
 - `env.rs` — the directories and the environment variables behind them: home, data directory, config directory, the system temp directory, one raw variable, and the one anchor `~` is expanded against (`anchor`, `tilde_home`, `expand`).
+- `entropy.rs` — the process's own token stream: `hex(n)` for a uuid-shaped name and `digits(n)` for a fixed-length number, both from one counter stirred with the clock.
 - `time.rs` — the process's fixed offset, and the program's one stamp shape: `init`, `display`, `now_stamp`, `age_seconds`, `days_from_stamp`.
 - `stamp.rs` — the timestamp templates: `parse` and `render` turn two instants into the prefix and suffix of one user message.
 - `log.rs` — the in-process ring of what happened to us: a level, a scope, a message and a millisecond.
@@ -29,6 +30,7 @@ What the pieces are and how they relate; the design — what this layer is for, 
 - `log::{Level, Record, push, info, warn, error, recent, by_scope, len}` — the ring.
 - `shell::{Kind, Shell, names}` — the session's shell, where `resolve` refuses a shell the platform does not run or cannot find on `PATH`.
 - `proc::{Process, Origin}` — start a following or detached tree, take its streams, stop it, wait for it.
+- `entropy::{hex, digits}` — `n` characters of a token, minted here because this is the one layer allowed to ask the system anything; nothing above it reads a clock for one.
 - `mem::{tune, reclaim}` — `tune` caps the allocator's per-thread arenas once at process start, `reclaim` returns its idle pages to the system at the wide, low moments.
 
 Everything else in this folder is private.

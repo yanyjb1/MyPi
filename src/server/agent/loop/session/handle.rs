@@ -1,4 +1,4 @@
-//! One session's handle: its request side, its tool side, and its stop flag.
+// One session's handle: its request side, its tool side, and its stop flag.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,23 +14,25 @@ use super::mailbox::Mailbox;
 
 pub(crate) struct Handle {
     pub id: i64,
-    /// The request side: the model it asks and the prefix every lap leads with.
+    // The request side: the model it asks and the prefix every lap leads with.
     config: Mutex<Config>,
-    /// The tool side: this session's conditions, built once when it was booked.
+    // The tool side: this session's conditions, built once when it was booked.
     env: Mutex<Env>,
-    /// The one directory the tools and the change door share.
+    // The one directory the tools and the change door share.
     cwd: Cwd,
     pub mailbox: Arc<Mailbox>,
     pub stop: Arc<Stop>,
-    /// This session's connection to its model host, kept across laps; an interrupt cuts it via `stop`.
+    // This session's connection to its model host, kept across laps; an interrupt cuts it via `stop`.
     pub link: Arc<Link>,
-    /// This session's history: read once, appended as turns land.
+    // The reserved words this session's request headers hold.
+    pub headers: Arc<crate::server::agent::request::transport::headers::Session>,
+    // This session's history: read once, appended as turns land.
     pub transcript: Arc<super::history::Transcript>,
     pub busy: AtomicBool,
     pub gone: AtomicBool,
-    /// One ring per turn that ended: whoever waits for a session to settle waits here.
+    // One ring per turn that ended: whoever waits for a session to settle waits here.
     settled: (Mutex<u64>, Condvar),
-    /// The session's request archive row.
+    // The session's request archive row.
     meta: Option<i64>,
 }
 
@@ -51,6 +53,7 @@ impl Handle {
             env: Mutex::new(env),
             mailbox: Arc::new(Mailbox::new()),
             link: Link::new(stop),
+            headers: crate::server::agent::request::transport::headers::Session::new(),
             transcript,
             busy: AtomicBool::new(false),
             gone: AtomicBool::new(false),
@@ -59,7 +62,7 @@ impl Handle {
         }
     }
 
-    /// The request side, as it stands now.
+    // The request side, as it stands now.
     pub(crate) fn config(&self) -> Config {
         self.config
             .lock()
@@ -71,26 +74,26 @@ impl Handle {
         self.config.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The tool side, as it stands now.
+    // The tool side, as it stands now.
     pub(crate) fn env(&self) -> MutexGuard<'_, Env> {
         self.env.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The turn is over: the flag drops, the idle waiters hear it, the scheduler wakes.
+    // The turn is over: the flag drops, the idle waiters hear it, the scheduler wakes.
     pub(crate) fn mark_idle(&self) {
         self.busy.store(false, Ordering::Release);
         self.ring_settle();
         self.mailbox.notify();
     }
 
-    /// Wake whoever waits for a session to settle.
+    // Wake whoever waits for a session to settle.
     pub(crate) fn ring_settle(&self) {
         let mut generation = self.settled.0.lock().unwrap_or_else(|e| e.into_inner());
         *generation += 1;
         self.settled.1.notify_all();
     }
 
-    /// Block until no turn runs on this session.
+    // Block until no turn runs on this session.
     pub(crate) fn wait_idle(&self) {
         let mut generation = self.settled.0.lock().unwrap_or_else(|e| e.into_inner());
         while self.busy.load(Ordering::Acquire) {
@@ -102,7 +105,7 @@ impl Handle {
         }
     }
 
-    /// Wait at most `wait` for the session to settle.
+    // Wait at most `wait` for the session to settle.
     pub(crate) fn wait_idle_for(&self, wait: std::time::Duration) {
         let generation = self.settled.0.lock().unwrap_or_else(|e| e.into_inner());
         if self.busy.load(Ordering::Acquire) {
@@ -114,28 +117,28 @@ impl Handle {
         }
     }
 
-    /// This session's history cache.
+    // This session's history cache.
     pub(crate) fn transcript(&self) -> &Arc<super::history::Transcript> {
         &self.transcript
     }
 
-    /// The model the next request would use.
+    // The model the next request would use.
     pub(crate) fn model(&self) -> (String, String) {
         let config = self.config.lock().unwrap_or_else(|e| e.into_inner());
         (config.provider.clone(), config.model.clone())
     }
 
-    /// Where the tools stand now.
+    // Where the tools stand now.
     pub(crate) fn cwd(&self) -> PathBuf {
         self.cwd.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Move the session's directory; the tools read it on their next call.
+    // Move the session's directory; the tools read it on their next call.
     pub(crate) fn chdir(&self, real: PathBuf) {
         *self.cwd.write().unwrap_or_else(|e| e.into_inner()) = real;
     }
 
-    /// The user stopped the turn: the flag goes up first, which shuts the open socket and ends a blocked read at once.
+    // The user stopped the turn: the flag goes up first, which shuts the open socket and ends a blocked read at once.
     pub(crate) fn interrupt(&self) {
         // The stop alone cuts the socket: the connection's blocked read wakes on it.
         self.stop.set();

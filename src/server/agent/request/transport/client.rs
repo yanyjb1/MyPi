@@ -10,7 +10,7 @@ use crate::server::agent::request::message::AssistantMessage;
 use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest};
 use crate::server::agent::request::retry::{self, Class, Failure, RetryPolicy};
 use crate::server::agent::request::transport::link::Link;
-use crate::server::config::Provider;
+use crate::server::config::{Header, Provider};
 
 // One provider, one model, one protocol instance.
 pub struct Client {
@@ -18,6 +18,10 @@ pub struct Client {
     protocol: Box<dyn Protocol>,
     model: String,
     pub(crate) retry: RetryPolicy,
+    // The provider's own lines, in the order `models.yml` wrote them.
+    custom: Vec<Header>,
+    // Statuses that retry on top of the built-in `429`.
+    retry_statuses: Vec<u16>,
 }
 
 impl Client {
@@ -32,11 +36,18 @@ impl Client {
             protocol: super::super::protocol::build(provider.protocol),
             model: model.to_string(),
             retry,
+            custom: provider.custom_headers.clone(),
+            retry_statuses: provider.retry_statuses.clone(),
         }
     }
 
     pub fn model(&self) -> &str {
         &self.model
+    }
+
+    // The provider's own lines, in the order its entry wrote them.
+    pub(crate) fn custom(&self) -> &[Header] {
+        &self.custom
     }
 
     // One call, retried per policy. A transport failure announces itself once; a torn tool call is resent silently before it settles.
@@ -47,6 +58,7 @@ impl Client {
         line: &Line,
         cancel: &Stop,
         link: &std::sync::Arc<Link>,
+        round: &mut super::headers::Round<'_>,
     ) -> Result<AssistantMessage> {
         let mut emitted = false;
         let mut attempt = 0u32;
@@ -57,7 +69,7 @@ impl Client {
             if cancel.is_stopped() {
                 break Err(anyhow::Error::new(Failure::Cancelled));
             }
-            let attempt_result = super::send(self, link, &wire).and_then(|reader| {
+            let attempt_result = super::send(self, link, &wire, round).and_then(|reader| {
                 let mut tracked = Tracked {
                     inner: out,
                     emitted: &mut emitted,
@@ -71,7 +83,7 @@ impl Client {
                         break Err(e);
                     };
                     let cancelled = cancel.is_stopped();
-                    let class = retry::classify(failure, emitted, cancelled);
+                    let class = retry::classify(failure, emitted, cancelled, &self.retry_statuses);
                     if class == Class::Fatal {
                         if !cancelled {
                             line.send(crate::server::agent::request::live::Element::Notice(
