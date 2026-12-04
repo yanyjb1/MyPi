@@ -14,6 +14,9 @@ from contextlib import suppress
 # Telegram's own ceiling for one message; anything longer is refused by the server.
 LIMIT = 4096
 
+# One rich message carries far more text than a plain one; the model's prose goes this way.
+RICH = 32768
+
 # How long a 429 makes the bot wait when Telegram names no delay.
 PAUSE = 3
 
@@ -133,9 +136,17 @@ class Bot:
 
     def send(self, chat, text):
         sent = 0
-        for piece in split(text):
+        for piece in split(text, LIMIT):
             body = {"chat_id": chat, "text": piece, "link_preview_options": {"is_disabled": True}}
             self._call("sendMessage", body)
+            sent += 1
+        return sent
+
+    # The model's prose as Telegram renders it: GitHub-flavoured Markdown, no escaping, cut at `RICH`.
+    def send_rich(self, chat, text):
+        sent = 0
+        for piece in split(text, RICH):
+            self._call("sendRichMessage", {"chat_id": chat, "rich_message": {"markdown": piece}})
             sent += 1
         return sent
 
@@ -219,16 +230,24 @@ class Outbox:
         if chat is None:
             return
         # Cut here rather than in `send`: a piece already gone must not be said again when a later one fails.
-        for piece in split(text):
-            self.lines.put((chat, piece))
+        for piece in split(text, LIMIT):
+            self.lines.put((chat, piece, False))
+
+    # The model's prose, queued the same way but sent as a rich message.
+    def put_rich(self, chat, text):
+        if chat is None:
+            return
+        for piece in split(text, RICH):
+            self.lines.put((chat, piece, True))
 
     def run(self):
         while True:
-            chat, text = self.lines.get()
+            chat, text, rich = self.lines.get()
+            send = self.bot.send_rich if rich else self.bot.send
             patience = RETRY
             while True:
                 try:
-                    self.bot.send(chat, text)
+                    send(chat, text)
                 except Gone as e:
                     print(f"{time.strftime('%H:%M:%S')} send refused, dropped: {e}", flush=True)
                     break
@@ -238,24 +257,24 @@ class Outbox:
                     patience = min(patience * 2, RETRY_CAP)
                     continue
                 break
-def split(text):
+def split(text, limit=LIMIT):
     # One long body into messages Telegram accepts, cut at a paragraph or a line where one fits.
     text = (text or "").strip()
     if not text:
         return []
-    if len(text) <= LIMIT:
+    if len(text) <= limit:
         return [text]
     pieces = []
     held = ""
     for paragraph in text.split("\n\n"):
-        while len(paragraph) > LIMIT:
-            head, paragraph = paragraph[:LIMIT], paragraph[LIMIT:]
+        while len(paragraph) > limit:
+            head, paragraph = paragraph[:limit], paragraph[limit:]
             if held:
                 pieces.append(held)
                 held = ""
             pieces.append(head)
         candidate = paragraph if not held else held + "\n\n" + paragraph
-        if len(candidate) <= LIMIT:
+        if len(candidate) <= limit:
             held = candidate
         else:
             pieces.append(held)

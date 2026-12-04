@@ -162,7 +162,7 @@ class Live:
     def close_block(self):
         text = self.turn.flush()
         if text:
-            self.app.say(text)
+            self.app.say_md(text)
 
     # The round is over: the tail no block ended still leaves whole.
     def close_round(self, round_id):
@@ -171,7 +171,7 @@ class Live:
             return
         unsaid, _ = closed
         if unsaid:
-            self.app.say(unsaid)
+            self.app.say_md(unsaid)
 
     def stop(self):
         self.dropped = True
@@ -222,6 +222,10 @@ class App:
     # A line the phone is owed: it waits in the outbox, so a wire that drops loses nothing.
     def say(self, text):
         self.outbox.put(self.chat, text)
+
+    # The model's prose, which the phone renders as Markdown; notices stay plain through `say`.
+    def say_md(self, text):
+        self.outbox.put_rich(self.chat, text)
 
     # Say what this process is, then become a fresh one: `execv` keeps the pid, so the door's child is still the door's child.
     def restart(self):

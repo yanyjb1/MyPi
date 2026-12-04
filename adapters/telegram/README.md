@@ -31,6 +31,8 @@ A bot that speaks to the bridge and carries a conversation to Telegram. It is an
 
 The stream says a piece at a time. The bot sends a block when a `boundary` frame ends it, when the next call opens, or when the round's own receipt lands: an adapter fed no `boundary` still gets its prose out. A block is forgotten once sent, so two blocks are two messages even inside one round, and a long block is the only thing that is ever cut again.
 
+A block of the model's prose leaves as a rich Markdown message, cut at Telegram's larger rich-message ceiling; the bot's own notices stay plain text.
+
 The frame that closes a round is the one carrying `ranges`; a second receipt for a round already closed is ignored.
 
 ## Talking and hosting
