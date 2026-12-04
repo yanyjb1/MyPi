@@ -53,8 +53,8 @@ const FILE_FIELDS: &[Param] = &[
     ),
     Param::new(
         "limit",
-        Kind::Number,
-        "Max lines to return in window mode as a JSON integer without quotes (capped at 800 for source/config files, 200 for Markdown and plain text).",
+        Kind::Text,
+        "String parameter. Max lines to return in window mode as a positive integer string (e.g. `\"200\"`, capped at 800 for source/config files, 200 for Markdown and plain text).",
     ),
 ];
 
@@ -258,11 +258,14 @@ fn image(env: &Env, path: &Path) -> Result<Option<ImagePart>> {
 
 // The lines one item may take: the file's own cap, or what the call named when that is smaller.
 fn window(item: &Item, cap: usize) -> Result<usize> {
-    match item.opt_int("limit")? {
+    match item.opt_str("limit")? {
         None => Ok(cap),
-        Some(n) => {
+        Some(raw) => {
+            let n = raw.trim().parse::<usize>().map_err(|_| {
+                anyhow!("`{}.limit` must be a positive integer string", item.label())
+            })?;
             anyhow::ensure!(n >= 1, "`{}.limit` must be at least 1", item.label());
-            Ok((n as usize).min(cap))
+            Ok(n.min(cap))
         }
     }
 }
