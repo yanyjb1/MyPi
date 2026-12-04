@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-use crate::platform::mem;
 use crate::ipc::contract::{Frame, Text};
+use crate::platform::mem;
 use crate::server::agent::r#loop::{Element, Event, Stream, ToolEvent};
 use crate::server::agent::request::message::Usage;
 
@@ -402,7 +402,14 @@ impl Relay {
     }
 
     // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
-    fn structure(&self, session: i64, turn: i64, ranges: Vec<[i64; 2]>, compact: bool, closed: bool) {
+    fn structure(
+        &self,
+        session: i64,
+        turn: i64,
+        ranges: Vec<[i64; 2]>,
+        compact: bool,
+        closed: bool,
+    ) {
         let (_, opened_by) = self.turn_of(session);
         let payload = json!({
             "session": session,
