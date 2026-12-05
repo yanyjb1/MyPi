@@ -301,7 +301,7 @@ impl ReservedZone {
             ("call", "config") => {
                 if frame.payload.get("key").and_then(Value::as_str) == Some(hands::usage::ALIGN_KEY)
                     && let Some(name) = frame.payload.get("value").and_then(Value::as_str)
-                    && let Some(align) = hands::usage::Align::parse(name)
+                    && let Some(align) = hands::render::Align::parse(name)
                 {
                     self.usage.set_align(align);
                 }

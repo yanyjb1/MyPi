@@ -4,14 +4,14 @@ What each file holds, who calls it, and what it depends on. Current state only.
 
 ## Files
 
-| file | holds | outside |
-|---|---|---|
-| `mod.rs` | `ReservedZone`: the seat, the frozen report, the frames it decodes | private |
-| `hand.rs` | `Hand`, `Report`, `IDLE_ROWS`, `MAX_ROWS`, `window_start` | private |
-| `pools.rs` | `Pools`: model addresses and profile names, decoded from `call pools` | private |
-| `hands/completion/` | `controller` (the hand), `engine` (candidates), `popup` (drawing) | private |
-| `hands/usage.rs` | `UsagePanel`: the `/usage` table and the subagents' section under it | private |
-| `hands/memo/` | `mod` (state, faces, asks), `list` (the name list), `history` (versions), `keys` (borrowed keys) | private |
+- `mod.rs` — `ReservedZone`: the seat, the frozen report, the frames it decodes; private.
+- `hand.rs` — `Hand`, `Report`, `IDLE_ROWS`, `MAX_ROWS`, `window_start`; private.
+- `pools.rs` — `Pools`: model addresses and profile names, decoded from `call pools`; private.
+- `hands/mod.rs` — the three hands, and the rendering they share; private.
+- `hands/render.rs` — `Align`, `block`, `Grid`, `clip`, `fit`, `right`, `wrap`: how a placed block and its grid rows are drawn; private.
+- `hands/completion/` — `controller` (the hand), `engine` (candidates), `popup` (drawing); private.
+- `hands/usage/` — `intake` (raw answers into rows, and the panel's state), `table` (the width plan, the subagents' section, and the drawing), `keys` (the borrowed keys and what they do); private.
+- `hands/memo/` — `intake` (raw answers into names and versions, and the panel's state), `table` (the three faces and the note row), `keys` (the borrowed keys, the moves and the effects); private.
 
 ## What it exposes
 
@@ -33,9 +33,9 @@ To `Input`: nothing directly; the main zone carries `Reply` across.
 
 ## Who calls it
 
-`MainZone` only: `arbitrate` → `request_height` / `assign`, a claimed key → `deliver_action`, a frame
-→ `deliver_event`, `render` → `render_rows`, `deliver_hires` → `hire` / `text` / `take_reply`, the bus
-→ `hear`.
+`MainZone` only: `arbitrate` -> `request_height` / `assign`, a claimed key -> `deliver_action`, a frame
+-> `deliver_event`, `render` -> `render_rows`, `deliver_hires` -> `hire` / `text` / `take_reply`, the bus
+-> `hear`.
 
 ## What it does not know
 
@@ -55,3 +55,5 @@ loop, the picker, and the tree.
    `add`/`mod`/`del`, whose answers the hand decodes.
 8. Every hand's `report().rows` with what it draws: the desk clamps the body, never the hand. The memo
    hand alone reports a fixed `MAX_ROWS`, since the strip shows text and must not resize.
+9. `render::block` with the widths each face measures: a block is only ever as wide as the widest line
+   its own rows need, and never wider than the strip.
