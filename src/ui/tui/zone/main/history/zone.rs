@@ -215,6 +215,7 @@ impl HistoryZone {
         term_w: u16,
         accent: Accent,
     ) -> Vec<ratatui::text::Line<'static>> {
+        self.retire_short();
         let width = usize::from(term_w.max(1));
         let height = usize::from(self.height).max(1);
         let pin = self.pin_rows(width);
@@ -344,13 +345,21 @@ impl HistoryZone {
         self.mark(Idx::Fixed(num));
     }
 
-    // A line this front end has to say, in the mutable region.
+    // A line this front end has to say: content moved, so a lasting line retires first.
     pub fn notice(&mut self, text: String, level: Level, life: Life) {
-        for num in self.local.kill_short() {
-            self.forget(num);
+        self.retire_short();
+        if life == Life::Long && self.local.has_notice(&text) {
+            return;
         }
         let idx = self.local.notice(text, level, life);
         self.mark(idx);
+    }
+
+    // Every short line leaves the finished section once new content lands.
+    pub(super) fn retire_short(&mut self) {
+        for num in self.local.kill_short() {
+            self.forget(num);
+        }
     }
 
     // `/new`: drop this conversation's section; the next attach asks for the new one.

@@ -165,9 +165,6 @@ impl Zone for MainZone {
         self.size = Some(size);
         if let Some(cwd) = memo.read("cwd") {
             self.input.draft_moved(&cwd);
-            let content = json!({"path": cwd});
-            self.input.hear(name::CWD, &content);
-            self.reserved.hear(name::CWD, &content);
         }
         if let Some(model) = memo.read("model") {
             self.input.draft_set_model(&model);

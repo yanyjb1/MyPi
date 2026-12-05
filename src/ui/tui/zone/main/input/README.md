@@ -52,6 +52,8 @@ A draft's commands write the shared draft, and the row this zone shows follows i
 
 `/profile` is refused here once a session id exists, since the prompt is chosen before the first message; `/name`, `/cdp` and `/switch` write the draft and the app keeps them until the row opens. A draft's `/cdp` lands only on a directory that exists — `~` expanded, a relative path read from where the draft stands — because the name travels into `init`, and a directory that is not there cannot be entered. Anything else is refused and said. `/compact` needs a session and is refused in a draft.
 
+A draft's directory change is shouted on the bus as `cwd`, the same event a session's move raises, so the completion popup, the statusline and the transcript all keep one directory: `/cdp` in a draft and a server-named landing both go through it.
+
 The directory a leading `~` names is the process's one anchor: the zone asks `config.server.platform.home` at boot, keeps the answer in its `Data`, and both `/cdp` and the path completion expand `~` against it. The server answers that key resolved, so an unset key still lands on this platform's own home.
 
 `/effort` and `Shift+Tab` both walk the rungs the model declares: a session writes the rung it lands on, a model that declares no rung is refused here, and a rung the model never declared is refused before the request leaves. `Shift+Tab` in a draft writes the draft, so the rung it lands on is the one the session opens with; the key is inert on a model that declares none.

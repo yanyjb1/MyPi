@@ -25,7 +25,9 @@ numbers do not survive the handover.
 A fixed position holds one of three things: a block (with its content when it is in hand), a line
 this front end says (a notice), or `Next`. `Next` keeps its number and draws nothing. A block with
 no content is one of the restored past whose rows have not been fetched, or one the budget took
-back; both draw the `…` row and ask for the block.
+back; both draw the `…` row and ask for the block. A short-lived notice leaves the finished section
+as soon as new content lands: the next frame turns it into `Next` and drops its rows, so a retry's
+repeated failures retire together once the turn's own content moves.
 
 Content is one `Block`: id, kind, the text or arguments it carries, name, intent, call id, the
 result and its ok, memo, and duration. A tool exchange is two blocks: a request and the result that

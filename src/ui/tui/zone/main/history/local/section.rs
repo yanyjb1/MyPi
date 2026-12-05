@@ -115,13 +115,23 @@ impl Local {
         Idx::Turn(self.running.notice(text, level, life) as u32)
     }
 
-    // A notice that waits past the turn it arrived in.
+    // A notice that waits past the turn it arrived in; a lasting line already on screen is not said twice.
     pub fn append_notice(&mut self, text: String, level: Level, life: Life) -> Idx {
+        if life == Life::Long && self.has_notice(&text) {
+            return Idx::Fixed(-1);
+        }
         Idx::Fixed(self.fixed.append(SlotKind::Notice { text, level, life }))
     }
 
     pub fn kill_short(&mut self) -> Vec<i64> {
         self.fixed.kill_short()
+    }
+
+    // Whether a lasting line with this text already holds a finished position.
+    pub fn has_notice(&self, text: &str) -> bool {
+        self.fixed
+            .iter()
+            .any(|slot| matches!(&slot.kind, SlotKind::Notice { text: held, .. } if held == text))
     }
 
     // A rewind: the position keeps its number and draws nothing.

@@ -273,7 +273,8 @@ impl InputZone {
         }
         let cwd = self.draft.cwd();
         if !cwd.as_os_str().is_empty() {
-            self.data.cwd = cwd.to_string_lossy().into_owned();
+            let cwd = cwd.to_string_lossy().into_owned();
+            self.moved(&cwd);
         }
     }
 }

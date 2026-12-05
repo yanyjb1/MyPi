@@ -191,8 +191,7 @@ impl InputZone {
 
     pub fn draft_moved(&mut self, cwd: &str) {
         self.draft.moved(cwd.into());
-        self.data.cwd.clear();
-        self.data.cwd.push_str(cwd);
+        self.moved(cwd);
     }
 
     pub fn draft_cleared(&mut self) {
@@ -303,10 +302,25 @@ impl InputZone {
         self.view.clone()
     }
 
-    // The statusline's own reading of an event.
     fn notify(&mut self, event: &str, content: &Value) {
         let ctx = Ctx { data: &self.data };
         self.statusline.on_event(event, content, &ctx);
+    }
+
+    // The draft's directory moved: this zone shows it and tells the bus, so the completion popup and
+    // the transcript complete and relativize against the same directory.
+    pub(super) fn moved(&mut self, cwd: &str) {
+        let shown = self.data.cwd == cwd && !self.data.temporary;
+        self.data.cwd.clear();
+        self.data.cwd.push_str(cwd);
+        self.data.temporary = false;
+        if shown {
+            return;
+        }
+        self.shouts.push(Shout::new(
+            name::CWD,
+            json!({"path": cwd, "temporary": false}),
+        ));
     }
 
     // One signal: a field this zone follows changed.
