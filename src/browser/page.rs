@@ -171,15 +171,9 @@ impl Page {
         })
     }
 
-    // Read until the body stops changing, and say whether it settled or the budget ran out.
-    pub(crate) fn wait(
-        &self,
-        budget: Duration,
-        stop: &Arc<Stop>,
-    ) -> anyhow::Result<(String, Settled)> {
+    // Wait until the body stops changing, and say whether it settled or the budget ran out.
+    pub(crate) fn wait(&self, budget: Duration, stop: &Arc<Stop>) -> anyhow::Result<Settled> {
         let deadline = Instant::now() + budget;
-        let mut last = String::new();
-        let mut seen = u64::MAX;
         loop {
             match self.eval(SENTINEL, World::Isolated) {
                 Ok(status) => {
@@ -187,25 +181,18 @@ impl Page {
                     let text = status.get("text").and_then(Value::as_u64).unwrap_or(0);
                     let loaded = status.get("state").and_then(Value::as_str) == Some("complete");
                     if loaded && text > 0 && quiet >= QUIET {
-                        return Ok((self.html()?, Settled::Settled));
-                    }
-                    // The DOM is serialized only when the body's text moved, so a page still painting costs a look and not a copy.
-                    if text > 0 && text != seen {
-                        seen = text;
-                        if let Ok(html) = self.html() {
-                            last = html;
-                        }
+                        return Ok(Settled::Settled);
                     }
                 }
-                Err(e) if halt::is_stopped(&e) => return hand_over(last, e),
+                Err(e) if halt::is_stopped(&e) => return Err(e),
                 Err(e) if halt::reconnectable(&e) => {}
                 Err(e) => return Err(e),
             }
             if Instant::now() >= deadline {
-                return Ok((self.html()?, Settled::Forced));
+                return Ok(Settled::Forced);
             }
             if !stop.pause(LOOK_AGAIN) {
-                return hand_over(last, halt::Stopped.into());
+                return Err(halt::Stopped.into());
             }
         }
     }
@@ -244,10 +231,3 @@ impl Page {
     }
 }
 
-// A wait cut short answers what it already read; an empty one answers the stop itself.
-fn hand_over(last: String, stopped: anyhow::Error) -> anyhow::Result<(String, Settled)> {
-    match last.is_empty() {
-        true => Err(stopped),
-        false => Ok((last, Settled::Forced)),
-    }
-}

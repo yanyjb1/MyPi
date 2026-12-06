@@ -1,31 +1,8 @@
-// A page's tree as Markdown: the prose, with the furniture gone and the controls left to a list.
+// A page's tree as Markdown: the prose, with the controls left to a list.
 
 use super::tree::{self, Dom};
 
-// Whole subtrees that are never prose: a script's payload, a navigation bar, a page's own footer.
-const DROP: [&str; 13] = [
-    "script", "style", "noscript", "template", "svg", "canvas", "iframe", "object", "embed", "nav",
-    "footer", "aside", "form",
-];
-
-// Class and role tokens that name chrome rather than prose on most sites.
-const CHROME: [&str; 14] = [
-    "nav",
-    "navbar",
-    "menu",
-    "sidebar",
-    "breadcrumb",
-    "footer",
-    "cookie",
-    "advert",
-    "ads",
-    "share",
-    "social",
-    "subscribe",
-    "newsletter",
-    "related",
-];
-
+// The page's prose as Markdown: one line per row of a table, and the words of a control rather than its tags.
 pub(crate) fn html_to_markdown(html: &str) -> String {
     let dom = tree::parse(html);
     let mut writer = Writer {
@@ -57,9 +34,6 @@ impl Writer<'_> {
             self.words(self.dom.text(node).unwrap_or_default());
             return;
         };
-        if DROP.contains(&name) || CHROME.iter().any(|token| self.dom.has_class(node, token)) {
-            return;
-        }
         match name {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let level = name.as_bytes()[1] - b'0';
@@ -193,9 +167,6 @@ impl Writer<'_> {
             self.words(self.dom.text(node).unwrap_or_default());
             return;
         };
-        if DROP.contains(&name) || CHROME.iter().any(|token| self.dom.has_class(node, token)) {
-            return;
-        }
         match name {
             "br" => self.line(),
             "img" => {

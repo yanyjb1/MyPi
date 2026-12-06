@@ -1,7 +1,6 @@
-// The `read` operation: navigate, wait for a page to settle, hand back prose or the DOM as a file.
+// The `read` operation: navigate, wait for a page to settle, then hand back one filtered read of it.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
 
@@ -17,9 +16,6 @@ use crate::browser::url;
 use crate::platform::stop::Stop;
 use crate::server::config::rules::{Part, Rules};
 
-// How long a body that painted nothing gets before it is asked once more.
-const EMPTY_WAIT: Duration = Duration::from_secs(3);
-
 pub(crate) fn run(
     setup: &crate::browser::lifecycle::Setup,
     args: &WebArgs,
@@ -33,30 +29,37 @@ pub(crate) fn run(
     };
     tabs::with_work(setup, session, |page: &Page| {
         let _hook = page.end_on_stop(stop);
-        if let Some(target) = target.as_deref()
-            && let Err(e) = page.navigate(target)
-        {
-            return match halt::is_stopped(&e) {
-                true => Ok(empty()),
-                false => Err(e),
-            };
-        }
-        let (html, settled) = match target.is_some() {
-            true => page.wait(RENDER_WAIT, stop)?,
-            false => (page.html()?, Settled::Settled),
+        let settled = match target.as_deref() {
+            Some(target) => {
+                if let Err(e) = page.navigate(target) {
+                    return match halt::is_stopped(&e) {
+                        true => Ok(empty()),
+                        false => Err(e),
+                    };
+                }
+                page.wait(RENDER_WAIT, stop)?
+            }
+            None => Settled::Settled,
         };
-        if html.is_empty() {
-            return Ok(empty());
-        }
         let address = match target.as_deref() {
             Some(target) => target.to_string(),
             None => page.address().unwrap_or_default(),
         };
         let opening = stamp(settled);
-        if args.raw {
-            return saved(&url::site(&address), &html, &opening);
+        let site = url::site(&address);
+        let raw = page.eval(&expression(regions(&address, rules)), World::Isolated)?;
+        let found = scan(raw.as_str().unwrap_or_default())?;
+        if found.text == 0 {
+            return Ok(empty());
         }
-        answered(page, &address, rules, session, stop, &html, &opening)
+        if args.raw {
+            return saved(&site, &found.html, &opening);
+        }
+        let prose = html_to_markdown(&found.html);
+        let mut text = opening;
+        text.push_str(&seen::answer(session, &address, &prose));
+        text.push_str(&found.section(&site)?);
+        Ok(text)
     })
 }
 
@@ -70,53 +73,6 @@ fn stamp(settled: Settled) -> String {
                 .to_string()
         }
     }
-}
-
-// One page read as prose: a site rule narrows it once, and every later step sees only that.
-fn answered(
-    page: &Page,
-    address: &str,
-    rules: &Rules,
-    session: i64,
-    stop: &Arc<Stop>,
-    held: &str,
-    opening: &str,
-) -> Result<String> {
-    let expression = expression(regions(address, rules));
-    let mut found = match scan_of(page, &expression) {
-        Some(found) => found,
-        None => return prose(session, address, held, opening),
-    };
-    if found.text == 0 {
-        let _ = stop.pause(EMPTY_WAIT);
-        match scan_of(page, &expression) {
-            Some(again) if again.text > 0 => found = again,
-            _ => return prose(session, address, held, opening),
-        }
-    }
-    let prose = html_to_markdown(&found.html);
-    let mut text = opening.to_string();
-    text.push_str(&seen::answer(session, address, &prose));
-    text.push_str(&found.section(&url::site(address))?);
-    Ok(text)
-}
-
-// The scan the page answers, or nothing when a stop or a reset ended the call: either way the DOM already in hand is the answer.
-fn scan_of(page: &Page, expression: &str) -> Option<crate::browser::html::control::Scan> {
-    let raw = page.eval(expression, World::Isolated).ok()?;
-    scan(raw.as_str().unwrap_or_default()).ok()
-}
-
-// A document as this conversation reads pages: the prose, and the one card of what it now holds.
-fn prose(session: i64, address: &str, html: &str, opening: &str) -> Result<String> {
-    let markdown = html_to_markdown(html);
-    if markdown.trim().is_empty() {
-        return Ok(empty());
-    }
-    Ok(format!(
-        "{opening}{}",
-        seen::answer(session, address, &markdown)
-    ))
 }
 
 // What a read says when it holds no page at all.
@@ -139,7 +95,7 @@ fn split(address: &str) -> Option<(String, String)> {
     Some((host, parsed.path().to_string()))
 }
 
-// The DOM never goes into the context: it is written out and the path is the answer.
+// The DOM never goes into the context: the filtered page is written out and the path is the answer.
 fn saved(site: &str, html: &str, opening: &str) -> Result<String> {
     let path = artifact::save(site, "html", html.as_bytes())?;
     Ok(format!("{opening}html: {}", path.display()))

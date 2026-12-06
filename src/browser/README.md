@@ -118,15 +118,17 @@ At most two operations run at once across the process, and the third waits on a 
 
 ### Output
 
-`read` answers Markdown, or with `raw` writes the DOM to `<temp>/mypi/web/<site>-<n>.html` and answers that path; `search` answers the provider, the page range, the count and a numbered list; the rest answer a status line, except `screenshot`, which names its file and its size and, when it holds a `selector`, clips that element's box in document coordinates rather than the viewport.
+`read` answers Markdown, or with `dom` writes the filtered page to `<temp>/mypi/web/<site>-<n>.html` and answers that path; `search` answers the provider, the page range, the count and a numbered list; the rest answer a status line, except `screenshot`, which names its file and its size and, when it holds a `selector`, clips that element's box in document coordinates rather than the viewport.
 
 A read's first line says whether the page had settled (`page: settled`) or the budget ran out first (`page: read on a timeout…`), so a model holding a thin answer knows it may read again rather than assuming the page was empty.
 
 ### What a read leaves out, and what it adds
 
+One page is one read: the scan that answers the prose answers the controls beside it, so a read parses the page once and never fetches a second copy of it.
+
 The answer is the page's prose, not its document: a read that names a URL navigates first and waits until the body has loaded and stopped changing, and a page still moving when the budget ends is read as it stands.
 
-- **Marks a page does not draw stay out.** `script`, `style`, `noscript`, `template`, `svg`, `canvas`, `iframe` and `embed` are never read, and neither are `nav`, `footer`, `aside` and `form`, nor the elements whose class names them as chrome.
+- **Every page passes the global filter first.** `script`, `style`, `noscript`, `template`, `svg`, `canvas`, `iframe`, `object`, `embed`, `nav`, `footer` and `aside` are removed whole, and so is any element whose class names it as chrome, before a site rule is even looked up; the prose and the control list then share that same narrowed tree, and `dom` writes it out as it stands.
 - **Inline images go.** An `img` whose `src` is a `data:` URI leaves its alt text, because a marketing page's icons routinely outnumber the prose, and an image naming a real address is kept as a link.
 - **No Markdown table.** A table reads as one line per row with its cells joined, because the table syntax costs tokens and most pages write spans it cannot hold.
 - **Controls leave their words, not their tags.** A `button`, `input`, `select`, `textarea` or `summary` contributes the text it shows, and its handle lives in the `operable` section, which names each control's selector for `click` and `fill`.
@@ -149,7 +151,7 @@ A missing file is given the built-in one on first launch, and a file that cannot
 - Rules are tried in order, and the first whose `match` (a regex over `host + path`, never the query) matches the page is the rule that applies.
 - `keep` is the prose: each entry names one region, several are read in order and concatenated.
 - `drop` and `plaintify` apply inside their own entry only, and the `operable` section obeys the same regions.
-- When no rule matches, or none of a rule's selectors resolve, the page is read whole, because a broken rule must not hide a page.
+- When no rule matches, or none of a rule's selectors resolve, the page is read whole — the global filter still applies, because no rule is a site's silence, not its exemption.
 
 ## 2. Design intent
 

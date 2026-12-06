@@ -6,10 +6,12 @@ use serde_json::Value;
 use crate::browser::artifact;
 use crate::server::config::rules::Part;
 
+use super::filter::{CHROME, DROP};
+
 // Up to this many controls an answer shows inline; past it every one goes to a file.
 const INLINE: usize = 10;
 
-// The page-side scan; `expression` fills its one placeholder.
+// The page-side scan; `expression` fills its two placeholders.
 const SCAN: &str = include_str!("control.js");
 
 // One control, as the page answers for it.
@@ -82,7 +84,8 @@ pub(crate) fn expression(regions: &[Part]) -> String {
         })
         .collect();
     let scope = serde_json::to_string(&scope).expect("a rule's regions always serialize");
-    SCAN.replace("%SCOPE%", &scope)
+    let filter = serde_json::json!({"tags": DROP, "classes": CHROME}).to_string();
+    SCAN.replace("%SCOPE%", &scope).replace("%FILTER%", &filter)
 }
 
 // Read the answer: the kept HTML, how much text it holds, and which controls it offers.

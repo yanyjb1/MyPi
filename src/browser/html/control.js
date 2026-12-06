@@ -2,6 +2,8 @@
   const body = document.body;
   if (!body) return JSON.stringify({ text: 0, html: '', items: [] });
   const SCOPE = %SCOPE%;
+  const FILTER = %FILTER%;
+  const GLOBAL = FILTER.tags.concat(FILTER.classes.map(token => '.' + CSS.escape(token))).join(', ');
   const DIRECT = 'button, input, select, textarea, summary, [role="button"], [onclick], ' +
                  'a[href^="javascript:"], a[href="#"]';
   const NAMES = ['aria-label', 'title', 'alt', 'placeholder', 'value'];
@@ -157,7 +159,11 @@
       const found = document.querySelector(part.selector);
       if (found) roots.push({ at: found, drop: part.drop, plain: part.plain });
     }
+    // A rule none of whose selectors resolve reads the whole page, so a stale rule never hides one.
+    if (roots.length === 0) roots.push({ at: body, drop: [], plain: [] });
   }
+
+  const marked = el => el.closest('[' + IGNORE + ']');
 
   const html = [];
   const named = [];
@@ -165,14 +171,16 @@
   let text = 0;
   for (const root of roots) {
     const region = root.at;
+    // The global filter runs before the site rule: what no page is read for is neither prose nor a control.
+    for (const hit of region.querySelectorAll(GLOBAL)) hit.setAttribute(IGNORE, '1');
     for (const selector of root.drop) {
-      for (const gone of region.querySelectorAll(selector)) gone.setAttribute(IGNORE, '1');
+      for (const hit of region.querySelectorAll(selector)) hit.setAttribute(IGNORE, '1');
     }
 
     const seen = new Set();
     const wanted = [];
     const add = (el, direct) => {
-      if (seen.has(el)) return;
+      if (seen.has(el) || marked(el)) return;
       seen.add(el);
       paint(el);
       wanted.push({ el: el, direct: direct });
@@ -197,7 +205,7 @@
 
     // A bare shell that holds a widget answers by that widget's control, so only the control is listed.
     const holds_control = el =>
-      Array.from(el.querySelectorAll(DIRECT)).some(hit => !hit.closest('[' + IGNORE + ']'));
+      Array.from(el.querySelectorAll(DIRECT)).some(hit => !marked(hit));
     const husk = one => {
       if (one.direct) return false;
       for (let cur = one.el.parentElement, hop = 0; cur && cur !== region && hop < 40; cur = cur.parentElement, hop++) {
@@ -207,7 +215,7 @@
     };
 
     const copy = region.cloneNode(true);
-    for (const gone of copy.querySelectorAll('[' + IGNORE + ']')) gone.remove();
+    for (const hit of copy.querySelectorAll('[' + IGNORE + ']')) hit.remove();
     for (const selector of root.plain) {
       for (const hit of copy.querySelectorAll(selector)) plain(hit);
     }

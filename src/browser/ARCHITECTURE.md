@@ -60,9 +60,10 @@ What is here, what each file holds, and who talks to whom; current state only.
 ### html
 
 - `html/tree.rs` — the HTML reader: one document as a tree, with the closers a source omits closed for it.
-- `html/markdown.rs` — the tree as Markdown: what a page keeps and what a reader never sees.
-- `html/control.rs` — `expression` fills the scan's one placeholder, `scan` reads its answer, `section` writes the control list.
-- `html/control.js` — the scan itself, compiled in: one site rule applied once, answering the kept HTML and every control that survived in it.
+- `html/filter.rs` — the global filter: the subtrees and class tokens no page is read for, whatever site it came from, applied before any site rule.
+- `html/markdown.rs` — the tree as Markdown: what a page's kept prose reads like.
+- `html/control.rs` — `expression` fills the scan's two placeholders, `scan` reads its answer, `section` writes the control list.
+- `html/control.js` — the scan itself, compiled in: the global filter, then one site rule, answering the kept HTML and every control that survived in it.
 
 ## What it talks to
 
