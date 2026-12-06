@@ -133,6 +133,7 @@ The answer is the page's prose, not its document: a read that names a URL naviga
 - **No Markdown table.** A table reads as one line per row with its cells joined, because the table syntax costs tokens and most pages write spans it cannot hold.
 - **Controls leave their words, not their tags.** A `button`, `input`, `select`, `textarea` or `summary` contributes the text it shows, and its handle lives in the `operable` section, which names each control's selector for `click` and `fill`.
 - **A control is named once.** Widgets nest, so a chain answers once: a widget beats the shells around it, and a shell whose subtree holds a widget leaves the entry to that widget.
+- **A plaintified region is its words alone.** The element and everything inside it leave the control list, so no link or handler in there is ever offered, while the prose keeps its text with block boundaries as line breaks.
 - **A session keeps the prose of its last read.** A read of the same address answers a header counting the lines gone and the lines added, then the added lines alone, while a different address answers the whole page.
 
 ### Site rules
@@ -150,7 +151,7 @@ A missing file is given the built-in one on first launch, and a file that cannot
 - A set's path is relative to the manifest's own directory, and a set that cannot be read is one warning and one hole while the rest still applies.
 - Rules are tried in order, and the first whose `match` (a regex over `host + path`, never the query) matches the page is the rule that applies.
 - `keep` is the prose: each entry names one region, several are read in order and concatenated.
-- `drop` and `plaintify` apply inside their own entry only, and the `operable` section obeys the same regions.
+- `drop` and `plaintify` apply inside their own entry only, and the `operable` section obeys the same regions: a dropped subtree answers neither prose nor control, a plaintified one answers prose alone.
 - When no rule matches, or none of a rule's selectors resolve, the page is read whole — the global filter still applies, because no rule is a site's silence, not its exemption.
 
 ## 2. Design intent

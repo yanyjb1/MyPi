@@ -148,7 +148,9 @@
     }
     // A plaintified block ends the line it stood on, so the next block starts on its own.
     out.appendChild(document.createElement('br'));
-    el.replaceWith(out);
+    // The element stays, stripped of every attribute and of every child element: only its words remain, so it still occupies its place in a row or list.
+    for (const attr of Array.from(el.attributes)) el.removeAttribute(attr.name);
+    el.replaceChildren(out);
   };
 
   const roots = [];
@@ -177,10 +179,14 @@
       for (const hit of region.querySelectorAll(selector)) hit.setAttribute(IGNORE, '1');
     }
 
+    // A plaintified element is its words alone, so nothing inside it is ever offered as a control.
+    const PLAIN = root.plain.join(', ');
+    const plaintified = el => PLAIN !== '' && el.closest(PLAIN) !== null;
+
     const seen = new Set();
     const wanted = [];
     const add = (el, direct) => {
-      if (seen.has(el) || marked(el)) return;
+      if (seen.has(el) || marked(el) || plaintified(el)) return;
       seen.add(el);
       paint(el);
       wanted.push({ el: el, direct: direct });
@@ -205,7 +211,7 @@
 
     // A bare shell that holds a widget answers by that widget's control, so only the control is listed.
     const holds_control = el =>
-      Array.from(el.querySelectorAll(DIRECT)).some(hit => !marked(hit));
+      Array.from(el.querySelectorAll(DIRECT)).some(hit => !marked(hit) && !plaintified(hit));
     const husk = one => {
       if (one.direct) return false;
       for (let cur = one.el.parentElement, hop = 0; cur && cur !== region && hop < 40; cur = cur.parentElement, hop++) {

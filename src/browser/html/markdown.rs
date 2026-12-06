@@ -137,7 +137,9 @@ impl Writer<'_> {
                     if !matches!(self.dom.name(cell), Some("td") | Some("th")) {
                         continue;
                     }
-                    let text = self.dom.text_of(cell);
+                    let mut written = Writer { dom: self.dom, out: String::new(), gap: false, fresh: true };
+                    written.inline(cell);
+                    let text = written.out.trim().to_string();
                     if !text.is_empty() {
                         cells.push(text);
                     }

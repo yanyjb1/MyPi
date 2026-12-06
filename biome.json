@@ -2,7 +2,7 @@
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "root": true,
   "files": {
-    "includes": ["src/ui/bridge/adapter/web/**", "!**/*.md"]
+    "includes": ["src/ui/bridge/adapter/web/**", "!**/*.md", "src/browser/html/**/*.js"]
   },
   "formatter": {
     "enabled": true,
