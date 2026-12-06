@@ -6,7 +6,21 @@ import { lines } from "../tools.js";
 // The columns a line number takes, and the least the gutter is ever given.
 const GUTTER_MIN = 3;
 
+const ERROR = "!ERROR:";
+const WARN = "!WARN";
+
 export const label = (c) => (c.name === "splice" ? "Splice" : "Edit");
+
+// Error / warning counts beside the card's name.
+export function meta(c) {
+  const found = notices(c.result);
+  const errs = found.filter((one) => one.error).length;
+  const warns = found.filter((one) => !one.error).length;
+  const out = [];
+  if (errs) out.push(errs === 1 ? "1 error" : `${errs} errors`);
+  if (warns) out.push(warns === 1 ? "1 warn" : `${warns} warns`);
+  return out;
+}
 
 // The file the call writes, for a head whose model wrote no intent.
 export function note(c) {
@@ -20,13 +34,25 @@ export function head(c) {
   return rows.length ? lines(rows) : null;
 }
 
-// The answer: a splice's own segments, or the item around an edit's change.
+// The answer: a splice's own segments with VS Code-style diagnostic peeks, or the item around an edit's change.
 export function tail(c) {
   if (!c.result.trim()) return null;
   const memo = c.memo || {};
-  const rows = Array.isArray(memo.segments) ? segments(memo.segments) : excerptRows(c, memo);
+  if (Array.isArray(memo.segments)) {
+    return buildSpliceView(memo.segments, c.result);
+  }
+  const rows = excerptRows(c, memo);
   if (rows.length) return lines(rows);
-  return lines(c.result.split("\n").map((said) => ({ text: said, cls: c.status === "failed" ? "err" : "" })));
+  if (c.status === "failed") {
+    const box = document.createElement("div");
+    box.className = "splice-view";
+    for (const notice of notices(c.result)) {
+      box.append(peekCard(notice.error ? "error" : "warn", notice.error ? "Splice failed" : "Splice warning", "", notice.said));
+    }
+    if (!box.childElementCount) box.append(peekCard("error", "Splice failed", "", c.result.trim()));
+    return box;
+  }
+  return lines(plainRows(c.result));
 }
 
 // The call as it streams: an edit's two sides, a splice's one range after another.
@@ -54,21 +80,104 @@ function pushText(out, sign, text) {
   for (const said of text.split("\n")) out.push(diffRow(sign, null, said, null, 0));
 }
 
-// A splice's memo: one segment per edit, drawn top to bottom by the line each names.
-function segments(list) {
+// A splice's memo: each edit segment as its own block, with a Peek diagnostic card when a segment fails or warns.
+function buildSpliceView(list, resultText) {
   const ordered = [...list].sort((a, b) => (Number(a.fromLine) || 0) - (Number(b.fromLine) || 0));
   const width = gutterWidth(ordered);
-  const rows = [];
+  const box = document.createElement("div");
+  box.className = "splice-view";
+
+  for (const notice of notices(resultText).filter((one) => !one.error)) {
+    box.append(peekCard("warn", "Splice warning", "", notice.said));
+  }
+
   ordered.forEach((seg, at) => {
-    if (at > 0) rows.push({ text: "…", cls: "seam" });
+    if (at > 0) {
+      const seam = document.createElement("div");
+      seam.className = "splice-seam";
+      seam.textContent = "…";
+      box.append(seam);
+    }
+
+    const segRows = [];
     const spans = spansOf(seg);
-    for (const line of side(seg.before)) rows.push(contextRow(line, width, spans));
-    for (const line of side({ lines: seg.old })) rows.push(diffRow("-", line.at, line.text, null, width));
-    if (typeof seg.error === "string" && seg.error) rows.push({ text: seg.error, cls: "err" });
-    for (const line of side({ lines: seg.new })) rows.push(diffRow("+", line.at, line.text, null, width));
-    for (const line of side(seg.after)) rows.push(contextRow(line, width, spans));
+    for (const line of side(seg.before)) segRows.push(contextRow(line, width, spans));
+    for (const line of side({ lines: seg.old })) segRows.push(diffRow("-", line.at, line.text, null, width));
+    for (const line of side({ lines: seg.new })) segRows.push(diffRow("+", line.at, line.text, null, width));
+    for (const line of side(seg.after)) segRows.push(contextRow(line, width, spans));
+
+    const hasErr = typeof seg.error === "string" && seg.error.trim();
+    const isRejected = seg.state === "rejected";
+    if (hasErr || isRejected) {
+      const group = document.createElement("div");
+      group.className = "splice-seg is-error";
+      if (segRows.length) group.append(lines(segRows));
+      const editNum = seg.edit != null ? `Edit #${Number(seg.edit) + 1}` : "";
+      const lineNum = seg.fromLine ? `L${seg.fromLine}` : "";
+      const loc = [editNum, lineNum].filter(Boolean).join(" · ");
+      group.append(
+        peekCard("error", "Edit could not be applied", loc, hasErr ? seg.error.trim() : "Segment rejected"),
+      );
+      box.append(group);
+    } else if (segRows.length) {
+      box.append(lines(segRows));
+    }
   });
-  return rows;
+
+  return box;
+}
+
+function peekCard(level, title, loc, message) {
+  const card = document.createElement("div");
+  card.className = level === "warn" ? "vsc-peek is-warn" : "vsc-peek";
+
+  const head = document.createElement("div");
+  head.className = "vsc-peek-head";
+
+  const badge = document.createElement("span");
+  badge.className = level === "warn" ? "vsc-peek-badge is-warn" : "vsc-peek-badge";
+  badge.textContent = level === "warn" ? "Warn" : "Error";
+
+  const labelEl = document.createElement("span");
+  labelEl.textContent = title;
+
+  head.append(badge, labelEl);
+  if (loc) {
+    const locEl = document.createElement("span");
+    locEl.className = "vsc-peek-loc";
+    locEl.textContent = loc;
+    head.append(locEl);
+  }
+
+  const msg = document.createElement("div");
+  msg.className = "vsc-peek-msg";
+  msg.textContent = message;
+
+  card.append(head, msg);
+  return card;
+}
+
+// Every notice the answer marked itself: `!ERROR:` or `!WARN`, and the words it opens with.
+function notices(resultText) {
+  const out = [];
+  for (const raw of String(resultText || "").split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith(ERROR)) out.push({ error: true, said: line.slice(ERROR.length).trim() });
+    else if (line.startsWith(WARN)) out.push({ error: false, said: line.slice(WARN.length).trim() });
+  }
+  return out;
+}
+
+// An answer's lines, each marker stood down to the words it opens with.
+function plainRows(resultText) {
+  return String(resultText || "")
+    .split("\n")
+    .filter((raw) => raw.trim())
+    .map((raw) => {
+      const [notice] = notices(raw.trim());
+      if (!notice) return { text: raw.trim(), cls: "" };
+      return { text: notice.said, cls: notice.error ? "err" : "warn" };
+    });
 }
 
 // An edit's memo: the item around the change, with the text that went and the text that stands there now.

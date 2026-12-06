@@ -21,11 +21,13 @@ import { register as registerUsage } from "../panels/usage/usage.js";
 import { register as registerMemo } from "../panels/memo/memo.js";
 import * as citation from "../panels/citation/citation.js";
 import { register as registerHub } from "../panels/hub/hub.js";
+import { register as registerWebpage } from "../panels/webpage/webpage.js";
 
 registerUsage(PanelRegistry);
 registerMemo(PanelRegistry);
 citation.register(PanelRegistry);
 registerHub(PanelRegistry);
+registerWebpage(PanelRegistry);
 
 // A burst of stream pieces moves the tail once: the redraw waits for the frame, not for every piece.
 let pending = null;

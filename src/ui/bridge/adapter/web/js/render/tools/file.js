@@ -1,6 +1,6 @@
 // read, cd and write: one quiet line per path, and the numbered preview of a text a write carries.
 
-import { build, text } from "../../core/template.js";
+import { build, ref, text } from "../../core/template.js";
 import { elapsed } from "../../core/format.js";
 import { lines, painted } from "../tools.js";
 import { memo as readMemo, plain as spansOf } from "../spans.js";
@@ -17,8 +17,7 @@ export function line(c) {
   const files = Array.isArray(c.args.files) ? c.args.files : [];
   if (!files.length) box.append(row("Read", c, ""));
   files.forEach((item, at) => {
-    const said = relativize(c.cwd, String(item.path || "")) + range(item);
-    box.append(row("Read:", c, said, failure(c, at)));
+    box.append(row("Read:", c, describeRead(c.cwd, item), failure(c, at)));
   });
   return box;
 }
@@ -28,8 +27,31 @@ function row(name, c, said, why) {
   const node = build("tpl-tool-line");
   node.dataset.state = why ? "failed" : c.status;
   text(node, "name", name);
-  text(node, "intent", why ? said + " (" + why + ")" : said);
-  text(node, "took", c.took ? elapsed(c.took) : "");
+  const took = c.took ? elapsed(c.took) : "";
+  text(node, "took", took);
+  const intent = ref(node, "intent");
+  if (typeof said === "string") {
+    intent.textContent = why ? `${said} (${why})` : said;
+    return node;
+  }
+  const path = document.createElement("span");
+  path.className = "t-path";
+  path.textContent = said.path;
+  path.title = said.path;
+  intent.append(path);
+  if (said.badge) {
+    const badge = document.createElement("span");
+    badge.className = "t-badge";
+    badge.textContent = said.badge;
+    badge.title = said.badge;
+    intent.append(badge);
+  }
+  if (why) {
+    const err = document.createElement("span");
+    err.className = "t-err";
+    err.textContent = `(${why})`;
+    intent.append(err);
+  }
   return node;
 }
 
@@ -49,15 +71,31 @@ function failure(c, index) {
   return said.replace(/\s+/g, " ");
 }
 
-// The window or the block header a read names, by the path's `:!` suffix.
-function range(item) {
-  const path = String(item.path || "");
-  const cut = path.lastIndexOf(":!");
-  if (cut >= 0) {
-    if (path.slice(cut + 2) !== "item") return "";
+// Clean path + non-intrusive mode badge for `:!item` and `:!skeleton`.
+function describeRead(cwd, item) {
+  const raw = String(item.path || "");
+  const cut = raw.lastIndexOf(":!");
+  const mode = cut >= 0 ? raw.slice(cut + 2) : "";
+  if (mode === "item") {
     const wanted = String(item.start || "").trim();
-    return wanted ? ` (item: ${wanted})` : "";
+    return {
+      path: relativize(cwd, raw.slice(0, cut)),
+      badge: wanted ? `item: ${wanted}` : "item",
+    };
   }
+  if (mode === "skeleton") {
+    return {
+      path: relativize(cwd, raw.slice(0, cut)) + spanOf(item),
+      badge: "skeleton",
+    };
+  }
+  return {
+    path: relativize(cwd, raw) + spanOf(item),
+    badge: "",
+  };
+}
+
+function spanOf(item) {
   const start = Number(item.start) || 0;
   const limit = Number(item.limit) || 0;
   if (!start && !limit) return "";

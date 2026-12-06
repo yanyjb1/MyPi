@@ -22,6 +22,9 @@ pub(crate) enum Outcome {
     // The parser ran and said the text does not parse.
     Unparsed(Unparsed),
 
+    // The parser never read the text: the project's own configuration excludes the path, so it carries no verdict either way.
+    Skipped(String),
+
     // The turn was stopped: the parser was killed, and its answer means nothing.
     Stopped,
 }

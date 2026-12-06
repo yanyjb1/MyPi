@@ -13,6 +13,9 @@ use crate::server::agent::tools::fs::lang::verdict::Outcome;
 pub(crate) struct Settled {
     // The edits whose block the parser blames on its own, with its words. Positions into the edits handed over.
     pub blamed: Vec<(usize, String)>,
+
+    // What the parser said about a path it never read; it blames no block for it.
+    pub skipped: Option<String>,
 }
 
 // Every edit spliced into the snapshot once, handed to the language as one text. A text the parser accepts leaves nothing to blame; a text it refuses is tried block by block, to say which one it blames. `None` = the turn was stopped, so nothing is written.
@@ -25,7 +28,15 @@ pub(crate) fn settle(
 ) -> Option<Settled> {
     let drafted = raw(base, edits);
     match parser(&drafted, path, stop) {
-        Outcome::Parsed => Some(Settled { blamed: Vec::new() }),
+        Outcome::Parsed => Some(Settled {
+            blamed: Vec::new(),
+            skipped: None,
+        }),
+        // A path the parser never read carries no blame and one word of its own.
+        Outcome::Skipped(why) => Some(Settled {
+            blamed: Vec::new(),
+            skipped: Some(why),
+        }),
         Outcome::Stopped => None,
         Outcome::Unparsed(why) => {
             let blamed = match edits.len() {
@@ -33,7 +44,10 @@ pub(crate) fn settle(
                 1 => vec![(0, why.message.clone())],
                 _ => blame(base, edits, parser, path, stop)?,
             };
-            Some(Settled { blamed })
+            Some(Settled {
+                blamed,
+                skipped: None,
+            })
         }
     }
 }
@@ -59,7 +73,7 @@ fn blame(
         match parser(&drafted, path, stop) {
             Outcome::Unparsed(why) => out.push((at, why.message)),
             Outcome::Stopped => return None,
-            Outcome::Parsed => {}
+            Outcome::Parsed | Outcome::Skipped(_) => {}
         }
     }
     Some(out)

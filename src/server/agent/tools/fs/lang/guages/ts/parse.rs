@@ -58,12 +58,9 @@ fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
         return Outcome::Stopped;
     }
     if ignored(&ran.err) {
-        return Outcome::Unparsed(Unparsed {
-            line: None,
-            column: None,
-            message: "biome skipped this path: the project's configuration does not include it"
-                .to_string(),
-        });
+        return Outcome::Skipped(
+            "biome skipped this path: the project's configuration does not include it".to_string(),
+        );
     }
     if ran.code == Some(0) {
         return Outcome::Parsed;

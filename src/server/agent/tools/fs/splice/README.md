@@ -88,6 +88,7 @@ The parser is a judge, never a layout: it says whether the merged text parses, a
 |---|---|
 | the text parses | every block lands as it was sent |
 | the text does not parse | each block is tried on its own, and only the blocks the parser blames are left out; the rest of the batch still lands |
+| the path's configuration excludes it | the parser never reads the text, so no block is left out, and its one word rides on the batch's last answer as a warning |
 | the parser is not installed | no verdict is reached against the text, so nothing is left out |
 | the turn is stopped | nothing is written at all |
 
@@ -138,6 +139,8 @@ An item that could not be read at all has no range to name and carries its reaso
 Both sides fold in the middle past twelve lines, counted as `[+N lines]`.
 
 No line is cut.
+
+Every line that states a fault opens with `!ERROR:`, and every line that only warns opens with `!WARN`. A front end reads the level off that marker and never off the words after it.
 
 The footer follows the body one blank line down and holds only what the file itself cannot say.
 

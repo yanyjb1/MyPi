@@ -79,13 +79,10 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
         return Outcome::Stopped;
     }
     if ran.err.contains("is ignored") {
-        return Outcome::Unparsed(Unparsed {
-            line: None,
-            column: None,
-            message:
-                "biome skipped this path: the configuration of its directory does not include it"
-                    .to_string(),
-        });
+        return Outcome::Skipped(
+            "biome skipped this path: the configuration of its directory does not include it"
+                .to_string(),
+        );
     }
     if ran.code == Some(0) {
         return Outcome::Parsed;

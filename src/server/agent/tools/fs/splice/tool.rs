@@ -258,6 +258,9 @@ struct Built {
     // The calls whose arguments could not be read at all.
     unreadable: Vec<Option<String>>,
 
+    // What the parser said about a path it never read: nothing was left out for it, and the batch's last answer says it.
+    skipped: Option<String>,
+
     written: Option<String>,
 }
 
@@ -356,6 +359,11 @@ impl Built {
                     },
                     &rows,
                 );
+                // The parser's word about a path it never read rides on the batch's last answer, as the audit's report does.
+                let text = match (self.skipped.as_deref(), at + 1 == plans.len()) {
+                    (Some(why), true) => format!("{text}\n\n!WARN {why}"),
+                    _ => text,
+                };
                 // A call that landed whole draws no blocks: the check's lines hang at the end of its verdict line instead of being dropped.
                 if marks.is_empty() {
                     let at = text.lines().count();
@@ -451,6 +459,7 @@ fn compute(path: &Path, license: Option<License>, plans: &[Plan], stop: &Arc<Sto
     let mut held: Vec<usize> = Vec::new();
     let mut landings: Vec<(usize, usize)> = Vec::new();
     let mut written: Option<String> = None;
+    let mut skipped: Option<String> = None;
 
     if !kept.is_empty() {
         let mut picked: Vec<Edit> = kept.iter().map(|at| edits[*at].clone()).collect();
@@ -458,6 +467,7 @@ fn compute(path: &Path, license: Option<License>, plans: &[Plan], stop: &Arc<Sto
             let Some(settled) = fmt::settle(&text, &picked, format, path, stop) else {
                 return Ok(Run::Stopped);
             };
+            skipped = settled.skipped;
             // A block the parser cannot parse is left out whole; the rest of the batch still lands.
             if !settled.blamed.is_empty() {
                 let mut blames: Vec<Option<String>> = vec![None; picked.len()];
@@ -506,6 +516,7 @@ fn compute(path: &Path, license: Option<License>, plans: &[Plan], stop: &Arc<Sto
         landings,
         dropped,
         unreadable,
+        skipped,
         written,
     })))
 }

@@ -83,12 +83,15 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     // The parser judges the text and leaves it whole: the caller's content is what lands.
     let parser = lang::parse(&p);
     let mut unparsed = None;
+    let mut skipped = None;
     let stop = &env.stop;
     if let Some(format) = parser {
         match format(&content, &p, stop) {
             Outcome::Parsed => {}
             // A text that does not parse still lands as it came, and the answer names the line: the batch's check is the real verdict.
             Outcome::Unparsed(why) => unparsed = Some(why),
+            // A path the parser never read lands too, and the answer carries its one word.
+            Outcome::Skipped(why) => skipped = Some(why),
             // The parser was killed: the file is untouched, and the answer says why.
             Outcome::Stopped => return Ok(stopped(&p)),
         }
@@ -116,6 +119,11 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     if let Some(why) = &unparsed {
         text.push('\n');
         text.push_str(&fault::unparsed(why));
+    }
+    if let Some(why) = &skipped {
+        text.push('\n');
+        text.push_str("!WARN ");
+        text.push_str(why);
     }
 
     // The compiler answers for the file as it now stands, after the batch's last write; the seam stands under this answer at its end. A file whose language names a checker, or tests alone, joins the batch's audit.

@@ -9,6 +9,8 @@ import * as file from "./tools/file.js";
 import * as edit from "./tools/edit.js";
 import * as grep from "./tools/grep.js";
 import * as shell from "./tools/shell.js";
+import * as search from "./tools/search.js";
+import * as browser from "./tools/browser.js";
 
 // A tool call as every renderer below reads it.
 function call(name, args, intent, status, result, took, progress, memo, items) {
@@ -80,6 +82,8 @@ const FAMILIES = {
   splice: edit,
   grep,
   shell,
+  search,
+  browser,
 };
 
 // The family a name belongs to, or the fallback every other name takes.

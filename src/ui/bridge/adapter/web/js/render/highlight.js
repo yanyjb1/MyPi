@@ -64,8 +64,12 @@ function register(node, ranges) {
       CSS.highlights.set(name, held);
     }
     const range = new Range();
-    range.setStart(node.firstChild, from);
-    range.setEnd(node.firstChild, to);
+    try {
+      range.setStart(node.firstChild, from);
+      range.setEnd(node.firstChild, to);
+    } catch {
+      continue;
+    }
     held.add(range);
     made.push({ range, name });
   }
@@ -124,10 +128,11 @@ let queued = false;
 let grown = 0;
 
 // A range made on a node the page has not taken yet is never drawn, so every paint waits for the frame after the append.
+// Keep retrying a few frames if the node is still being mounted instead of dropping it on the first miss.
 function defer(node, recipe) {
   take(node);
   if (!supported() || !only(node)) return;
-  waiting.set(node, recipe);
+  waiting.set(node, { recipe, tries: 0 });
   if (queued) return;
   queued = true;
   requestAnimationFrame(land);
@@ -135,9 +140,30 @@ function defer(node, recipe) {
 
 function land() {
   queued = false;
-  for (const [node, recipe] of waiting) {
+  const retry = [];
+  for (const [node, entry] of waiting) {
     waiting.delete(node);
-    if (node.isConnected) register(node, rangesOf(node, recipe));
+    if (node.isConnected) {
+      const box = node.closest("details");
+      if (box && !box.open) {
+        box.addEventListener("toggle", () => {
+          if (box.open && node.isConnected) {
+            take(node);
+            register(node, rangesOf(node, entry.recipe));
+          }
+        });
+      } else {
+        register(node, rangesOf(node, entry.recipe));
+      }
+    } else if (entry.tries < 10) {
+      entry.tries += 1;
+      retry.push([node, entry]);
+    }
+  }
+  for (const [node, entry] of retry) waiting.set(node, entry);
+  if (waiting.size && !queued) {
+    queued = true;
+    requestAnimationFrame(land);
   }
   if (grown > SWEEP_AT) {
     grown = 0;

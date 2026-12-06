@@ -9,8 +9,8 @@ What is here, what each file holds, who talks to whom. Current state only.
 | `mod.rs` | module declarations, the tool export, and the two names `final` reuses |
 | `tool.rs` | the tool's face: the parameter table, the batch-aware run (authorisation, one merged write per file, one answer per call, the file's one item outcome, the audit's later half), the merged snapshot and the flattening of every call's items |
 | `edit.rs` | one range: its snapshot coordinates, its block, the macros it fills, the ranges it cuts, the anchor and overlap rules, the reverse-order splice and the whole-line write `final` reuses |
-| `fmt.rs` | the language's parser through the gate: the merged text handed over once as a judge, and the blocks it blames when it refuses |
-| `receipt.rs` | the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report |
+| `fmt.rs` | the language's parser through the gate: the merged text handed over once as a judge, the blocks it blames when it refuses, and the word it carries about a path it never read |
+| `receipt.rs` | the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report. Every fault it states opens with `!ERROR:`, and the batch's own word about a path the parser never read opens with `!WARN` |
 
 ## What it talks to
 
@@ -34,3 +34,4 @@ What is here, what each file holds, who talks to whom. Current state only.
 6. The authorisation is granted only for a clean `OK`, so the batch's clean state and the answer's verdict must agree.
 7. The whole-line write and the child's final draft: they are the only other consumer of that write, and they carry no anchor words at all.
 8. The tool's name and `read`'s line-number gate: a body carries line numbers only while `splice` is in the session's list.
+9. The `!ERROR:` and `!WARN` markers this tool writes and both front ends read: the level rides in the marker, never in the words after it.

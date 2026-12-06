@@ -127,7 +127,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
                     out.extend(side(&row.new, *first, '+', width));
                 }
             }
-            State::Overlap => out.push("OVERLAP".to_string()),
+            State::Overlap => out.push("!ERROR: OVERLAP".to_string()),
             State::Mismatch { sent, now } => {
                 let moved = if sent == now {
                     String::new()
@@ -139,7 +139,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
                     span(now.0, now.1)
                 ));
                 if let Some(error) = &row.error {
-                    out.push(format!("  ! {error}"));
+                    out.push(format!("!ERROR: {error}"));
                 }
             }
             State::Unparsed { sent, why } => {
@@ -147,11 +147,11 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
                     "{}; the block does not parse, left out and nothing written",
                     span(sent.0, sent.1)
                 ));
-                out.push(format!("  ! {why}"));
+                out.push(format!("!ERROR: {why}"));
             }
             State::Broken => {
                 if let Some(error) = &row.error {
-                    out.push(format!("  ! {error}"));
+                    out.push(format!("!ERROR: {error}"));
                 }
             }
         }
@@ -162,12 +162,12 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
 
 // A call that never reached its edits: the verdict, then the one reason.
 pub(crate) fn refused(path: &str, why: &str) -> String {
-    format!("splice {path}: FAILED, NOTHING WRITTEN\n\n! {why}")
+    format!("splice {path}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}")
 }
 
 // A call the user stopped before anything was written.
 pub(crate) fn interrupted(path: &str) -> String {
-    format!("splice {path}: FAILED, NOTHING WRITTEN\n\n! interrupted: the user stopped the turn")
+    format!("splice {path}: FAILED, NOTHING WRITTEN\n\n!ERROR: interrupted: the user stopped the turn")
 }
 
 // The verdict line: the file, and what became of it.

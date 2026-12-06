@@ -42,13 +42,43 @@
     font-weight: 600;
   }
 
-  .tool-line .t-intent {
+  .tool-line .t-intent,
+  .tool-head .tool-intent.has-badge {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    color: rgb(var(--ink-3));
+  }
+
+  .tool-line .t-path,
+  .tool-head .t-path {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .tool-line .t-badge,
+  .tool-head .t-badge {
+    flex: 0 1 auto;
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0.04rem 0.36rem;
+    border-radius: 3px;
+    border: 1px solid rgb(var(--line));
+    background: rgb(var(--silver) / 0.1);
     color: rgb(var(--ink-3));
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .tool-line .t-err {
+    flex: none;
+    color: rgb(var(--danger));
   }
 
   .tool-line .t-took {
@@ -338,36 +368,195 @@
     border-radius: 1px;
   }
 
-  /* The colors the backend's own spans wear, painted through the browser's highlight registry. */
-  ::highlight(syn-comment) {
-    color: rgb(var(--syn-comment));
+  /* Search results: compact numbered rows with title above and single-line truncated URL below. */
+  .search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-family: var(--font);
   }
 
-  ::highlight(syn-keyword) {
-    color: rgb(var(--syn-keyword));
+  .search-warn {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--warn));
+    padding: 0.1rem 0.25rem;
   }
 
-  ::highlight(syn-function) {
-    color: rgb(var(--syn-function));
+  .search-item {
+    display: grid;
+    grid-template-columns: 1.5rem 1fr;
+    gap: 0.45rem;
+    padding: 0.25rem 0.35rem;
+    border-radius: 3px;
+    transition: background 100ms ease;
   }
 
-  ::highlight(syn-string) {
-    color: rgb(var(--syn-string));
+  .search-item:hover {
+    background: rgb(var(--hover));
   }
 
-  ::highlight(syn-number) {
-    color: rgb(var(--syn-number));
+  .search-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+    text-align: right;
+    padding-top: 0.14rem;
+    user-select: none;
   }
 
-  ::highlight(syn-type) {
-    color: rgb(var(--syn-type));
+  .search-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.08rem;
   }
 
-  ::highlight(syn-operator) {
-    color: rgb(var(--syn-operator));
+  .search-title {
+    color: rgb(var(--ink));
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
   }
 
-  ::highlight(syn-punctuation) {
-    color: rgb(var(--syn-punctuation));
+  a.search-title:hover {
+    color: rgb(var(--accent));
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
+
+  .search-url {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Splice diagnostic peeks (VS Code Peek-inspired Error / Warn cards). */
+  .splice-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .splice-view .tool-lines {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .splice-seam {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-4));
+    padding: 0 0.25rem;
+    user-select: none;
+  }
+
+  .splice-seg {
+    padding-left: 0.35rem;
+    border-left: 2px solid rgb(var(--danger) / 0.55);
+    border-radius: 1px;
+  }
+
+  .splice-seg.is-warn {
+    border-left-color: rgb(var(--warn) / 0.55);
+  }
+
+  .vsc-peek {
+    margin: 0.28rem 0 0.1rem;
+    border: 1px solid rgb(var(--danger) / 0.35);
+    border-left: 3px solid rgb(var(--danger));
+    border-radius: 3px;
+    background: rgb(var(--danger) / 0.06);
+    font-family: var(--font);
+    font-size: 12px;
+    overflow: hidden;
+  }
+
+  .vsc-peek.is-warn {
+    border-color: rgb(var(--warn) / 0.35);
+    border-left-color: rgb(var(--warn));
+    background: rgb(var(--warn) / 0.06);
+  }
+
+  .vsc-peek-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.22rem 0.55rem;
+    background: rgb(var(--danger) / 0.08);
+    border-bottom: 1px solid rgb(var(--danger) / 0.16);
+    font-size: 11px;
+    color: rgb(var(--ink-2));
+  }
+
+  .vsc-peek.is-warn .vsc-peek-head {
+    background: rgb(var(--warn) / 0.08);
+    border-bottom-color: rgb(var(--warn) / 0.16);
+  }
+
+  .vsc-peek-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: rgb(var(--danger));
+    text-transform: uppercase;
+  }
+
+  .vsc-peek-badge.is-warn {
+    color: rgb(var(--warn));
+  }
+
+  .vsc-peek-loc {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: rgb(var(--ink-4));
+  }
+
+  .vsc-peek-msg {
+    padding: 0.35rem 0.55rem;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: rgb(var(--ink-2));
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+/* The colors the backend's own spans wear, painted through the browser's highlight registry (kept outside @layer). */
+::highlight(syn-comment) {
+  color: rgb(var(--syn-comment));
+}
+
+::highlight(syn-keyword) {
+  color: rgb(var(--syn-keyword));
+}
+
+::highlight(syn-function) {
+  color: rgb(var(--syn-function));
+}
+
+::highlight(syn-string) {
+  color: rgb(var(--syn-string));
+}
+
+::highlight(syn-number) {
+  color: rgb(var(--syn-number));
+}
+
+::highlight(syn-type) {
+  color: rgb(var(--syn-type));
+}
+
+::highlight(syn-operator) {
+  color: rgb(var(--syn-operator));
+}
+
+::highlight(syn-punctuation) {
+  color: rgb(var(--syn-punctuation));
 }

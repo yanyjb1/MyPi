@@ -14,11 +14,40 @@ use super::{
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
+const ERROR: &str = "!ERROR:";
+const WARN: &str = "!WARN";
+
 pub(crate) struct Edit;
 
 impl ToolRenderer for Edit {
     fn path(&self, b: &ToolBlock<'_>) -> Option<String> {
         path_of(b)
+    }
+
+    fn meta(&self, b: &ToolBlock<'_>) -> Vec<String> {
+        let Some(o) = b.result.as_ref() else {
+            return Vec::new();
+        };
+        // Every fault the answer states carries its marker, and a rejected segment states exactly one.
+        let found = notices(&o.text);
+        let errs = found.iter().filter(|(err, _)| *err).count();
+        let warns = found.iter().filter(|(err, _)| !*err).count();
+        let mut out = Vec::new();
+        if errs > 0 {
+            out.push(if errs == 1 {
+                "1 error".to_string()
+            } else {
+                format!("{errs} errors")
+            });
+        }
+        if warns > 0 {
+            out.push(if warns == 1 {
+                "1 warn".to_string()
+            } else {
+                format!("{warns} warns")
+            });
+        }
+        out
     }
 
     // A splice names the file it writes and nothing else: the change itself is the body.
@@ -88,8 +117,9 @@ fn splice_streaming(b: &ToolBlock<'_>) -> Vec<Row> {
     out
 }
 
-// A splice's memo: one segment per range, drawn top to bottom by the line each one names. A segment is the file around the change, then the lines that went and the lines that stand there now; one that named no range carries nought and comes first.
-fn segments(details: &Value, syntax: &Syntax) -> Option<Vec<Row>> {
+// A splice's memo: one segment per range, drawn top to bottom by the line each one names.
+// A segment that failed or warned is framed with left box-drawing rails so its diagnostic stays separated from the code.
+fn segments(details: &Value, result_text: &str, syntax: &Syntax) -> Option<Vec<Row>> {
     let mut list: Vec<&Value> = details.get("segments")?.as_array()?.iter().collect();
     if list.is_empty() {
         return None;
@@ -117,21 +147,32 @@ fn segments(details: &Value, syntax: &Syntax) -> Option<Vec<Row>> {
         .len()
         .max(GUTTER_MIN);
     let mut rows: Vec<Row> = Vec::new();
+    // The batch's own word, drawn above the blocks: each block's verdict is already framed under it.
+    for (_, warn) in notices(result_text).into_iter().filter(|(err, _)| !err) {
+        rows.push(Row::of(
+            Lead::None,
+            vec![
+                Run::fixed(" ╭─[warn] ", fixed::WARN).bold(),
+                Run::fixed(warn, fixed::WARN),
+            ],
+        ));
+    }
     for (at, seg) in list.into_iter().enumerate() {
         if at > 0 {
             rows.push(seam());
         }
+        let mut seg_rows: Vec<Row> = Vec::new();
         let mut next = None;
         let spans = spans_of(Some(seg), syntax);
         if let Some(lines) = run(seg, "before") {
             next = lines.last().and_then(|line| line.at).map(|at| at + 1);
-            rows.extend(context_rows(&lines, width, &spans));
+            seg_rows.extend(context_rows(&lines, width, &spans));
         }
         let deletions = change(seg, "old");
         let insertions = change(seg, "new");
         let first = number(seg, "fromLine");
         if first > 0 && next.is_some_and(|after| first > after) {
-            rows.push(seam());
+            seg_rows.push(seam());
         }
         let both = deletions.len() == insertions.len();
         for (gone, lines) in [('-', &deletions), ('+', &insertions)] {
@@ -145,15 +186,7 @@ fn segments(details: &Value, syntax: &Syntax) -> Option<Vec<Row>> {
                     })
                     .flatten()
                     .map(|(removed, added)| if gone == '-' { removed } else { added });
-                rows.push(diff_row(gone, line.at, &line.text, span, width));
-            }
-            if gone == '-'
-                && let Some(error) = seg.get("error").and_then(Value::as_str)
-            {
-                rows.push(Row::of(
-                    Lead::None,
-                    vec![Run::fixed(error.to_string(), fixed::ERR)],
-                ));
+                seg_rows.push(diff_row(gone, line.at, &line.text, span, width));
             }
         }
         if let Some(lines) = run(seg, "after") {
@@ -164,12 +197,62 @@ fn segments(details: &Value, syntax: &Syntax) -> Option<Vec<Row>> {
                 .first()
                 .is_some_and(|line| line.at.is_some_and(|at| at > last))
             {
-                rows.push(seam());
+                seg_rows.push(seam());
             }
-            rows.extend(context_rows(&lines, width, &spans));
+            seg_rows.extend(context_rows(&lines, width, &spans));
+        }
+
+        let err_msg = seg
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // A segment that carries a verdict was rejected: the memo states no other kind.
+        if let Some(msg) = err_msg {
+            let ink = fixed::ERR;
+            let loc = segment_loc(seg, first);
+            let header = if loc.is_empty() {
+                " ╭─[error] ".to_string()
+            } else {
+                format!(" ╭─[error · {loc}] ")
+            };
+            rows.push(Row::of(
+                Lead::None,
+                vec![Run::fixed(header, ink).bold(), Run::fixed(msg, ink)],
+            ));
+            for mut row in seg_rows {
+                row.runs.insert(0, Run::fixed(" │ ", ink));
+                rows.push(row);
+            }
+            rows.push(Row::of(
+                Lead::None,
+                vec![Run::fixed(" ╰────────────────────────────────────────", ink)],
+            ));
+        } else {
+            rows.extend(seg_rows);
         }
     }
     Some(rows)
+}
+
+// One notice the answer marked itself: `!ERROR:` or `!WARN`, and the line it opens.
+fn notice(line: &str) -> Option<(bool, &str)> {
+    let line = line.trim();
+    match line.strip_prefix(ERROR) {
+        Some(said) => Some((true, said.trim())),
+        None => line.strip_prefix(WARN).map(|said| (false, said.trim())),
+    }
+}
+
+// Every notice an answer carries, level first. The errors a whole call lost are already in its segments.
+fn notices(text: &str) -> Vec<(bool, &str)> {
+    text.lines().filter_map(notice).collect()
+}
+
+fn segment_loc(seg: &Value, first: usize) -> String {
+    let edit = seg.get("edit").and_then(Value::as_u64).map(|n| format!("Edit #{}", n + 1));
+    let line = (first > 0).then(|| format!("L{first}"));
+    [edit, line].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 // One side of the file around a segment, each line with the place it stands on; `None` when the segment carries no such side.
@@ -314,14 +397,21 @@ fn changed_spans(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
 }
 
 fn edit_result(b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Row> {
-    if let Some(rows) = o.details.and_then(|one| segments(one, b.syntax)) {
+    if let Some(rows) = o.details.and_then(|one| segments(one, o.text, b.syntax)) {
         return rows;
     }
     if o.ok == Some(false) {
         return o
             .text
             .lines()
-            .map(|line| Row::text(Lead::None, line, Some(Ink::Fixed(fixed::ERR))))
+            .map(|line| match notice(line) {
+                Some((err, said)) => Row::text(
+                    Lead::None,
+                    said,
+                    Some(Ink::Fixed(if err { fixed::ERR } else { fixed::WARN })),
+                ),
+                None => Row::text(Lead::None, line, Some(Ink::Fixed(fixed::ERR))),
+            })
             .collect();
     }
     match ToolView::from_details(o.details, o.text) {
