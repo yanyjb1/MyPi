@@ -4,7 +4,7 @@
 import { at } from "../../core/template.js";
 import { state } from "../../core/store.js";
 import { blocks } from "../../core/api.js";
-import { atEdge, center, grow, jumpRanges, loaded, prefetchNeeded } from "./window.js";
+import { bounds, jumpRanges, loaded, prefetchNeeded } from "./window.js";
 import { draw, moved, settle } from "./sheet.js";
 
 // The round at the top of the reading column: the turns last laid down, in order, so a scroll never asks the
@@ -31,6 +31,8 @@ export function follow() {
   let lastScrollTop = chat.scrollTop;
   // A scroll says where the reader is many times a second, and reading every round's place is a layout of the whole column: the work waits for the frame and happens once.
   let queued = 0;
+  // The window last laid, so a scroll that stays inside it does no work at all.
+  let lay = { id: null, lo: 0, hi: -1 };
   chat.addEventListener("scroll", () => {
     if (!state.session || moved()) return;
     const isUp = chat.scrollTop < lastScrollTop;
@@ -49,14 +51,10 @@ export function follow() {
         checkPrefetch(held, false);
       }
 
-      if (chat.scrollTop < 96 && atEdge(held, "top")) {
-        grow(held, "top");
-        draw();
-        return;
-      }
-      // The newest page grows only for a reader who is already at the bottom, so a frame never pulls one back.
-      if (state.pinned && atEdge(held, "bottom")) {
-        grow(held, "bottom");
+      // The window is derived from where the reader stands, so it is laid again only when that window moved.
+      const [lo, hi] = bounds(held);
+      if (lo !== lay.lo || hi !== lay.hi || lay.id !== held.id) {
+        lay = { id: held.id, lo, hi };
         draw();
       }
     });
@@ -86,7 +84,6 @@ export async function jump(turn) {
   if (!round) return;
   state.pinned = false;
   held.anchor = turn;
-  center(held, turn);
   held.view.delete(turn);
 
   const needed = jumpRanges(held, turn);
@@ -104,7 +101,6 @@ export async function jump(turn) {
 export function latest() {
   const held = state.session;
   if (!held) return;
-  held.span = null;
   state.pinned = true;
   draw();
   settle(at("chat"), at("chat").scrollHeight);

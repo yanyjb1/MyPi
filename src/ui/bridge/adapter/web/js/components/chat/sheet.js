@@ -1,8 +1,8 @@
 // The transcript: one page of rounds, the live tail, and the one refusal. A page is laid whole, and a stream frame
 // then touches the tail alone.
 
-import { at, build, clear } from "../../core/template.js";
-import { dismiss, state } from "../../core/store.js";
+import { at, build } from "../../core/template.js";
+import { announce, dismiss, state } from "../../core/store.js";
 import { blocks } from "../../core/api.js";
 import { numberPills, body } from "../../render/markdown.js";
 import { tally } from "../../core/format.js";
@@ -137,12 +137,6 @@ export function said(held, round) {
   return String(block.prefix || "") + String(block.content || block.text || "");
 }
 
-// The words alone, without the wrapper around them: exactly what an echo of another front end says.
-export function spoken(held, round) {
-  const block = youSaid(held, round);
-  if (!block) return "";
-  return String(block.content || block.text || "");
-}
 
 // One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
 export function turnNode(held, round) {
@@ -263,13 +257,9 @@ function gap(held, round) {
   return node;
 }
 
-// Whether the live tail already says this round. The server writes a round's opening block the moment it starts, so
-// the landed copy below the tail would say that same user line a second time.
 function saying(held, round) {
-  const opening = held.live.find((item) => item.type === "user");
-  if (!opening || !held.busy) return false;
-  const newest = held.structure[held.structure.length - 1];
-  return newest === round && spoken(held, round) === opening.text;
+  // The round still being said is drawn by the live tail itself; identity is the turn number, never the words.
+  return held.liveNode != null && held.liveTurn != null && String(round.turn) === String(held.liveTurn);
 }
 
 // One page: the rounds of the span from the node cache, the live tail under them, the one refusal, and where a rewind
@@ -281,32 +271,45 @@ export function draw() {
   const kept = chat.scrollHeight;
   const top = chat.scrollTop;
   const pinned = state.pinned;
-  const sheet = clear(at("sheet"));
-  if (!held.structure.length && !held.live.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "this session is empty — say something";
-    sheet.append(empty);
-  }
+  const sheet = at("sheet");
+  // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
+  const here = new Set();
   const rounds = slice(held).filter((round) => !saying(held, round));
   for (const round of rounds) {
     // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
     if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;
     let node = held.view.get(round.turn);
-    if (!node) {
+    if (node && node.dataset.provisional) {
+      // A provisional node came from the live stream: once its blocks are in hand it gives way to the real one, rewind and all.
+      if (loaded(held, round)) {
+        node = turnNode(held, round);
+        held.view.set(round.turn, node);
+      }
+    } else if (!node) {
       node = loaded(held, round) ? turnNode(held, round) : gap(held, round);
       held.view.set(round.turn, node);
     }
-    sheet.append(node);
+    // 已经挂着的原地不动；新节点先挂上，落位交给下面的核对。
+    if (node.parentNode !== sheet) sheet.append(node);
+    here.add(node);
   }
   // What the reading column holds, for the next scroll to read without asking the page.
   held.heads = rounds.map((round) => ({
     turn: round.turn,
     node: held.view.get(round.turn),
   }));
+  if (!held.structure.length && !held.live.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "this session is empty — say something";
+    sheet.append(empty);
+    here.add(empty);
+  }
   if (held.live.length) {
     // A compaction writes no ordinary stream: its running round is a banner around the summary as it stands.
-    sheet.append(held.compacting ? liveCompact(held) : liveTurn(held));
+    const node = held.compacting ? liveCompact(held) : liveTurn(held);
+    if (node.parentNode !== sheet) sheet.append(node);
+    here.add(node);
   }
   held.refusalNode = null;
   if (state.refusal) {
@@ -318,9 +321,35 @@ export function draw() {
     line.append(close);
     sheet.append(line);
     held.refusalNode = line;
+    here.add(line);
   }
-  // Where the cut left the conversation: one line under the transcript, gone as soon as a round opens.
-  if (held.rewound) sheet.append(noteLine("notice", "rewind", held.rewound));
+  // Where the cut left the conversation: one line under the transcript, closable like a refusal.
+  if (held.rewound) {
+    const line = noteLine("notice", "rewind", held.rewound);
+    const close = document.createElement("button");
+    close.className = "icon";
+    close.textContent = "×";
+    close.addEventListener("click", () => {
+      held.rewound = null;
+      announce("sheet");
+    });
+    line.append(close);
+    sheet.append(line);
+    here.add(line);
+  }
+  for (const child of [...sheet.children]) {
+    if (!here.has(child)) child.remove();
+  }
+  // 头部按 turn 顺序排在活尾巴之前，只在错位时搬动，绝不重排没变的节点。
+  const headSet = new Set(held.heads.map((row) => row.node));
+  const trail = [...sheet.children].filter((child) => !headSet.has(child));
+  let after = trail[0] || null;
+  for (let i = held.heads.length - 1; i >= 0; i -= 1) {
+    const node = held.heads[i].node;
+    if (!node || node.parentNode !== sheet) continue;
+    if (node.nextSibling !== after) sheet.insertBefore(node, after);
+    after = node;
+  }
   scheduleTrim(held);
   if (pinned) settle(chat, chat.scrollHeight);
   else if (chat.scrollHeight > kept) {
@@ -338,13 +367,6 @@ export function tail() {
   const held = state.session;
   if (!held) return;
   const sheet = at("sheet");
-  if (!held.live.length) {
-    if (held.liveNode && held.liveNode.parentNode === sheet) {
-      held.liveNode.remove();
-    }
-    held.liveNode = null;
-    return;
-  }
   const node = held.compacting ? liveCompact(held) : liveTurn(held);
   if (held.compacting) {
     // The strip is laid whole each frame: it is replaced, not grown a piece at a time like an ordinary round.

@@ -55,7 +55,6 @@ function restore(held, was) {
   held.liveTurn = was.liveTurn;
   held.busy = was.busy;
   held.heads = null;
-  held.span = null;
   announce("sheet");
 }
 
@@ -75,7 +74,6 @@ function trim(held, turn, block) {
   }
   held.view.clear();
   held.heads = null;
-  held.span = null;
   held.live = [];
   held.liveNode = null;
   held.liveTurn = null;

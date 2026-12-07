@@ -2,6 +2,7 @@
 // when it holds too much. Nothing here draws.
 
 import { at } from "../../core/template.js";
+import { state } from "../../core/store.js";
 
 // How many rows are held: the window a glance covers, the margin read ahead of it, and the quota a session keeps.
 const WINDOW = 64;
@@ -28,46 +29,12 @@ function seen(turn) {
   return touched.get(turn) || 0;
 }
 
-function tail(held) {
+// The window of rounds on screen, computed from where the reader stands: pinned to the tail, or around the round at the top of the view. It is never stored, so no copy can fall out of step with the structure.
+export function bounds(held) {
   const last = held.structure.length - 1;
-  if (last < 0) {
-    held.span = [0, -1];
-    return held.span;
-  }
-  let count = 0;
-  let lo = last;
-  for (let i = last; i >= 0 && count < WINDOW; i -= 1) {
-    count += weigh(held.structure[i]);
-    lo = i;
-  }
-  held.span = [lo, last];
-  return held.span;
-}
-
-function clamp(held) {
-  const last = held.structure.length - 1;
-  if (!held.span) return tail(held);
-  const [lo, hi] = held.span;
-  held.span = [Math.max(0, Math.min(lo, last)), Math.max(0, Math.min(hi, last))];
-  return held.span[1] < held.span[0] ? tail(held) : held.span;
-}
-
-export function slice(held) {
-  const [lo, hi] = clamp(held);
-  const rounds = held.structure.slice(lo, hi + 1);
-  for (const round of rounds) touch(round.turn);
-  return rounds;
-}
-
-function indexOf(held, turn) {
-  return held.structure.findIndex((round) => round.turn === turn);
-}
-
-// The window around one turn: as many rounds either side as the glance covers.
-export function center(held, turn) {
-  const at = indexOf(held, turn);
-  if (at < 0) return clamp(held);
-  const last = held.structure.length - 1;
+  if (last < 0) return [0, -1];
+  const anchor = state.pinned ? last : indexOf(held, held.anchor);
+  const at = anchor < 0 ? last : anchor;
   let lo = at;
   let hi = at;
   let count = weigh(held.structure[at]);
@@ -81,47 +48,24 @@ export function center(held, turn) {
       count += weigh(held.structure[hi]);
     }
   }
-  held.span = [lo, hi];
-  touch(turn);
-  return held.span;
+  return [lo, hi];
 }
 
-export function atEdge(held, side) {
-  const [lo, hi] = clamp(held);
-  return side === "top" ? lo > 0 : hi < held.structure.length - 1;
+export function slice(held) {
+  const [lo, hi] = bounds(held);
+  const rounds = held.structure.slice(lo, hi + 1);
+  for (const round of rounds) touch(round.turn);
+  return rounds;
 }
 
-// One side reaches one round further, then takes back a whole window's worth from that side.
-export function grow(held, side) {
-  const [lo, hi] = clamp(held);
-  const last = held.structure.length - 1;
-  if (side === "top") {
-    const newLo = Math.max(0, lo - 1);
-    let count = 0;
-    let newHi = newLo;
-    for (let i = newLo; i <= last; i += 1) {
-      count += weigh(held.structure[i]);
-      newHi = i;
-      if (count >= WINDOW && i >= lo) break;
-    }
-    held.span = [newLo, Math.min(last, Math.max(newHi, lo))];
-  } else {
-    const newHi = Math.min(last, hi + 1);
-    let count = 0;
-    let newLo = newHi;
-    for (let i = newHi; i >= 0; i -= 1) {
-      count += weigh(held.structure[i]);
-      newLo = i;
-      if (count >= WINDOW && i <= hi) break;
-    }
-    held.span = [Math.max(0, Math.min(newLo, hi)), newHi];
-  }
-  return held.span;
+function indexOf(held, turn) {
+  return held.structure.findIndex((round) => round.turn === turn);
 }
+
 
 // The margin read ahead of the window, walked outward from its edge: the rounds whose blocks are not in hand.
 export function prefetchNeeded(held, side) {
-  const [lo, hi] = clamp(held);
+  const [lo, hi] = bounds(held);
   const needed = [];
   let contiguous = 0;
   const top = side === "top";
@@ -191,9 +135,8 @@ function spared(structure, lo, hi) {
 // Evict settled blocks past the quota, the ones furthest from the reader's middle first.
 export function trim(held) {
   if (held.blocks.size <= QUOTA) return;
-  // A session with no window has nothing on screen to keep, and the quota can wait for the one that lands.
-  if (!held.span) return;
-  const [lo, hi] = held.span;
+  if (!held.structure.length) return;
+  const [lo, hi] = bounds(held);
   const kept = spared(held.structure, lo, hi);
   const middle = held.structure[Math.floor((lo + hi) / 2)];
   const first = (middle && middle.ranges && middle.ranges[0]) || [];

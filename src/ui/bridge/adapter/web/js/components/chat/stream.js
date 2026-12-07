@@ -87,7 +87,9 @@ function piece(held, payload) {
   const started = !held.busy;
   held.busy = true;
   // A new round is what a rewind's own line was waiting for: the conversation moved on.
-  if (started) held.rewound = null;
+  if (started) {
+    held.rewound = null;
+  }
   state.streaming = true;
   const last = held.live[held.live.length - 1];
   // A running text is laid a piece at a time, so a carriage return is folded away here, once, rather than wherever
@@ -195,16 +197,7 @@ function stored(held, payload) {
   const at = held.structure.findIndex((one) => one.turn === round.turn);
   if (at >= 0) held.structure[at] = round;
   else held.structure.push(round);
-  // The shape the pieces were drawn in stands as this round's node until the rows are in hand, so what the reader was reading is never taken off the page to be laid again.
-  const node = held.liveNode;
-  if (node && !loaded(held, round)) {
-    node.classList.remove("live");
-    for (const cursor of node.querySelectorAll(".cursor")) cursor.classList.remove("cursor");
-    held.view.set(round.turn, node);
-  }
-  held.liveNode = null;
-  held.live = held.live.filter((item) => item.type === "notice");
-  calls.clear();
+  // 这一回合仍在继续：活尾巴与活节点原样保留，直到整回合收尾才一起落地，中途落盘绝不闪一下。
   const missing = ranges.filter((r) => !loaded(held, { ranges: [r] }));
   if (missing.length) blocks(held.id, missing);
 }
@@ -221,12 +214,12 @@ function closed(held, payload) {
     ranges: payload.ranges,
     compact: !!payload.compact,
   };
-  // The receipt names rows the server has not handed over yet. The shape they were drawn in stands as this round's
-  // node until they are in hand, so what the reader was reading is never taken off the page to be laid again.
+  // 收尾时把正在流的节点原样收进缓存，重画按 turn 号认领它，绝不先删后补，于是这一回合的内容原地不动。
   const node = held.liveNode;
-  if (node && !loaded(held, round)) {
+  if (node) {
     node.classList.remove("live");
-    for (const cursor of node.querySelectorAll(".cursor")) cursor.classList.remove("cursor");
+    // 流式节点按流片段画，块 id 当时未定，所以没有 rewind；打上待重建，块到齐就换成正式节点。
+    node.dataset.provisional = "1";
     held.view.set(round.turn, node);
   }
   held.liveNode = null;

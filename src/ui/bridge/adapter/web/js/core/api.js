@@ -261,7 +261,6 @@ export async function open(id) {
     // The bodies already in hand stay: a conversation entered twice is not read twice.
     held.view.clear();
     held.heads = null;
-    held.span = null;
     for (const block of snapshot.blocks || []) held.blocks.set(block.id, block);
     held.effort = snapshot.effort || "auto";
   } catch (e) {
@@ -274,7 +273,7 @@ export async function open(id) {
 // Ranges asked for and not yet answered: two questions about the same blocks are one question.
 const pendingRanges = new Set();
 
-// Bodies for the ranges asked for: deduped in flight, and a round that meets a fetched one is laid again.
+// Bodies for the ranges asked for, deduped while a question of the same range is already in flight.
 export async function blocks(id, ranges) {
   const held = ensure(id);
   const uncached = (ranges || []).filter(([lo, hi]) => {
@@ -289,12 +288,6 @@ export async function blocks(id, ranges) {
   try {
     const answer = await call("blocks", { session: id, ranges: uncached });
     for (const block of answer.blocks || []) held.blocks.set(block.id, block);
-    // A round whose own ranges meet a fetched one is laid again: it is found by sweeping the rounds once, rather than once per range.
-    for (const round of held.structure) {
-      if (uncached.some(([lo, hi]) => meets(round.ranges, lo, hi))) {
-        held.view.delete(round.turn);
-      }
-    }
     // A drawer reading a conversation the reader is not standing in moves nothing of the page.
     if (state.active === id) announce("sheet");
   } catch (e) {
@@ -306,10 +299,6 @@ export async function blocks(id, ranges) {
   }
 }
 
-// Whether any of a round's own ranges meets the one just fetched.
-function meets(ranges, lo, hi) {
-  return (ranges || []).some(([start, end]) => start <= hi && lo <= end);
-}
 
 // A bill asked for while an earlier one is still on its way: the answer in flight settles both, since a lap's quote arrives far faster than the ledger takes to read.
 const bills = new Map();

@@ -18,7 +18,7 @@ function viewOf(item) {
     }
     case "text": {
       const inner = build("tpl-prose");
-      return { node: unit(inner, { copy: "" }), host: inner, parts: new Text(""), chunks: [], cursor: false };
+      return { node: unit(inner, { copy: "" }), host: inner, parts: new Text(""), chunks: [] };
     }
     case "thinking": {
       const inner = build("tpl-think");
@@ -64,17 +64,13 @@ const callOf = (item) =>
 // The card or line a unit holds.
 const shapeOf = (node) => node.querySelector(".tool-card, .tool-line");
 
-// One piece brought up to date; `isTail` is the run the cursor sits on.
-function sync(item, isTail) {
+// One piece brought up to date.
+function sync(item) {
   const piece = item.view || (item.view = viewOf(item));
   if (item.type === "text" || item.type === "thinking") {
     if (piece.parts.grow(item.text || "")) {
       paintInto(piece.host, piece.parts, piece.chunks);
       source(piece.node, item.text || "");
-    }
-    if (item.type === "text" && isTail !== piece.cursor) {
-      piece.cursor = isTail;
-      piece.host.classList.toggle("cursor", isTail);
     }
   } else if (item.type === "tool") {
     // A running call is one head's worth of type: its arguments stream in by the thousand, and laying the whole card
@@ -101,14 +97,9 @@ function sync(item, isTail) {
 export function liveTurn(held) {
   const turn = held.liveNode || (held.liveNode = build("tpl-live"));
   const items = held.live;
-  // Only the last text run carries the cursor: the round is still being said, not each paragraph.
-  let tail = -1;
-  for (let i = 0; i < items.length; i += 1) {
-    if (items[i].type === "text") tail = i;
-  }
   const kept = new Set();
   for (let i = 0; i < items.length; i += 1) {
-    const node = sync(items[i], i === tail);
+    const node = sync(items[i]);
     if (!node) continue;
     kept.add(node);
     if (turn.children[i] !== node) {

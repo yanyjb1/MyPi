@@ -95,6 +95,7 @@ export function head() {
   const main = at("main");
   main.dataset.empty = held ? "0" : "1";
   at("topbar").querySelector("h1").textContent = held ? (held.meta && held.meta.name) || `session ${held.id}` : "mypi";
+  at("stop").hidden = !(held && held.busy);
   const acts = clear(at("session-acts"));
   if (!held || !held.busy) return;
   const running = document.createElement("span");

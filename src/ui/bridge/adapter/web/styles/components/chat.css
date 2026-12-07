@@ -425,11 +425,6 @@
     margin: 0.2rem 0;
   }
 
-  /* The one place a stream's last word stands: a cursor that says the round is still being said. */
-  .cursor::after {
-    content: "▌";
-    color: rgb(var(--accent));
-  }
 
   /* A thought: one line while it is folded, the whole of it when it is opened, on a dashed rail of its own. */
   details.think {
