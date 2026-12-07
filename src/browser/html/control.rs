@@ -14,24 +14,19 @@ const INLINE: usize = 10;
 // The page-side scan; `expression` fills its two placeholders.
 const SCAN: &str = include_str!("control.js");
 
-// One control, as the page answers for it.
+// One control, as the page answers for it: the tag the model clicks and where it is.
 struct Control {
     select: String,
     kind: String,
     name: String,
-    context: String,
 }
 
 impl Control {
     // One line, the same one inline and in the file the rest go to.
     fn line(&self) -> String {
-        let mut out = String::from("- ");
-        out.push_str(&self.kind);
+        let mut out = format!("- <{}>", self.kind);
         if !self.name.is_empty() {
             out.push_str(&format!(" {:?}", self.name));
-        }
-        if !self.context.is_empty() {
-            out.push_str(&format!(" under {:?}", self.context));
         }
         out.push_str(&format!(" -> `{}`\n", self.select));
         out
@@ -42,6 +37,7 @@ impl Control {
 pub(crate) struct Scan {
     // Trimmed length of the kept regions' rendered text.
     pub(crate) text: usize,
+
     // The kept regions as HTML, every drop removed.
     pub(crate) html: String,
     controls: Vec<Control>,
@@ -115,7 +111,6 @@ pub(crate) fn scan(answered: &str) -> anyhow::Result<Scan> {
                     select: field(item, "select"),
                     kind: field(item, "kind"),
                     name: field(item, "name"),
-                    context: field(item, "context"),
                 })
                 .collect()
         })

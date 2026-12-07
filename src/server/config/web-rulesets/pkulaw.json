@@ -1,0 +1,33 @@
+[
+  {
+    "match": "^www\\.pkulaw\\.com/(law|case|journal)?/?$",
+    "keep": [
+      {
+        "selector": ".list-wrap[name=\"OriginalList\"]",
+        "drop": [
+          ".list-tool-wrap",
+          ".more",
+          ".item .t > input",
+          ".item .t > a",
+          ".item .accompanying",
+          ".item .operate-wrap",
+          ".item .load-wrap"
+        ],
+        "plaintify": [".grouping-title", ".item .info"]
+      },
+      {
+        "selector": ".search-wrap",
+        "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
+      }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/advanced/(law|case|journal)(/|$)",
+    "keep": [
+      {
+        "selector": ".form-content",
+        "drop": [".fb-module_subscribe", ".dialog-container", ".noMoreOption", ".btn-list .sub"]
+      }
+    ]
+  }
+]

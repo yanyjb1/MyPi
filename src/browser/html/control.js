@@ -4,13 +4,14 @@
   const SCOPE = %SCOPE%;
   const FILTER = %FILTER%;
   const GLOBAL = FILTER.tags.concat(FILTER.classes.map(token => '.' + CSS.escape(token))).join(', ');
-  const DIRECT = 'button, input, select, textarea, summary, [role="button"], [onclick], ' +
-                 'a[href^="javascript:"], a[href="#"]';
-  const NAMES = ['aria-label', 'title', 'alt', 'placeholder', 'value'];
   const MARK = 'data-mypi-at';
   const IGNORE = 'data-mypi-ignore';
   const BREAKS = ['p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section',
                   'table', 'dd', 'dt', 'td', 'th', 'blockquote', 'pre'];
+  // Attributes a page hangs its own interaction on, whatever the element is.
+  const HANDLERS = ['onclick', 'onmousedown', 'onmouseup', 'onpointerdown', 'onkeydown', 'onchange'];
+  // The interactive elements a plain pointer style must never carve out of: their words are their parent's.
+  const NATIVE = 'a[href],button,select,textarea,summary,input';
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const clip = s => (s.length > 60 ? s.slice(0, 60) + '…' : s);
 
@@ -33,40 +34,65 @@
     return parts.join(' > ');
   };
 
+  // A control's name: ARIA and title first, then a field's live value (never a bare placeholder), a checkbox's own label, a select's chosen option, and finally its words.
   const name = el => {
-    for (const key of NAMES) {
-      const value = clean(el.getAttribute(key));
-      if (value) return clip(value);
+    for (const key of ['aria-label', 'title', 'alt']) {
+      const v = clean(el.getAttribute(key));
+      if (v) return clip(v);
     }
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'input' && (type === 'checkbox' || type === 'radio')) {
+      const label = (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
+      const text = label ? clean(label.innerText || label.textContent) : '';
+      if (text) return clip(text);
+    }
+    if (tag === 'input' || tag === 'textarea') {
+      const v = clean(el.value);
+      if (v) return clip(v);
+    }
+    if (tag === 'select') {
+      const option = el.selectedOptions && el.selectedOptions[0];
+      const text = option ? clean(option.textContent) : '';
+      if (text) return clip(text);
+    }
+    const ph = clean(el.getAttribute('placeholder'));
+    if (ph) return clip(ph);
     return clip(clean(el.innerText || el.textContent));
   };
 
-  // The nearest heading or label before the control, so a row of identical buttons still says which is which.
-  const context = el => {
-    let cur = el;
-    for (let hop = 0; cur && hop < 6; hop++) {
-      let sib = cur.previousElementSibling;
-      for (let step = 0; sib && step < 5; step++) {
-        const found = sib.matches('h1,h2,h3,h4,h5,h6,label,legend,caption')
-          ? sib
-          : sib.querySelector('h1,h2,h3,h4,h5,h6,label,legend,caption');
-        if (found) return clip(clean(found.innerText || found.textContent));
-        sib = sib.previousElementSibling;
-      }
-      cur = cur.parentElement;
-    }
-    return '';
-  };
-
+  // The element's kind as one minimal tag, from its own semantics alone.
   const kind = el => {
     const tag = el.tagName.toLowerCase();
+    if (tag === 'a') return 'a';
+    if (tag === 'select') return 'select';
+    if (tag === 'textarea') return 'textarea';
+    if (tag === 'summary') return 'summary';
     if (tag === 'input') {
       const type = (el.getAttribute('type') || 'text').toLowerCase();
-      return ['submit', 'button', 'reset', 'checkbox', 'radio', 'image'].includes(type)
-        ? 'button'
-        : 'input:' + type;
+      return ['submit', 'button', 'reset', 'image'].includes(type) ? 'button' : 'input';
     }
-    return tag;
+    return 'button';
+  };
+
+  // A strong control is interactive by its own nature or by an explicit handler, not by a cursor alone.
+  const strong = el => {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'button' || tag === 'select' || tag === 'textarea' || tag === 'summary') return true;
+    if (tag === 'input') return (el.getAttribute('type') || '').toLowerCase() !== 'hidden';
+    if (tag === 'a') return el.hasAttribute('href');
+    if (el.isContentEditable) return true;
+    if (el.hasAttribute('aria-haspopup')) return true;
+    if (HANDLERS.some(h => el.hasAttribute(h))) return true;
+    const tabindex = el.getAttribute('tabindex');
+    return tabindex !== null && tabindex !== '-1';
+  };
+
+  // A link to a real address keeps its place in the prose, where its address is the point; a script stub does not.
+  const is_link = el => {
+    if (el.tagName.toLowerCase() !== 'a') return false;
+    const href = el.getAttribute('href') || '';
+    return href !== '' && !href.startsWith('javascript:') && href !== '#';
   };
 
   // A control is named by a mark the page never had, so its place in the copy is not what finds it.
@@ -168,8 +194,7 @@
   const marked = el => el.closest('[' + IGNORE + ']');
 
   const html = [];
-  const named = [];
-  const pointed = [];
+  const items = [];
   let text = 0;
   for (const root of roots) {
     const region = root.at;
@@ -178,47 +203,34 @@
     for (const selector of root.drop) {
       for (const hit of region.querySelectorAll(selector)) hit.setAttribute(IGNORE, '1');
     }
+    // Nothing hidden reaches the read: a collapsed dropdown or an overlay is not prose, whatever the site calls it.
+    for (const hit of region.querySelectorAll('*')) {
+      const style = getComputedStyle(hit);
+      if (style.display === 'none' || style.visibility === 'hidden') hit.setAttribute(IGNORE, '1');
+    }
 
     // A plaintified element is its words alone, so nothing inside it is ever offered as a control.
     const PLAIN = root.plain.join(', ');
     const plaintified = el => PLAIN !== '' && el.closest(PLAIN) !== null;
 
-    const seen = new Set();
-    const wanted = [];
-    const add = (el, direct) => {
-      if (seen.has(el) || marked(el) || plaintified(el)) return;
-      seen.add(el);
-      paint(el);
-      wanted.push({ el: el, direct: direct });
-    };
-    for (const el of region.querySelectorAll(DIRECT)) add(el, true);
-    for (const el of region.querySelectorAll('div, span, li, td')) {
-      if (getComputedStyle(el).cursor === 'pointer') add(el, false);
-    }
-
-    // One chain answers once: a real control beats the shells around it, and bare shells answer the innermost.
-    const candidate = new Map(wanted.map(one => [one.el, one]));
-    const beaten = new Set();
-    for (const one of wanted) {
-      for (let cur = one.el.parentElement, hop = 0; cur && hop < 40; cur = cur.parentElement, hop++) {
-        const outer = candidate.get(cur);
-        if (!outer) continue;
-        const outer_loses = one.direct === outer.direct || !outer.direct;
-        beaten.add(outer_loses ? outer.el : one.el);
-        break;
+    // Strong controls stand on their own; a plain pointer element earns a place only when it is neither inside nor around another interactive element.
+    const strongs = [];
+    const weaks = [];
+    for (const el of region.querySelectorAll('*')) {
+      if (marked(el) || plaintified(el) || is_link(el)) continue;
+      if (strong(el)) {
+        strongs.push(el);
+      } else if (getComputedStyle(el).cursor === 'pointer' && !el.closest(NATIVE) && !el.querySelector(NATIVE)) {
+        weaks.push(el);
       }
     }
-
-    // A bare shell that holds a widget answers by that widget's control, so only the control is listed.
-    const holds_control = el =>
-      Array.from(el.querySelectorAll(DIRECT)).some(hit => !marked(hit) && !plaintified(hit));
-    const husk = one => {
-      if (one.direct) return false;
-      for (let cur = one.el.parentElement, hop = 0; cur && cur !== region && hop < 40; cur = cur.parentElement, hop++) {
-        if (holds_control(cur)) return true;
-      }
-      return false;
-    };
+    const is_strong = new Set(strongs);
+    // One control per widget: an outer candidate yields to an inner one, but a real widget never yields to a bare pointer shell.
+    const all = strongs.concat(weaks);
+    const kept = all.filter(one =>
+      !all.some(other => other !== one && one.contains(other) && (is_strong.has(other) || !is_strong.has(one)))
+    );
+    for (const el of kept) paint(el);
 
     const copy = region.cloneNode(true);
     for (const hit of copy.querySelectorAll('[' + IGNORE + ']')) hit.remove();
@@ -226,21 +238,30 @@
       for (const hit of copy.querySelectorAll(selector)) plain(hit);
     }
 
-    for (const one of wanted) {
-      if (beaten.has(one.el) || husk(one)) continue;
-      const twin = twin_of(copy, marks.get(one.el));
+    // The body is what the page holds whether or not its controls are offered apart.
+    text += clean(copy.innerText).length;
+
+    const answers = [];
+    for (const el of kept) {
+      const twin = twin_of(copy, marks.get(el));
       if (!twin) continue;
-      const item = { select: path(one.el), kind: kind(one.el), name: name(twin), context: context(twin) };
-      if (one.direct) named.push(item);
-      else pointed.push(item);
+      // A control with no name and no words is furniture, not something to offer; it leaves the page with its icon.
+      const label = name(el);
+      if (label === '') {
+        twin.remove();
+        continue;
+      }
+      answers.push({ select: path(el), kind: kind(el), name: label });
+      // Every other control stands in the answer list alone; its raw tags and words do not echo into the prose.
+      twin.remove();
     }
+    items.push(...answers);
 
     for (const el of copy.querySelectorAll('[' + MARK + ']')) el.removeAttribute(MARK);
     html.push(copy.outerHTML);
-    text += clean(copy.innerText).length;
   }
 
   for (const el of marks.keys()) el.removeAttribute(MARK);
   for (const el of document.querySelectorAll('[' + IGNORE + ']')) el.removeAttribute(IGNORE);
-  return JSON.stringify({ text: text, html: html.join('\n'), items: named.concat(pointed) });
+  return JSON.stringify({ text: text, html: html.join('\n'), items: items });
 })()

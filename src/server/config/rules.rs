@@ -90,6 +90,7 @@ const SETS: &[(&str, &str)] = sets![
     "cnki.json",
     "courts.json",
     "wos.json",
+    "pkulaw.json",
 ];
 
 impl Rules {
