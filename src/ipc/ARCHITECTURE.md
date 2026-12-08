@@ -9,7 +9,7 @@
 - `contract/text.rs` — `Text`: one kind plus a machine key and optional arguments, or an upstream body.
 - `client.rs` — `Client`: connect + hello, `send`, `drain`, `alive`; a read thread feeds one channel.
 - `server.rs` — `claim`, `bind`, `serve`, `run`; one accept loop; `handle` per connection.
-- `stream.rs` — `write`: one connection's outbound queue until it closes, then the connection is shut.
+- `stream.rs` — `write`: one connection's outbound queue until it closes, then the connection is shut; a frame whose line is bulk hands its idle pages back as soon as it is on the wire.
 - `endpoint.rs` — endpoint discovery: socket path or pipe name.
 - `transport/` — unix socket, Windows local-only pipe.
 

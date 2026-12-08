@@ -5,7 +5,7 @@ What is here, what each file holds, who calls whom. Current state only.
 ## Files
 
 1. `mod.rs` — the module list and the re-exports, public.
-2. `app.rs` — `App`, `Input`, boot, delivery, mailing, handover, public.
+2. `app.rs` — `App`, `Input`, boot, delivery, mailing, handover, and the one memory return a consumed bulk answer triggers, public.
 3. `lifecycle.rs` — `attach`, `detach`, public.
 4. `startup.rs` — `Startup` and its three constructors, public.
 

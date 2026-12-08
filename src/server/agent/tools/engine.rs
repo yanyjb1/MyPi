@@ -14,7 +14,6 @@ use super::fs::{fault, grep, read};
 use super::registry;
 use super::spec::{Args, ToolProgress};
 use super::subagent::FINAL;
-use crate::platform::mem;
 use crate::platform::time::now_stamp;
 use crate::server::agent::request::contract::{ItemOk, Spill, ToolCall};
 use crate::server::agent::request::live::{Element, Event, ToolEvent, Truncation};
@@ -61,10 +60,8 @@ impl Batch for Engine {
         // The batch's one check: every written answer is finished here, and the crate's report
         // rides on the last written answer.
         fault::settle(env, &mut results);
-        // The batch is over: everything it read is let go, so nothing of it outlives the batch.
+        // The batch is over: everything it read is let go, and the loader hands its freed pages back, so nothing of it outlives the batch.
         env.lang.clear();
-        // The batch is the wide, low moment: hand the freed pages back to the system.
-        mem::reclaim();
         Ok(results)
     }
 }

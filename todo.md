@@ -4,7 +4,7 @@
 
 ### 已知妥协
 
-linux系统上必须手动mem reclaim，因为傻逼glibc不会自动释放空闲内存。而内存碎片会导致linux上rss线性增长。
+linux系统上必须手动mem reclaim，因为glibc不会自动释放空闲内存。而内存碎片会导致linux上rss线性增长。
 
 ### 改善
 

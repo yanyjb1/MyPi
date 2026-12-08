@@ -37,6 +37,7 @@
 - `transport::send` sends the serialized body on the session's `Link`, which reuses one connection across laps. It never retries; the head may wait the retry timeout, the body may sit silent the protocol's silence deadline. Before the bytes go out it asks the round for this attempt's lines, which merges the built-in and protocol lines with the provider's `custom_headers` and mints whatever reserved word they hold.
 - A session's `Handle` owns the header `Session`, so a `session` or `compact` word belongs to that session and no other: the switch to a new model renews it, and so does every landed compaction. A `Round` lives as long as one lap or one compaction, which is what keeps a `request` word still across that round's retries and an `onetime` word fresh on each.
 - No protocol says what a model takes: `vision` and the effort rungs are the model entry's own declaration, read by the api and the tools before a write or a read is allowed through. A rung other than `auto` goes out as `reasoning_effort` on both hosts.
+- A lap, a results batch and a compaction hand their request body, their wire bytes and their tool outputs back the moment they are done, so nothing of a long session waits for a later, unrelated trim.
 - The request half opens no database, reads no configuration file, and never names a tool.
 
 ## Callers

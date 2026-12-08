@@ -115,6 +115,9 @@ impl Ask for Request {
             &input.link,
             &mut round,
         );
+        // The rebuilt conversation and its wire bytes were the lap's largest blocks; the reply is in hand, neither is read again, so hand their pages back before the next lap rebuilds them.
+        drop(req);
+        crate::platform::mem::reclaim();
         let message = match outcome {
             Ok(message) => {
                 forward.finish((!message.interrupted).then_some(message.usage))?;
@@ -203,6 +206,8 @@ impl Ask for Request {
                 attached,
             )?;
         }
+        // The tool outputs this batch carried are written down; nothing reads them again, so hand their pages back now.
+        crate::platform::mem::reclaim();
         Ok(())
     }
 
@@ -245,6 +250,9 @@ impl Ask for Request {
             &mut round,
         )?;
         forward.finish();
+        // The compaction's request body, the region copied into it, is dead once the reply is in hand; hand its pages back.
+        drop(req);
+        crate::platform::mem::reclaim();
 
         if message.interrupted {
             bail!("the compaction was interrupted; the context is untouched");

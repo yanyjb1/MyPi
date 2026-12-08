@@ -7,7 +7,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 1. `mod.rs` — module declarations and the entries' re-exports.
 2. `types.rs` — the shared shapes: units, declarations, edges, children and one neighbourhood.
 3. `builder.rs` — turning facts into a neighbourhood: the unit a file belongs to, unit lookup, child expansion, size, incoming/outgoing and declared-by.
-4. `loader.rs` — the one read-only disk door, and the batch's cache behind it: a text, its line table and a listing answer again only while the disk still looks as they did; the batch's whole memory — texts, tables, listings and the walks over the whole tree — is let go when the batch ends, or at once when the batch writes a file, a shell runs, or the directory moves.
+4. `loader.rs` — the one read-only disk door, and the batch's cache behind it: a text, its line table and a listing answer again only while the disk still looks as they did; the batch's whole memory — texts, tables, listings and the walks over the whole tree — is let go when the batch ends, or at once when the batch writes a file, a shell runs, or the directory moves, and that release hands the freed pages back to the system so a large tree does not linger in the heap.
 5. `importers.rs` — the upward search: the deadline, whole-level drops and the boundary.
 6. `view.rs` — the default narration and its printing parts: relative paths, plurals, clipping, headings, node/edge/boundary lines and grouped importers.
 

@@ -82,6 +82,13 @@ impl Transcript {
         state.blank = blank;
         Ok(())
     }
+
+    // Let the history go: the cache is emptied so its pages can be returned before the handle itself drops, since a field only drops after the handle's own drop runs.
+    pub fn clear(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.messages = Arc::new(Vec::new());
+        state.blank = true;
+    }
 }
 
 impl History for Transcript {

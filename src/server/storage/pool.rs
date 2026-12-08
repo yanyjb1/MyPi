@@ -13,7 +13,7 @@ const CAP: usize = 4;
 
 // Per-connection page cache in KiB, and the memory map the kernel pages for a read scan.
 const CACHE_KIB: i64 = -2000;
-const MMAP_BYTES: i64 = 67_108_864;
+const MMAP_BYTES: i64 = 8_388_608;
 
 // Prepared statements kept per connection: the fixed queries of the named accessors.
 const CACHED: usize = 32;

@@ -148,3 +148,16 @@ impl Handle {
         self.meta
     }
 }
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // The last holder lets the session go: the history cache and the tool side's reads are its big blocks, and a field drops only after this runs, so empty them and hand their pages back now, not at some later, unrelated trim.
+        self.transcript.clear();
+        self.env
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .lang
+            .clear();
+        crate::platform::mem::reclaim();
+    }
+}

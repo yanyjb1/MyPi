@@ -150,7 +150,15 @@ impl App {
     pub fn input(&mut self, input: Input) {
         match input {
             Input::Action(action) => self.action(&action),
-            Input::Frame(frame) => self.pump_frame(frame),
+            Input::Frame(frame) => {
+                // A whole-history answer (`call`) or a turn's closing structure is the big block; its frame is dead once the zone has taken what it needs, so hand the pages back then.
+                let bulk = frame.kind == "call"
+                    || (frame.kind == "stream" && frame.payload.get("ranges").is_some());
+                self.pump_frame(frame);
+                if bulk {
+                    crate::platform::mem::reclaim();
+                }
+            }
             Input::Local(frame) => {
                 if frame.name == "resized"
                     && let Some(size) = TermSize::of(&frame.payload)
