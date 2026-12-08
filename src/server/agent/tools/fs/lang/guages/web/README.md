@@ -4,7 +4,7 @@ The web as one language: pages, stylesheets and scripts, read and edited togethe
 
 ## 1. Design / Schema
 
-- Suffixes: `.html`, `.htm`, `.css`, `.js`. All four belong to this one language, so a single query can cross a page, a stylesheet and a script.
+- Suffixes: `.html`, `.htm`, `.css`, `.js`, `.mjs`. All five belong to this one language, so a single query can cross a page, a stylesheet and a script. `.mjs` is a script like `.js`: the same sorter, the same exports, the same `import` edges.
 - Projects: none. A file's nearest ancestor holding `index.html` or `index.htm` is the root its paths are read against, and the file's own directory when there is none.
 - A unit is one file: a page is named by its directory when it is that directory's page, not by its file name.
 - The line table reads, per kind: a page's structural elements, the tags carrying an `id`, and the `<style>` and `<script>` blocks they carry; a stylesheet's rule blocks and at-rule blocks, nested ones included; a script's `function`, `class`, top-level `var` and `import`, the methods of a class, and the control blocks inside a long body.

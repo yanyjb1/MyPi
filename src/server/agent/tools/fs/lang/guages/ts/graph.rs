@@ -129,7 +129,7 @@ fn interface(path: &Path, loader: &Loader) -> Vec<String> {
     out
 }
 
-// Every specifier one text writes that lands inside the project, with the line it stands on.
+// Every specifier one text writes that lands inside the project, with the line it opens on.
 fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
     let text = loader.read(path).unwrap_or_default();
     let Some(root) = project_root(path, loader) else {
@@ -138,34 +138,72 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
     let Some(dir) = path.parent() else {
         return Vec::new();
     };
+    let read = outline::read(&text);
     let mut out: Vec<RawEdge> = Vec::new();
-    for (at, raw) in text.lines().enumerate() {
-        let Some(wrote) = specifier(raw) else {
+    for at in 0..read.len() {
+        // A line inside a comment or a literal names no module, and one statement's names may stand lines above the module it names.
+        if read.at(at).trim().is_empty() || !opens(read.at(at)) {
+            continue;
+        }
+        let Some(wrote) = specifier(&statement(&read, at)) else {
             continue;
         };
         // A specifier that does not begin with `.` names a package: it is another project's file, and the graph never leaves this one.
-        if !wrote.starts_with('.') {
-            out.push(RawEdge {
-                line: at,
-                symbols: leaf_of(&wrote),
-                wrote,
-                targets: Vec::new(),
-                via: Vec::new(),
-                re_export: false,
-            });
-            continue;
-        }
-        let targets = resolve(dir, &root, &wrote, loader);
+        let targets = if wrote.starts_with('.') {
+            resolve(dir, &root, &wrote, loader)
+        } else {
+            Vec::new()
+        };
         out.push(RawEdge {
             line: at,
             symbols: leaf_of(&wrote),
             wrote,
             targets,
             via: Vec::new(),
-            re_export: raw.trim_start().starts_with("export"),
+            re_export: read.at(at).trim_start().starts_with("export"),
         });
     }
     out
+}
+
+// Whether a line opens a statement that may name a module: a specifier of its own, a binding, or a call it carries.
+fn opens(code: &str) -> bool {
+    let text = code.trim_start();
+    if ["require(", "import("]
+        .iter()
+        .any(|call| text.contains(call))
+    {
+        return true;
+    }
+    ["import", "export", "const", "let", "var"]
+        .iter()
+        .any(|word| {
+            text.strip_prefix(word)
+                .is_some_and(|rest| rest.starts_with([' ', '\t', '{', '*', '(']))
+        })
+}
+
+// One statement's text: the lines it opens on and every line it runs onto while a brace it opened still stands, each with the literals the scan kept.
+fn statement(read: &outline::Read, at: usize) -> String {
+    let mut joined = String::new();
+    let mut depth = 0i32;
+    for line in at..read.len() {
+        if !joined.is_empty() {
+            joined.push(' ');
+        }
+        joined.push_str(read.raw_at(line).trim());
+        for ch in read.at(line).chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth <= 0 {
+            break;
+        }
+    }
+    joined
 }
 
 // The module one line names, when the line is a specifier: `import … from "a"`, `export … from "a"`, `import "a"`, `import("a")`, `require("a")`.

@@ -21,9 +21,6 @@ const KINDS: &[&str] = &[
 // A function at least this long hands out key lines inside its body.
 const LONG: usize = 15;
 
-// A head's own statement is read within this many lines of its start.
-const NEAR: usize = 64;
-
 // The head words that may stand before a declaration's own word.
 const LEADERS: &[&str] = &["default", "declare", "abstract", "async"];
 
@@ -100,27 +97,26 @@ fn close_at(pairs: &[Pair], line: usize, at: usize) -> Option<usize> {
         .map(|pair| pair.close)
 }
 
-// The `{` that opens a head's body: the first one standing outside any bracket, before the head's own statement ends. A type literal inside parentheses is no body.
-fn body_brace(read: &Read, head: usize) -> Option<(usize, usize)> {
-    let mut depth = 0i32;
-    for line in head..read.len().min(head + NEAR) {
-        for (at, ch) in read.at(line).chars().enumerate() {
-            match ch {
-                '(' | '[' => depth += 1,
-                ')' | ']' => depth -= 1,
-                '{' if depth <= 0 => return Some((line, at)),
-                ';' if depth <= 0 => return None,
-                _ => {}
-            }
-        }
-    }
-    None
+// The `{` that opens a head's body: the outermost brace pair the head's own statement holds, so a type literal inside its parentheses or its return type is no body.
+fn body_brace(pairs: &[Pair], at: usize, end: usize) -> Option<(usize, usize)> {
+    pairs
+        .iter()
+        .filter(|pair| pair.open >= at && pair.close <= end)
+        .max_by_key(|pair| pair.close)
+        .map(|pair| (pair.open, pair.at))
 }
 
-// The line a statement opens on and the line it ends on, folded from a head.
+// The characters a line may end with while its statement still wants the line below: a value half written, a list still open.
+const CARRIED: &[char] = &['=', '+', '-', '*', '/', '<', ',', ':', '?'];
+
+// The characters a line may open with while it belongs to the statement above: an operator a written-out value carries over, the dot a chain hangs on, and the brace a head writes on a line of its own.
+const LED: &[char] = &['|', '&', '.', '?', ':', '=', '>', '{'];
+
+// The line a statement ends on: the line its own brackets close on and its own value finishes on, never the declaration written below it.
 fn statement_end(read: &Read, at: usize) -> usize {
     let mut depth = 0i32;
-    for line in at..read.len().min(at + NEAR) {
+    let mut end = at;
+    for line in at..read.len() {
         for ch in read.at(line).chars() {
             match ch {
                 '(' | '[' | '{' => depth += 1,
@@ -128,22 +124,42 @@ fn statement_end(read: &Read, at: usize) -> usize {
                 _ => {}
             }
         }
-        let text = read.at(line).trim_end();
-        if depth <= 0 && (text.ends_with(';') || (line > at && !continues(text))) {
+        let raw = read.raw_at(line).trim();
+        // A blank line and a comment of its own belong to the statement they stand in.
+        if raw.is_empty() || read.noted(line) {
+            continue;
+        }
+        end = line;
+        if depth > 0 {
+            continue;
+        }
+        // A statement is over when nothing it left open wants the line below: no half-written value, no operator, no `from` to come.
+        if raw.ends_with(';') || !(carried(raw) || leads(read, line + 1)) {
             return line;
         }
     }
-    at
+    end
 }
 
-// Whether a line of code carries its statement onto the next line.
-fn continues(text: &str) -> bool {
-    text.is_empty()
-        || text.ends_with([
-            '=', '|', '&', ',', '(', '<', '+', '-', '*', '/', ':', '?', '>',
-        ])
-        || text.ends_with("from")
-        || text.starts_with(['|', '&'])
+// Whether this line leaves its statement unfinished: a value half written, a member list still open, or the word a specifier follows.
+fn carried(raw: &str) -> bool {
+    raw.ends_with("=>") || raw.ends_with("from") || raw.ends_with(CARRIED)
+}
+
+// The first line below `from` that carries anything but a comment.
+fn next_code(read: &Read, from: usize) -> Option<usize> {
+    (from..read.len()).find(|at| {
+        let raw = read.raw_at(*at).trim();
+        !raw.is_empty() && !read.noted(*at)
+    })
+}
+
+// Whether the line below belongs to the statement above it: a written-out value carries an operator over, a chain carries its dot, and a specifier carries the `from` its module is named on.
+fn leads(read: &Read, line: usize) -> bool {
+    next_code(read, line).is_some_and(|at| {
+        let raw = read.raw_at(at).trim_start();
+        raw.starts_with(LED) || strip_word(raw, "from").is_some()
+    })
 }
 
 // One piece's own header, folded over the lines it continues onto.
@@ -256,19 +272,18 @@ fn leaders(mut text: &str) -> &str {
     }
 }
 
-// The kind and name a line opens as a piece; `None` when the line opens none.
-fn head_of(code: &str) -> Option<(&'static str, String)> {
+// The kind and name a line opens as a piece; `None` when the line opens none. A specifier names its module from the file's own text, since the scan blanks every string.
+fn head_of(code: &str, raw: &str) -> Option<(&'static str, String)> {
     let text = code.trim_start();
     if strip_word(text, "import").is_some() {
-        return Some(("import", specifier(text)));
+        return Some(("import", specifier(raw)));
     }
     let mut body = text;
     if let Some(rest) = strip_word(text, "export") {
         let rest = rest.trim_start();
         let plain = strip_word(rest, "type").map_or(rest, str::trim_start);
-
         if plain.starts_with('*') || plain.starts_with('{') {
-            return Some(("export", specifier(plain)));
+            return Some(("export", specifier(raw)));
         }
         body = rest;
     }
@@ -310,7 +325,7 @@ fn head_of(code: &str) -> Option<(&'static str, String)> {
 
 // One declaration's piece: its span and its own text.
 fn one(read: &Read, pairs: &[Pair], table: &mut Table, at: usize) {
-    let Some((kind, name)) = head_of(read.at(at)) else {
+    let Some((kind, name)) = head_of(read.at(at), read.raw_at(at)) else {
         return;
     };
     let label = Some(if name.is_empty() {
@@ -318,20 +333,18 @@ fn one(read: &Read, pairs: &[Pair], table: &mut Table, at: usize) {
     } else {
         format!("{name} {kind}")
     });
-    // A specifier and a type alias are one statement, and their own line carries the whole of what they say.
+    let end = statement_end(read, at);
+    // A specifier and a type alias are one statement: their own lines carry the whole of what they say.
     if matches!(kind, "import" | "export" | "type") {
-        let end = statement_end(read, at);
         table.span(at, end, label, Some(header(read, at, end)));
         return;
     }
-    let Some((open, col)) = body_brace(read, at) else {
-        let end = statement_end(read, at);
-        table.span(at, end, label, Some(header(read, at, end)));
-        return;
-    };
-    match close_at(pairs, open, col) {
-        Some(close) if close > at => table.span(at, close, label, Some(header(read, at, open))),
-        _ => table.span(at, at, label, Some(header(read, at, at))),
+    match body_brace(pairs, at, end) {
+        Some((open, col)) => match close_at(pairs, open, col) {
+            Some(close) if close > at => table.span(at, close, label, Some(header(read, at, open))),
+            _ => table.span(at, end, label, Some(header(read, at, end))),
+        },
+        None => table.span(at, end, label, Some(header(read, at, end))),
     }
 }
 
@@ -388,7 +401,7 @@ pub(super) fn hats(read: &Read, table: &mut Table) {
     }
 }
 
-// The method a class body line declares; `None` for a field and anything else.
+// The member a class body line declares: a method, or a field whose value is a function; `None` for a field and anything else.
 fn member(line: &str) -> Option<(&'static str, String)> {
     let mut text = line.trim_start();
     loop {
@@ -400,21 +413,25 @@ fn member(line: &str) -> Option<(&'static str, String)> {
     let text = text.trim_start().trim_start_matches('#');
     let (name, tail) = ident_after(text)?;
     let tail = tail.trim_start();
-    (tail.starts_with('(') || tail.starts_with('<')).then_some(("method", name))
+    if tail.starts_with('(') || tail.starts_with('<') {
+        return Some(("method", name));
+    }
+    let value = assignment(tail)?;
+    is_function(&value).then_some(("fn", name))
 }
 
-// The members a class body declares, one piece each.
+// The members a class or interface body declares, one piece each.
 pub(super) fn members(read: &Read, table: &mut Table) {
     let depth = depths(read);
     let pairs = braces(read);
-    let classes: Vec<(usize, usize)> = table
+    let owners: Vec<(usize, usize)> = table
         .pieces()
         .into_iter()
-        .filter(|(_, line)| shape(line) == Some("class"))
+        .filter(|(_, line)| matches!(shape(line), Some("class" | "interface")))
         .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
         .collect();
 
-    for (head, close) in classes {
+    for (head, close) in owners {
         let body = depth.get(head).copied().unwrap_or(0) + 1;
 
         for at in head + 1..close {
@@ -426,16 +443,16 @@ pub(super) fn members(read: &Read, table: &mut Table) {
             };
             let label = Some(format!("{name} {kind}"));
 
-            let body = body_brace(read, at).and_then(|(open, col)| {
+            let end = statement_end(read, at);
+            match body_brace(&pairs, at, end).and_then(|(open, col)| {
                 close_at(&pairs, open, col)
                     .filter(|last| *last < close)
                     .map(|end| (open, end))
-            });
-            match body {
+            }) {
                 Some((open, end)) if end > at => {
                     table.span(at, end, label, Some(header(read, at, open)));
                 }
-                _ => table.span(at, at, label, Some(header(read, at, at))),
+                _ => table.span(at, end, label, Some(header(read, at, end))),
             }
         }
     }
@@ -447,7 +464,7 @@ pub(super) fn control(read: &Read, table: &mut Table) {
     let long: Vec<(usize, usize)> = table
         .pieces()
         .into_iter()
-        .filter(|(_, line)| shape(line) == Some("fn"))
+        .filter(|(_, line)| matches!(shape(line), Some("fn" | "method")))
         .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
         .collect();
 

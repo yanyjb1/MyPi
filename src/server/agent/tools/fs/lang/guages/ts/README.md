@@ -9,16 +9,15 @@ The TypeScript language's own declarations: its suffixes, line table, relation i
 - The unit is one file: a module, named by its path from the project root.
 - A unit's territory is the modules its own text imports and that exist on disk.
 - A unit's interface is every declaration it exports, as its own header reads.
-- Edges: a specifier beginning with `.` is resolved against the file's own directory, trying the path itself, then each suffix, then an `index` file of each suffix. A specifier naming a package lands nowhere: it is another project's file, and the graph never leaves this one. A line that re-exports is marked as such.
-- A piece is a function, a class, an interface, a type alias, an enum, a namespace, a class member, or a binding that holds a function. A specifier (`import`, `export … from`, `export *`, `export { … }`) is a piece too. A label is `<name> <kind>` and an exact is the header with the body's opener cut.
-- Bindings with no function value (`const x = 1`) and a type alias carry a single-line piece, since their own statement is what they say.
+- Edges: a specifier beginning with `.` is resolved against the file's own directory, trying the path itself, then each suffix, then an `index` file of each suffix. A specifier naming a package lands nowhere: it is another project's file, and the graph never leaves this one. A line that re-exports is marked as such. `require(…)` and `import(…)` count wherever a statement carries them.
+- A piece is a function, a class, an interface, a type alias, an enum, a namespace, a member of a class or an interface body, or a binding that holds a function. A specifier (`import`, `export … from`, `export *`, `export { … }`) is a piece too. A label is `<name> <kind>` and an exact is the header with the body's opener cut.
+- A piece ends where its own statement does, never on the declaration written below it: a specifier whose module stands lines below and a type alias written as a union each stay one piece, and a binding keeps every line of its value.
 - Comment runs are key lines at their first and last line, as long as no code shares those lines. A run that owns nothing gets no number, except at the file's own head.
-- A function at least 15 lines long hands out key lines of its own for the braces inside its body.
+- A function or a method at least 15 lines long hands out key lines of its own for the braces inside its body.
 - Relations: one name, answered by the functions, classes, interfaces, types, enums, namespaces and members that bind it. At most 12 rows are listed per file.
 - Parser: biome's own formatter on the text, read for its refusal alone. The one configuration standing above the file is the only one read, and a path that configuration excludes is a refusal rather than a pass.
 - Formatter: biome's own formatter, under that same configuration.
 - Checker: two judges. The project's own `node_modules/typescript` reports type errors as errors; biome lints the batch's files as warnings, with each path named as that configuration names it, and a path it excludes is reported rather than passed over. A judge that is not installed is not asked.
-- Checker: two judges. The project's own `node_modules/typescript` reports type errors as errors; biome lints the batch's files as warnings. A judge that is not installed is not asked.
 - Tests: `it`, `test` and `specify` blocks, found by name and run by the node runtime that owns them.
 - Stains: comments, strings, templates, regular expressions, keywords, type names, called names, numbers, operators and punctuation.
 
