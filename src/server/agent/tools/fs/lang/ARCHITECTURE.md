@@ -5,7 +5,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 ## Files
 
 - `mod.rs` — module declarations and the registry's re-exports.
-- `registry.rs` — the registry: the language contract, the language list, the suffix and name lookups, the one rule a directory's source tree follows and each directory's files as the session's loader enumerates them, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks.
+- `registry.rs` — the registry: the language contract, the language list, the suffix and name lookups, the rules a directory's source tree follows under a session's root and under the temp dir, and each directory's files as the session's loader enumerates them, the stains a language produces, the one constructor a memo of coordinates comes from, and the questions a tool asks.
 - `graph/` — the module graph machine: units, edges, the upward importers walk, the builder that assembles a neighbourhood, and the view that prints it; it names no language.
 - `table.rs` — one file's line table: stamps, paired lines, labels, the pieces a skeleton draws and the ones only a hit closes on, and the queries over them.
 - `verdict.rs` — what a parser, a checker and a test run answer: whether a text parses, the line and column a parser names when it does not, and the verdicts.

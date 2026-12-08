@@ -246,9 +246,7 @@ pub(crate) fn suffixes(graph: &ModuleGraph) -> Option<&'static [&'static str]> {
 
 // The root a path is read against: the session's own directory, or the top-level directory under the temp dir that holds it.
 pub(crate) fn root(cwd: &Path, path: &Path) -> PathBuf {
-    let temp = crate::server::agent::tools::workspace::canonicalize_lenient(
-        &crate::platform::env::temp_dir(),
-    );
+    let temp = temp();
     let path = crate::server::agent::tools::workspace::canonicalize_lenient(path);
     let Ok(rest) = path.strip_prefix(&temp) else {
         return crate::server::agent::tools::workspace::canonicalize_lenient(cwd);
@@ -259,7 +257,7 @@ pub(crate) fn root(cwd: &Path, path: &Path) -> PathBuf {
     temp.join(first)
 }
 
-// Whether a path stands inside the source tree rooted at `root`: the root always does, and below it a directory does when its name is one a language claims or it holds a file some sorter owns. A directory holding no file at all is not one, so the walk stops there and a home directory never explodes.
+// Whether a path stands inside the source tree rooted at `root`: the root always does. Below the session's own root every level must show a claim of its own — its name is one a language claims, or it holds a file some sorter owns — so a home directory never explodes. Below a root in the temp dir nothing is judged by its contents, since that tree is not the session's to lay out: nesting goes on until a junk name ends it.
 pub(crate) fn within(root: &Path, path: &Path, loader: &Loader) -> bool {
     let real = crate::server::agent::tools::workspace::canonicalize_lenient(root);
     let path = crate::server::agent::tools::workspace::canonicalize_lenient(path);
@@ -274,23 +272,37 @@ pub(crate) fn within(root: &Path, path: &Path, loader: &Loader) -> bool {
     let Ok(rest) = dir.strip_prefix(&real) else {
         return false;
     };
+    let judged = !foreign(&real);
     let mut at = real;
     for part in rest {
         at.push(part);
-        if !opens(&at, loader) {
+        if !opens(&at, judged, loader) {
             return false;
         }
     }
     true
 }
 
-// Whether a directory is one the tree goes on into: its name is claimed for source, or it holds a file a sorter owns.
-fn opens(dir: &Path, loader: &Loader) -> bool {
+// The temp dir, in the one path form every comparison here uses.
+pub(crate) fn temp() -> PathBuf {
+    crate::server::agent::tools::workspace::canonicalize_lenient(&crate::platform::env::temp_dir())
+}
+
+// Whether a root stands in the temp dir, which holds whatever a call put there rather than a tree the session laid out.
+fn foreign(root: &Path) -> bool {
+    root.starts_with(temp())
+}
+
+// Whether a directory is one the tree goes on into: a junk name ends every walk, an unjudged one takes whatever is not junk, and a judged one needs its name claimed for source or a sorter's own file lying in it.
+fn opens(dir: &Path, judged: bool, loader: &Loader) -> bool {
     if dir
         .file_name()
         .is_some_and(|name| graph::loader::junk(&name.to_string_lossy()))
     {
         return false;
+    }
+    if !judged {
+        return true;
     }
     if claim(dir) {
         return true;
@@ -311,17 +323,19 @@ fn claim(dir: &Path) -> bool {
 
 // Every file under one directory that some sorter claims, recursively; junk skipped.
 pub(crate) fn files(dir: &Path, loader: &Loader) -> Vec<PathBuf> {
+    let real = crate::server::agent::tools::workspace::canonicalize_lenient(dir);
+    let judged = !foreign(&real);
     let mut out = Vec::new();
-    sweep(dir, loader, &mut out);
+    sweep(&real, judged, loader, &mut out);
     out.sort();
     out
 }
 
-fn sweep(dir: &Path, loader: &Loader, out: &mut Vec<PathBuf>) {
+fn sweep(dir: &Path, judged: bool, loader: &Loader, out: &mut Vec<PathBuf>) {
     for entry in loader.entries(dir).iter() {
         if entry.dir {
-            if opens(&entry.path, loader) {
-                sweep(&entry.path, loader, out);
+            if opens(&entry.path, judged, loader) {
+                sweep(&entry.path, judged, loader, out);
             }
         } else if owner(&entry.path).is_some() {
             out.push(entry.path.clone());

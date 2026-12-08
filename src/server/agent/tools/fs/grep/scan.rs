@@ -27,7 +27,7 @@ pub(crate) struct Zone {
 pub(crate) fn zone(cwd: &Path, scope: &[String], loader: &Loader) -> Zone {
     let cwd = canonicalize_lenient(cwd);
     let mut roots: Vec<PathBuf> = vec![cwd.clone()];
-    let temp = canonicalize_lenient(&crate::platform::env::temp_dir());
+    let temp = lang::temp();
     for entry in scope {
         let raw = entry.trim();
         if raw.is_empty() {
