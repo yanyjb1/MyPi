@@ -1,15 +1,22 @@
 // A page's tree as Markdown: the prose, with the controls left to a list.
 
+use ::url::Url;
+
 use super::tree::{self, Dom};
 
+// A page can nest deeper than the call stack holds, so past this depth a node answers its text alone.
+const DEPTH: usize = 200;
+
 // The page's prose as Markdown: one line per row of a table, and the words of a control rather than its tags.
-pub(crate) fn html_to_markdown(html: &str) -> String {
+pub(crate) fn html_to_markdown(html: &str, address: &str) -> String {
     let dom = tree::parse(html);
     let mut writer = Writer {
         dom: &dom,
+        base: Url::parse(address).ok(),
         out: String::new(),
         gap: false,
         fresh: true,
+        level: 0,
     };
     writer.blocks(dom.root());
     collapse_blank(&writer.out)
@@ -17,12 +24,25 @@ pub(crate) fn html_to_markdown(html: &str) -> String {
 
 struct Writer<'a> {
     dom: &'a Dom,
+    base: Option<Url>, // the page's own address, so a relative one is answered whole
     out: String,
-    gap: bool,   // whitespace stood between the last word and the next one
-    fresh: bool, // nothing has been written yet
+    gap: bool,    // whitespace stood between the last word and the next one
+    fresh: bool,  // nothing has been written yet
+    level: usize, // how deep the walk stands, counted against DEPTH
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
+    fn nested(&self) -> Writer<'a> {
+        Writer {
+            dom: self.dom,
+            base: self.base.clone(),
+            out: String::new(),
+            gap: false,
+            fresh: true,
+            level: self.level,
+        }
+    }
+
     fn blocks(&mut self, parent: usize) {
         for child in self.dom.children(parent).to_vec() {
             self.block(child, 0);
@@ -30,6 +50,17 @@ impl Writer<'_> {
     }
 
     fn block(&mut self, node: usize, depth: usize) {
+        if self.level >= DEPTH {
+            let text = self.dom.text_of(node);
+            self.words(&text);
+            return;
+        }
+        self.level += 1;
+        self.opened(node, depth);
+        self.level -= 1;
+    }
+
+    fn opened(&mut self, node: usize, depth: usize) {
         let Some(name) = self.dom.name(node) else {
             self.words(self.dom.text(node).unwrap_or_default());
             return;
@@ -48,12 +79,7 @@ impl Writer<'_> {
             }
             "blockquote" => {
                 self.blank();
-                let mut quoted = Writer {
-                    dom: self.dom,
-                    out: String::new(),
-                    gap: false,
-                    fresh: true,
-                };
+                let mut quoted = self.nested();
                 quoted.blocks(node);
                 for line in collapse_blank(&quoted.out).lines() {
                     if line.trim().is_empty() {
@@ -66,14 +92,7 @@ impl Writer<'_> {
                 }
                 self.blank();
             }
-            "pre" => {
-                self.blank();
-                self.out.push_str("```\n");
-                let raw = self.dom.raw_text(node);
-                self.out.push_str(raw.trim_matches('\n'));
-                self.out.push_str("\n```\n");
-                self.blank();
-            }
+            "pre" => self.code(node),
             "table" => self.table(node),
             "br" => self.line(),
             "hr" => {
@@ -92,6 +111,43 @@ impl Writer<'_> {
         }
     }
 
+    // The fence outlasts every run of its own mark in the content, and the language is the one the page's highlighter named.
+    fn code(&mut self, node: usize) {
+        self.blank();
+        let raw = self.dom.raw_text(node);
+        let code = raw.trim_matches('\n');
+        let fence = fence(code);
+        self.out.push_str(&fence);
+        if let Some(language) = self.language(node) {
+            self.out.push_str(&language);
+        }
+        self.out.push('\n');
+        self.out.push_str(code);
+        self.out.push('\n');
+        self.out.push_str(&fence);
+        self.out.push('\n');
+        self.blank();
+    }
+
+    fn language(&self, node: usize) -> Option<String> {
+        let named = |class: &str| {
+            class
+                .split_whitespace()
+                .find_map(|token| {
+                    token
+                        .strip_prefix("language-")
+                        .or_else(|| token.strip_prefix("lang-"))
+                })
+                .map(str::to_string)
+        };
+        self.dom.attr(node, "class").and_then(named).or_else(|| {
+            self.dom
+                .find(node, "code")
+                .and_then(|code| self.dom.attr(code, "class"))
+                .and_then(named)
+        })
+    }
+
     fn list(&mut self, node: usize, depth: usize, ordered: bool) {
         self.blank();
         let marker = if ordered { "1. " } else { "- " };
@@ -102,12 +158,7 @@ impl Writer<'_> {
             self.out.push_str(&"  ".repeat(depth));
             self.out.push_str(marker);
             self.gap = false;
-            let mut body = Writer {
-                dom: self.dom,
-                out: String::new(),
-                gap: false,
-                fresh: true,
-            };
+            let mut body = self.nested();
             for item in self.dom.children(child).to_vec() {
                 if self.dom.name(item).is_some_and(|n| n == "ul" || n == "ol") {
                     continue;
@@ -137,9 +188,9 @@ impl Writer<'_> {
                     if !matches!(self.dom.name(cell), Some("td") | Some("th")) {
                         continue;
                     }
-                    let mut written = Writer { dom: self.dom, out: String::new(), gap: false, fresh: true };
+                    let mut written = self.nested();
                     written.inline(cell);
-                    let text = written.out.trim().to_string();
+                    let text = written.out.trim().replace('|', "\\|");
                     if !text.is_empty() {
                         cells.push(text);
                     }
@@ -147,15 +198,27 @@ impl Writer<'_> {
                 (!cells.is_empty()).then(|| cells.join(" | "))
             })
             .collect();
-        if lines.is_empty() {
+        let caption = self.caption(node);
+        if lines.is_empty() && caption.is_none() {
             return;
         }
         self.blank();
-        for line in lines {
+        for line in caption.into_iter().chain(lines) {
             self.out.push_str(&line);
             self.out.push('\n');
         }
         self.blank();
+    }
+
+    // A table's own title, which a reader sees above it and which the rows alone would drop.
+    fn caption(&self, node: usize) -> Option<String> {
+        let mut captions = Vec::new();
+        self.dom.tags(node, "caption", &mut captions);
+        let first = *captions.first()?;
+        let mut written = self.nested();
+        written.inline_children(first);
+        let text = written.out.trim().replace('|', "\\|");
+        (!text.is_empty()).then_some(text)
     }
 
     fn inline_children(&mut self, node: usize) {
@@ -165,6 +228,17 @@ impl Writer<'_> {
     }
 
     fn inline(&mut self, node: usize) {
+        if self.level >= DEPTH {
+            let text = self.dom.text_of(node);
+            self.words(&text);
+            return;
+        }
+        self.level += 1;
+        self.mark(node);
+        self.level -= 1;
+    }
+
+    fn mark(&mut self, node: usize) {
         let Some(name) = self.dom.name(node) else {
             self.words(self.dom.text(node).unwrap_or_default());
             return;
@@ -173,29 +247,36 @@ impl Writer<'_> {
             "br" => self.line(),
             "img" => {
                 let alt = self.dom.attr(node, "alt").unwrap_or_default();
-                match self.dom.attr(node, "src") {
-                    Some(src) if !src.starts_with("data:") => {
-                        self.out.push_str("![");
-                        self.out.push_str(alt);
-                        self.out.push_str("](");
-                        self.out.push_str(src);
-                        self.out.push(')');
+                match self.address(node) {
+                    Some(src) => {
+                        let src = self.absolute(&src);
+                        self.word(&format!("![{alt}]({src})"));
                     }
-                    _ => self.words(alt),
+                    None => self.words(alt),
                 }
             }
             "a" => match self.dom.attr(node, "href") {
                 Some(href) if !href.starts_with("javascript:") => {
-                    let text = self.dom.text_of(node);
-                    self.out.push('[');
-                    if text.is_empty() {
-                        self.out.push_str(href);
+                    let mut one = self.nested();
+                    one.inline_children(node);
+                    let label = tree::collapse(&one.out);
+                    let destination = self.absolute(href);
+                    let title = self.dom.attr(node, "title").unwrap_or_default();
+                    let mut link = String::from("[");
+                    link.push_str(if label.is_empty() {
+                        &destination
                     } else {
-                        self.out.push_str(&text);
+                        &label
+                    });
+                    link.push_str("](");
+                    link.push_str(&destination);
+                    if !title.is_empty() {
+                        link.push_str(" \"");
+                        link.push_str(&title.replace('"', "\\\""));
+                        link.push('"');
                     }
-                    self.out.push_str("](");
-                    self.out.push_str(href);
-                    self.out.push(')');
+                    link.push(')');
+                    self.word(&link);
                     self.gap = true;
                 }
                 _ => self.inline_children(node),
@@ -221,12 +302,55 @@ impl Writer<'_> {
         }
     }
 
+    // The mark of a phrase wraps everything the phrase holds, marks of its own included.
     fn wrapped(&mut self, node: usize, mark: &str) {
-        let text = self.dom.text_of(node);
+        let mut inner = self.nested();
+        inner.inline_children(node);
+        let text = tree::collapse(&inner.out);
         if text.is_empty() {
             return;
         }
         self.word(&format!("{mark}{text}{mark}"));
+    }
+
+    // The address an image is really loaded from: a lazy page leaves the real one beside a placeholder, and a set of candidates offers several.
+    fn address(&self, node: usize) -> Option<String> {
+        let kept = |value: &str| !value.is_empty() && !value.starts_with("data:");
+        if let Some(src) = self.dom.attr(node, "src")
+            && kept(src)
+        {
+            return Some(src.to_string());
+        }
+        for key in ["data-src", "data-lazy-src", "data-original"] {
+            if let Some(value) = self.dom.attr(node, key)
+                && kept(value)
+            {
+                return Some(value.to_string());
+            }
+        }
+        for key in ["data-srcset", "srcset"] {
+            if let Some(value) = self.dom.attr(node, key)
+                && let Some(best) = sharpest(value)
+            {
+                return Some(best);
+            }
+        }
+        None
+    }
+
+    // An address as the page would follow it rather than as it was written.
+    fn absolute(&self, raw: &str) -> String {
+        let raw = raw.trim();
+        if raw.is_empty() || raw.starts_with('#') {
+            return raw.to_string();
+        }
+        let Some(base) = self.base.as_ref() else {
+            return raw.to_string();
+        };
+        match base.join(raw) {
+            Ok(joined) => joined.to_string(),
+            Err(_) => raw.to_string(),
+        }
     }
 
     fn words(&mut self, raw: &str) {
@@ -286,6 +410,86 @@ impl Writer<'_> {
         self.out.push_str("\n\n");
         self.gap = false;
     }
+}
+
+// A fence longer than any run of backticks in the content, so a block cannot close itself early.
+fn fence(content: &str) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for character in content.chars() {
+        if character == '`' {
+            run += 1;
+            longest = longest.max(run);
+            continue;
+        }
+        run = 0;
+    }
+    "`".repeat((longest + 1).max(3))
+}
+
+// The sharpest candidate a set names: the widest, or the densest when the set measures density, because one place holds one image.
+fn sharpest(value: &str) -> Option<String> {
+    let mut widest: Option<(String, f64)> = None;
+    let mut densest: Option<(String, f64)> = None;
+    for (url, descriptor) in candidates(value) {
+        if url.starts_with("data:") {
+            continue;
+        }
+        let measured = descriptor.map(|raw| {
+            let width = raw.strip_suffix('w');
+            let scored = width.or_else(|| raw.strip_suffix('x'))?;
+            scored
+                .parse::<f64>()
+                .ok()
+                .map(|score| (width.is_some(), score))
+        });
+        let (width, score) = match measured {
+            Some(Some(measured)) => measured,
+            Some(None) => continue,
+            None => (false, 1.0),
+        };
+        let spot = match width {
+            true => &mut widest,
+            false => &mut densest,
+        };
+        if spot.as_ref().is_none_or(|(_, best)| score > *best) {
+            *spot = Some((url.to_string(), score));
+        }
+    }
+    widest.or(densest).map(|(url, _)| url)
+}
+
+// The candidates of a set, each an address and the descriptor that follows it: an address runs to the next space and no further, so a comma inside it belongs to it, while a comma it ends with separates it from the next.
+fn candidates(value: &str) -> Vec<(&str, Option<&str>)> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        while at < bytes.len() && (bytes[at].is_ascii_whitespace() || bytes[at] == b',') {
+            at += 1;
+        }
+        let start = at;
+        while at < bytes.len() && !bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let mut url = &value[start..at];
+        while let Some(shorter) = url.strip_suffix(',') {
+            url = shorter;
+        }
+        if url.is_empty() {
+            continue;
+        }
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while at < bytes.len() && bytes[at] != b',' {
+            at += 1;
+        }
+        let descriptor = value[start..at].trim();
+        out.push((url, (!descriptor.is_empty()).then_some(descriptor)));
+    }
+    out
 }
 
 // A page's gaps are line breaks, not a wall of them: no run of blank lines survives twice.

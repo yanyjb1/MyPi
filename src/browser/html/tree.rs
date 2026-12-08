@@ -1,5 +1,7 @@
 // An HTML document as a tree of nodes, so a page is read once and queried instead of sliced.
 
+use super::entities::decode;
+
 const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
@@ -188,7 +190,7 @@ impl Builder {
         }
         let parent = self.open.last().copied().unwrap_or(0);
         let node = self.nodes.len();
-        self.nodes.push(Node::Text(entities(raw)));
+        self.nodes.push(Node::Text(decode(raw)));
         if let Node::Element(element) = &mut self.nodes[parent] {
             element.children.push(node);
         }
@@ -432,14 +434,14 @@ fn attributes(src: &str) -> Vec<(String, String)> {
                 while at < bytes.len() && bytes[at] != quote {
                     at += 1;
                 }
-                out.push((name, entities(&src[start..at])));
+                out.push((name, decode(&src[start..at])));
                 at += 1;
             } else {
                 let start = at;
                 while at < bytes.len() && !bytes[at].is_ascii_whitespace() {
                     at += 1;
                 }
-                out.push((name, entities(&src[start..at])));
+                out.push((name, decode(&src[start..at])));
             }
         } else {
             out.push((name, String::new()));
@@ -455,83 +457,4 @@ fn close_of(html: &str, from: usize, name: &str) -> Option<usize> {
     let rest = html.as_bytes().get(at + needle.len()).copied();
     rest.filter(|c| *c == b'>' || c.is_ascii_whitespace())
         .map(|_| at)
-}
-
-pub(crate) fn entities(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut at = 0usize;
-    while at < s.len() {
-        let rest = &s[at..];
-        let Some(character) = rest.chars().next() else {
-            break;
-        };
-        if character != '&' {
-            out.push(character);
-            at += character.len_utf8();
-            continue;
-        }
-        // An entity is short; anything longer is a literal ampersand.
-        match rest[1..].find(';').filter(|end| *end <= 12) {
-            Some(end) => match entity(&rest[1..1 + end]) {
-                Some(character) => {
-                    out.push(character);
-                    at += end + 2;
-                }
-                None => {
-                    out.push('&');
-                    at += 1;
-                }
-            },
-            None => {
-                out.push('&');
-                at += 1;
-            }
-        }
-    }
-    out
-}
-
-fn entity(name: &str) -> Option<char> {
-    if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
-        return u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
-    }
-    if let Some(dec) = name.strip_prefix('#') {
-        return dec.parse::<u32>().ok().and_then(char::from_u32);
-    }
-    Some(match name {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "nbsp" => ' ',
-        "ensp" | "emsp" | "thinsp" | "zwnj" | "zwj" => ' ',
-        "hellip" => '…',
-        "mdash" => '—',
-        "ndash" => '–',
-        "lsquo" => '‘',
-        "rsquo" => '’',
-        "ldquo" => '“',
-        "rdquo" => '”',
-        "middot" => '·',
-        "times" => '×',
-        "copy" => '©',
-        "deg" => '°',
-        "laquo" => '«',
-        "raquo" => '»',
-        "bull" => '•',
-        "trade" => '™',
-        "eacute" => 'é',
-        "egrave" => 'è',
-        "uuml" => 'ü',
-        "ouml" => 'ö',
-        "auml" => 'ä',
-        "szlig" => 'ß',
-        "ccedil" => 'ç',
-        "ntilde" => 'ñ',
-        _ => return None,
-    })
 }

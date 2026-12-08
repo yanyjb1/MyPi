@@ -55,7 +55,7 @@ pub(crate) fn run(
         if args.raw {
             return saved(&site, &found.html, &opening);
         }
-        let prose = html_to_markdown(&found.html);
+        let prose = html_to_markdown(&found.html, &address);
         let mut text = opening;
         text.push_str(&seen::answer(session, &address, &prose));
         text.push_str(&found.section(&site)?);
