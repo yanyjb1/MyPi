@@ -150,7 +150,9 @@ signal:
 
 ## 6. Opening a turn
 
-1. `submit` takes `session`, `text`, `prefix` and `suffix`, and answers `turn`.
+1. `submit` takes `session`, `text`, `prefix`, `suffix` and an optional `effort`, and answers
+   `turn`. The `effort` is the rung this turn runs with, landing on the session's config before the
+   turn opens, so a resumed session that only changed its rung keeps it.
 2. `compact` takes `session`, `retention` (`{"chars"}` or `{"blocks"}`) and `focus`, and answers
    `turn`.
 

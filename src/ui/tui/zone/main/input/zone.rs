@@ -65,8 +65,8 @@ pub struct InputZone {
     // The sentence a submit put out, kept only until its reply says it opened nothing.
     pub(super) in_flight: Option<String>,
 
-    // The message whose opening `post init` is out; it leaves as soon as the row answers.
-    pub(super) pending_open: Option<(Option<String>, String)>,
+    // The message whose opening `post init` is out; it leaves as soon as the row answers, with the rung it carried.
+    pub(super) pending_open: Option<(Option<String>, String, String)>,
 
     // A preparation waits for this session's first message, or the first after a compaction.
     pub(super) prepare_pending: bool,
@@ -374,16 +374,18 @@ impl InputZone {
         self.pending_notice.clear();
 
         // The line that opened this row was waiting for its id.
-        if let Some((prefix, text)) = self.pending_open.take() {
+        if let Some((prefix, text, effort)) = self.pending_open.take() {
             self.in_flight = Some(text.clone());
             // `history.attach` wiped the rows: the line that opened this one is drawn again here.
             self.shouts
                 .push(Shout::new(name::ECHO, json!({"text": text.clone()})));
-            self.shared.mail.send(Frame::new(
-                "subscribe",
-                "submit",
-                json!({"session": session, "prefix": prefix, "text": text}),
-            ));
+            let mut frame = json!({"session": session, "prefix": prefix, "text": text});
+            if !effort.is_empty() {
+                frame["effort"] = json!(effort);
+            }
+            self.shared
+                .mail
+                .send(Frame::new("subscribe", "submit", frame));
             self.data.busy = true;
             self.shouts
                 .push(Shout::new(name::BUSY, json!({"on": true})));

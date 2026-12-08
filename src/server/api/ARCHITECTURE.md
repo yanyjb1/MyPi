@@ -10,7 +10,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - `relay.rs` — the stream: viewers per session, the running turn, the buffer, the frame shapes.
 - `convert.rs` — the rewind cut, the only storage shape this domain renames.
 - `call/` — the read names: `init`, `blocks`, `meta`, `usage`, `todo`, `memo`, `children`, `config`, `pools`, `sessions`.
-- `post/` — the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate and the booking.
+- `post/` — the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate.
 - `subscribe/` — the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream).
 
 ## What it talks to

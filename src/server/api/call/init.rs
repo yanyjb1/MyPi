@@ -53,12 +53,8 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     } else {
         serde_json::to_value(&todo).map_err(|_| Refuse::new("internal"))?
     };
-    // The effort is memory-only: the loop is the only place that knows it, and a fresh front end learns it here rather than from a row.
-    let effort = api
-        .ledger()
-        .effort(session)
-        .map(|effort| effort.as_str())
-        .unwrap_or("auto");
+    // The effort is memory-only: a booked session's rung lives on its request config, an unbooked one has none, so a fresh front end learns it here rather than from a row.
+    let effort = api.ledger().effort_value(session);
     Ok(json!({
         "session": session,
         "structure": structure,

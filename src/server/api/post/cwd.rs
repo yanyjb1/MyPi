@@ -14,7 +14,7 @@ use super::emit;
 pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Value, Refuse> {
     let session = i64_of(ask, "session")?;
     let path = str_of(ask, "path")?;
-    emit::prepare(api, viewer, session)?;
+    emit::require_writer(api, viewer, session)?;
     let landed = match api
         .ledger()
         .change(session, Change::Cwd(PathBuf::from(path)))

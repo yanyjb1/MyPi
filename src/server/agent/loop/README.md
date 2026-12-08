@@ -14,7 +14,8 @@ Loop::deliver(session, Message) -> Result<TurnId>
 Loop::interrupt(session)
 Loop::drop(session)
 Loop::forget(session)
-Loop::change(session, Change) -> Result<()>
+Loop::change(session, Change) -> Result<Option<PathBuf>>
+Loop::apply_effort(session, rung)
 Loop::write_mail(session, Letter) -> Result<()>
 Loop::clear_mail(session) -> Result<()>
 
@@ -101,11 +102,18 @@ loop only adds tool events to it.
 - **Baseline is the first request's prompt.** Only a session's first turn contributes, from its first
   lap; the archive keeps the smallest such value across the sessions that share it. It never rises,
   and later turns never contribute.
-- **The thinking effort is memory, not a row.** It rides on the session's request config, so it
-  changes the next lap on the same session and dies with the booking: a reopened session starts at
-  `auto` again. Nothing about it reaches the database, so no rewind, export or replay can resurrect a
-  rung the user has moved away from. A child inherits its parent's rung at birth because a child has
-  no input of its own to change it.
+- **The thinking effort is memory, not a row.** It rides on a booked session's request config, so
+  it changes the next lap on the same session and dies with the booking: a reopened session starts
+  at `auto` again unless the `submit` that reopens it carries a rung, which lands before the turn
+  opens. Nothing about it reaches the database, so no rewind, export or replay can resurrect a rung
+  the user has moved away from. A child inherits its parent's rung at birth because a child has no
+  input of its own to change it.
+- **A change door writes rows, not a booking.** `change` lands a model or a directory on the
+  session's rows, touching the live handle only when the session is already on the table; it never
+  books one. The effort is the exception: it is memory alone, set through `apply_effort`, so an
+  unbooked session takes it from the `submit` that opens its next turn. Only a turn needs a session
+  awake, so only `submit` and `compact`, and the `mailbox` write that may later be taken into a
+  turn, book it; a resume that merely changes a value pulls no history into memory.
 - **Compaction is a turn mode.** The round opens empty: its instruction, its summary, the borrowed
   rounds and the marker land in one submission when it finishes, so a compaction that fails leaves
   the list as it found it and leaves nothing for a request to read. The retained region is borrowed

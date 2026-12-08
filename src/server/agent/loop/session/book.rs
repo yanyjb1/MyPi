@@ -257,29 +257,38 @@ impl Loop {
         }
     }
 
-    // Apply one change; a `Cwd` change answers the directory it landed on.
+    // Apply one change; a `Cwd` change answers the directory it landed on. An unbooked session is written straight from its rows, since nothing but a turn needs it awake.
     pub fn change(&self, session: i64, change: Change) -> Result<Option<std::path::PathBuf>> {
-        let handle = self.handle(session)?;
         change::apply(
-            &handle,
+            self,
+            session,
             change,
+            &self.inner.reader,
             &self.inner.writer,
             self.inner.settings.scrooge,
             &self.inner.defaults,
         )
     }
 
-    // How hard this session currently asks the model to think.
-    pub fn effort(&self, session: i64) -> Option<crate::server::config::Effort> {
+    // Set the rung an already-booked session runs with; a session not on the table has no memory to hold it.
+    pub(crate) fn apply_effort(&self, session: i64, effort: crate::server::config::Effort) {
+        if let Some(handle) = self.inner.slots.get(session) {
+            handle.config_mut().effort = effort;
+        }
+    }
+
+    // The rung a session runs with now; `auto` for one not on the table, whose rung has no memory to keep.
+    pub(crate) fn effort_value(&self, session: i64) -> &'static str {
         self.inner
             .slots
             .get(session)
-            .map(|handle| handle.config().effort)
+            .map(|handle| handle.config().effort.as_str())
+            .unwrap_or("auto")
     }
 
-    // The model this session asks: the provider and the id.
-    pub fn model(&self, session: i64) -> Result<(String, String)> {
-        Ok(self.handle(session)?.model())
+    // The handle a session has on the table, if it is booked.
+    pub(crate) fn booked_handle(&self, session: i64) -> Option<Arc<Handle>> {
+        self.inner.slots.get(session)
     }
 
     // Is this session on the table?

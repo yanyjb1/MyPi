@@ -8,7 +8,7 @@ export function send(text, prefix) {
   if (!body.trim()) return;
   const held = state.session;
   if (!held) return;
-  const payload = { session: held.id, text: body };
+  const payload = { session: held.id, text: body, effort: held.effort || "auto" };
   if (prefix) payload.prefix = prefix;
   const running = held.busy;
   held.busy = true;

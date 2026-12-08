@@ -5,19 +5,13 @@ use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
 
-// Only the viewer that opened the running turn may change the session while it runs.
+// Only the viewer that opened the running turn may change the session while it runs; an idle session takes any writer.
 pub(crate) fn require_writer(api: &Api, viewer: &str, session: i64) -> Result<(), Refuse> {
     if api.relay().writes(session, viewer) {
         Ok(())
     } else {
         Err(Refuse::new("writer_required"))
     }
-}
-
-// A write that needs the session in the loop before it can change it.
-pub(crate) fn prepare(api: &Api, viewer: &str, session: i64) -> Result<(), Refuse> {
-    require_writer(api, viewer, session)?;
-    api.ensure_booked(session)
 }
 
 // A model pair from `{"provider", "model"}`.

@@ -15,7 +15,7 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<V
         retention: retention_of(ask)?,
         focus: opt_str_of(ask, "focus")?.map(str::to_string),
     };
-    submit::open(api, conn, viewer, session, message, "compact")
+    submit::open(api, conn, viewer, session, message, None, "compact")
 }
 
 // `{"chars": n}` or `{"blocks": n}`; absent keeps the configured tail.

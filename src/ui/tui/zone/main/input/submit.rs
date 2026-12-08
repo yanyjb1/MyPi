@@ -180,19 +180,22 @@ impl InputZone {
         // The server never echoes a writer's own letter: history draws it from here, at once.
         self.shouts
             .push(Shout::new(name::ECHO, json!({"text": text})));
+        let effort = self.data.effort.clone();
         let Some(session) = self.session else {
-            // The row does not exist yet: it is opened with this text, which follows it.
-            self.pending_open = Some((prefix, text));
+            // The row does not exist yet: it is opened with this text, which follows it, the rung included.
+            self.pending_open = Some((prefix, text, effort));
             self.opening_sent = true;
             let letter = self.draft.opening();
             self.shared.mail.send(letter);
             return;
         };
-        self.shared.mail.send(Frame::new(
-            "subscribe",
-            "submit",
-            json!({"session": session, "prefix": prefix, "text": text}),
-        ));
+        let mut frame = json!({"session": session, "prefix": prefix, "text": text});
+        if !effort.is_empty() {
+            frame["effort"] = json!(effort);
+        }
+        self.shared
+            .mail
+            .send(Frame::new("subscribe", "submit", frame));
         self.data.busy = true;
         self.shouts
             .push(Shout::new(name::BUSY, json!({"on": true})));

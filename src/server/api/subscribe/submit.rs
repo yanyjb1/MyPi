@@ -14,7 +14,13 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<V
         text: str_of(ask, "text")?.to_string(),
         suffix: opt_str_of(ask, "suffix")?.map(str::to_string),
     };
-    open(api, conn, viewer, session, message, "submit")
+    let effort = opt_str_of(ask, "effort")?
+        .map(|raw| {
+            crate::server::config::Effort::parse(raw)
+                .ok_or_else(|| Refuse::new("effort_unknown").args(json!({"effort": raw})))
+        })
+        .transpose()?;
+    open(api, conn, viewer, session, message, effort, "submit")
 }
 
 // Shared by `submit` and `compact`: one turn, one writer.
@@ -24,6 +30,7 @@ pub(crate) fn open(
     viewer: &str,
     session: i64,
     message: Message,
+    effort: Option<crate::server::config::Effort>,
     opened_by: &'static str,
 ) -> Result<Value, Refuse> {
     if api.relay().busy(session) {
@@ -43,6 +50,9 @@ pub(crate) fn open(
         Message::Compact { .. } => String::new(),
     };
     api.ensure_booked(session)?;
+    if let Some(effort) = effort {
+        api.ledger().apply_effort(session, effort);
+    }
     let turn = api.ledger().deliver(session, message)?;
     api.relay()
         .open(conn, session, viewer, turn, opened_by, &opening);

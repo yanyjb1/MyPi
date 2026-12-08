@@ -21,7 +21,7 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Value, Refus
             Refuse::new("model_unknown")
                 .args(serde_json::json!({"address": format!("{provider}:{model}")}))
         })?;
-    emit::prepare(api, viewer, session)?;
+    emit::require_writer(api, viewer, session)?;
     let address = format!("{provider}:{model}");
     api.ledger().change(
         session,

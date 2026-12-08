@@ -74,19 +74,21 @@ Subscribe: `watch`, `submit`, `compact`.
   `baseline_prompt` is that floor: the smallest first-turn prompt among the sessions that share
   this request archive, which is what a front end shows before the first request lands.
 - `submit` and `compact` open a turn; a session already in a turn answers `busy`. Nothing is queued
-  by the api: a front end that wants a sentence to wait writes it to `mailbox` instead.
+  by the api: a front end that wants a sentence to wait writes it to `mailbox` instead. `submit`
+  also takes an optional `effort`, the rung the opening turn runs with; `compact` carries none.
 - `mailbox` is the session's one pending message. `text` present and non-empty, or an empty `text`
   with a `prefix` or `suffix`, writes it whole over whatever was there; no `text` and no prefix
   clears it. The loop takes it at a blocking point and opens a turn named `mailbox`, exactly as a
   `submit` would; taking it clears it and puts `signal: mailbox` on the stream, carrying the words
   for every watcher but the writer.
 - `effort` sets how hard the session's next laps ask the model to think. It is the one write
-  that changes no row: the rung lives on the session's request config and dies with the booking. A
-  model that declares no rung answers `effort_unsupported` rather than accepting a value it could
-  never send, and a rung the model does not declare answers `effort_not_declared`, with the
-  declared ones named.
-  A model switch drops the rung back to `auto`, because the rung belonged to the model that declared
-  it.
+  that changes no row: the rung lives on a booked session's request config and dies with the
+  booking. A write to an unbooked session reaches the watching front ends only; the rung the
+  session then runs with is the one its opening `submit` carries, which lands on the config when
+  the turn opens. A model that declares no rung answers `effort_unsupported` rather than accepting
+  a value it could never send, and a rung the model does not declare answers `effort_not_declared`,
+  with the declared ones named. A model switch drops the rung back to `auto`, because the rung
+  belonged to the model that declared it.
   `interrupt` is silent: it stops what runs, and an idle session hears nothing. A rewind tells the
   loop to read that session's history again. `delete` writes one memo file per session it removes —
   the session and every child under it — into the memo folder before the rows go.
@@ -123,7 +125,7 @@ Subscribe: `watch`, `submit`, `compact`.
 - `post interrupt`: `session` → `{}`.
 - `post mailbox`: `session`, `text`, `prefix`, `suffix` (all but `session` optional) → `{}`.
 - `subscribe watch`: `session`, or `null` to stop following → nothing.
-- `subscribe submit`: `session`, `text`, `prefix`, `suffix` → `turn`.
+- `subscribe submit`: `session`, `text`, `prefix`, `suffix`, `effort` (optional) → `turn`.
 - `subscribe compact`: `session`, `retention` (`{"chars"}` or `{"blocks"}`), `focus` → `turn`.
 
 A `post meta` payload's `name` and `content`:
