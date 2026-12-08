@@ -348,7 +348,34 @@ fn entries_where(dir: &Path, all: bool) -> Vec<Entry> {
     out
 }
 
-// A name no reader opens: a build output, a dependency tree, or anything hidden.
+// A name no reader opens: a build output, a dependency tree, a language cache, or a tool's state. Every other name, a leading dot included, is judged by the one rule a directory is judged by.
+const JUNK: &[&str] = &[
+    "target",
+    "node_modules",
+    "bower_components",
+    "vendor",
+    "dist",
+    "out",
+    "__pycache__",
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    ".tox",
+    ".cache",
+    ".npm",
+    ".pnpm-store",
+    ".yarn",
+    ".gradle",
+    ".m2",
+    ".sass-cache",
+    ".next",
+    ".nuxt",
+    ".parcel-cache",
+    ".turbo",
+];
+
+// Whether a name is one no reader opens.
 pub(crate) fn junk(name: &str) -> bool {
-    matches!(name, "target" | "node_modules") || name.starts_with('.')
+    JUNK.contains(&name)
 }
