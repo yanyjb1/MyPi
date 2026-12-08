@@ -9,7 +9,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `entities.rs` — the character references a page's text and attributes carry, decoded into the characters they name.
 - `filter.rs` — the global filter: the subtrees and class tokens no page is read for, whatever site it came from.
 - `markdown.rs` — the tree as Markdown: what a page's kept prose reads like.
-- `control.rs` — `expression` fills the scan's two placeholders, `scan` reads its answer, `section` writes the control list.
+- `control.rs` — `expression` hands the scan its regions and global filter, `scan` reads its answer, `section` writes the control list.
 - `control.js` — the scan itself, compiled in: the global filter, then one site rule, answering the kept HTML and every control that survived in it.
 
 ## What it talks to

@@ -17,6 +17,9 @@
       "complexity": {
         "useOptionalChain": "off"
       },
+      "performance": {
+        "useDomNodeTextContent": "off"
+      },
       "style": {
         "useTemplate": "off",
         "noDescendingSpecificity": "off"

@@ -11,7 +11,7 @@ use super::filter::{CHROME, DROP};
 // Up to this many controls an answer shows inline; past it every one goes to a file.
 const INLINE: usize = 10;
 
-// The page-side scan; `expression` fills its two placeholders.
+// The page-side scan: a function of the regions and the global filter, called with both.
 const SCAN: &str = include_str!("control.js");
 
 // One control, as the page answers for it: the tag the model clicks and where it is.
@@ -81,7 +81,8 @@ pub(crate) fn expression(regions: &[Part]) -> String {
         .collect();
     let scope = serde_json::to_string(&scope).expect("a rule's regions always serialize");
     let filter = serde_json::json!({"tags": DROP, "classes": CHROME}).to_string();
-    SCAN.replace("%SCOPE%", &scope).replace("%FILTER%", &filter)
+    let scan = SCAN.trim_end().trim_end_matches(';');
+    format!("({scan})({scope}, {filter})")
 }
 
 // Read the answer: the kept HTML, how much text it holds, and which controls it offers.
