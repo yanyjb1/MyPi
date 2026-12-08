@@ -155,8 +155,16 @@ impl Cdp {
 impl View for Cdp {
     fn navigate(&mut self, url: &str, budget: Duration) -> anyhow::Result<()> {
         self.wire.call("Page.enable", json!({}), SHORT).ok();
-        self.wire
+        let answer = self
+            .wire
             .call("Page.navigate", json!({"url": url}), budget)?;
+        // A refused navigation still answers Ok over the socket, with the reason in errorText; ERR_ABORTED is a redirect replacing this load, not a failure.
+        if let Some(error) = answer.get("errorText").and_then(Value::as_str)
+            && !error.is_empty()
+            && !error.contains("ERR_ABORTED")
+        {
+            anyhow::bail!("navigating to {url} failed: {error}");
+        }
         // A new document takes the isolated world with it.
         self.isolated = None;
         Ok(())

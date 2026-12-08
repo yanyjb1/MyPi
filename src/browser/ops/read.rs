@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 
 use crate::browser::WebArgs;
 use crate::browser::artifact;
@@ -43,14 +43,16 @@ pub(crate) fn run(
         };
         let address = match target.as_deref() {
             Some(target) => target.to_string(),
-            None => page.address().unwrap_or_default(),
+            None => page.address()?,
         };
         let opening = stamp(settled);
         let site = url::site(&address);
         let raw = page.eval(&expression(regions(&address, rules)), World::Isolated)?;
-        let found = scan(raw.as_str().unwrap_or_default())?;
+        let answer = raw.as_str().ok_or_else(|| anyhow!("the page scan answered no text"))?;
+        let found = scan(answer)?;
         if found.text == 0 {
-            return Ok(empty());
+            // A read that found nothing still carries the stamp: a page read on a timeout must not look like one that settled empty.
+            return Ok(format!("{opening}{}", empty()));
         }
         if args.raw {
             return saved(&site, &found.html, &opening);

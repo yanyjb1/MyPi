@@ -133,11 +133,15 @@ impl Engine {
         let mut produced = match (tool.run)(env, &args, &mut progress) {
             Ok(out) => out,
             Err(e) => {
-                // A tool killed by the stop states what its death means, not only the symptom.
+                // A tool that returns an error failed, whatever ended it: the stop's word rides along when the stop is why.
                 let reason =
                     (arrived_before_stop && env.stop.is_stopped()).then(|| INTERRUPTED.to_string());
                 let text = format!("{e:#}");
-                let items = outcomes(Vec::new(), reason.as_deref(), &text);
+                let why = match &reason {
+                    Some(reason) => format!("{text}\n[{reason}]"),
+                    None => text.clone(),
+                };
+                let items = vec![ItemOk::failed(why)];
                 self.end(env, call, out, &items, &text, None, started, None);
                 return failed(call, items, text, started, reason);
             }
