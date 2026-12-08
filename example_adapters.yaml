@@ -35,8 +35,20 @@ adapters:
   # `~/.config/mypi/telegram-bridge.json` (the bot writes it on first run) or
   # export `TG_BOT_TOKEN`. Do not commit one.
   telegram:
-    thinking: false
+    thinking: true
     tools: true
     chunk: 4000
     local-only: true
     command: "python3 ~/Projects/Utility/MyPi/adapters/telegram/app.py"
+
+  # `adapters/weixin/` in this repository: a bot that speaks to the door and forwards a
+  # conversation to Weixin through the iLink long-poll. Put the bot token in
+  # `~/.config/mypi/weixin-bridge.json` (the file's `token` field) or export
+  # `WEIXIN_BOT_TOKEN`; the base address it talks to is `base`/`cdn` in that file or
+  # `WEIXIN_BASE_URL` / `WEIXIN_CDN_BASE_URL`. Do not commit a token.
+  weixin:
+    thinking: true
+    tools: true
+    chunk: 1800
+    local-only: true
+    command: "python3 ~/Projects/Utility/MyPi/adapters/weixin/app.py"
