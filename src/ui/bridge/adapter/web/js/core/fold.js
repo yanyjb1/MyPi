@@ -7,12 +7,16 @@ export function applyTools() {
   const open = state.fold.tools;
   for (const card of document.querySelectorAll("details.tool-card")) card.open = open;
   for (const fold of document.querySelectorAll(".compact-fold")) fold.dataset.open = open ? "1" : "0";
+  const btn = document.getElementById("fold-tools-btn");
+  if (btn) btn.dataset.open = open ? "1" : "0";
 }
 
 // Line every thought up to the think target.
 export function applyThink() {
   const open = state.fold.think;
   for (const think of document.querySelectorAll("details.think")) think.open = open;
+  const btn = document.getElementById("fold-think-btn");
+  if (btn) btn.dataset.open = open ? "1" : "0";
 }
 
 // Flip the tools target and align what stands now.

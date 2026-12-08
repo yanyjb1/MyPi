@@ -131,6 +131,8 @@ at("backdrop").addEventListener("click", () => {
   closePanel();
 });
 at("jump-latest").addEventListener("click", () => latest());
+at("fold-think-btn").addEventListener("click", toggleThink);
+at("fold-tools-btn").addEventListener("click", toggleTools);
 
 draw();
 input.boot().then(async () => {

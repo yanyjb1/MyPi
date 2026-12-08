@@ -216,4 +216,78 @@
   body[data-panel="open"] #dial-wrap {
     display: none;
   }
+
+  /* 刻度盘上下两颗狭长耳片按钮：沿用刻度盘的透明细线语言，平时安静不抢戏，激活与悬停时才亮起。 */
+  .fold-rail-btn {
+    position: absolute;
+    right: 0;
+    z-index: 2;
+    width: calc(var(--dial-base) * 0.34);
+    height: calc(var(--dial-base) * 0.5);
+    border: 1px solid rgb(var(--silver) / 0.18);
+    border-right: 0;
+    border-radius: 4px 0 0 4px;
+    background: transparent;
+    color: rgb(var(--silver) / 0.52);
+    opacity: 1;
+    transition:
+      opacity 160ms ease,
+      color 140ms ease,
+      border-color 140ms ease,
+      background 140ms ease;
+  }
+
+  .fold-rail-btn svg {
+    width: calc(var(--dial-base) * 0.17);
+    height: calc(var(--dial-base) * 0.17);
+    stroke-width: 1.25;
+  }
+
+  .fold-rail-btn svg * {
+    vector-effect: non-scaling-stroke;
+  }
+
+  #fold-think-btn {
+    top: calc(50% - var(--dial-base) - 1.5rem);
+  }
+
+  #fold-tools-btn {
+    top: calc(50% + var(--dial-base) * 0.5 + 1.5rem);
+  }
+
+  @media (max-width: 70.999rem) {
+    #fold-think-btn {
+      top: calc(50% + 3.65rem - var(--dial-base) - 1.5rem);
+    }
+
+    #fold-tools-btn {
+      top: calc(50% + 3.65rem + var(--dial-base) * 0.5 + 1.5rem);
+    }
+  }
+
+  .fold-rail-btn:hover {
+    background: rgb(var(--hover));
+    border-color: rgb(var(--silver) / 0.42);
+    color: rgb(var(--ink));
+  }
+
+  .fold-rail-btn[data-open="1"] {
+    border-color: rgb(var(--accent) / 0.5);
+    background: rgb(var(--accent) / 0.08);
+    color: rgb(var(--accent));
+  }
+
+  .fold-rail-btn[data-open="1"]:hover {
+    border-color: rgb(var(--accent) / 0.8);
+    background: rgb(var(--accent) / 0.14);
+  }
+
+  #chat-wrap:has(#dial-wrap[data-on="1"]) .fold-rail-btn {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  body[data-panel="open"] .fold-rail-btn {
+    display: none;
+  }
 }
