@@ -2,15 +2,13 @@
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | declares the shell family |
-| `tool.rs` | the `shell` tool |
-| `admit.rs` | `admit`: aliases → `#ref` → guard, and the line it hands the runner |
-| `segment.rs` | the separator set and the segment heads; the guard and the alias expansion share both |
-| `guard.rs` | the command classifier: `normalize`, `classify`, `Verdict`, `RuleHit` |
-| `runner.rs` | one command line: `run`, `run_to`, `OutputSink`, `Exit`, `StopFlag`; registers the stop action, spawns and signals through `platform::proc`, folds `\r\n` as it reads |
-| `alias/{mod,tool}.rs` | `alias` add/list/remove; the config layer is read-only here |
+1. `mod.rs` — declares the shell family.
+2. `tool.rs` — the `shell` tool.
+3. `admit.rs` — `admit`: aliases → `#ref` → guard, and the line it hands the runner.
+4. `segment.rs` — the separator set and the segment heads; the guard and the alias expansion share both.
+5. `guard.rs` — the command classifier: `normalize`, `classify`, `Verdict`, `RuleHit`.
+6. `runner.rs` — one command line: `run`, `run_to`, `OutputSink`, `Exit`, `StopFlag`; registers the stop action, spawns and signals through `platform::proc`, folds `\r\n` as it reads.
+7. `alias/{mod,tool}.rs` — `alias` add/list/remove; the config layer is read-only here.
 
 ## Relations
 

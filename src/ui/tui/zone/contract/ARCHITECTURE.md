@@ -4,19 +4,17 @@ What each file holds and who names it. Current state only.
 
 ## Files
 
-| file | holds | outside |
-|---|---|---|
-| `mod.rs` | the module list and the re-exports | public |
-| `zone.rs` | `Zone` | public |
-| `kind.rs` | `Kind`, `Kind::of` | public |
-| `claim.rs` | `Claim`, `Claim::of`, `matches` | public |
-| `mail.rs` | `Mail`, the post box | public |
-| `local.rs` | `Local`, the asks the screen alone answers | public |
-| `shared.rs` | `Shared`, what every zone is handed at boot | public |
-| `outcome.rs` | `ZoneId`, `Outcome` | public |
-| `size.rs` | `TermSize` | public |
-| `memo.rs` | `Memo` | public |
-| `shout.rs` | `Shout`, `name` | public |
+- `mod.rs` — the module list and the re-exports, public.
+- `zone.rs` — `Zone`, public.
+- `kind.rs` — `Kind`, `Kind::of`, public.
+- `claim.rs` — `Claim`, `Claim::of`, `matches`, public.
+- `mail.rs` — `Mail`, the post box, public.
+- `local.rs` — `Local`, the asks the screen alone answers, public.
+- `shared.rs` — `Shared`, what every zone is handed at boot, public.
+- `outcome.rs` — `ZoneId`, `Outcome`, public.
+- `size.rs` — `TermSize`, public.
+- `memo.rs` — `Memo`, public.
+- `shout.rs` — `Shout`, `name`, public.
 
 `Frame` is the wire's and `Structure` is the session's; both are re-exported here so a zone reads what it is handed without reaching past this file.
 

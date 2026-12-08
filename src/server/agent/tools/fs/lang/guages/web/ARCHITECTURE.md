@@ -4,16 +4,14 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, the four suffixes, the outline dispatch, the stainer dispatch, and the fields of the registry's contract |
-| `outline/` | the sorters: `mod.rs` dispatches on the kind a suffix names and answers the shape a line reads by; `html.rs` reads a page's tags, the elements that own a piece, the id-carrying tags, the stylesheets and scripts the page pulls in, and the line ranges of its `<script>` and `<style>` blocks; `css.rs` reads comments and strings, the rule and at-rule blocks, its imports and its selectors; `js.rs` reads comments, literals, templates and regular expressions, the lines that carry code of their own, its declarations, class methods and control blocks, its imports and its exports |
-| `highlight/` | the stainer: `mod.rs` holds the walk the three readers share, and `html.rs`, `css.rs` and `js.rs` each read the kind their own suffix names |
-| `parse.rs` | the parser: one `biome` round trip on a text handed over on stdin, the switch that starts the formatter of that kind, the one configuration standing above the file, the one position it names when the text does not parse, and where the binary is looked up |
-| `format.rs` | the commit's own round trip, on the same binary, with no switch of its own |
-| `symbols.rs` | the symbol index: one DOM anchor read from all three kinds, a class member, a lone name |
-| `graph.rs` | the module graph: the page root, one file per unit, the edges a page, a stylesheet and a script write, and the module view's narration, with a missing target marked where it stands |
-| `check.rs` | the checker: the page root, biome's lint report under that same configuration, and the word for a pass that read none of the written files |
+- `mod.rs` — the language's registration: its name, the four suffixes, the outline dispatch, the stainer dispatch, and the fields of the registry's contract.
+- `outline/` — the sorters: `mod.rs` dispatches on the kind a suffix names and answers the shape a line reads by; `html.rs` reads a page's tags, the elements that own a piece, the id-carrying tags, the stylesheets and scripts the page pulls in, and the line ranges of its `<script>` and `<style>` blocks; `css.rs` reads comments and strings, the rule and at-rule blocks, its imports and its selectors; `js.rs` reads comments, literals, templates and regular expressions, the lines that carry code of their own, its declarations, class methods and control blocks, its imports and its exports.
+- `highlight/` — the stainer: `mod.rs` holds the walk the three readers share, and `html.rs`, `css.rs` and `js.rs` each read the kind their own suffix names.
+- `parse.rs` — the parser: one `biome` round trip on a text handed over on stdin, the switch that starts the formatter of that kind, the one configuration standing above the file, the one position it names when the text does not parse, and where the binary is looked up.
+- `format.rs` — the commit's own round trip, on the same binary, with no switch of its own.
+- `symbols.rs` — the symbol index: one DOM anchor read from all three kinds, a class member, a lone name.
+- `graph.rs` — the module graph: the page root, one file per unit, the edges a page, a stylesheet and a script write, and the module view's narration, with a missing target marked where it stands.
+- `check.rs` — the checker: the page root, biome's lint report under that same configuration, and the word for a pass that read none of the written files.
 
 ## Relations
 

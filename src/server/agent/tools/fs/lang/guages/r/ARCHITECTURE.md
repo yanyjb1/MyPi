@@ -4,16 +4,14 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, suffixes, table, kinds, symbols, source flag, parser, formatter, checker, tests and stainer; no markers, no graph |
-| `outline.rs` | the line table and the structural scan: the byte order mark dropped, comments and strings blanked, a backtick name kept as code, braces and parens paired per line; the file's own level, its bindings and calls, each piece's span and own text |
-| `highlight.rs` | the stainer: comments, quotes and backtick names, numbers, keywords, calls and operators |
-| `parse.rs` | the parser: one `air` verdict on a text, the line it names, the program lookup the checker and the tests share |
-| `format.rs` | the formatter: `air` sets a text under the name it would have on disk, the text a commit writes back |
-| `symbols.rs` | the symbol index: a lone name's declarations at the file's own level |
-| `check.rs` | the checker: `lintr` over a project through `Rscript -`, one row per finding, an error a fault and the rest warnings |
-| `test.rs` | the test support: the test file a change asks for, one `Rscript` run, its blocks counted and its failures placed |
+- `mod.rs` — the language's registration: its name, suffixes, table, kinds, symbols, source flag, parser, formatter, checker, tests and stainer; no graph.
+- `outline.rs` — the line table and the structural scan: the byte order mark dropped, comments and strings blanked, a backtick name kept as code, braces and parens paired per line; the file's own level, its bindings and calls, each piece's span and own text.
+- `highlight.rs` — the stainer: comments, quotes and backtick names, numbers, keywords, calls and operators.
+- `parse.rs` — the parser: one `air` verdict on a text, the line it names, the program lookup the checker and the tests share.
+- `format.rs` — the formatter: `air` sets a text under the name it would have on disk, the text a commit writes back.
+- `symbols.rs` — the symbol index: a lone name's declarations at the file's own level.
+- `check.rs` — the checker: `lintr` over a project through `Rscript -`, one row per finding, an error a fault and the rest warnings.
+- `test.rs` — the test support: the test file a change asks for, one `Rscript` run, its blocks counted and its failures placed.
 
 ## Relations
 

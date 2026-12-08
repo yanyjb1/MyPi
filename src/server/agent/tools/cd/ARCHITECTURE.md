@@ -2,10 +2,8 @@
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | declares the tool |
-| `tool.rs` | `cd`: read the path, resolve it against the shared cwd, write the new cwd |
+1. `mod.rs` — declares the tool.
+2. `tool.rs` — `cd`: read the path, resolve it against the shared cwd, write the new cwd.
 
 ## Relations
 

@@ -32,9 +32,6 @@ pub(crate) struct ModuleGraph {
     // Where to look for whoever points at a unit.
     pub(crate) domain: Option<fn(&Path, &Loader) -> Option<Domain>>,
 
-    // The tree one directory owns on its own, when it holds no marker and is still a project of this language.
-    pub(crate) loose: Option<fn(&Path, &Loader) -> Option<PathBuf>>,
-
     // How to print one neighbourhood; the machine has a default.
     pub(crate) view: Option<View>,
 }
@@ -50,8 +47,8 @@ pub(crate) struct Language {
     // The name a fence or a file calls it by; the suffixes it claims answer to it too, neither case-sensitive.
     pub(crate) name: &'static str,
 
-    // The files that mark a project of this language in one directory; a sweep of the workspace stops at one.
-    pub(crate) markers: &'static [&'static str],
+    // The directories this language calls its source wherever they stand: the layers that hold projects rather than files.
+    pub(crate) dirs: &'static [&'static str],
     pub(crate) suffixes: &'static [&'static str],
     // The sorter, handed the path with the text: a language covering several file kinds reads the kind from the name.
     pub(crate) table: fn(&Path, &str) -> Table,
@@ -247,84 +244,69 @@ pub(crate) fn suffixes(graph: &ModuleGraph) -> Option<&'static [&'static str]> {
         .map(|one| one.suffixes)
 }
 
-// The source trees the workspace holds, one entry per project of a language this build knows. A tree at or above the workspace root stands for the whole workspace, so a project whose root is the workspace root is dropped: what the workspace root already covers needs no claim. When nothing is left, the workspace root is the one tree.
-pub(crate) fn trees(workspace: &Path, loader: &Loader) -> Vec<PathBuf> {
-    let root = crate::server::agent::tools::workspace::canonicalize_lenient(workspace);
-    let mut found: Vec<PathBuf> = Vec::new();
-    let settled = vec![false; LANGUAGES.len()];
-    sweep_projects(&root, &root, loader, &mut found, &settled);
-    found.retain(|tree| tree.starts_with(&root) && tree != &root);
-    found.sort();
-    found.dedup();
-    // The outermost of two nested trees covers the inner one whole, so the inner one is dropped.
-    let mut out: Vec<PathBuf> = Vec::new();
-    for tree in found {
-        if out.iter().any(|held| tree.starts_with(held)) {
-            continue;
-        }
-        out.retain(|held| !held.starts_with(&tree));
-        out.push(tree);
-    }
-    if out.is_empty() {
-        out.push(root);
-    }
-    out
+// The root a path is read against: the session's own directory, or the top-level directory under the temp dir that holds it.
+pub(crate) fn root(cwd: &Path, path: &Path) -> PathBuf {
+    let temp = crate::server::agent::tools::workspace::canonicalize_lenient(
+        &crate::platform::env::temp_dir(),
+    );
+    let path = crate::server::agent::tools::workspace::canonicalize_lenient(path);
+    let Ok(rest) = path.strip_prefix(&temp) else {
+        return crate::server::agent::tools::workspace::canonicalize_lenient(cwd);
+    };
+    let Some(first) = rest.components().next() else {
+        return crate::server::agent::tools::workspace::canonicalize_lenient(cwd);
+    };
+    temp.join(first)
 }
 
-// One directory's turn in the sweep. A language's marker claims the project at this directory and stops that language's search below it; a language still unclaimed by any marker takes a directory that holds its files outright as one of its own trees. `settled` carries, as one flag per language, the languages whose project already stands above this directory.
-fn sweep_projects(
-    dir: &Path,
-    root: &Path,
-    loader: &Loader,
-    found: &mut Vec<PathBuf>,
-    settled: &[bool],
-) {
+// Whether a path stands inside the source tree rooted at `root`: the root always does, and below it a directory does when its name is one a language claims or it holds a file some sorter owns. A directory holding no file at all is not one, so the walk stops there and a home directory never explodes.
+pub(crate) fn within(root: &Path, path: &Path, loader: &Loader) -> bool {
+    let real = crate::server::agent::tools::workspace::canonicalize_lenient(root);
+    let path = crate::server::agent::tools::workspace::canonicalize_lenient(path);
+    let dir = if loader.is_dir(&path) {
+        path
+    } else {
+        match path.parent() {
+            Some(parent) => parent.to_path_buf(),
+            None => return false,
+        }
+    };
+    let Ok(rest) = dir.strip_prefix(&real) else {
+        return false;
+    };
+    let mut at = real;
+    for part in rest {
+        at.push(part);
+        if !opens(&at, loader) {
+            return false;
+        }
+    }
+    true
+}
+
+// Whether a directory is one the tree goes on into: its name is claimed for source, or it holds a file a sorter owns.
+fn opens(dir: &Path, loader: &Loader) -> bool {
     if dir
         .file_name()
         .is_some_and(|name| graph::loader::junk(&name.to_string_lossy()))
     {
-        return;
+        return false;
     }
-    let mut settled = settled.to_vec();
-    let mut claimed = false;
-    for (at, one) in LANGUAGES.iter().enumerate() {
-        if settled[at]
-            || !one
-                .markers
-                .iter()
-                .any(|mark| loader.is_file(&dir.join(mark)))
-        {
-            continue;
-        }
-        settled[at] = true;
-        claimed = true;
-        let Some(domain) = one.graph.and_then(|graph| graph.domain) else {
-            continue;
-        };
-        if let Some(held) = domain(dir, loader) {
-            found.push(held.tree);
-        }
+    if claim(dir) {
+        return true;
     }
-    if !claimed {
-        for (at, one) in LANGUAGES.iter().enumerate() {
-            if settled[at] {
-                continue;
-            }
-            let Some(claim) = one.graph.and_then(|graph| graph.loose) else {
-                continue;
-            };
-            if let Some(tree) = claim(dir, loader) {
-                // A tree at the root is dropped below like every root tree, so it settles no language above the directories that follow.
-                settled[at] = tree != root;
-                found.push(tree);
-            }
-        }
-    }
-    for entry in loader.entries(dir).iter() {
-        if entry.dir {
-            sweep_projects(&entry.path, root, loader, found, &settled);
-        }
-    }
+    loader
+        .entries(dir)
+        .iter()
+        .any(|entry| !entry.dir && owner(&entry.path).is_some())
+}
+
+// Whether some language names this directory as one its source lives in.
+fn claim(dir: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    LANGUAGES.iter().any(|one| one.dirs.contains(&name))
 }
 
 // Every file under one directory that some sorter claims, recursively; junk skipped.
@@ -338,7 +320,9 @@ pub(crate) fn files(dir: &Path, loader: &Loader) -> Vec<PathBuf> {
 fn sweep(dir: &Path, loader: &Loader, out: &mut Vec<PathBuf>) {
     for entry in loader.entries(dir).iter() {
         if entry.dir {
-            sweep(&entry.path, loader, out);
+            if opens(&entry.path, loader) {
+                sweep(&entry.path, loader, out);
+            }
         } else if owner(&entry.path).is_some() {
             out.push(entry.path.clone());
         }

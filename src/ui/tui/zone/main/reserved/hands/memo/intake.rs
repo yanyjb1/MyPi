@@ -90,7 +90,11 @@ fn item_of(row: &Value) -> Option<Item> {
     Some(Item {
         scope: scope_of(row.get("scope")?.as_str()?)?,
         name: row.get("name")?.as_str()?.to_string(),
-        content: row.get("content").and_then(Value::as_str).unwrap_or_default().to_string(),
+        content: row
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
@@ -135,14 +139,23 @@ impl MemoHand {
             return;
         }
         if let Some(rows) = answer.get("versions").and_then(Value::as_array)
-            && let Face::History { versions, selected, loaded, .. } = &mut self.face
+            && let Face::History {
+                versions,
+                selected,
+                loaded,
+                ..
+            } = &mut self.face
         {
             *versions = rows
                 .iter()
                 .filter_map(|row| {
                     Some(Version {
                         ts: row.get("ts").and_then(Value::as_str).map(str::to_string),
-                        content: row.get("content").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        content: row
+                            .get("content")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
                     })
                 })
                 .collect();
@@ -157,8 +170,14 @@ impl MemoHand {
             self.note = Some(error);
             return;
         }
-        let scope = answer.get("scope").and_then(Value::as_str).unwrap_or_default();
-        let name = answer.get("name").and_then(Value::as_str).unwrap_or_default();
+        let scope = answer
+            .get("scope")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let name = answer
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         self.note = Some(
             match (self.lang, answer.get("removed").and_then(Value::as_u64)) {
                 (Lang::En, Some(0)) => format!("no {scope}/{name}"),

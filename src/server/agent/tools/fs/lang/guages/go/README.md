@@ -5,7 +5,7 @@ parser, checker and tests.
 
 ## 1. Design / Schema
 
-- Suffixes: `.go`. Project marker: `go.mod`, which the toolchain itself requires before it builds
+- Suffixes: `.go`. A module is a directory holding `go.mod`, which the toolchain itself requires before it builds; `cmd`, `internal` and `pkg` are claimed as source directories, so a module's own layers are trees under them.
   anything, so it is both the project's name and the condition of every check.
 - The line table reads Go's pieces: `package`, `import`, `func`, `type`, `var` and `const`, the
   parenthesised groups of the last four, comment blocks, and the branches inside a long function.

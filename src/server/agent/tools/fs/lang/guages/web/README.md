@@ -5,7 +5,7 @@ The web as one language: pages, stylesheets and scripts, read and edited togethe
 ## 1. Design / Schema
 
 - Suffixes: `.html`, `.htm`, `.css`, `.js`. All four belong to this one language, so a single query can cross a page, a stylesheet and a script.
-- Projects: none. No marker file claims a directory, so a sweep of the workspace never stops at one; a file's nearest ancestor holding `index.html` or `index.htm` is the root its paths are read against, and the file's own directory when there is none.
+- Projects: none. A file's nearest ancestor holding `index.html` or `index.htm` is the root its paths are read against, and the file's own directory when there is none.
 - A unit is one file: a page is named by its directory when it is that directory's page, not by its file name.
 - The line table reads, per kind: a page's structural elements, the tags carrying an `id`, and the `<style>` and `<script>` blocks they carry; a stylesheet's rule blocks and at-rule blocks, nested ones included; a script's `function`, `class`, top-level `var` and `import`, the methods of a class, and the control blocks inside a long body.
 - Graph facts: a page is the hub. Its `<link rel="stylesheet" href>` and `<script src>` are its out edges, a stylesheet's `@import` and a script's `import … from` likewise, an `import` whose names and module stand on different lines included. A path opening with `/` is read from the page root, anything else from the referring file's own directory; a target that is not on disk lands nowhere and the edge keeps the path it wrote. A named file that exists is an asset of the unit naming it.

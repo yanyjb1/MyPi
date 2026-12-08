@@ -10,9 +10,9 @@ A language answers one line table for one file and declares what else it can do.
 
 **The declarations.** A language says what a tool may ask it:
 
-- the files that mark one of its projects in a directory, and the suffixes it answers to;
+- the directories it calls its source, and the suffixes it answers to;
 - whether its pieces can index symbols, and how;
-- whether it knows its units and edges: the unit a file belongs to, the units a unit declares, what a file exposes, where to look for importers, the tree a directory owns when it holds no marker, and how to narrate the result;
+- whether it knows its units and edges: the unit a file belongs to, the units a unit declares, what a file exposes, where to look for importers, the tree a file's own imports are resolved against, and how to narrate the result;
 - whether its files are source, which decides how much of one a read shows;
 - whether it has a parser, and how to ask it whether a text parses; the parser judges and never lays a text out;
 - whether it has a formatter, and how to ask it for a text set in the project's own style; only a commit asks, and a language without one keeps its files as the model wrote them;
@@ -46,7 +46,7 @@ Suffixes point at languages. A file whose suffix meets none is a table where eve
 
 **One language may own several file kinds.** The web is one language over pages, stylesheets and scripts together, because a DOM anchor is only worth looking up when one query reaches a page, a stylesheet and a script at once. Its sorter dispatches on the suffix it is handed.
 
-**A language declares as much as it can answer for.** The notebook answers a table and a toolchain and nothing else: it has no graph of its own, so it carries no unit, no edges and no territory, and a directory of notebooks is no source tree. A language that declares less narrows what a tool asks it, never what a tool shows.
+**A language declares as much as it can answer for.** The notebook answers a table and a toolchain and nothing else: it has no graph of its own, so it carries no unit, no edges and no territory. A language that declares less narrows what a tool asks it, never what a tool shows.
 
 **Every language in scope answers its own part.** A relation query is asked of each language the batch holds, over that language's own files. One language alone keeps its own way of saying nothing was found; several together print only those that found something, so a workspace-wide search never carries a list of "not here" from every other language.
 

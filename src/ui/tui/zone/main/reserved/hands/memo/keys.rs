@@ -89,14 +89,21 @@ impl MemoHand {
                 let len = self.items.len() as isize;
                 self.selected = ((self.selected as isize + delta).rem_euclid(len)) as usize;
             }
-            Face::History { versions, selected, .. } => {
+            Face::History {
+                versions, selected, ..
+            } => {
                 if versions.is_empty() {
                     return;
                 }
                 let len = versions.len() as isize;
                 *selected = ((*selected as isize + delta).rem_euclid(len)) as usize;
             }
-            Face::Read { versions, selected, row, .. } => {
+            Face::Read {
+                versions,
+                selected,
+                row,
+                ..
+            } => {
                 let Some(version) = versions.iter().rev().nth(*selected) else {
                     return;
                 };
@@ -126,8 +133,20 @@ impl MemoHand {
                 };
                 self.out.push(Out::Ask(MemoAsk::History { scope, name }));
             }
-            Face::History { scope, name, versions, selected, .. } => {
-                self.face = Face::Read { scope, name, versions, selected, row: 0 };
+            Face::History {
+                scope,
+                name,
+                versions,
+                selected,
+                ..
+            } => {
+                self.face = Face::Read {
+                    scope,
+                    name,
+                    versions,
+                    selected,
+                    row: 0,
+                };
             }
             Face::Read { .. } => {}
         }
@@ -136,8 +155,20 @@ impl MemoHand {
     // Back one face: the version list, or the list of names.
     fn back(&mut self) {
         match self.face.clone() {
-            Face::Read { scope, name, versions, selected, .. } => {
-                self.face = Face::History { scope, name, versions, selected, loaded: true };
+            Face::Read {
+                scope,
+                name,
+                versions,
+                selected,
+                ..
+            } => {
+                self.face = Face::History {
+                    scope,
+                    name,
+                    versions,
+                    selected,
+                    loaded: true,
+                };
             }
             Face::History { .. } => self.face = Face::List,
             Face::List => {}
@@ -146,14 +177,31 @@ impl MemoHand {
 
     // The selected version goes to the clipboard, whole.
     fn copy_version(&mut self) {
-        let Face::History { scope, name, versions, selected, .. } = &self.face else {
+        let Face::History {
+            scope,
+            name,
+            versions,
+            selected,
+            ..
+        } = &self.face
+        else {
             return;
         };
-        let Some(text) = versions.iter().rev().nth(*selected).map(|version| version.content.clone()) else {
+        let Some(text) = versions
+            .iter()
+            .rev()
+            .nth(*selected)
+            .map(|version| version.content.clone())
+        else {
             return;
         };
         let note = match self.lang {
-            Lang::En => format!("copied {}/{} version {}", scope.as_str(), name, *selected + 1),
+            Lang::En => format!(
+                "copied {}/{} version {}",
+                scope.as_str(),
+                name,
+                *selected + 1
+            ),
             Lang::Zh => format!("已复制 {}/{} 第 {} 版", scope.as_str(), name, *selected + 1),
         };
         self.note = Some(note);
@@ -162,7 +210,13 @@ impl MemoHand {
 
     // The selected line goes to the clipboard, on its own.
     fn copy_line(&mut self) {
-        let Face::Read { versions, selected, row, .. } = &self.face else {
+        let Face::Read {
+            versions,
+            selected,
+            row,
+            ..
+        } = &self.face
+        else {
             return;
         };
         let Some(line) = versions
@@ -190,6 +244,9 @@ impl MemoHand {
         let Some(item) = self.current().cloned() else {
             return;
         };
-        self.out.push(Out::Ask(MemoAsk::Del { scope: item.scope, name: item.name }));
+        self.out.push(Out::Ask(MemoAsk::Del {
+            scope: item.scope,
+            name: item.name,
+        }));
     }
 }

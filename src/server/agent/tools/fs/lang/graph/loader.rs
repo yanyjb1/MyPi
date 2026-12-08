@@ -115,8 +115,6 @@ pub(crate) struct Loader {
     all: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
     // One name index per root walked.
     names: RwLock<HashMap<PathBuf, Arc<Names>>>,
-    // The source trees each workspace root answered.
-    trees: RwLock<HashMap<PathBuf, Arc<[PathBuf]>>>,
     // Every directory's readable files, whole under it, as one walk found them.
     files: RwLock<HashMap<PathBuf, Arc<[PathBuf]>>>,
     // What one path is, taken once per batch; a path holding nothing is not held.
@@ -130,7 +128,6 @@ impl Loader {
             dirs: RwLock::new(HashMap::new()),
             all: RwLock::new(HashMap::new()),
             names: RwLock::new(HashMap::new()),
-            trees: RwLock::new(HashMap::new()),
             files: RwLock::new(HashMap::new()),
             kinds: RwLock::new(HashMap::new()),
         }
@@ -205,18 +202,6 @@ impl Loader {
         listed
     }
 
-    // The source trees one workspace holds, found once for this batch.
-    pub(crate) fn trees(&self, workspace: &Path) -> Arc<[PathBuf]> {
-        if let Some(held) = self.trees.read().get(workspace).cloned() {
-            return held;
-        }
-        let found: Arc<[PathBuf]> = Arc::from(registry::trees(workspace, self));
-        self.trees
-            .write()
-            .insert(workspace.to_path_buf(), Arc::clone(&found));
-        found
-    }
-
     // Every readable file under one directory, walked once for this batch.
     pub(crate) fn files(&self, dir: &Path) -> Arc<[PathBuf]> {
         if let Some(held) = self.files.read().get(dir).cloned() {
@@ -270,7 +255,6 @@ impl Loader {
             self.all.write().remove(dir);
         }
         self.files.write().retain(|dir, _| !path.starts_with(dir));
-        self.trees.write().retain(|root, _| !path.starts_with(root));
         self.names.write().retain(|root, _| !path.starts_with(root));
     }
 
@@ -280,7 +264,6 @@ impl Loader {
         *self.dirs.write() = HashMap::new();
         *self.all.write() = HashMap::new();
         *self.names.write() = HashMap::new();
-        *self.trees.write() = HashMap::new();
         *self.files.write() = HashMap::new();
         *self.kinds.write() = HashMap::new();
     }

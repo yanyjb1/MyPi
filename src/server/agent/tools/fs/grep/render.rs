@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
 use serde_json::{Value, json};
@@ -10,6 +11,7 @@ use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{self, Relation, Source, SymbolIndex};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
+use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 use super::scan;
 
@@ -52,23 +54,31 @@ pub(crate) fn answer(
         view::plural(touched, "file"),
     );
     if scope.is_empty() {
-        let label = if zone.trees.len() > 3 {
-            format!("{} source trees", zone.trees.len())
-        } else {
-            zone.trees
-                .iter()
-                .map(|tree| format!("{}/", view::rel(&zone.root, tree)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let _ = writeln!(out, "==> {label}");
+        let _ = writeln!(out, "==> . in ./");
     } else {
+        let label = scope
+            .iter()
+            .map(|entry| {
+                let named = Path::new(entry.trim());
+                let joined = if named.is_absolute() {
+                    named.to_path_buf()
+                } else {
+                    zone.roots[0].join(named)
+                };
+                let root = scan::base(zone, &canonicalize_lenient(&joined));
+                if root == zone.roots[0] {
+                    format!("{entry} in ./")
+                } else {
+                    format!("{} in {}", entry, root.display())
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         let _ = writeln!(
             out,
-            "==> {}, {} used: {}",
+            "==> {}, {} used: {label}",
             view::plural(scope.len(), "path"),
-            scope.len() - misses.len(),
-            scope.join(" ")
+            scope.len() - misses.len()
         );
     }
 
@@ -89,7 +99,12 @@ pub(crate) fn answer(
                 table: &files[*at].table,
             })
             .collect();
-        let relation = (relations.scan)(&sources, &zone.root, query, loader);
+        let relation = (relations.scan)(
+            &sources,
+            scan::base(zone, &files[members[0]].path),
+            query,
+            loader,
+        );
         // One language alone keeps its own way of saying nothing was found; several together only speak when one of them has something to show.
         if many && relation.used.is_empty() {
             continue;
@@ -209,7 +224,7 @@ fn draw(
         // Masked before drawing, never in the stamp: a base64 image payload would otherwise ride into a tier-1 answer whole.
         let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
         let width = skeleton::width(raw.len());
-        let label = view::rel(&zone.root, &file.path);
+        let label = view::rel(scan::base(zone, &file.path), &file.path);
         let mut lines = drawn_lines(file, tier);
         // A folded run draws its first line alone, so the lines it spent carry no stain.
         lines.retain(|at| matches!(raw.get(*at), Some(mask::Shown::Line(_))));
@@ -311,7 +326,10 @@ fn census(
         .iter()
         .enumerate()
         .filter(|(_, file)| !file.items.is_empty())
-        .map(|(at, file)| (at, view::rel(&zone.root, &file.path), file.items.len()))
+        .map(|(at, file)| {
+            let root = scan::base(zone, &file.path);
+            (at, view::rel(root, &file.path), file.items.len())
+        })
         .collect();
     rows.sort_by_key(|row| std::cmp::Reverse(row.2));
     let mut out = String::new();

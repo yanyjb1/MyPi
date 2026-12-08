@@ -48,7 +48,9 @@ pub(crate) fn run(
         let opening = stamp(settled);
         let site = url::site(&address);
         let raw = page.eval(&expression(regions(&address, rules)), World::Isolated)?;
-        let answer = raw.as_str().ok_or_else(|| anyhow!("the page scan answered no text"))?;
+        let answer = raw
+            .as_str()
+            .ok_or_else(|| anyhow!("the page scan answered no text"))?;
         let found = scan(answer)?;
         if found.text == 0 {
             // A read that found nothing still carries the stamp: a page read on a timeout must not look like one that settled empty.

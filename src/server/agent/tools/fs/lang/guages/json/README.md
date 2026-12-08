@@ -9,7 +9,7 @@ A `.json` document: its containers are pieces, and its own parser is the only ju
 - A container's exact is the key standing before its bracket (`"list"` for `"list": [ … ]`); an array whose element is itself a container numbers that element by the key of the array that holds it, and an object inside an array carries no key at all.
 - Brackets are found by blanking every string body first, so a `[` inside a value opens nothing; the quotes stay, so a key still reads as a quoted key.
 - Parser: `serde_json` in process. It names the line and the column of the byte it refused.
-- No formatter, no checker, no tests, no graph, no relations, no project marker: a commit leaves the file exactly as the model wrote it.
+- No formatter, no checker, no tests, no graph, no relations: a commit leaves the file exactly as the model wrote it.
 
 ## 2. Design intent
 

@@ -230,4 +230,3 @@ impl Page {
         f(view.as_mut())
     }
 }
-

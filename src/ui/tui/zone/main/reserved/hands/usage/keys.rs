@@ -15,10 +15,22 @@ const PLAIN: Mods = Mods {
 
 // Esc closes, arrows pick a row, Tab flips the face.
 pub(super) const PANEL_KEYS: &[Claim] = &[
-    Claim::Key(Key { code: KeyCode::Esc, mods: PLAIN }),
-    Claim::Key(Key { code: KeyCode::Up, mods: PLAIN }),
-    Claim::Key(Key { code: KeyCode::Down, mods: PLAIN }),
-    Claim::Key(Key { code: KeyCode::Tab, mods: PLAIN }),
+    Claim::Key(Key {
+        code: KeyCode::Esc,
+        mods: PLAIN,
+    }),
+    Claim::Key(Key {
+        code: KeyCode::Up,
+        mods: PLAIN,
+    }),
+    Claim::Key(Key {
+        code: KeyCode::Down,
+        mods: PLAIN,
+    }),
+    Claim::Key(Key {
+        code: KeyCode::Tab,
+        mods: PLAIN,
+    }),
 ];
 
 impl UsagePanel {

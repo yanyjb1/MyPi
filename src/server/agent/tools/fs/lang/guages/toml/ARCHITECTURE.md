@@ -4,12 +4,10 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no symbol index, no checker, no tests, no formatter |
-| `outline.rs` | the table scan and the line table: which line each header opens on, which line its last entry stands on, the name it carries, the multi-line strings it steps over, and one piece per table with its label `table` |
-| `parse.rs` | the parser: one whole-document verdict from the `toml` crate, and the line its byte span falls on |
-| `highlight.rs` | the stainer: comments, the four string forms with their multi-line bodies, numbers and dates, the literals and the document's own marks |
+1. `mod.rs` — the language's registration: its name, one suffix, the sorter, the parser and the stainer; no graph, no symbol index, no checker, no tests, no formatter.
+2. `outline.rs` — the table scan and the line table: which line each header opens on, which line its last entry stands on, the name it carries, the multi-line strings it steps over, and one piece per table with its label `table`.
+3. `parse.rs` — the parser: one whole-document verdict from the `toml` crate, and the line its byte span falls on.
+4. `highlight.rs` — the stainer: comments, the four string forms with their multi-line bodies, numbers and dates, the literals and the document's own marks.
 
 ## Relations
 

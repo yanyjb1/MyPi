@@ -226,7 +226,10 @@ fn segments(details: &Value, result_text: &str, syntax: &Syntax) -> Option<Vec<R
             }
             rows.push(Row::of(
                 Lead::None,
-                vec![Run::fixed(" ╰────────────────────────────────────────", ink)],
+                vec![Run::fixed(
+                    " ╰────────────────────────────────────────",
+                    ink,
+                )],
             ));
         } else {
             rows.extend(seg_rows);
@@ -250,9 +253,16 @@ fn notices(text: &str) -> Vec<(bool, &str)> {
 }
 
 fn segment_loc(seg: &Value, first: usize) -> String {
-    let edit = seg.get("edit").and_then(Value::as_u64).map(|n| format!("Edit #{}", n + 1));
+    let edit = seg
+        .get("edit")
+        .and_then(Value::as_u64)
+        .map(|n| format!("Edit #{}", n + 1));
     let line = (first > 0).then(|| format!("L{first}"));
-    [edit, line].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    [edit, line]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 // One side of the file around a segment, each line with the place it stands on; `None` when the segment carries no such side.

@@ -10,15 +10,10 @@ mod outline;
 mod parse;
 mod symbols;
 
-// What this language owes the registry: its name, four project markers, one sorter reading C++'s grammar, the `::` relation index, the file-per-unit graph, the two clang tools and its own stains. It has no tests: CP carries none of its own.
+// What this language owes the registry: its name, the source directories it names, one sorter reading C++'s grammar, the `::` relation index, the file-per-unit graph, the two clang tools and its own stains. It has no tests: CP carries none of its own.
 pub(crate) static LANGUAGE: Language = Language {
     name: "c++",
-    markers: &[
-        "compile_commands.json",
-        "CMakeLists.txt",
-        "Makefile",
-        "meson.build",
-    ],
+    dirs: &["src", "include"],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,

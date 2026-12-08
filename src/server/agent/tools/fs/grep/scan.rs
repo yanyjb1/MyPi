@@ -1,4 +1,4 @@
-// The walk: the source trees a language claims, the directories a call narrows them to, and the matching lines.
+// The walk: the roots a call stands in, the directories a call narrows them to, and the matching lines.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,17 +18,49 @@ fn readable(path: &Path) -> bool {
 // Threads one answer may read its files on.
 const THREADS: usize = 8;
 
-// Where the tree stands: the workspace root, and every source tree a language claims under it.
+// Where the root of each source tree stands: the session's own directory, and the one under the temp dir a call names.
 pub(crate) struct Zone {
-    pub(crate) root: PathBuf,
-    pub(crate) trees: Vec<PathBuf>,
+    pub(crate) roots: Vec<PathBuf>,
 }
 
-// The trees the session stands among.
-pub(crate) fn zone(cwd: &Path, loader: &Loader) -> Zone {
-    let root = canonicalize_lenient(cwd);
-    let trees = loader.trees(&root).to_vec();
-    Zone { root, trees }
+// The roots a call looks in: the session's directory always, and one temp-dir root per top-level directory under the temp dir that the call names.
+pub(crate) fn zone(cwd: &Path, scope: &[String], loader: &Loader) -> Zone {
+    let cwd = canonicalize_lenient(cwd);
+    let mut roots: Vec<PathBuf> = vec![cwd.clone()];
+    let temp = canonicalize_lenient(&crate::platform::env::temp_dir());
+    for entry in scope {
+        let raw = entry.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let named = Path::new(raw);
+        let joined = if named.is_absolute() {
+            named.to_path_buf()
+        } else {
+            cwd.join(named)
+        };
+        let real = canonicalize_lenient(&joined);
+        let Ok(rest) = real.strip_prefix(&temp) else {
+            continue;
+        };
+        let Some(first) = rest.components().next() else {
+            continue;
+        };
+        let root = temp.join(first);
+        if loader.is_dir(&root) && !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    Zone { roots }
+}
+
+// The root a path belongs to, for every path the tools show: the outermost root holding it.
+pub(crate) fn base<'a>(zone: &'a Zone, path: &Path) -> &'a Path {
+    zone.roots
+        .iter()
+        .filter(|root| path.starts_with(root))
+        .min_by_key(|root| root.components().count())
+        .map_or(zone.roots[0].as_path(), std::path::PathBuf::as_path)
 }
 
 // The files and directories to read, and one line per scope entry that could not be used.
@@ -38,13 +70,8 @@ pub(crate) fn roots(
     loader: &Loader,
 ) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
     if scope.is_empty() {
-        return (zone.trees.clone(), Vec::new(), Vec::new());
+        return (zone.roots.clone(), Vec::new(), Vec::new());
     }
-    let trees: Vec<PathBuf> = zone
-        .trees
-        .iter()
-        .map(|tree| canonicalize_lenient(tree))
-        .collect();
     let mut dirs: Vec<PathBuf> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
     let mut misses: Vec<String> = Vec::new();
@@ -66,14 +93,18 @@ pub(crate) fn roots(
         let joined = if named.is_absolute() {
             named.to_path_buf()
         } else {
-            zone.root.join(named)
+            zone.roots[0].join(named)
         };
         let real = canonicalize_lenient(&joined);
         if !loader.is_file(&real) && !loader.is_dir(&real) {
             misses.push(format!("[scope] {raw}: does not exist"));
-        } else if !trees.iter().any(|tree| real.starts_with(tree)) {
+        } else if !zone
+            .roots
+            .iter()
+            .any(|root| lang::within(root, &real, loader))
+        {
             misses.push(format!(
-                "[scope] {raw}: outside indexed source/document trees (use `read` instead)"
+                "[scope] {raw}: outside the source tree (use `read` instead)"
             ));
         } else if loader.is_dir(&real) {
             if !dirs.contains(&real) {

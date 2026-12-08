@@ -9,10 +9,10 @@ mod outline;
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["md", "markdown"];
 
-// What this language owes the registry: its name, its suffixes, its sorter, the note graph and its stains. It names no project marker — a directory holding notes is a tree of its own — and it has no parser, checker or tests: a document is never laid out by a tool.
+// What this language owes the registry: its name, the source directories it names, its suffixes, its sorter, the note graph and its stains. It has no parser, checker or tests: a document is never laid out by a tool.
 pub(crate) static LANGUAGE: Language = Language {
     name: "markdown",
-    markers: &[],
+    dirs: &[],
     suffixes: SUFFIXES,
     table: outline::table,
     shape: outline::shape,

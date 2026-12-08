@@ -6,6 +6,18 @@ pub(crate) const DROP: [&str; 12] = [
 ];
 
 pub(crate) const CHROME: [&str; 14] = [
-    "nav", "navbar", "menu", "sidebar", "breadcrumb", "footer", "cookie", "advert", "ads", "share",
-    "social", "subscribe", "newsletter", "related",
+    "nav",
+    "navbar",
+    "menu",
+    "sidebar",
+    "breadcrumb",
+    "footer",
+    "cookie",
+    "advert",
+    "ads",
+    "share",
+    "social",
+    "subscribe",
+    "newsletter",
+    "related",
 ];

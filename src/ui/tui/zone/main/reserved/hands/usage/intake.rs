@@ -43,13 +43,17 @@ impl Row {
 
     // Input tokens no cache reported: the four columns are one partition of the total.
     pub(super) fn input(&self) -> u64 {
-        self.prompt.saturating_sub(self.cached).saturating_sub(self.written)
+        self.prompt
+            .saturating_sub(self.cached)
+            .saturating_sub(self.written)
     }
 
     // The narrowed label: the display name over the provider.
     pub(super) fn named(&self) -> String {
         match (&self.display, &self.provider) {
-            (Some(display), Some(provider)) if !provider.is_empty() => format!("{display}({provider})"),
+            (Some(display), Some(provider)) if !provider.is_empty() => {
+                format!("{display}({provider})")
+            }
             (Some(display), _) => display.clone(),
             _ => self.address.clone(),
         }
@@ -61,7 +65,11 @@ impl Row {
         let money = |key: &str| price.and_then(|p| p.get(key)).and_then(Value::as_f64);
         let number = |key: &str| group.get(key).and_then(Value::as_u64).unwrap_or(0);
         Row {
-            address: group.get("address").and_then(Value::as_str).unwrap_or_default().to_string(),
+            address: group
+                .get("address")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             display: None,
             provider: None,
             rounds: number("rounds"),
@@ -152,8 +160,14 @@ impl UsagePanel {
         let Some(name) = entry.get("name").and_then(Value::as_str) else {
             return;
         };
-        let provider = entry.get("provider").and_then(Value::as_str).unwrap_or_default();
-        self.displays.insert(address.to_string(), (name.to_string(), provider.to_string()));
+        let provider = entry
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        self.displays.insert(
+            address.to_string(),
+            (name.to_string(), provider.to_string()),
+        );
         for row in self.rows.iter_mut().chain(self.subs.iter_mut()) {
             if row.address == address {
                 row.display = Some(name.to_string());

@@ -18,7 +18,6 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: Some(loose),
     view: Some(view),
 };
 
@@ -62,15 +61,6 @@ pub(super) fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
     };
     let root = repo_root(&start, loader);
     Some(Domain { root, tree: start })
-}
-
-// The tree one directory owns on its own: a directory that holds a note outright and names no project of another language.
-fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
-    let holds = loader
-        .entries(dir)
-        .iter()
-        .any(|entry| !entry.dir && sorts(&entry.path));
-    holds.then(|| dir.to_path_buf())
 }
 
 // The notes and files this note names, one declaration each, tagged by what they are.

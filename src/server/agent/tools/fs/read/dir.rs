@@ -15,32 +15,26 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 // Direct files at or past this count fold into counts.
 const FOLD_AT: usize = 10;
 
-// One directory's listing, as its own counts and its body. The root is special: every source tree a language claims becomes a section of its own. `docs` names the documents the user keeps current, which take no part in any level's verdict.
+// One directory's listing, as its own counts and its body. A root lists its own entries, then every directory its source tree goes on into. `docs` names the documents the user keeps current, which take no part in any level's verdict.
 pub(crate) fn listing(
     path: &Path,
     cwd: &Path,
     docs: &[String],
     loader: &Loader,
 ) -> Result<(String, String)> {
-    let root = canonicalize_lenient(cwd);
     let target = canonicalize_lenient(path);
-    let trees = loader.trees(&root);
+    let root = lang::root(cwd, &target);
     let mut list = List::new();
     if target == root {
-        // One tree that is the root itself needs no section of its own: the listing already is it.
-        let sections: Vec<&PathBuf> = trees
+        // The root's own level, then a section per directory the tree goes on into.
+        let sections: Vec<PathBuf> = loader
+            .entries(&root)
             .iter()
-            .filter(|tree| tree.as_path() != root.as_path())
+            .filter(|entry| entry.dir && lang::within(&root, &entry.path, loader))
+            .map(|entry| entry.path.clone())
             .collect();
-        fill(
-            &mut list,
-            &root,
-            1,
-            false,
-            sections.first().map(|tree| tree.as_path()),
-            docs,
-            loader,
-        );
+        let skip = sections.first().cloned();
+        fill(&mut list, &root, 1, false, skip.as_deref(), docs, loader);
         for tree in &sections {
             if !list.out.is_empty() {
                 list.out.push('\n');
@@ -54,8 +48,8 @@ pub(crate) fn listing(
         }
         return Ok((counts(&root, loader), list.finish()));
     }
-    if !trees.iter().any(|tree| target.starts_with(tree)) {
-        bail!("`read` lists directories at the session root and inside a source tree only");
+    if !lang::within(&root, &target, loader) {
+        bail!("`read` lists a directory inside the source tree only");
     }
     fill(&mut list, &target, 1, true, None, docs, loader);
     Ok((counts(&target, loader), list.finish()))

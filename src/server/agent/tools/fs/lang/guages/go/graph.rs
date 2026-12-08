@@ -13,18 +13,8 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: Some(loose),
     view: None,
 };
-
-// The tree one directory owns on its own: a directory holding Go files outright.
-fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
-    let holds = loader
-        .entries(dir)
-        .iter()
-        .any(|entry| !entry.dir && sorts(&entry.path));
-    holds.then(|| dir.to_path_buf())
-}
 
 // Whether this path is one of this language's files.
 pub(super) fn sorts(path: &Path) -> bool {

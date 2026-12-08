@@ -13,7 +13,6 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: Some(loose),
     view: None,
 };
 
@@ -46,15 +45,6 @@ fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
         tree: root.clone(),
         root,
     })
-}
-
-// The tree a directory owns on its own, when no marker stands in it: a directory holding PowerShell files outright.
-fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
-    let holds = loader
-        .entries(dir)
-        .iter()
-        .any(|entry| !entry.dir && sorts(&entry.path));
-    holds.then(|| dir.to_path_buf())
 }
 
 // Where a path belongs: one folder is one unit, its scripts sharing it. A directory answers too, so a parent can be found.

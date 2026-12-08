@@ -5,7 +5,7 @@ The TypeScript language's own declarations: its suffixes, line table, relation i
 ## 1. Design / Schema
 
 - Suffixes: `.ts`, `.mts`, `.cts`. A `.d.ts` falls into `.ts` and is read as an ordinary file. `.tsx` is claimed by nothing, so a React file is read by no sorter of this language.
-- A project is a directory holding `package.json` or `tsconfig.json`; the nearest one above a file is that file's project. A directory holding TypeScript files outright is a tree of its own when no marker stands in it.
+- A project is a directory holding `package.json` or `tsconfig.json`; the nearest one above a file is that file's project. `packages` is claimed as a source directory, so a workspace's own packages are trees under it.
 - The unit is one file: a module, named by its path from the project root.
 - A unit's territory is the modules its own text imports and that exist on disk.
 - A unit's interface is every declaration it exports, as its own header reads.

@@ -90,7 +90,7 @@ since one line of it could still fill memory.
 
 A directory answers one level: `name  N lines` for a file, `name/  K files, F dirs` for a directory.
 Inside the source tree each child directory is opened one level too, folding to counts at ten files.
-The session root lists its own entries, then every source tree the workspace's languages claim (`src/` for Rust, `adapters/` for Python), each as a section of its own with that tree's children beneath it. Build junk — `target`, `node_modules`, dot entries — is named like anything else and never opened.
+A root — the session's directory, or the first-level directory under the temp dir that the target sits in — lists its own entries, then a section per directory its source tree goes on into (`src/` for Rust, `adapters/` for Python), each with that directory's children beneath it. A directory belongs to the tree when its name is one a language claims or it holds a file some sorter reads; build junk — `target`, `node_modules`, dot entries — is named like anything else and neither belongs nor is opened. Anything outside the tree answers an error.
 
 A listing is never cut. Each level folds itself: a directory of ten files or more answers its counts
 and nothing inside, so the answer is bounded by the depth times ten lines however many entries the

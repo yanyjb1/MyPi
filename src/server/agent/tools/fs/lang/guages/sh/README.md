@@ -29,7 +29,7 @@ A lone name prints its own declarations under one heading:
 ## 2. Design intent
 
 - **One language, three dialects, and no chain of supersets.** The three agree on the structure this build reads, so one sorter serves them all; but each refuses scripts the others write, so the program that reads a text is the one its own shebang names.
-- **A folder is a unit, and nothing claims a project.** A shell has no manifest to mark a project root, so the repository is the search domain and the folder is what a directory of scripts is known by. A directory holding a script outright is still a source tree of its own, so a sweep reaches it with no marker present.
+- **A folder is a unit, and no directory is named for source.** A shell has no manifest to mark a project root, so the repository is the search domain and the folder is what a directory of scripts is known by. A directory holding a script outright is still a source tree of its own.
 - **A `source` is the only signpost.** A shell reaches another file through one line that names a path, and that path is resolved from where the script sits, not from where the workspace root is.
 - **Structure lives behind the literals.** A shell's brackets appear in quotes, in `${…}`, in `$(( … ))` and in heredoc bodies as often as they appear as code, so one scan cuts every literal out and leaves its own width standing as blanks. The block pairing, the sorter and the stainer all read that one cut, and none of them reads a quote, a comment or a heredoc body as code.
 - **A heredoc is owed from the line after its `<<`.** Its body is the one place where a `#` is text and an `if` is text, so the scan blanks it as a string and the stainer paints it as one.

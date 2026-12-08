@@ -66,7 +66,7 @@ fn render(path: &Path, cwd: &Path, wanted: &str, loader: &Loader) -> Result<Rend
             if !out.is_empty() {
                 out.push('\n');
             }
-            out.push_str(&header(&view::rel(cwd, &file)));
+            out.push_str(&header(&view::rel(&lang::root(cwd, &file), &file)));
         }
         for at in &hits {
             out.push_str(&block(&raw, &drawn, &table, *at, width));
@@ -157,7 +157,7 @@ fn says(line: &Line, needle: &str) -> bool {
 
 // What an answer with nothing in it owes the model.
 fn empty(path: &Path, needle: &str, cwd: &Path, loader: &Loader) -> String {
-    let named = view::rel(cwd, path);
+    let named = view::rel(&lang::root(cwd, path), path);
     if loader.is_file(path) && lang::owner(path).is_none() {
         format!("`:!item` finds nothing: no sorter reads `{named}`\n")
     } else {

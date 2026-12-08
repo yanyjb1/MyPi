@@ -10,10 +10,10 @@ mod outline;
 mod parse;
 mod symbols;
 
-// What this language owes the registry: its name, its suffixes, its sorter, its symbol index, its folder-rooted graph, its parser, its formatter, its checker and its own stains. A shell has no test runner of its own, so the test slot stays empty.
+// What this language owes the registry: its name, the source directories it names, its suffixes, its sorter, its symbol index, its folder-rooted graph, its parser, its formatter, its checker and its own stains. A shell has no test runner of its own, so the test slot stays empty.
 pub(crate) static LANGUAGE: Language = Language {
     name: "sh",
-    markers: &[],
+    dirs: &[],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,

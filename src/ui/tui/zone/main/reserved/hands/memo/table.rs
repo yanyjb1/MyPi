@@ -80,15 +80,27 @@ impl MemoHand {
         let rest = block.saturating_sub(SCOPE + name_w + 2);
         let widths = [SCOPE, name_w, rest];
         let right = render::left(&widths);
-        let grid = Grid { widths: &widths, right: &right, gap: 1, lead };
-        let head = grid.head(&["scope".to_string(), "name".to_string(), "content".to_string()]);
+        let grid = Grid {
+            widths: &widths,
+            right: &right,
+            gap: 1,
+            lead,
+        };
+        let head = grid.head(&[
+            "scope".to_string(),
+            "name".to_string(),
+            "content".to_string(),
+        ]);
         let mut out = vec![head];
         if self.items.is_empty() {
             let word = match self.lang {
                 Lang::En => "no memos",
                 Lang::Zh => "没有备忘录",
             };
-            out.push(Line::from(Span::styled(format!("{}{word}", " ".repeat(lead)), Style::new().fg(fixed::MUTED))));
+            out.push(Line::from(Span::styled(
+                format!("{}{word}", " ".repeat(lead)),
+                Style::new().fg(fixed::MUTED),
+            )));
             return out;
         }
         let visible = rows.saturating_sub(1).max(1);
@@ -107,15 +119,31 @@ impl MemoHand {
     // The history face: the name, then one row per version, newest on top.
     fn history(&self, width: u16, rows: usize, accent: &Accent) -> Vec<Line<'static>> {
         let width = usize::from(width);
-        let Face::History { scope, name, versions, selected, loaded } = &self.face else {
+        let Face::History {
+            scope,
+            name,
+            versions,
+            selected,
+            loaded,
+        } = &self.face
+        else {
             return Vec::new();
         };
         let head = match self.lang {
             Lang::En => format!("{}/{} · {} versions", scope.as_str(), name, versions.len()),
             Lang::Zh => format!("{}/{} · {} 版", scope.as_str(), name, versions.len()),
         };
-        let stamp_nat = versions.iter().filter_map(|version| version.ts.as_deref()).map(display_width).max().unwrap_or(0);
-        let content_nat = versions.iter().map(|version| widest(first_line(&version.content))).max().unwrap_or(0);
+        let stamp_nat = versions
+            .iter()
+            .filter_map(|version| version.ts.as_deref())
+            .map(display_width)
+            .max()
+            .unwrap_or(0);
+        let content_nat = versions
+            .iter()
+            .map(|version| widest(first_line(&version.content)))
+            .max()
+            .unwrap_or(0);
         let natural = (stamp_nat + 1 + content_nat).max(display_width(&head));
         let (block, lead) = frame(width, natural);
         let mut out = vec![Line::from(Span::styled(
@@ -129,7 +157,12 @@ impl MemoHand {
         let rest = block.saturating_sub(stamp_w + 1);
         let widths = [stamp_w, rest];
         let right = render::left(&widths);
-        let grid = Grid { widths: &widths, right: &right, gap: 1, lead };
+        let grid = Grid {
+            widths: &widths,
+            right: &right,
+            gap: 1,
+            lead,
+        };
         let visible = rows.saturating_sub(1).max(1);
         let start = window_start(versions.len(), visible, *selected);
         for at in start..start + visible {
@@ -146,7 +179,14 @@ impl MemoHand {
 
     // The read face: one version whole, every line wrapped to the panel.
     fn read_face(&self, width: u16, rows: usize, accent: &Accent) -> Vec<Line<'static>> {
-        let Face::Read { scope, name, versions, selected, row } = &self.face else {
+        let Face::Read {
+            scope,
+            name,
+            versions,
+            selected,
+            row,
+        } = &self.face
+        else {
             return Vec::new();
         };
         let Some(version) = versions.iter().rev().nth(*selected) else {

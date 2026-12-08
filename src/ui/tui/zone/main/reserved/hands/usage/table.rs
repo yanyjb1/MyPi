@@ -6,8 +6,8 @@ use ratatui::text::{Line, Span};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::display_width;
 use crate::ui::tui::theme::{Accent, fixed};
-use crate::ui::tui::zone::main::num;
 use crate::ui::tui::zone::main::input::Currency;
+use crate::ui::tui::zone::main::num;
 use crate::ui::tui::zone::main::reserved::hand::window_start;
 
 use super::super::render::{self, Grid, left};
@@ -80,12 +80,18 @@ fn numeric(panel: &UsagePanel, percent: bool, heads: [&'static str; COLS]) -> [u
 
 // The address face's label width, over every drawn row.
 fn addr_width(panel: &UsagePanel) -> usize {
-    panel.drawn().map(|row| display_width(&row.address)).fold(display_width(label_head(panel.lang, false)), usize::max)
+    panel
+        .drawn()
+        .map(|row| display_width(&row.address))
+        .fold(display_width(label_head(panel.lang, false)), usize::max)
 }
 
 // The display-name face's label width, over every drawn row.
 fn named_width(panel: &UsagePanel) -> usize {
-    panel.drawn().map(|row| display_width(&row.named())).fold(display_width(label_head(panel.lang, false)), usize::max)
+    panel
+        .drawn()
+        .map(|row| display_width(&row.named()))
+        .fold(display_width(label_head(panel.lang, false)), usize::max)
 }
 
 // The column plan for one width.
@@ -124,18 +130,39 @@ impl Plan {
         // Room: the address, exact counts, full heads.
         let room = numeric(panel, panel.brief, full);
         if let Some(label) = Self::fitted(addr_width(panel), &room, all, width) {
-            return Plan { label, widths: room.map(Some), headers: full, short: false, named: false, percent: panel.brief };
+            return Plan {
+                label,
+                widths: room.map(Some),
+                headers: full,
+                short: false,
+                named: false,
+                percent: panel.brief,
+            };
         }
         // Fixed narrowing: display names, percentages, full heads.
         let pct = numeric(panel, true, full);
         if let Some(label) = Self::fitted(named_width(panel), &pct, all, width) {
-            return Plan { label, widths: pct.map(Some), headers: full, short: false, named: true, percent: true };
+            return Plan {
+                label,
+                widths: pct.map(Some),
+                headers: full,
+                short: false,
+                named: true,
+                percent: true,
+            };
         }
         // English heads and summary words shorten together.
         if panel.lang == Lang::En {
             let cut = numeric(panel, true, short);
             if let Some(label) = Self::fitted(named_width(panel), &cut, all, width) {
-                return Plan { label, widths: cut.map(Some), headers: short, short: true, named: true, percent: true };
+                return Plan {
+                    label,
+                    widths: cut.map(Some),
+                    headers: short,
+                    short: true,
+                    named: true,
+                    percent: true,
+                };
             }
         }
         // Columns leave: cache write, cache read, output, input.
@@ -161,7 +188,12 @@ impl Plan {
     }
 
     // The plan when the column set keeps the label's natural width.
-    fn fitted(natural: usize, widths: &[usize; COLS], keep: [bool; COLS], width: usize) -> Option<usize> {
+    fn fitted(
+        natural: usize,
+        widths: &[usize; COLS],
+        keep: [bool; COLS],
+        width: usize,
+    ) -> Option<usize> {
         let mut sum = 0;
         let mut cols = 0;
         for (i, width) in widths.iter().enumerate() {
@@ -174,7 +206,13 @@ impl Plan {
     }
 
     // The narrowest plan that still draws: the total column whole, a clipped label.
-    fn floor(panel: &UsagePanel, widths: &[usize; COLS], headers: [&'static str; COLS], short: bool, width: usize) -> Plan {
+    fn floor(
+        panel: &UsagePanel,
+        widths: &[usize; COLS],
+        headers: [&'static str; COLS],
+        short: bool,
+        width: usize,
+    ) -> Plan {
         let mut keep = [false; COLS];
         keep[0] = true;
         let rest = width.saturating_sub(widths[0] + GAP).max(1);
@@ -214,11 +252,24 @@ impl Plan {
         for flag in right.iter_mut().skip(1) {
             *flag = true;
         }
-        Grid { widths: &widths, right: &right, gap: GAP, lead: pad.len() }.head(&cells)
+        Grid {
+            widths: &widths,
+            right: &right,
+            gap: GAP,
+            lead: pad.len(),
+        }
+        .head(&cells)
     }
 
     // One model row, accented while the cursor sits on it.
-    fn model_line(&self, panel: &UsagePanel, row: &Row, pad: &str, accent: &Accent, selected: bool) -> Line<'static> {
+    fn model_line(
+        &self,
+        panel: &UsagePanel,
+        row: &Row,
+        pad: &str,
+        accent: &Accent,
+        selected: bool,
+    ) -> Line<'static> {
         let (mut widths, mut cells) = self.columns(panel, Some(row));
         let label = match self.named {
             true => row.named(),
@@ -230,7 +281,13 @@ impl Plan {
         for flag in right.iter_mut().skip(1) {
             *flag = true;
         }
-        Grid { widths: &widths, right: &right, gap: GAP, lead: pad.len() }.row(&cells, selected, accent)
+        Grid {
+            widths: &widths,
+            right: &right,
+            gap: GAP,
+            lead: pad.len(),
+        }
+        .row(&cells, selected, accent)
     }
 }
 
@@ -368,13 +425,19 @@ impl UsagePanel {
                 Lang::En => "Reading…",
                 Lang::Zh => "正在读取…",
             };
-            return vec![Line::from(Span::styled(word, Style::new().fg(fixed::MUTED)))];
+            return vec![Line::from(Span::styled(
+                word,
+                Style::new().fg(fixed::MUTED),
+            ))];
         }
         let plan = Plan::pick(self, width);
         let placed = render::block(self.align, width, plan.block());
         let pad = " ".repeat(placed.lead);
-        let mut out: Vec<Line<'static>> =
-            self.summary(&plan, placed.width).into_iter().map(|text| Line::from(format!("{pad}{text}"))).collect();
+        let mut out: Vec<Line<'static>> = self
+            .summary(&plan, placed.width)
+            .into_iter()
+            .map(|text| Line::from(format!("{pad}{text}")))
+            .collect();
         out.push(Line::default());
         let body = self.body(&plan, &pad, accent);
         let room = usize::from(rows).saturating_sub(out.len());
@@ -385,7 +448,13 @@ impl UsagePanel {
 }
 
 // Draw the subagents' section into `out`; nothing when the pool holds no bill.
-fn section(panel: &UsagePanel, plan: &Plan, pad: &str, accent: &Accent, out: &mut Vec<Line<'static>>) {
+fn section(
+    panel: &UsagePanel,
+    plan: &Plan,
+    pad: &str,
+    accent: &Accent,
+    out: &mut Vec<Line<'static>>,
+) {
     if panel.section_len() == 0 {
         return;
     }

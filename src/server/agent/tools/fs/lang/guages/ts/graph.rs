@@ -17,7 +17,6 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: Some(loose),
     view: Some(narrate),
 };
 
@@ -58,15 +57,6 @@ fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
         tree: root.clone(),
         root,
     })
-}
-
-// The tree a directory owns on its own, when no marker stands in it: a directory holding TypeScript files outright.
-fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
-    let holds = loader
-        .entries(dir)
-        .iter()
-        .any(|entry| !entry.dir && sorts(&entry.path));
-    holds.then(|| dir.to_path_buf())
 }
 
 // Where a path belongs: one file is one module, named by its path from the project root.

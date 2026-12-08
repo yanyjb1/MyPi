@@ -4,9 +4,10 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-1. `mod.rs`: the language's registration — its name, suffixes, table, the note graph, the source flag and the stainer; no marker, parser, checker or tests.
-2. `outline.rs`: the line table — front matter, headings and their reach, fences, lists, quotes, HTML blocks, and the prose no other piece covers, one piece per paragraph; a heading is drawn into an outline and everything else is veiled.
-4. `highlight.rs`: the stainer — headings, quote and list marks, emphasis, links and inline code; a fenced body is handed to the registry, which asks the language the fence named.
+1. `mod.rs` — the language's registration: its name, suffixes, table, the note graph, the source flag and the stainer; no parser, checker or tests.
+2. `outline.rs` — the line table: front matter, headings and their reach, fences, lists, quotes, HTML blocks, and the prose no other piece covers, one piece per paragraph; a heading is drawn into an outline and everything else is veiled.
+3. `graph.rs` — the note graph: a reference read from a note's own text, the file it lands on, and the note graph's narration.
+4. `highlight.rs` — the stainer: headings, quote and list marks, emphasis, links and inline code; a fenced body is handed to the registry, which asks the language the fence named.
 
 ## Relations
 

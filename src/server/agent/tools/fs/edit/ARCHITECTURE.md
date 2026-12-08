@@ -2,10 +2,8 @@
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations and the tool export |
-| `tool.rs` | the tool's face: its parameters, the licensed read, the unique-run match, the one-line receipt, the excerpt memo and the audit handover |
+1. `mod.rs` — module declarations and the tool export.
+2. `tool.rs` — the tool's face: its parameters, the licensed read, the unique-run match, the one-line receipt, the excerpt memo and the audit handover.
 
 ## Relations
 

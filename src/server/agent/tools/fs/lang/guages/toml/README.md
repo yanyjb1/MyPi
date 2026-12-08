@@ -10,7 +10,7 @@ A `.toml` document: one piece per table, and the toml crate is the only judge of
 - A header closes the table above it. A blank line does not: a table ends on its last entry, so a run of blank lines below a table belongs to nobody.
 - A line inside a multi-line string (`"""` or `'''`) is that string's text, so a `[a]` there opens no table.
 - Parser: the `toml` crate in process, reading the whole document. It reports a byte span, and the line is counted up to that span's start.
-- No formatter, no checker, no tests, no graph, no symbol index, no project marker: a commit leaves the file exactly as the model wrote it.
+- No formatter, no checker, no tests, no graph, no symbol index: a commit leaves the file exactly as the model wrote it.
 
 ## 2. Design intent
 

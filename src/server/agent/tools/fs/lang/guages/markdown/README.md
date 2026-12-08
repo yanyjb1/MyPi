@@ -15,7 +15,7 @@ A note is a unit, and the notes it names are what hangs under it.
   - `` `path/to/file.ext` ``: a file name in a code span, kept only when it holds no space, opens no `\`, and its suffix is one a language of this build answers to. The file must exist.
 - A reference that lands nowhere keeps the text it wrote, so a broken link still shows with `(missing)`.
 - An anchor names a heading on the landing note: the row prints it with the line that heading opens on.
-- Graph facts: one note per unit, its references as edges, the notes it names as its territory (`note` or `file`), its headings as its interface, the repository as its domain, and a directory holding notes as its loose tree.
+- Graph facts: one note per unit, its references as edges, the notes it names as its territory (`note` or `file`), its headings as its interface, and the repository as its domain.
 - Narration: the headings this note writes, the notes it gathers with their length and own headings, what it links out to, and which notes link back to it.
 
 ## 2. Design intent

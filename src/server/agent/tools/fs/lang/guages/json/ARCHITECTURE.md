@@ -4,12 +4,10 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser and the stainer; no marker, no graph, no relation index, no checker, no tests, no formatter |
-| `outline.rs` | the line table and the bracket scan: one piece per container, its label `container` and the key it answers to, and where each container opens and closes |
-| `parse.rs` | the parser: one `serde_json` verdict on a text, and the line and column it names when the text does not parse |
-| `highlight.rs` | the stainer: quoted strings, numbers, the three literals and the document's own marks; a document has no comments |
+1. `mod.rs` — the language's registration: its name, one suffix, the sorter, the parser and the stainer; no graph, no relation index, no checker, no tests, no formatter.
+2. `outline.rs` — the line table and the bracket scan: one piece per container, its label `container` and the key it answers to, and where each container opens and closes.
+3. `parse.rs` — the parser: one `serde_json` verdict on a text, and the line and column it names when the text does not parse.
+4. `highlight.rs` — the stainer: quoted strings, numbers, the three literals and the document's own marks; a document has no comments.
 
 ## Relations
 

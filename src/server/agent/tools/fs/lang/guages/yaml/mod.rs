@@ -9,10 +9,10 @@ mod parse;
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["yml", "yaml"];
 
-// What this language owes the registry: its name, its suffixes, its table, its parser and its stains. YAML names no project marker and no unit, and a commit leaves it as the model wrote it.
+// What this language owes the registry: its name, its suffixes, its table, its parser and its stains. YAML names no unit, and a commit leaves it as the model wrote it.
 pub(crate) static LANGUAGE: Language = Language {
     name: "yaml",
-    markers: &[],
+    dirs: &[],
     suffixes: SUFFIXES,
     table: outline::table,
     shape: outline::shape,

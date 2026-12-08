@@ -2,10 +2,8 @@
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations and the tool export |
-| `tool.rs` | the tool's face: its parameters, the parser's verdict, the write and the compiler's report |
+1. `mod.rs` — module declarations and the tool export.
+2. `tool.rs` — the tool's face: its parameters, the parser's verdict, the write and the compiler's report.
 
 ## Relations
 
@@ -16,12 +14,11 @@
 - Consumed by the engine and the registry like every tool.
 - Depends on `git` for the two questions its ledger keeps: whether a file is tracked, and whether the user's own uncommitted work already sat in it.
 - Reads the session's ledger to record what a file was before this call, and the pending commit its `.commitmessage` word sets; `fault` commits from there once the check has passed.
-- Kept in step with `fs/splice`
+- Kept in step with `fs/splice`.
 
 ## Must stay in step
 
 1. The parser verdict and the language's answer are one answer; a change to what a language reports reaches both `write` and `splice`.
 2. The audit's unit and the written file: the file is checked inside the crate that holds it, and one batch gives one check per crate.
 3. The write lock and the atomic rename belong to the workspace; `write` never opens the target directly.
-4. The content's coordinates and the text that landed: the spans are numbered on the caller's own
-   lines, and a second language or a reformat would move every one of them.
+4. The content's coordinates and the text that landed: the spans are numbered on the caller's own lines, and a second language or a reformat would move every one of them.

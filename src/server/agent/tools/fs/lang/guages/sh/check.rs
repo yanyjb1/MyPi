@@ -20,7 +20,7 @@ pub(crate) const CHECKER: Checker = Checker {
     run,
 };
 
-// The unit this file belongs to: the shell has no project marker, so the folder holding the file is the one unit.
+// The unit this file belongs to: the shell names no source directory, so the folder holding the file is the one unit.
 pub(super) fn unit(path: &Path) -> Option<PathBuf> {
     path.parent().map(Path::to_path_buf)
 }

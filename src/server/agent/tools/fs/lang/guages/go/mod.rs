@@ -11,10 +11,10 @@ mod parse;
 mod symbols;
 mod test;
 
-// What this language owes the registry: its name, its marker, its sorter, its symbol index, its module graph, its parser, its formatter, its checker, its tests, and its own stains.
+// What this language owes the registry: its name, the source directories it names, its sorter, its symbol index, its module graph, its parser, its formatter, its checker, its tests, and its own stains.
 pub(crate) static LANGUAGE: Language = Language {
     name: "go",
-    markers: &["go.mod"],
+    dirs: &["cmd", "internal", "pkg"],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,

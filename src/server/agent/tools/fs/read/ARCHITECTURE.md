@@ -4,23 +4,21 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations and the one re-export |
-| `tool.rs` | the tool's face: the path array, the mode a path's suffix names, the per-kind budgets and the per-item limit under them, one path's answer and the module view that follows a source body, sharing the body it already read |
-| `dir.rs` | directory listings: one level per directory, each level's stamp verdict, entry counts and the per-level fold |
-| `items.rs` | the `:!item` mode: the pieces whose own header equals the one the model named, under the one file or directory it named |
+1. `mod.rs` — module declarations and the one re-export.
+2. `tool.rs` — the tool's face: the path array, the mode a path's suffix names, the per-kind budgets and the per-item limit under them, one path's answer and the module view that follows a source body, sharing the body it already read.
+3. `dir.rs` — directory listings: one level per directory, each level's stamp verdict, entry counts and the per-level fold.
+4. `items.rs` — the `:!item` mode: the pieces whose own header equals the one the model named, under the one file or directory it named.
 
 ## What it talks to
 
-- **The tool environment**: the workspace, the read stamps, whether `splice` is allowed, vision and the persistent documents.
-- **The call view**: the one-line history summary.
-- **The workspace**: the canonical path form every comparison uses.
-- **`lang`**: the line table, the graph facts a language supplies, the source-tree answer and the stains each file's own language prints, kept to the lines the answer drew.
-- **`lang::graph`**: one file's neighbourhood, printed by its language or by the machine's default.
-- **The platform clock**: the local stamp a listing prints.
-- **`splice`**: the gate that decides whether a body carries line numbers.
-- **Who calls it**: the registry holds the tool; the front door runs it like any other tool.
+- The tool environment: the workspace, the read stamps, whether `splice` is allowed, vision and the persistent documents.
+- The call view: the one-line history summary.
+- The workspace: the canonical path form every comparison uses.
+- `lang`: the line table, the graph facts a language supplies, the source-tree answer and the stains each file's own language prints, kept to the lines the answer drew.
+- `lang::graph`: one file's neighbourhood, printed by its language or by the machine's default.
+- The platform clock: the local stamp a listing prints.
+- `splice`: the gate that decides whether a body carries line numbers.
+- Who calls it: the registry holds the tool; the front door runs it like any other tool.
 
 ## Must stay in step
 

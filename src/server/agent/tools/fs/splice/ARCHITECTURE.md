@@ -4,25 +4,23 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | module declarations, the tool export, and the two names `final` reuses |
-| `tool.rs` | the tool's face: the parameter table, the batch-aware run (authorisation, one merged write per file, one answer per call, the file's one item outcome, the audit's later half), the merged snapshot and the flattening of every call's items |
-| `edit.rs` | one range: its snapshot coordinates, its block, the macros it fills, the ranges it cuts, the anchor and overlap rules, the reverse-order splice and the whole-line write `final` reuses |
-| `fmt.rs` | the language's parser through the gate: the merged text handed over once as a judge, the blocks it blames when it refuses, and the word it carries about a path it never read |
-| `receipt.rs` | the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report. Every fault it states opens with `!ERROR:`, and the batch's own word about a path the parser never read opens with `!WARN` |
+1. `mod.rs` — module declarations, the tool export, and the two names `final` reuses.
+2. `tool.rs` — the tool's face: the parameter table, the batch-aware run (authorisation, one merged write per file, one answer per call, the file's one item outcome, the audit's later half), the merged snapshot and the flattening of every call's items.
+3. `edit.rs` — one range: its snapshot coordinates, its block, the macros it fills, the ranges it cuts, the anchor and overlap rules, the reverse-order splice and the whole-line write `final` reuses.
+4. `fmt.rs` — the language's parser through the gate: the merged text handed over once as a judge, the blocks it blames when it refuses, and the word it carries about a path it never read.
+5. `receipt.rs` — the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report. Every fault it states opens with `!ERROR:`, and the batch's own word about a path the parser never read opens with `!WARN`.
 
 ## What it talks to
 
-- **The tool environment**: the workspace and its per-path write lock, the read stamps, the batch, the turn's stop and the shells.
-- **The call view**: the one-line history summary.
-- **`fs::lang`**: the line table, the parser, the checker and the stains each context line carries.
-- **`fs::fault`**: the handover by which the compiler's faults reach the answer of the call whose lines they hit.
-- **`fs::workspace`**: atomic writes and the per-path write lock.
-- **`fs::change`**: the block's lines and the receipt `final` reuses.
-- **The platform**: the turn's stop signal and the process group a parser is killed with.
-- **The tool contract**: parameters, argument kinds, the schema and the flat comparison an anchor uses.
-- **Who calls it**: the registry holds the tool; `read` asks whether a body carries line numbers at all; a child's draft reuses the whole-line write.
+- The tool environment: the workspace and its per-path write lock, the read stamps, the batch, the turn's stop and the shells.
+- The call view: the one-line history summary.
+- `fs::lang`: the line table, the parser, the checker and the stains each context line carries.
+- `fs::fault`: the handover by which the compiler's faults reach the answer of the call whose lines they hit.
+- `fs::workspace`: atomic writes and the per-path write lock.
+- `fs::change`: the block's lines and the receipt `final` reuses.
+- The platform: the turn's stop signal and the process group a parser is killed with.
+- The tool contract: parameters, argument kinds, the schema and the flat comparison an anchor uses.
+- Who calls it: the registry holds the tool; `read` asks whether a body carries line numbers at all; a child's draft reuses the whole-line write.
 
 ## Must stay in step
 

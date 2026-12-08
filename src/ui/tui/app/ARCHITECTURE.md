@@ -4,12 +4,10 @@ What is here, what each file holds, who calls whom. Current state only.
 
 ## Files
 
-| file | holds | outside |
-|---|---|---|
-| `mod.rs` | the module list and the re-exports | public |
-| `app.rs` | `App`, `Input`, boot, delivery, mailing, handover | public |
-| `lifecycle.rs` | `attach`, `detach` | public |
-| `startup.rs` | `Startup` and its three constructors | public |
+1. `mod.rs` — the module list and the re-exports, public.
+2. `app.rs` — `App`, `Input`, boot, delivery, mailing, handover, public.
+3. `lifecycle.rs` — `attach`, `detach`, public.
+4. `startup.rs` — `Startup` and its three constructors, public.
 
 ## What it exposes
 

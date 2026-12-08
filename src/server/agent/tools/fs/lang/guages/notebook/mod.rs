@@ -8,10 +8,10 @@ mod highlight;
 mod outline;
 mod parse;
 
-// What this language owes the registry: its name, its suffix, its table, its parser, its formatter, its checker and its stains. It names no project marker and no graph: a notebook is located, never modelled, so a directory of notebooks is no tree of its own.
+// What this language owes the registry: its name, its suffix, its table, its parser, its formatter, its checker and its stains. No graph: a notebook is located, never modelled.
 pub(crate) static LANGUAGE: Language = Language {
     name: "ipynb",
-    markers: &[],
+    dirs: &[],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,

@@ -4,14 +4,12 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 ## Files
 
-| file | holds |
-|---|---|
-| `mod.rs` | the language's registration: its name, one suffix, the sorter, the parser, the formatter, the checker and the stainer; no marker, no graph, no symbol index, no tests |
-| `outline.rs` | the line table and the cell scan: each cell's kind, the lines its brackets open and close on, and the file line every row of its source stands on; one piece per cell, its label its kind and its exact `cell N (kind)` |
-| `parse.rs` | the parser: one `ruff` verdict on a text, and the cell and file line it names when the text does not parse |
-| `format.rs` | the formatter: `ruff format` over stdin, the code cells set and the JSON and outputs kept |
-| `check.rs` | the checker: the notebook's own directory as its unit, ruff's findings, and how a cell row becomes a file line |
-| `highlight.rs` | the stainer: the document's own keys, strings, numbers and literals, since a notebook is one JSON text |
+1. `mod.rs` — the language's registration: its name, one suffix, the sorter, the parser, the formatter, the checker and the stainer; no graph, no symbol index, no tests.
+2. `outline.rs` — the line table and the cell scan: each cell's kind, the lines its brackets open and close on, and the file line every row of its source stands on; one piece per cell, its label its kind and its exact `cell N (kind)`.
+3. `parse.rs` — the parser: one `ruff` verdict on a text, and the cell and file line it names when the text does not parse.
+4. `format.rs` — the formatter: `ruff format` over stdin, the code cells set and the JSON and outputs kept.
+5. `check.rs` — the checker: the notebook's own directory as its unit, ruff's findings, and how a cell row becomes a file line.
+6. `highlight.rs` — the stainer: the document's own keys, strings, numbers and literals, since a notebook is one JSON text.
 
 ## Relations
 

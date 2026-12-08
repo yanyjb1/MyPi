@@ -1,4 +1,4 @@
-// The `grep` tool: hits inside the source trees a language claims, each with the piece around it.
+// The `grep` tool: hits inside the source tree a call stands in, each with the piece around it.
 
 use super::{render, scan};
 use crate::server::agent::tools::contract::env::Env;
@@ -28,7 +28,7 @@ const PARAMS: &[Param] = &[
     Param::new(
         "scope",
         Kind::TextList,
-        "Optional file or directory paths within indexed source or document trees (defaults to all detected trees; unindexed root files or plain text must be read with `read`).",
+        "Optional file or directory paths inside the session's source tree, or under a top-level directory of the temp dir: a directory, or a file a sorter claims. Omitted, the session's tree alone.",
     ),
     Param::df(
         "lavish",
@@ -55,13 +55,13 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     anyhow::ensure!(!query.is_empty(), "`query` is empty");
     let regex = args.flag(REGEX)?;
     let lavish = args.flag(LAVISH)?;
-    let zone = scan::zone(&env.workspace.cwd(), &env.lang);
+    let mut scope = args.str_list(SCOPE)?;
+    let zone = scan::zone(&env.workspace.cwd(), &scope, &env.lang);
     let matcher = if regex {
         scan::Matcher::pattern(&query)?
     } else {
         scan::Matcher::text(&query)
     };
-    let mut scope = args.str_list(SCOPE)?;
     let (dirs, picked, misses) = scan::roots(&zone, &mut scope, &env.lang);
     let files = scan::collect(&dirs, &picked, &matcher, &env.lang);
     let mode = if regex { "regex" } else { "literal" };

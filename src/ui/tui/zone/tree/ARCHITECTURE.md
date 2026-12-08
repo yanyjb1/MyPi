@@ -4,14 +4,12 @@ What each file holds and who calls it. Current state only.
 
 ## Files
 
-| file | holds | outside |
-|---|---|---|
-| `mod.rs` | the module list and the re-exports | public |
-| `zone.rs` | `TreeZone`, `Node`, the `Zone` implementation | public |
-| `rows.rs` | `Row` | public |
-| `source.rs` | `rows`: the structure and the blocks joined, then laid out | private |
-| `layout.rs` | `NodeRef`, `ForkRef`, `RowGeom`, `Placed`, `rows` | private |
-| `render.rs` | the page: head, filter, one row per block, hints | private |
+- `mod.rs` — the module list and the re-exports, public.
+- `zone.rs` — `TreeZone`, `Node`, the `Zone` implementation, public.
+- `rows.rs` — `Row`, public.
+- `source.rs` — `rows`: the structure and the blocks joined, then laid out, private.
+- `layout.rs` — `NodeRef`, `ForkRef`, `RowGeom`, `Placed`, `rows`, private.
+- `render.rs` — the page: head, filter, one row per block, hints, private.
 
 ## What it exposes
 
@@ -22,8 +20,7 @@ What each file holds and who calls it. Current state only.
 
 - `zone::contract` for `Zone`, `Kind`, `Claim`, `Outcome`, `Structure`, `TermSize`.
 - `action::{Action, Key, KeyCode, Mods}`.
-- `zone::page` for the chassis: the edge, the head, the filter box, the key hints, the margins and
-  the body's row budget.
+- `zone::page` for the chassis: the edge, the head, the filter box, the key hints, the margins and the body's row budget.
 - `zone::page::Picker` for the projected list: the rows, the filter words, the cursor and the window.
 - `zone::page::body_rows` from the zone's own side effects, so the ask covers what the draw shows.
 - `lang` for the display language; `i18n` through `lang`'s own table.
@@ -38,8 +35,7 @@ What each file holds and who calls it. Current state only.
 
 The other zones, the session, the socket, the database, the agent loop, and the terminal.
 
-Which key means what: it decides that itself, and asks the picker only for the small moves a key
-implies. The picker in turn knows nothing of blocks, turns, forks or the rewind.
+Which key means what: it decides that itself, and asks the picker only for the small moves a key implies. The picker in turn knows nothing of blocks, turns, forks or the rewind.
 
 ## Must stay in sync
 
@@ -48,8 +44,7 @@ implies. The picker in turn knows nothing of blocks, turns, forks or the rewind.
 3. `layout::rows` and `RowGeom` / `render::prefix`.
 4. The memo alias `tree.focus` and `Main::start`.
 5. `only_user` and the filter in `source::rows`.
-6. `render::haystack` and the language: the filter's matchable text changes with the display
-   language, so the picker is rebuilt whenever `lang` or the rows change.
+6. `render::haystack` and the language: the filter's matchable text changes with the display language, so the picker is rebuilt whenever `lang` or the rows change.
 7. `render::hints` and the keys `keys()` claims, including the two that follow `cherish`.
 8. `accent` and the panel: the renderer reads the live color off the palette on every draw.
 9. `blocks` and the structure it is joined with: a fresh snapshot drops every node it no longer names.

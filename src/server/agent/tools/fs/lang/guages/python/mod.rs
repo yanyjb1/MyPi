@@ -11,10 +11,10 @@ mod parse;
 mod symbols;
 mod test;
 
-// What this language owes the registry: its name, its markers, its sorter, its symbol index, its module graph, its parser, its formatter, its checker, its tests, and its own stains.
+// What this language owes the registry: its name, the source directories it names, its sorter, its symbol index, its module graph, its parser, its formatter, its checker, its tests, and its own stains.
 pub(crate) static LANGUAGE: Language = Language {
     name: "python",
-    markers: &["pyproject.toml", "setup.cfg", "setup.py"],
+    dirs: &["src"],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,

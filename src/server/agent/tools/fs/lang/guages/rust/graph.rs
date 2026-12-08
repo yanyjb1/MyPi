@@ -18,7 +18,6 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: None,
     view: Some(view),
 };
 

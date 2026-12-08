@@ -16,7 +16,6 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     territory: Some(territory),
     interface: Some(interface),
     domain: Some(domain),
-    loose: Some(loose),
     view: None,
 };
 
@@ -73,15 +72,6 @@ fn domain(path: &Path, loader: &Loader) -> Option<Domain> {
         tree: root.clone(),
         root,
     })
-}
-
-// The tree one directory owns on its own: a directory holding CP files outright.
-fn loose(dir: &Path, loader: &Loader) -> Option<PathBuf> {
-    let holds = loader
-        .entries(dir)
-        .iter()
-        .any(|entry| !entry.dir && sorts(&entry.path));
-    holds.then(|| dir.to_path_buf())
 }
 
 // Where a file belongs: one file is one unit, named by its path from the project root.

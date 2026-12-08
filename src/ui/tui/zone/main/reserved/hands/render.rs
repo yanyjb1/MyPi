@@ -57,7 +57,10 @@ pub(super) struct Grid<'a> {
 impl Grid<'_> {
     // The head row, MUTED.
     pub(super) fn head(&self, cells: &[String]) -> Line<'static> {
-        Line::from(Span::styled(self.line(cells), Style::new().fg(fixed::MUTED)))
+        Line::from(Span::styled(
+            self.line(cells),
+            Style::new().fg(fixed::MUTED),
+        ))
     }
 
     // One data row, accented while the cursor sits on it.

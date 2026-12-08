@@ -13,10 +13,10 @@ mod symbols;
 // The suffixes this language answers to.
 pub(crate) const SUFFIXES: &[&str] = &["html", "htm", "css", "js"];
 
-// What this language owes the registry: its name, the suffixes it answers to, its sorter, the tools it drives and its own stains. It names no project marker: a page's own directory is the only root it needs, so a sweep of the workspace never stops at one.
+// What this language owes the registry: its name, the suffixes it answers to, its sorter, the tools it drives and its own stains. No source directory: a page's own directory is the only root it needs.
 pub(crate) static LANGUAGE: Language = Language {
     name: "web",
-    markers: &[],
+    dirs: &[],
     suffixes: SUFFIXES,
     table: outline::table,
     shape: outline::shape,

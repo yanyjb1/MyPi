@@ -14,7 +14,7 @@ mod test;
 // What this language owes the registry. Only pure TypeScript is claimed: a React or JSX file belongs to no suffix here.
 pub(crate) static LANGUAGE: Language = Language {
     name: "ts",
-    markers: graph::MARKERS,
+    dirs: &["packages"],
     suffixes: outline::SUFFIXES,
     table: outline::table,
     shape: outline::shape,
