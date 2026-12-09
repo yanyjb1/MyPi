@@ -37,8 +37,9 @@ mod architecture {
         ("ipc::line", &[]),
         ("ipc::transport", &["ipc::endpoint"]),
         (
+            // The stream reclaims idle memory at its blocking write, so it names the platform.
             "ipc::stream",
-            &["ipc::contract", "ipc::line", "ipc::transport"],
+            &["ipc::contract", "ipc::line", "ipc::transport", "platform"],
         ),
         (
             "ipc::client",
