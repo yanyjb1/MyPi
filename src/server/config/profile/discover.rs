@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use super::super::builtin;
 use super::super::notice::{ConfigNotice, warn};
 use super::super::paths::{self, ConfigPaths};
-use super::types::BUILTINS;
 
 pub fn locate(paths: &ConfigPaths, name: &str, notices: &mut Vec<ConfigNotice>) -> Option<PathBuf> {
     let (found, unusable) = collect(paths, notices);
@@ -22,9 +22,9 @@ pub fn list(paths: &ConfigPaths, notices: &mut Vec<ConfigNotice>) -> Vec<String>
 /// no directory answers for.
 pub(super) fn available(names: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = names.into_iter().collect();
-    for builtin in BUILTINS {
-        if !out.iter().any(|name| name == builtin.name) {
-            out.push(builtin.name.to_string());
+    for name in builtin::profiles() {
+        if !out.iter().any(|held| held == name) {
+            out.push(name.to_string());
         }
     }
     out.sort();

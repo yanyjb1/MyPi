@@ -9,7 +9,7 @@ A bot that speaks to the bridge and carries a conversation to Telegram. It is an
 3. An adapter block in `adapters.yml` — the door refuses a name that file does not carry.
 4. A Telegram bot token — `getMe` is the first thing it does, and without one it exits.
 
-`example_adapters.yaml` at the repository root carries the block to copy. Its `command` starts this script; `local-only: true` keeps the door on this machine. The program's name is the one the door knows it by: `adapters.yml` must call it `telegram`, and the bridge's `command` decides how it starts.
+`~/.config/mypi/adapters.yml` carries the block to write out. Its `command` starts this script; `local-only: true` keeps the door on this machine. The program's name is the one the door knows it by: `adapters.yml` must call it `telegram`, and the bridge's `command` decides how it starts.
 
 ## The files
 

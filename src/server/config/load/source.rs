@@ -1,16 +1,12 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use serde_json::json;
 use serde_yaml::{Mapping, Value as Yaml};
 
-use super::super::notice::{ConfigNotice, warn, warn_args};
+use super::super::builtin;
+use super::super::notice::ConfigNotice;
 use super::super::paths::{self, ConfigPaths};
-use super::super::profile;
 use super::super::registry;
-#[cfg(feature = "browser")]
-use super::super::rules;
-use super::super::themes;
 use super::super::write;
 use super::types::Layers;
 
@@ -28,12 +24,12 @@ impl Layers {
                         paths::Origin::Global => global = Some((path.clone(), map)),
                     }
                 }
-                Err(problem) => notices.push(warn_args(
+                Err(problem) => notices.push(super::super::notice::warn_args(
                     "config",
                     &file,
                     "config_unreadable",
                     "next_layer",
-                    json!({"detail": problem}),
+                    serde_json::json!({"detail": problem}),
                 )),
             }
         }
@@ -68,7 +64,7 @@ pub(super) fn unknown_top(path: &Path, notices: &mut Vec<ConfigNotice>) {
         if let Some(name) = key.as_str()
             && name != "config"
         {
-            notices.push(warn(
+            notices.push(super::super::notice::warn(
                 name,
                 &path.display().to_string(),
                 "config_unknown_top_key",
@@ -78,78 +74,59 @@ pub(super) fn unknown_top(path: &Path, notices: &mut Vec<ConfigNotice>) {
     }
 }
 
-pub(super) fn bootstrap(
-    paths: &ConfigPaths,
-    default_model: Option<&str>,
-    notices: &mut Vec<ConfigNotice>,
-) -> anyhow::Result<()> {
+/// The built-in tree, written where the root misses a file. A profile whose prompt any root already
+/// carries is left whole, because a directory of that name is the user's.
+pub(super) fn seed(paths: &ConfigPaths) -> anyhow::Result<()> {
     let Some(root) = paths.global_root() else {
         return Ok(());
     };
-    #[cfg(feature = "browser")]
-    rules::install(root)?;
-    themes::install(root)?;
-    let config = root.join(paths::CONFIG_FILE);
-    if paths.config_files().is_empty() {
-        let text = registry::template();
-        std::fs::create_dir_all(root)?;
-        std::fs::write(&config, &text)
-            .with_context(|| format!("failed to write {}", config.display()))?;
-        if let Some(id) = default_model {
-            write::write_key(&config, &["config", "server", "api", "defaultModel"], id)?;
-        }
-        println!("mypi: wrote {}", config.display());
-    }
-    for builtin in profile::BUILTINS {
-        seed(paths, root, builtin, notices);
-    }
-    Ok(())
+    builtin::install(root, |inside| skip(paths, inside))
 }
 
-// One built-in profile, written only where no root already carries it: a directory of that name is the user's and is never touched, and a file that cannot be written leaves the compiled copy in force.
-fn seed(
-    paths: &ConfigPaths,
-    root: &Path,
-    builtin: &profile::Builtin,
-    notices: &mut Vec<ConfigNotice>,
-) {
-    let held = paths
+// A file the root already holds somewhere else, or one this build carries no reader for.
+fn skip(paths: &ConfigPaths, inside: &Path) -> bool {
+    #[cfg(not(feature = "browser"))]
+    if inside == Path::new("web-rules.json") || inside.starts_with("web-rulesets") {
+        return true;
+    }
+    held_profile(paths, inside)
+}
+
+fn held_profile(paths: &ConfigPaths, inside: &Path) -> bool {
+    let Ok(rest) = inside.strip_prefix(paths::PROFILES_SUBDIR) else {
+        return false;
+    };
+    let Some(name) = rest
+        .components()
+        .next()
+        .and_then(|c| c.as_os_str().to_str())
+    else {
+        return false;
+    };
+    paths
         .profiles_dirs()
         .iter()
-        .any(|(_, dir)| dir.join(builtin.name).join(paths::SYSTEM_FILE).is_file());
-    if held {
-        return;
+        .any(|(_, dir)| dir.join(name).join(paths::SYSTEM_FILE).is_file())
+}
+
+/// `config.yaml` where the root carries none, rendered from the key table, with the default model
+/// written into it when one is known.
+pub(super) fn template(paths: &ConfigPaths, default_model: Option<&str>) -> anyhow::Result<()> {
+    let Some(root) = paths.global_root() else {
+        return Ok(());
+    };
+    if !paths.config_files().is_empty() {
+        return Ok(());
     }
-    let dir = root.join(paths::PROFILES_SUBDIR).join(builtin.name);
-    if let Err(error) = std::fs::create_dir_all(&dir) {
-        notices.push(warn_args(
-            &format!("profile.{}", builtin.name),
-            &dir.display().to_string(),
-            "config_profile_unwritable",
-            "builtin",
-            json!({"detail": error.to_string()}),
-        ));
-        return;
+    let config = root.join(paths::CONFIG_FILE);
+    std::fs::create_dir_all(root)?;
+    std::fs::write(&config, registry::template())
+        .with_context(|| format!("failed to write {}", config.display()))?;
+    if let Some(id) = default_model {
+        write::write_key(&config, &["config", "server", "api", "defaultModel"], id)?;
     }
-    for (name, body) in [
-        (paths::SYSTEM_FILE, (builtin.system)()),
-        (paths::COMPACT_FILE, (builtin.compact)()),
-    ] {
-        let path = dir.join(name);
-        if path.exists() {
-            continue;
-        }
-        match std::fs::write(&path, body) {
-            Ok(()) => println!("mypi: wrote {}", path.display()),
-            Err(error) => notices.push(warn_args(
-                &format!("profile.{}", builtin.name),
-                &path.display().to_string(),
-                "config_profile_unwritable",
-                "builtin",
-                json!({"detail": error.to_string()}),
-            )),
-        }
-    }
+    println!("mypi: wrote {}", config.display());
+    Ok(())
 }
 
 pub(super) fn child<'a>(map: &'a Mapping, path: &str) -> Option<&'a Mapping> {

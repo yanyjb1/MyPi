@@ -1,5 +1,5 @@
 .env
-models.yml
+/models.yml
 target/
 *.db
 HANDOFF.md

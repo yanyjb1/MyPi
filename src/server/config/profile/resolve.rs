@@ -3,11 +3,11 @@ use std::path::Path;
 use anyhow::{Context as _, bail};
 use serde_json::json;
 
+use super::super::builtin;
 use super::super::notice::{ConfigNotice, warn, warn_args};
 use super::super::paths::{self, ConfigPaths};
-use super::super::prompts;
 use super::discover::{available, collect};
-use super::types::{ResolvedProfile, builtin};
+use super::types::{DEFAULT_PROFILE, ResolvedProfile, builtin};
 
 pub fn resolve(
     paths: &ConfigPaths,
@@ -22,7 +22,7 @@ pub fn resolve(
     if let Some(dir) = found.get(name) {
         match load_dir(dir, compact_file, notices) {
             Ok(profile) => return Ok(profile),
-            Err(error) if builtin(name).is_some() => {
+            Err(error) if builtin(name) => {
                 notices.push(warn_args(
                     &format!("profile.{name}"),
                     &dir.display().to_string(),
@@ -34,17 +34,29 @@ pub fn resolve(
             Err(error) => return Err(error),
         }
     }
-    if let Some(compiled) = builtin(name) {
+    if builtin(name) {
+        let folder = format!("profiles/{name}");
+        let system = compiled(&format!("{folder}/system.md"))?;
         return Ok(ResolvedProfile {
-            system: (compiled.system)().to_string(),
+            system: system.to_string(),
             tools: None,
-            compact_instruction: instruction(None, compact_file, (compiled.compact)(), notices),
+            compact_instruction: instruction(
+                None,
+                compact_file,
+                compiled(&format!("{folder}/compact.md"))?,
+                notices,
+            ),
         });
     }
     bail!(
         "unknown profile: {name}. Available: {}",
         available(found.keys().cloned()).join(", ")
     );
+}
+
+// One text the binary carries, for the paths that name it.
+fn compiled(name: &str) -> anyhow::Result<&'static str> {
+    builtin::read(name).with_context(|| format!("the built-in tree has no {name}"))
 }
 
 fn load_dir(
@@ -64,15 +76,11 @@ fn load_dir(
     };
     let own = dir.join(paths::COMPACT_FILE);
     let compact = if own.is_file() { Some(own) } else { None };
+    let fallback = compiled(&format!("profiles/{DEFAULT_PROFILE}/compact.md"))?;
     Ok(ResolvedProfile {
         system,
         tools,
-        compact_instruction: instruction(
-            compact.as_deref(),
-            compact_file,
-            prompts::compaction(),
-            notices,
-        ),
+        compact_instruction: instruction(compact.as_deref(), compact_file, fallback, notices),
     })
 }
 
@@ -158,6 +166,7 @@ fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
             "config_tools_empty",
             "all tools",
         ));
+        return Vec::new();
     }
     // `edit` and `splice` locate the same change two ways; a session gets one of them.
     let both = ["edit", "splice"]

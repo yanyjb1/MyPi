@@ -7,7 +7,7 @@ Every setting comes from one of three sources, and only this domain opens them: 
 ### Sources and layers
 
 1. Configuration — `config.yaml`, layered as profile overlay > the project's `.mypi` > global root > built-in default.
-2. Model — `models.yml` in the global root only, one file, never written.
+2. Model — `models.yml` in the global root only, one file, written once on the first start that finds none and never again.
 3. Profile — `profiles/<name>/`, layered as the project's `.mypi` > global root.
 
 A configuration key is resolved per key, and the highest layer that has a valid value wins.
@@ -27,8 +27,8 @@ A profile is looked up for the directory the session stands in rather than for t
 Only that directory is asked, no parent is searched, and since a profile is picked before the session opens, a `cd` during a session moves neither its prompt nor its tools but only what the next session may open with; a directory without `.mypi` has no project layer at all.
 
 A profile is a directory under `profiles/`, and its dotted relative path is its name: `system.md` is the prompt, `tools.yaml` is an optional tool list, `compact.md` an optional compaction instruction, and `config.yaml` an optional full configuration overlay.
-`default` and `ENGINEER` are built in, each carrying a compiled prompt and a compiled compaction instruction, and running on the full tool table unless a directory of that name supplies its own.
-The active profile is chosen by the session rather than by a configuration key: the name is resolved project-first, the same name in both roots uses the project copy and warns, the same name twice in one root makes that name unusable, an unknown name is an error, and a built-in name with no directory falls back to its compiled prompt.
+`default` and `ENGINEER` are built in, each a folder under the tree's `profiles/`, and running on the full tool table unless a directory of that name supplies its own.
+The active profile is chosen by the session rather than by a configuration key: the name is resolved project-first, the same name in both roots uses the project copy and warns, the same name twice in one root makes that name unusable, an unknown name is an error, and a built-in name with no directory reads its prompt from the tree.
 
 ### The key table
 
@@ -38,18 +38,18 @@ The table is the schema: `registry.rs` holds the types and lookup, `schema.rs` d
 
 ### Bootstrap
 
-When an artifact is missing, it is written next to `models.yml` in the global root: `config.yaml` from the table, one directory per built-in profile with `system.md` and `compact.md` from the compiled texts, and, in a build with the `browser` feature, the site-rule manifest `web-rules.json` plus every `web-rulesets/` file it names.
-Nothing existing is overwritten, and a directory of a profile's name in any root stops that one write, because the profile list is read per name and one built-in profile present never hides another.
-A write that fails is a notice rather than a failure, since the compiled copy answers instead, and other profiles are created by the user in the same layout.
+The built-in tree, `builtin/`, is the global root's own shape: `models.yml`, `adapters.yml`, `profiles/<name>/{system,compact}.md`, `themes/*.json`, and, under the `browser` feature, `web-rules.json` with the `web-rulesets/` it names. The whole tree is compiled in, and a start writes every file the root misses, one write per file, then says one line naming how many landed.
+Nothing existing is overwritten, a profile whose prompt any root already carries is left whole because that directory is the user's, and a write that fails stops the start: a root half seeded is a root nobody can reason about.
+`config.yaml` is the one file not in the tree, rendered from the key table instead, so a key is still declared in exactly one place.
 
-The same bootstrap seeds `themes/` beside `config.yaml`: one syntax palette file per built-in theme, written only where no file of that name stands, so an edited or replaced palette is the user's for good.
-`config.ui.tui.theme.syntax` names one of those files by bare name, and anything else is a path of its own; the front end reads the file, and a palette that will not read leaves the compiled default in force.
+`themes/` lands with the rest: one syntax palette file per built-in theme, written only where no file of that name stands, so an edited or replaced palette is the user's for good.
+`config.ui.tui.theme.syntax` names one of those files by bare name, and anything else is a path of its own; the front end reads the file, and a palette that will not read leaves the built-in default in force.
 
 ### Site rules
 
 `web-rules.json` is a manifest: one array whose entries are either a rule written in place or a string naming another file of rules, resolved against the manifest's own directory and written with forward slashes.
 Each set is flattened in where it is named, so one ordered list of rules emerges.
-The built-in manifest names one set per site or site family under `web-rulesets/`, and a read that warns loses only that set.
+The built-in manifest names one set per site or site family under `web-rulesets/`, and a read that warns loses only that set. A root without the manifest, or one whose manifest will not read, runs the compiled manifest and every set it names.
 The browser domain is the reader: it asks for the regions a page keeps, and for the drops and plaintify lists inside each.
 
 ### Warnings

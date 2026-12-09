@@ -9,7 +9,7 @@ The server side of mypi: the process that owns the database, the agent loop and 
 1. `api` — the surface a front end talks to: ask, change, subscribe; its doc is `api/README.md`.
 2. `storage` — the database and its one writer, which answers no query; its doc is `storage/README.md`.
 3. `agent` — one round: the loop, the request half and the tools; its doc is `agent/README.md`.
-4. `config` — the two files, the profiles and the built-in texts; its doc is `config/README.md`.
+4. `config` — the files, the profiles, the built-in tree and the values they carry; its doc is `config/README.md`.
 
 The wire lives beside this folder (`../ipc/`), because both halves use it, and the operating system sits below all of it in `../platform/`; `ipc/README.md` and `platform/README.md` are their docs.
 

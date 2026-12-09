@@ -6,4 +6,4 @@ mod types;
 
 pub use discover::{list, locate};
 pub use resolve::resolve;
-pub use types::{BUILTINS, Builtin, DEFAULT_PROFILE, ResolvedProfile, builtin};
+pub use types::{DEFAULT_PROFILE, ResolvedProfile, builtin};

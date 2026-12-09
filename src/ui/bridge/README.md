@@ -36,7 +36,7 @@ Only the categories are separated. Whether a tool call is paired with its result
 
 ### The file
 
-`adapters.yml`, in the global config directory, and read nowhere else. The bridge reads it once, at startup, and does not start when it is missing, unreadable, or badly shaped: a door with no list of adapters serves nobody.
+`adapters.yml`, in the global config directory, and read nowhere else. It is seeded there on the first start that finds none, from the tree the binary carries, and never written again. The bridge reads it once, at startup, and does not start when it is unreadable or badly shaped: a door with no list of adapters serves nobody.
 
 ```yaml
 port: 8737

@@ -27,6 +27,10 @@ linux系统上必须手动mem reclaim，因为glibc不会自动释放空闲内�
 
 ### 功能缺失
 
+1. SKILL系统
+2. webui的看图自动排版
+3. adapters默认的使用同名的profile，因此telegram等都需要自己专属的profile。换而言之，每个adapters默认在profile里启用与adapter同名的profile，如果不存在/起会话失败，那么回落默认profile。
+
 ### 用户体验相关
 
 wake块的渲染还是不够有特色。🤔回头寻思一下。

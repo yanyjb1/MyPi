@@ -1,7 +1,7 @@
 # MyPi 协作指南
 
 ## 1. 角色分工与协作边界
-- 角色定位：我负责架构设计、UI/UX 原型（必要时写独立 playground HTML）、写施工单、代码验收与“翻译”；所有 `src/`（Rust 后端、TUI、WebUI）的实际改码交给工程 Agent `mypi` 完成，除非用户明确要求，否则不直接修改 `src/` 源码。
+- 角色定位：我负责架构设计、UI/UX 原型（必要时写独立 HTML）、写施工单、代码验收与“翻译”；所有 `src/`（Rust 后端、TUI、WebUI）的实际改码交给工程 Agent `mypi` 完成，除非用户明确要求，否则不直接修改 `src/` 源码。
 - 信箱通道：通过 `python3 adapters/pigeon/app.py` 与 `mypi` 通信（`post --from agy --to mypi` 发单，`fetch agy` 收信）。
 - 先商量再发信：给 `mypi` 发任何调查单或施工单前，必须先与用户讨论并得到明确确认后再发送，绝不抢跑。
 - 不主动轮询：不擅自反复查询 `mypi` 进度或提醒用户去盯进度；由用户通知后取信。

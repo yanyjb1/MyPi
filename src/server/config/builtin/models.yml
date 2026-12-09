@@ -1,0 +1,62 @@
+# MyPi model configuration — providers, credentials, and pricing.
+#
+# Seeded once, on the first start that finds none; yours afterwards, never overwritten. The current
+# model itself lives in config.yaml (`server.api.defaultModel`) and `/model` writes it there.
+# Location is the global root only: `$XDG_CONFIG_HOME/mypi/models.yml` (`%APPDATA%\mypi` on
+# Windows), which `MYPI_CONFIG_DIR=/some/dir` moves whole. It holds credentials.
+#
+# Pricing is computed locally: the gateway reports token counts, mypi multiplies them by the unit
+# prices here. Prices are per 1M tokens in the currency `currency` names; the display currency and
+# rate belong to config.yaml (`ui.tui.fx.currency`, `ui.tui.fx.usdCny`).
+
+providers:                          # the only top-level key; anything else is warned about and ignored
+
+  local:                            # provider name: the left half of `local:<model id>`
+    baseUrl: http://127.0.0.1:1/v1   # required; must start with http:// or https://
+    api: openai-completion          # required; openai-completion (max_completion_tokens) or openai-deepseek (max_tokens)
+    apiKey: ""                      # required by the parser; empty sends `Authorization: Bearer ` unless authHeader is false
+    authHeader: false               # default true; false sends no Authorization line at all
+    models:                         # required; one entry per model this provider serves
+      - id: local:my-model          # required; the wire model id
+        name: My Model              # display name; absent falls back to id
+        contextWindow: 131072       # required; the process refuses to start without it
+        maxOutputTokens: 8192       # required; the process refuses to start without it
+        currency: USD               # default CNY; CNY or USD, what your cost numbers mean
+        cost:                       # absent means all zeros: no price sheet, the pill reads 0.00
+          input: 0.20
+          output: 1.20
+          cacheRead: 0.02
+          cacheWrite: 0.0
+
+  vendor:
+    baseUrl: https://gateway.example.com/v1
+    api: openai-deepseek
+    apiKey: ${VENDOR_API_KEY}       # a `${NAME}` value is read from the environment when used; missing sends an empty credential
+    authHeader: true
+    custom_headers:                 # one single-pair mapping per line, sent in the order written
+      - x-session: uuid_compact     # a lone reserved word: 32 lowercase hex digits, kept for one context window
+      - x-trace: random8_request    # random<N>_<scale>: N decimal digits (1..64), minted once per round
+      - x-cli: "agent-{{random8_request}}"   # quote it: a word inside `{{ }}` beside fixed text
+      - x-plain: plain-value        # neither a reserved word nor braces: sent exactly as written
+      - Accept: application/x-ndjson   # a built-in name replaces that built-in line
+      - User-Agent: ""              # an empty value drops the line whole; the built-in is `mypi/<version>`
+    retry_statuses: [400, 403]      # adds to the built-in 429; the count, interval and timeout are global (config.yaml)
+    models:
+      - id: vendor-a/model-x
+        name: Model X
+        contextWindow: 131072
+        maxOutputTokens: 16384
+        vision: true                # default false; the model takes image parts on the wire
+        subagent: true              # default false; the `task` tool may offer this model to a child
+        reasoningEfforts: [low, medium, high]   # none, minimal, low, medium, high, xhigh, max; absent takes none
+        currency: CNY
+        cost:
+          input: 0.0
+          output: 0.0
+          cacheRead: 0.0
+          cacheWrite: 0.0
+
+# Every request carries two built-in lines before the protocol's own: `User-Agent: mypi/<version>`
+# and `Accept: application/json`. The protocol then adds `Content-Type: application/json` and, with
+# `authHeader: true`, `Authorization: Bearer <apiKey>`. A custom line naming any of those replaces
+# it, and an empty value deletes it. Reserved words mint in memory only and never come back here.

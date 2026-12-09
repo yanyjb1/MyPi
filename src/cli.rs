@@ -35,7 +35,8 @@ Options:
   --model <p:id>    Session model override (provider:id, not persisted)
   --lan             With `--bridge`: listen on the local network, not just this machine
 
-Configuration: ~/.config/mypi/config.yaml (see models_example.yml in the repo).
+Configuration: ~/.config/mypi/{config.yaml, models.yml, adapters.yml}, seeded on
+               the first start and yours afterwards
 Sessions:      ~/.local/share/mypi/history.db
 Bridge:        ~/.config/mypi/adapters.yml lists the front ends the door serves
 Server socket: $XDG_RUNTIME_DIR/mypi-<hash>.sock (one per database)";

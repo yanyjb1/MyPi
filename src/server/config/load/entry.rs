@@ -17,9 +17,11 @@ impl Config {
     }
 
     fn read(paths: ConfigPaths) -> anyhow::Result<Self> {
+        // The tree lands first: `models.yml` is one of the files a machine without one starts from.
+        source::seed(&paths)?;
         let models_path = paths.models_file().ok_or_else(|| {
             anyhow!(
-                "no {} under the global root {} — create it there; the program never writes it",
+                "no {} under the global root {} — the directory is not writable",
                 paths::MODELS_FILE,
                 paths
                     .global_root()
@@ -33,7 +35,7 @@ impl Config {
         let first = models
             .alphabetical_default()
             .map(|m| format!("{}:{}", m.provider_name, m.entry.id));
-        source::bootstrap(&paths, first.as_deref(), &mut notices)?;
+        source::template(&paths, first.as_deref())?;
         let layers = Layers::read(&paths, &mut notices);
         #[cfg(feature = "browser")]
         let web_rules = Arc::new(rules::load(&paths, &mut notices));
