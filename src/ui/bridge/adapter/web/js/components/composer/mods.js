@@ -1,13 +1,16 @@
 // The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the engine the model is picked on; each widget redraws itself alone, and the box above them is `input.js`'s business.
 
 import { at, build, clear, text } from "../../core/template.js";
-import { compact, contextWindow, rungs, setRung, switchModel } from "../../core/api.js";
+import { compact, contextWindow, gitStatus, rungs, setRung, switchModel } from "../../core/api.js";
 import { address, announce, slot, state } from "../../core/store.js";
 import { back } from "../chat/list.js";
 import { money } from "../../core/format.js";
 
 const CIRCUMFERENCE = 56.5; // 2 * PI * 9 ≈ 56.55
 let hideTimer = 0;
+let gitWhere = null; // The directory the last git read answered for.
+let gitSeq = 0; // Orders reads so an older answer never overwrites a newer one.
+let gitBusy = false; // The round state the last draw saw, so a round's end is a fresh read.
 
 function updateRing(context, size) {
   const ring = at("context-ring");
@@ -192,6 +195,47 @@ function standing() {
   }
 }
 
+function paintGit(answer) {
+  const box = at("git");
+  if (!box) return;
+  const branch = answer && answer.branch;
+  const unstaged = (answer && answer.unstaged) || 0;
+  const staged = (answer && answer.staged) || 0;
+  at("git-branch").textContent = branch || "";
+  box.dataset.dirty = branch && unstaged + staged > 0 ? "1" : "0";
+  box.dataset.on = branch ? "1" : "0";
+  const raw = at("git-unstaged");
+  raw.textContent = "?" + unstaged;
+  raw.hidden = !branch || unstaged <= 0;
+  const stg = at("git-staged");
+  stg.textContent = "+" + staged;
+  stg.hidden = !branch || staged <= 0;
+}
+
+// The capsule's git face, read from the door: a new directory, and the end of a round, each earn one read.
+function updateGit(where) {
+  const box = at("git");
+  if (!box) return;
+  const busy = Boolean(state.session && state.session.busy);
+  const settled = gitBusy && !busy;
+  gitBusy = busy;
+  if (!where) {
+    gitWhere = null;
+    paintGit(null);
+    return;
+  }
+  if (!settled && where === gitWhere) return;
+  gitWhere = where;
+  const seq = ++gitSeq;
+  gitStatus(where)
+    .then((answer) => {
+      if (seq === gitSeq) paintGit(answer);
+    })
+    .catch(() => {
+      if (seq === gitSeq) paintGit(null);
+    });
+}
+
 export function draw() {
   standing();
   const held = state.session;
@@ -204,6 +248,7 @@ export function draw() {
   }
   models(address());
   updateEffort(held);
+  updateGit(where());
   const usage = held && held.usage;
   at("spend").textContent = usage && usage.cny ? money(usage.cny) : "";
   updateRing(usage && usage.context, contextWindow());

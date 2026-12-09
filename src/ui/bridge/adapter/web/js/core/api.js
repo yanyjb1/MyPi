@@ -341,6 +341,11 @@ export function citeTitles(urls) {
   return local("title", { urls });
 }
 
+// The branch and two change counts of one directory; empty outside a repository.
+export function gitStatus(cwd) {
+  return local("git", { cwd });
+}
+
 // Safe model split at the first colon only, so an address naming a tag of its own keeps it.
 function parseModel(addr) {
   const at = (addr || "").indexOf(":");
@@ -421,11 +426,26 @@ export function rename(name, id) {
     .catch(failed);
 }
 
-// The directory moves; its landed form is the server's answer, so the row is asked for again.
-export function move(path) {
-  return header("cwd", { path }, {})
-    .then((ok) => (ok ? open(state.active).then(() => true) : false))
-    .catch(() => false);
+// The directory moves; its landed form is the server's answer, so the held row takes it directly and redraws the capsule.
+export async function move(path) {
+  const held = state.session;
+  if (!held) return false;
+  try {
+    const answer = await post("meta", {
+      name: "cwd",
+      session: held.id,
+      content: { session: held.id, path },
+    });
+    const landed = answer && typeof answer.cwd === "string" ? answer.cwd : path;
+    held.meta = { ...held.meta, cwd: landed };
+    announce("capsule");
+    announce("rail");
+    refresh();
+    return true;
+  } catch (e) {
+    failed(e);
+    return false;
+  }
 }
 
 // Cut the conversation back to one block. The page has already cut itself; this is the write that makes it the

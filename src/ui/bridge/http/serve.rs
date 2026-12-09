@@ -146,7 +146,7 @@ fn handle_request(
             None => {
                 let answer = respond::error(
                     "bad_request",
-                    "the door answers two local frames: `list` and `title`",
+                    "the door answers local frames: `list`, `title` and `git`",
                 );
                 respond::respond_json(stream, "400 Bad Request", &answer, keep_alive)?;
             }

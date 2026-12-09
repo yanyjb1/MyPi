@@ -16,7 +16,7 @@ One TCP port and nothing behind it: no path, no query, no second address. What a
 
 A `POST` names its adapter in the `X-Bridge-Adapter` head; there is no other way to say it. A name the file does not carry is refused with `403`. The body is `{kind, name, payload}`, carried as it arrived: `call`, `post` and `subscribe` cross unchanged, and the answer is the payload the server wrote.
 
-Two kinds are the door's own. `local` looks at this machine on the page's behalf: `list` answers the names one directory holds, and `title` answers what each of a list of addresses calls itself, since a browser may not read another site's head. `host` keeps a session alive for whoever handed it over: `attach` books its connection with nobody watching, `release` gives it back, and `list` answers which of them is still running.
+Two kinds are the door's own. `local` looks at this machine on the page's behalf: `list` answers the names one directory holds, `title` answers what each of a list of addresses calls itself since a browser may not read another site's head, and `git` answers one directory's branch and its two change counts, empty outside a repository.
 
 Neither kind ever crosses to the server. A session the door keeps is taken back the moment any front end starts following it, so the door is only ever a reason for a session to live, never a second front end on it.
 
@@ -74,7 +74,7 @@ The page has no framework, no bundler and no third-party script: one HTML shell 
 
 A running round is laid down a segment at a time. A block's body is cut into runs — prose, a fence, a table, a quote, a list — and only the open tail is ever cut again, so a settled run parses once and keeps the nodes it was given; a stream frame repaints that tail and nothing else on the page.
 
-The composer's bar carries the three facts a turn depends on, left to right: the directory, the model and the thinking effort. The model is a native select over `call pools`'s list. The effort is one capsule with a stop per rung `models.model.<address>` declares, `auto` first; a model that declares none shows `auto` alone. A draft keeps the same three slots, and its first message carries them into `post init`.
+The composer's bar carries the three facts a turn depends on, left to right: the directory, the model and the thinking effort; a git capsule beside the directory shows its branch and its unstaged `?N` and staged `+N` counts, read again whenever the directory moves or a round ends. The model is a native select over `call pools`'s list. The effort is one capsule with a stop per rung `models.model.<address>` declares, `auto` first; a model that declares none shows `auto` alone. A draft keeps the same three slots, and its first message carries them into `post init`.
 
 A lap's bill rides the last piece it wrote, and a zeroed one is the provider stating a fact rather than a bill: the drawer's figures and the composer's ring are read again at every real quote, so both follow a running round instead of holding whatever the last entry left.
 

@@ -209,24 +209,24 @@
     color: rgb(var(--ink-4));
   }
 
-  .mod-git:empty,
   .mod-git[data-on="0"] {
     display: none;
   }
 
-  .mod-git .dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 1px;
-    background: rgb(var(--success));
+  .mod-git #git-branch {
+    color: rgb(var(--success));
   }
 
-  .mod-git .dot[data-on="0"] {
-    display: none;
+  .mod-git[data-dirty="1"] #git-branch {
+    color: rgb(var(--warn));
   }
 
-  .mod-git .dot[data-on="1"] {
-    background: rgb(var(--warn));
+  .mod-git #git-unstaged {
+    color: rgb(var(--warn));
+  }
+
+  .mod-git #git-staged {
+    color: rgb(var(--success));
   }
 
   /* The context ring: one thin circle showing the percentage used, a click to compact. */

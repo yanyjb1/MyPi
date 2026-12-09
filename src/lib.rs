@@ -104,6 +104,7 @@ mod architecture {
         (
             "ui::bridge",
             &[
+                "git",
                 "ipc::client",
                 "ipc::contract",
                 "ipc::endpoint",

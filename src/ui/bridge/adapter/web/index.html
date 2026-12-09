@@ -156,7 +156,7 @@
 							<input id="cwd" class="mod mod-cwd" placeholder="launch directory" readonly spellcheck="false" autocomplete="off" title="double click to change the directory" aria-label="working directory" />
 							<span id="cwd-status" class="cwd-status" aria-live="polite"></span>
 						</div>
-						<span class="mod mod-git" id="git" title="branch and working tree">
+						<span class="mod mod-git" id="git" data-on="0" title="branch and working tree">
 							<svg viewBox="0 0 16 16" aria-hidden="true">
 								<circle cx="4.5" cy="3.5" r="1.6" />
 								<circle cx="4.5" cy="12.5" r="1.6" />
@@ -164,7 +164,8 @@
 								<path d="M4.5 5.1v5.8M11.5 6.6c0 2.6-2 4-5 4.6" />
 							</svg>
 							<span id="git-branch"></span>
-							<span class="dot" id="git-dirty"></span>
+							<span id="git-unstaged"></span>
+							<span id="git-staged"></span>
 						</span>
 						<button type="button" class="mod mod-context" id="context-ring" title="Context usage · Click to compact" aria-label="compact context">
 							<svg class="ring-svg" viewBox="0 0 24 24" aria-hidden="true">

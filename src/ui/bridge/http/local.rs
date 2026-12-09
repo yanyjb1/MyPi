@@ -1,4 +1,4 @@
-// What the door answers itself: this machine's directories, and the name a cited page gives itself.
+// What the door answers itself: this machine's directories and their git state, and the name a cited page gives itself.
 
 use std::path::{Path, PathBuf};
 
@@ -46,11 +46,29 @@ pub fn list(payload: &Value) -> Value {
     json!({"dir": dir.to_string_lossy(), "entries": entries})
 }
 
-// One local frame, whichever of the two it is: the door's own look at this machine, or at the pages it cites.
+// `local/git`: the branch one directory stands on and its two change counts; empty when it is not a repository.
+pub fn git(payload: &Value) -> Value {
+    let cwd = payload
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let dir = std::fs::canonicalize(resolve(cwd, "")).unwrap_or_else(|_| resolve(cwd, ""));
+    match crate::git::snapshot(&dir) {
+        Some(state) => json!({
+            "branch": state.branch,
+            "unstaged": state.unstaged,
+            "staged": state.staged,
+        }),
+        None => json!({ "branch": null, "unstaged": 0, "staged": 0 }),
+    }
+}
+
+// One local frame, wherever it looks: this machine's directories and their git state, or the name a cited page gives itself.
 pub fn answer(frame: &Frame) -> Option<Value> {
     match frame.name.as_str() {
         "list" => Some(list(&frame.payload)),
         "title" => Some(super::title::lookup(&frame.payload)),
+        "git" => Some(git(&frame.payload)),
         _ => None,
     }
 }

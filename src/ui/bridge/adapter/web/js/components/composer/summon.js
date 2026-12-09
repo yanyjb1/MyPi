@@ -51,7 +51,7 @@ export function summon(line) {
 
 word("new", [], () => fresh());
 word("name", ["text"], (said) => said && rename(said));
-word("cwd", ["path"], (said) => said && move(said));
+word("cdp", ["path"], (said) => said && move(said));
 word("effort", ["effort"], (said) => said && setRung(said));
 word("switch", ["model"], (said) => {
   const found = pair(said);

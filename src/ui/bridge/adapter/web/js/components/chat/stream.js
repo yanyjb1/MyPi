@@ -24,7 +24,9 @@ export function absorb(held, frame) {
     if (payload.signal === "rewind") open(held.id);
     else if (payload.signal === "name") refresh();
     else if (payload.signal === "model" || payload.signal === "cwd") {
-      open(held.id);
+      open(held.id).then(() => {
+        if (state.active === held.id) announce("capsule");
+      });
     } else if (payload.signal === "compact") {
       // Another front end opened a compaction: mark the round live and take the context as it stands before it folds.
       held.compacting = { turn: payload.turn, before: null, after: null };
