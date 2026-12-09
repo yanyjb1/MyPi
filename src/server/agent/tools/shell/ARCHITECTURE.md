@@ -18,6 +18,7 @@
 - Depends on `fs/lang` for the command line's coordinates: the one constructor stains the command text under a `.sh` suffix, and the answer rides the result's memo.
 - `admit` and `guard` are shared with `kairos`: every job command goes through the same admission and the same classifier.
 - The runner is the only live view of a command: output reaches `ToolProgress` as the pipe hands it over, with no timer and no block size in between.
+- The runner sets the four skill-root env vars — `MYPI_PROJECT`, `AGENTS_PROJECT`, `MYPI_GLOBAL`, `AGENTS_GLOBAL` — on every command, so a skill script outside the workspace is reachable through its root variable.
 - `alias add` runs the guard on the command it stores, so the same classifier has two callers.
 - Consumed by the engine and the registry like every tool.
 
@@ -27,3 +28,4 @@
 2. `admit`'s alias expansion and `alias add`'s stored command: both use the one segment scanner.
 3. `ShellEnv.timeout` and `config.server.agent.tools.shellTimeout`: the loop fills the value, and the tool reports the deadline through `ToolOutput::failure`.
 4. The guard and the unix shells: `pwsh` and `niu` run the line as written; a change to the guard does not change them.
+5. The four skill-root env vars and `skill::roots`: both name the same four folders; a new root must reach both.

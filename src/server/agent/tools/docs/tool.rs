@@ -21,7 +21,7 @@ const PARAMS: &[Param] = &[
     Param::new(
         "name",
         Kind::Text,
-        "A scoped skill name, `project:<name>` or `global:<name>`, for `skill`; a wiki page name for `wiki`, or `ALL` to list every page.",
+        "A scoped skill name, `project:<name>` or `global:<name>`, for `skill`; append `:<relpath>` to read a reference document beside SKILL.md; a wiki page name for `wiki`, or `ALL` to list every page.",
     ),
 ];
 

@@ -36,6 +36,10 @@ pub(crate) fn run_to(
 ) -> Result<Exit> {
     let flag = Arc::new(StopFlag::default());
     let mut command = shell.command(cmd);
+    // The four skill roots as env vars: a skill script lives under a folder the workspace may not hold.
+    for (var, path) in crate::server::agent::tools::skill::env_vars(cwd) {
+        command.env(var, path);
+    }
     // A tool never reads the terminal: a prompt gets EOF, never a keystroke.
     command
         .current_dir(cwd)
