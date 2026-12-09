@@ -6,6 +6,7 @@ import { failed, state } from "../../js/core/store.js";
 import { build, fetchTemplate, ref, text } from "../../js/core/template.js";
 import { short } from "../../js/core/format.js";
 import { body as render } from "../../js/render/markdown.js";
+import { mount as mountFigures } from "../../js/render/figures.js";
 
 const HERE = "/panels/memo/";
 
@@ -276,6 +277,7 @@ function card(one, at) {
   const copy = node.querySelector('[data-act="copy"]');
   copy.addEventListener("click", () => flash(copy, one.content));
   ref(node, "body").innerHTML = render(one.content);
+  mountFigures(node);
   ref(node, "expand").addEventListener("click", () => {
     const wrap = ref(node, "wrap");
     const folded = wrap.dataset.folded !== "1";

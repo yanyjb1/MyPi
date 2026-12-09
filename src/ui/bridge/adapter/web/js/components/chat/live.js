@@ -3,6 +3,7 @@
 
 import { build, ref } from "../../core/template.js";
 import { Text, body, numberPills, paint } from "../../render/markdown.js";
+import { mount as mountFigures } from "../../render/figures.js";
 import { restate, view } from "../../render/tools.js";
 import { noteLine } from "./note.js";
 import { source, unit } from "./unit.js";
@@ -14,6 +15,7 @@ function viewOf(item) {
     case "user": {
       const inner = build("tpl-you");
       ref(inner, "body").innerHTML = body(item.text || "");
+      mountFigures(inner);
       return { node: unit(inner, { copy: item.text || "" }) };
     }
     case "text": {
@@ -70,6 +72,7 @@ function sync(item) {
   if (item.type === "text" || item.type === "thinking") {
     if (piece.parts.grow(item.text || "")) {
       paintInto(piece.host, piece.parts, piece.chunks);
+      mountFigures(piece.host);
       source(piece.node, item.text || "");
     }
   } else if (item.type === "tool") {

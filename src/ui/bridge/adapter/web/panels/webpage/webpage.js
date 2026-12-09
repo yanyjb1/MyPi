@@ -3,6 +3,7 @@
 import { fetchTemplate, clear, ref } from "../../js/core/template.js";
 import { give, refresh } from "../../js/components/panels.js";
 import { body as renderMarkdown } from "../../js/render/markdown.js";
+import { mount as mountFigures } from "../../js/render/figures.js";
 
 const HERE = "/panels/webpage/";
 
@@ -44,6 +45,7 @@ function fill(root) {
   const bodyNode = clear(ref(root, "body"));
   if (held.markdown.trim()) {
     bodyNode.innerHTML = renderMarkdown(held.markdown);
+    mountFigures(bodyNode);
   } else {
     const empty = document.createElement("div");
     empty.className = "t-empty";

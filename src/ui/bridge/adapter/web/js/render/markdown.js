@@ -2,6 +2,7 @@
 // a quote, a list — and a settled run never parses twice.
 
 import { block as paintBlock } from "./highlight.js";
+import { renderFigures } from "./figures.js";
 
 export function esc(text) {
   return String(text ?? "")
@@ -60,6 +61,7 @@ function splitFrom(source, base, first) {
           first: first + index,
           kind: CODE,
           lang: opening.lang,
+          closed: Boolean(closed),
           source: rows.slice(index, stop).join(""),
         },
       });
@@ -318,6 +320,7 @@ function quoted(source) {
 // A fenced block: its language in the bar, its copy beside it, and the line it opens on, so the block's own
 // coordinates can be painted onto the code once the page stands.
 function fenced(seg) {
+  if (seg.lang === "figures" && !seg.closed) return '<div class="fig-pending" data-first="' + seg.first + '"></div>';
   const rows = lines(seg.source);
   const said = rows.slice(1, rows.length > 1 && rows[rows.length - 1].trim() ? rows.length - 1 : rows.length);
   return (
@@ -359,6 +362,7 @@ function table(source) {
 export function paint(seg) {
   switch (seg.kind) {
     case CODE:
+      if (seg.lang === "figures" && seg.closed) return renderFigures(seg.source);
       return fenced(seg);
     case TABLE:
       return table(seg.source);

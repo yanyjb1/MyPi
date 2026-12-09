@@ -3,6 +3,7 @@
 
 import { build, text } from "../../core/template.js";
 import { body, paintCodes } from "../../render/markdown.js";
+import { mount as mountFigures } from "../../render/figures.js";
 import { memo as readMemo, plain as spansOf } from "../../render/spans.js";
 import { state } from "../../core/store.js";
 
@@ -18,6 +19,7 @@ export function youBox(block) {
   text(node, "prefix", block.prefix);
   text(node, "suffix", block.suffix);
   node.querySelector('[data-ref="body"]').innerHTML = body(block.content || block.text || "");
+  mountFigures(node);
   return node;
 }
 
@@ -25,7 +27,9 @@ export function youBox(block) {
 export function proseBox(source, block) {
   const node = build("tpl-prose");
   node.innerHTML = body(source || "");
-  return codes(node, block);
+  const out = codes(node, block);
+  mountFigures(out);
+  return out;
 }
 
 // A thought, folded to one line until it is opened; its markdown is parsed the first time it opens, then kept.
@@ -38,6 +42,7 @@ function materialize(node) {
   held.done = true;
   node.querySelector('[data-ref="body"]').innerHTML = body(held.source);
   codes(node, held.block);
+  mountFigures(node);
 }
 export function thinkBox(source, block) {
   const node = build("tpl-think");
