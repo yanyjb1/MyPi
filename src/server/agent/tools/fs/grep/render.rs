@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::Path;
 
 use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
 use serde_json::{Value, json};
@@ -11,7 +10,6 @@ use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{self, Relation, Source, SymbolIndex};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
-use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 use super::scan;
 
@@ -28,8 +26,7 @@ pub(crate) fn answer(
     loader: &Loader,
     caps: GrepLimits,
     lavish: bool,
-    misses: &[String],
-    scope: &[String],
+    scope: &scan::Scope,
 ) -> (String, BTreeSet<usize>, Value) {
     let hits: usize = files
         .iter()
@@ -53,32 +50,28 @@ pub(crate) fn answer(
         view::plural(items, "item"),
         view::plural(touched, "file"),
     );
-    if scope.is_empty() {
+    if !scope.named {
         let _ = writeln!(out, "==> . in ./");
     } else {
         let label = scope
+            .picked
             .iter()
-            .map(|entry| {
-                let named = Path::new(entry.trim());
-                let joined = if named.is_absolute() {
-                    named.to_path_buf()
-                } else {
-                    zone.roots[0].join(named)
-                };
-                let root = scan::base(zone, &canonicalize_lenient(&joined));
+            .map(|one| {
+                let root = scan::base(zone, &one.base);
                 if root == zone.roots[0] {
-                    format!("{entry} in ./")
+                    format!("{} in ./", one.raw)
                 } else {
-                    format!("{} in {}", entry, root.display())
+                    format!("{} in {}", one.raw, root.display())
                 }
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let named = scope.picked.len() + scope.misses.len();
         let _ = writeln!(
             out,
             "==> {}, {} used: {label}",
-            view::plural(scope.len(), "path"),
-            scope.len() - misses.len()
+            view::plural(named, "path"),
+            scope.picked.len()
         );
     }
 
@@ -129,7 +122,7 @@ pub(crate) fn answer(
         draw(files, zone, tier, &mut out, &mut shown, &mut drawn);
         0
     };
-    let tail = footer(tier, lavish, omitted, misses);
+    let tail = footer(tier, lavish, omitted, &scope.misses);
     if !tail.is_empty() {
         out.push('\n');
         out.push_str(&tail);

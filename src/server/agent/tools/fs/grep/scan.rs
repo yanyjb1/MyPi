@@ -1,4 +1,4 @@
-// The walk: the roots a call stands in, the directories a call narrows them to, and the matching lines.
+// The walk: the roots a call stands in, the entries a call names resolved to a directory and an optional pattern, and the matching lines.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -23,17 +23,50 @@ pub(crate) struct Zone {
     pub(crate) roots: Vec<PathBuf>,
 }
 
+// One entry split where its first pattern segment begins: the literal path before it, and the pattern segments after.
+fn split(entry: &str) -> (String, Option<Vec<String>>) {
+    let parts: Vec<&str> = entry.split(std::path::is_separator).collect();
+    let first = parts
+        .iter()
+        .position(|part| part.chars().any(|c| matches!(c, '*' | '?' | '[')));
+    let Some(first) = first else {
+        return (entry.to_string(), None);
+    };
+    let prefix = parts[..first].join(std::path::MAIN_SEPARATOR_STR);
+    let pattern = parts[first..]
+        .iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect();
+    (prefix, Some(pattern))
+}
+
+// One resolved `scope` entry: the path it names, and the pattern its remaining segments spell.
+pub(crate) struct Picked {
+    pub(crate) raw: String,
+    pub(crate) base: PathBuf,
+    pub(crate) glob: Option<Vec<String>>,
+    pub(crate) file: bool,
+}
+
+// A call's scope, resolved once for the walk and the answer to share.
+pub(crate) struct Scope {
+    pub(crate) named: bool,
+    pub(crate) picked: Vec<Picked>,
+    pub(crate) misses: Vec<String>,
+}
+
 // The roots a call looks in: the session's directory always, and one temp-dir root per top-level directory under the temp dir that the call names.
 pub(crate) fn zone(cwd: &Path, scope: &[String], loader: &Loader) -> Zone {
     let cwd = canonicalize_lenient(cwd);
     let mut roots: Vec<PathBuf> = vec![cwd.clone()];
     let temp = lang::temp();
     for entry in scope {
-        let raw = entry.trim();
-        if raw.is_empty() {
+        let (prefix, _) = split(entry.trim());
+        if prefix.is_empty() {
             continue;
         }
-        let named = Path::new(raw);
+        let named = Path::new(&prefix);
         let joined = if named.is_absolute() {
             named.to_path_buf()
         } else {
@@ -63,23 +96,34 @@ pub(crate) fn base<'a>(zone: &'a Zone, path: &Path) -> &'a Path {
         .map_or(zone.roots[0].as_path(), std::path::PathBuf::as_path)
 }
 
-// The files and directories to read, and one line per scope entry that could not be used.
-pub(crate) fn roots(
-    zone: &Zone,
-    scope: &mut Vec<String>,
-    loader: &Loader,
-) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<String>) {
-    if scope.is_empty() {
-        return (zone.roots.clone(), Vec::new(), Vec::new());
+// Every entry a call named, resolved to the path it stands in, and one line per entry that could not be used.
+pub(crate) fn roots(zone: &Zone, scope: &mut Vec<String>, loader: &Loader) -> Scope {
+    let named = !scope.is_empty();
+    if !named {
+        let picked = zone
+            .roots
+            .iter()
+            .map(|root| Picked {
+                raw: String::new(),
+                base: root.clone(),
+                glob: None,
+                file: false,
+            })
+            .collect();
+        return Scope {
+            named,
+            picked,
+            misses: Vec::new(),
+        };
     }
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    let mut files: Vec<PathBuf> = Vec::new();
+    let mut picked: Vec<Picked> = Vec::new();
     let mut misses: Vec<String> = Vec::new();
+
     // One entry per path, however many times the call named it.
-    let mut named: Vec<String> = Vec::new();
+    let mut held: Vec<String> = Vec::new();
     scope.retain(|entry| {
-        let repeated = named.contains(entry);
-        named.push(entry.clone());
+        let repeated = held.contains(entry);
+        held.push(entry.clone());
         !repeated
     });
 
@@ -89,38 +133,55 @@ pub(crate) fn roots(
             misses.push("[scope] (empty): no path".to_string());
             continue;
         }
-        let named = Path::new(raw);
-        let joined = if named.is_absolute() {
-            named.to_path_buf()
+        let (prefix, glob) = split(raw);
+        let base = if prefix.is_empty() {
+            zone.roots[0].clone()
         } else {
-            zone.roots[0].join(named)
+            let named = Path::new(&prefix);
+            let joined = if named.is_absolute() {
+                named.to_path_buf()
+            } else {
+                zone.roots[0].join(named)
+            };
+            canonicalize_lenient(&joined)
         };
-        let real = canonicalize_lenient(&joined);
-        if !loader.is_file(&real) && !loader.is_dir(&real) {
+        if !loader.is_file(&base) && !loader.is_dir(&base) {
             misses.push(format!("[scope] {raw}: does not exist"));
         } else if !zone
             .roots
             .iter()
-            .any(|root| lang::within(root, &real, loader))
+            .any(|root| lang::within(root, &base, loader))
         {
             misses.push(format!(
                 "[scope] {raw}: outside the source tree (use `read` instead)"
             ));
-        } else if loader.is_dir(&real) {
-            if !dirs.contains(&real) {
-                dirs.push(real);
-            }
-        } else if readable(&real) {
-            if !files.contains(&real) {
-                files.push(real);
-            }
+        } else if loader.is_dir(&base) {
+            picked.push(Picked {
+                raw: raw.to_string(),
+                base,
+                glob,
+                file: false,
+            });
+        } else if glob.is_some() {
+            misses.push(format!("[scope] {raw}: names a file, not a directory"));
+        } else if readable(&base) {
+            picked.push(Picked {
+                raw: raw.to_string(),
+                base,
+                glob: None,
+                file: true,
+            });
         } else {
             misses.push(format!(
                 "[scope] {raw}: unindexed file type for `grep` (use `read` instead)"
             ));
         }
     }
-    (dirs, files, misses)
+    Scope {
+        named,
+        picked,
+        misses,
+    }
 }
 
 // What the call looks for.
@@ -200,16 +261,20 @@ fn items(table: &Table, hits: &[usize]) -> Vec<Item> {
     out
 }
 
-// Every named file, and every readable file under these directories; read in parallel.
-pub(crate) fn collect(
-    dirs: &[PathBuf],
-    files: &[PathBuf],
-    matcher: &Matcher,
-    loader: &Loader,
-) -> Vec<File> {
-    let mut named: BTreeSet<PathBuf> = files.iter().cloned().collect();
-    for dir in dirs {
-        named.extend(loader.files(dir).iter().cloned());
+// Every file these entries name, read in parallel. A directory entry reads what the sorter already walked under it; its pattern only filters that list.
+pub(crate) fn collect(picked: &[Picked], matcher: &Matcher, loader: &Loader) -> Vec<File> {
+    let mut named: BTreeSet<PathBuf> = BTreeSet::new();
+    for one in picked {
+        if one.file {
+            named.insert(one.base.clone());
+            continue;
+        }
+        let glob = one.glob.as_deref();
+        for file in loader.files(&one.base).iter() {
+            if glob.is_none_or(|pattern| under(&one.base, file, pattern)) {
+                named.insert(file.clone());
+            }
+        }
     }
     let paths: Vec<PathBuf> = named.into_iter().collect();
 
@@ -231,6 +296,130 @@ pub(crate) fn collect(
         }
     });
     out
+}
+
+fn under(base: &Path, file: &Path, pattern: &[String]) -> bool {
+    let Ok(rest) = file.strip_prefix(base) else {
+        return false;
+    };
+    let rest = rest.to_string_lossy();
+    let steps: Vec<&str> = rest
+        .split(std::path::is_separator)
+        .filter(|step| !step.is_empty())
+        .collect();
+    let pattern: Vec<&str> = pattern.iter().map(String::as_str).collect();
+    path_matches(&pattern, &steps)
+}
+
+fn path_matches(pattern: &[&str], steps: &[&str]) -> bool {
+    match pattern.first() {
+        None => steps.is_empty(),
+        Some(&"**") => (0..=steps.len()).any(|skip| path_matches(&pattern[1..], &steps[skip..])),
+        Some(one) => match steps.split_first() {
+            Some((head, rest)) if segment(one, head) => path_matches(&pattern[1..], rest),
+            _ => false,
+        },
+    }
+}
+
+// Whether one name matches one pattern segment: `*` any run, `?` one character, `[...]` one of a set.
+fn segment(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let mut at = 0;
+    let mut step = 0;
+    // The last `*` stands aside as the one backtrack point, so a greedy run costs no recursion.
+    let mut star: Option<(usize, usize)> = None;
+    while step < name.len() {
+        match pattern.get(at) {
+            Some('*') => {
+                star = Some((at, step));
+                at += 1;
+            }
+            Some('?') => {
+                at += 1;
+                step += 1;
+            }
+            Some('[') => {
+                let width = class(&pattern[at..])
+                    .filter(|(set, _)| set.contains(name[step]))
+                    .map(|(_, width)| width);
+                match width {
+                    Some(width) => {
+                        at += width;
+                        step += 1;
+                    }
+                    None => match star {
+                        Some((back, from)) => {
+                            at = back + 1;
+                            step = from + 1;
+                            star = Some((back, from + 1));
+                        }
+                        None => return false,
+                    },
+                }
+            }
+            Some(&literal) if literal == name[step] => {
+                at += 1;
+                step += 1;
+            }
+            _ => match star {
+                Some((back, from)) => {
+                    at = back + 1;
+                    step = from + 1;
+                    star = Some((back, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    while pattern.get(at) == Some(&'*') {
+        at += 1;
+    }
+    at == pattern.len()
+}
+
+// A bracket class: the character ranges it takes, whether it is negated, and how far it runs in the segment.
+struct Class {
+    ranges: Vec<(char, char)>,
+    negated: bool,
+}
+
+impl Class {
+    fn contains(&self, c: char) -> bool {
+        self.ranges
+            .iter()
+            .any(|(low, high)| *low <= c && c <= *high)
+            != self.negated
+    }
+}
+
+// The class a segment opens with; none when no `]` closes it, and then the `[` is a literal.
+fn class(pattern: &[char]) -> Option<(Class, usize)> {
+    let mut at = 1;
+    let negated = matches!(pattern.get(at), Some('!'));
+    if negated {
+        at += 1;
+    }
+    let mut ranges: Vec<(char, char)> = Vec::new();
+    while let Some(&c) = pattern.get(at) {
+        if c == ']' {
+            if ranges.is_empty() {
+                return None;
+            }
+            return Some((Class { ranges, negated }, at + 1));
+        }
+        let high = match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some('-'), Some(&end)) if end != ']' => {
+                at += 2;
+                end
+            }
+            _ => c,
+        };
+        ranges.push((c, high));
+        at += 1;
+    }
+    None
 }
 
 fn read_all(paths: &[PathBuf], matcher: &Matcher, loader: &Loader) -> Vec<File> {

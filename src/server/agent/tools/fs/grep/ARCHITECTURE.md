@@ -6,7 +6,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 
 1. `mod.rs` — module declarations and the tool export.
 2. `tool.rs` — the tool's face: its parameters, the one walk and the one-line history summary.
-3. `scan.rs` — the walk: the roots a call stands in, the directories it narrows them to, the matcher, the parallel file collection and the item grouping.
+3. `scan.rs` — the walk: the roots a call stands in, the entries a call named resolved once into a literal directory and an optional pattern, the matcher, the parallel file collection and the item grouping.
 4. `render.rs` — the answer: header lines, the relation block, the tier judgment, the three densities, the footer, the read stamps and the memo of coordinates each drawn line carries.
 
 ## Relations

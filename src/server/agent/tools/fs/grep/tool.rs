@@ -28,7 +28,7 @@ const PARAMS: &[Param] = &[
     Param::new(
         "scope",
         Kind::TextList,
-        "Optional file or directory paths inside the session's source tree, or under a top-level directory of the temp dir: a directory, or a file a sorter claims. Omitted, the session's tree alone.",
+        "Optional paths inside the session's source tree, or under a top-level directory of the temp dir: a directory, a file a sorter claims, or a pattern over a directory's remaining segments (`*` within one, `?` one character, `[...]` a set, `**` across several). A pattern with no directory before it starts at the session's directory. Omitted, the session's tree alone.",
     ),
     Param::df(
         "lavish",
@@ -62,11 +62,11 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     } else {
         scan::Matcher::text(&query)
     };
-    let (dirs, picked, misses) = scan::roots(&zone, &mut scope, &env.lang);
-    let files = scan::collect(&dirs, &picked, &matcher, &env.lang);
+    let scope = scan::roots(&zone, &mut scope, &env.lang);
+    let files = scan::collect(&scope.picked, &matcher, &env.lang);
     let mode = if regex { "regex" } else { "literal" };
     let (text, shown, stains) = render::answer(
-        &query, mode, &files, &zone, &env.lang, env.grep, lavish, &misses, &scope,
+        &query, mode, &files, &zone, &env.lang, env.grep, lavish, &scope,
     );
     render::stamp(&mut env.seen, &files, &shown);
     let mut produced = ToolOutput::text(text);

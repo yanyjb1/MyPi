@@ -8,7 +8,7 @@ The `grep` tool: one query over every source tree the workspace's languages clai
 - Parameters, in index order:
   - `query` — always; the literal text to find, or the pattern when `regex` is on. A pattern that does not compile is refused with the regex engine's own position and a reminder that `regex` is off by default.
   - `regex` — default false; parse `query` as a pattern instead of text.
-  - `scope` — paths named from the session's directory or from the temp dir's first-level directory; a directory, or a file a sorter claims; omitted, the session's tree alone and never the temp dir. An entry that is missing, names no readable file, or stands outside every tree is skipped while the rest still run, and the answer ends with one `[scope]` line per such entry naming the reason.
+  - `scope` — paths named from the session's directory or from the temp dir's first-level directory; a directory, a file a sorter claims, or a pattern over a directory's remaining segments (`*` within one segment, `?` one character, `[...]` a character set, `**` across segments). An entry's literal part locates a directory, and its pattern filters what the sorter already walked there; a pattern with no directory before it starts at the session's directory. Omitted, the session's tree alone and never the temp dir. An entry that is missing, names no readable file, stands outside every tree, or names a file where a pattern follows is skipped while the rest still run, and the answer ends with one `[scope]` line per such entry naming the reason.
   - `lavish` — default false; the whole answer is drawn one tier denser: tier 3 as 2, tier 2 as 1.
 - Structure comes from the language sorter (`fs/lang`), the same table `read`, `splice` and `edit`
   read: comments and literals blanked, braces paired, head words recognized. Each line carries a
@@ -52,6 +52,7 @@ An answer that showed a sorted file's lines carries `{"spans": [{"path": ..., "s
 ## 2. Design intent
 
 - **Two roots at most.** The session's own directory is always one; the temp dir contributes one root only when the call names a path inside it, and then only that path's first-level directory. A call that never mentions the temp dir never reads it.
+- **A pattern narrows, it never walks.** An entry's pattern only filters the file list the sorter already walked under the entry's literal directory, so a scope adds no second look at the disk. A bare pattern starts at the session's directory, which is the same file list a call naming no scope reads.
 - **The sorter answers the structure, the tool answers the showing.** All caps, folding and prose
   live here; `fs/lang` never learns how grep draws.
 - **A number is a line a splice may name.** Only key lines and hit lines are numbered, so a number
