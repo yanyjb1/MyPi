@@ -3,7 +3,7 @@
 use super::super::hit::Hit;
 use super::super::provider::{SearchProvider, absolute, is_external};
 use crate::browser::html::tree::{self, Dom};
-use crate::browser::url::encode_query;
+use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "google";
 

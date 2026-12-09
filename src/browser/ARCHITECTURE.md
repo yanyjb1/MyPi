@@ -4,14 +4,14 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 ## Files
 
-- `mod.rs` — declares the modules, and exports `WebArgs`, `Setup`, `run`, `close_session` and `shutdown`.
+- `mod.rs` — declares the modules, exports `WebArgs`, `Setup`, `run`, `close_session`, `shutdown` and the Bing image card reader.
 - `session.rs` — a session's end: its tabs, and what its reads had shown the model, are let go.
 - `args.rs` — `WebArgs`, the shared input shape of every operation, including the `main` world switch.
 - `artifact.rs` — the files the model reads back: one writer, named for the site and numbered.
 - `halt.rs` — the ways a call ends: `Stopped`, `Reset`, `Missing`, and the test that tells them apart.
 - `seen.rs` — what each session last read: one record per session, its address and its prose.
 - `run.rs` — the two-operation permit, the in-flight count, and the `op` dispatch.
-- `url.rs` — URL normalisation, query encoding, percent and base64 decoding.
+- `url.rs` — URL normalisation, percent and base64 decoding, and the site-shaped file name.
 
 ### The browser itself
 
@@ -48,13 +48,14 @@ What is here, what each file holds, and who talks to whom; current state only.
 
 ### search
 
-- `search/mod.rs` — declares the search modules and re-exports `run` and the engine list.
+- `search/mod.rs` — declares the search modules and re-exports `run`, the engine list and the Bing image card reader.
 - `search/run.rs` — the page walk: pages 1..=N, deduplication, the gate handoff.
 - `search/page.rs` — one result page: navigate, count the hits in the page until the count holds, then read the DOM once, tidy, and the recovered page after a gate.
 - `search/output.rs` — the answer text: provider, the page range, the count and a numbered list.
 - `search/pace.rs` — the pauses between pages and between redirect lookups.
 - `search/provider.rs` — `SearchProvider`, including the page-side count each engine answers, provider lookup, redirect settling, external-host filtering.
 - `search/hit.rs` — `Hit`, the dedup key, first-seen deduplication.
+- `search/bing_image.rs` — the Bing Images card reader: one settled result page, its `a.iusc` cards read from their own JSON, answering file, page and caption for the tool's `IMAGE:bing` source.
 - `search/providers/` — Google, Bing and Baidu in their own files, and `table.rs`, the static registry of names and providers.
 
 ### html
@@ -62,7 +63,6 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `html/` — the page as text: its own `README.md` and `ARCHITECTURE.md` stand beside the sources.
 - `html/tree.rs`
 - `html/filter.rs` — the global filter: the subtrees and class tokens no page is read for, whatever site it came from, applied before any site rule.
-- `html/entities.rs` — the character references a page's text and attributes carry.
 - `html/markdown.rs` — the tree as Markdown: what a page's kept prose reads like.
 - `html/control.rs`
 - `html/control.js` — the scan itself, compiled in: the global filter, then one site rule, answering the kept HTML and every control that survived in it.
@@ -70,9 +70,9 @@ What is here, what each file holds, and who talks to whom; current state only.
 ## What it talks to
 
 - **`server::config`**: the value types `BrowserOptions`, `Rules` and `Part`, and nothing else; every one of them arrives as a value from the caller, so this domain opens no configuration file.
-- **`platform`**: `env::data_dir` for the default profile root, `proc::Process` for the browser's tree, and `stop::Stop` for the turn's stop signal.
+- **`platform`**: `env::data_dir` for the default profile root, `proc::Process` for the browser's tree, `stop::Stop` for the turn's stop signal, and `url::encode_query` and `entities::decode` for the addresses it builds and the prose it reads.
 - **Crates**: `tungstenite` for the WebSocket, `platform::http` for the DevTools and BiDi HTTP endpoints and the redirect lookups, `base64` for a screenshot, `url` for the addresses.
-- **Who calls it**: `server::agent::tools::browser` and `server::agent::tools::search`, which call `run` for every operation, and the loop's `unbook`, which calls `close_session` so a session that ends takes its tabs with it; `main` calls `shutdown` once the IPC server returns.
+- **Who calls it**: `server::agent::tools::browser`, which calls `run` for every operation, and `server::agent::tools::search`, which calls `run` for a text search and asks `find_image` for the Bing image cards; the loop's `unbook` calls `close_session` so a session that ends takes its tabs with it; `main` calls `shutdown` once the IPC server returns.
 - **Knows nothing about**: the api doors, storage, the front end.
 
 ## Inside
@@ -85,6 +85,8 @@ run (permit, Setup)
   → ops::open ──────→ tabs::with_work → page
   → ops::drive ─────→ tabs::with_work → page → input::Act → driver::View
   → ops::screenshot → tabs::with_work → page
+
+find_image ─────────→ tabs::with_search → page → driver::View
 
 tabs::with_* → lifecycle::seat_of → process::launch → driver::Seat::probe
 page → driver::cdp | driver::bidi

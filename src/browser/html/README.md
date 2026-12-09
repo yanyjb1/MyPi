@@ -12,7 +12,7 @@ This area is the only place a page's source is parsed, and the only place Markdo
 1. A tag this parser is not told about is an element like any other, and its content is read.
 2. The closers a source omits are closed for it: a block-level start closes an open `p`, and `li`, `dt`/`dd`, `option`, `tr`, `td`/`th` close their own kind.
 3. A raw-text element (`script`, `style`, `textarea`, `title`, `xmp`) holds text, not markup, so its content is read up to its own closing tag rather than parsed.
-4. Character references are decoded where they are read, whether they stand in text or in an attribute, and the table is `entities::decode`.
+4. Character references are decoded where they are read, whether they stand in text or in an attribute, and the table is `platform::entities::decode`.
 5. `collapse` answers what a reader sees of a subtree: whitespace runs become one space, except between two CJK characters, where a source's line break is layout rather than a word gap.
 
 ### One shape of prose

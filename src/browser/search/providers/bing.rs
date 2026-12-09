@@ -3,7 +3,8 @@
 use super::super::hit::Hit;
 use super::super::provider::SearchProvider;
 use crate::browser::html::tree;
-use crate::browser::url::{encode_query, percent_decode};
+use crate::browser::url::percent_decode;
+use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "bing";
 

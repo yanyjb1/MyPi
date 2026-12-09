@@ -20,5 +20,5 @@ mod verify;
 pub use args::WebArgs;
 pub use lifecycle::{Setup, shutdown};
 pub use run::run;
-pub(crate) use search::ENGINES;
+pub(crate) use search::{ENGINES, find_image};
 pub use session::close_session;

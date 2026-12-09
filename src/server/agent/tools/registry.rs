@@ -8,7 +8,6 @@ use super::fs::{edit, grep, read, splice, write};
 use super::kairos::tool;
 use super::mcp;
 use super::memo::{context, memo as memo_tool, todo};
-#[cfg(feature = "browser")]
 use super::search;
 use super::shell::{alias, tool as shell_tool};
 use super::spec::Tool;
@@ -34,7 +33,6 @@ pub const TOOLS: &[Tool] = &[
     mcp::TOOL,
     #[cfg(feature = "browser")]
     browser::TOOL,
-    #[cfg(feature = "browser")]
     search::TOOL,
     memo_tool::TOOL,
     todo::TOOL,

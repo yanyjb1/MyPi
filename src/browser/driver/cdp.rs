@@ -49,7 +49,7 @@ pub(crate) fn tabs(port: u16) -> anyhow::Result<Vec<Tab>> {
 pub(crate) fn open(port: u16, url: &str) -> anyhow::Result<Tab> {
     let endpoint = format!(
         "http://127.0.0.1:{port}/json/new?{}",
-        crate::browser::url::encode_query(url)
+        crate::platform::url::encode_query(url)
     );
     // Chromium 111 and later answer GET with 405, so a tab is opened with PUT.
     let request = Http {

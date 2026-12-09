@@ -1,6 +1,6 @@
 // An HTML document as a tree of nodes, so a page is read once and queried instead of sliced.
 
-use super::entities::decode;
+use crate::platform::entities::decode;
 
 const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
