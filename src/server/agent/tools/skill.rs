@@ -133,7 +133,11 @@ impl Skill {
 // Skill roots, scope by scope: inside one scope the first name wins.
 pub fn roots(cwd: &Path) -> Vec<(Scope, &'static str, PathBuf)> {
     let mut out = vec![
-        (Scope::Project, "MYPI_PROJECT", cwd.join(".mypi").join("skills")),
+        (
+            Scope::Project,
+            "MYPI_PROJECT",
+            cwd.join(".mypi").join("skills"),
+        ),
         (
             Scope::Project,
             "AGENTS_PROJECT",
