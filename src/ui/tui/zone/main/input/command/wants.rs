@@ -1,9 +1,9 @@
-//! Does this position want completion? One rule, for the hire and for the candidates alike.
+// Does this position want completion? One rule, for the hire and for the candidates alike.
 
 use super::meta;
 
-/// Pure: it reads the line and nothing else. A word only shaped like a path still counts —
-/// whether the directory exists is the listing's business, not the hire's.
+// Pure: it reads the line and nothing else. A word only shaped like a path still counts —
+// whether the directory exists is the listing's business, not the hire's.
 pub fn wants(before: &str, word: &str) -> bool {
     use super::meta::Arg;
     if before.starts_with('/') && !before.contains('\n') {
@@ -11,14 +11,14 @@ pub fn wants(before: &str, word: &str) -> bool {
             None => true,
             Some(arg) => matches!(
                 arg,
-                Some(Arg::Path | Arg::Model | Arg::Profile | Arg::Effort)
+                Some(Arg::Path | Arg::Model | Arg::Profile | Arg::Effort | Arg::Skill)
             ),
         };
     }
     meta::path_shaped(word)
 }
 
-/// The argument kind the cursor sits on; `None` = the cursor is on the command name.
+// The argument kind the cursor sits on; `None` = the cursor is on the command name.
 pub fn slot(before: &str) -> Option<Option<super::meta::Arg>> {
     let index = meta::word_index(before);
     if index == 0 {

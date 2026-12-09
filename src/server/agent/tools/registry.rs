@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::cd;
+use super::docs;
 use super::fs::{edit, grep, read, splice, write};
 use super::kairos::tool;
 use super::mcp;
@@ -38,6 +39,7 @@ pub const TOOLS: &[Tool] = &[
     memo_tool::TOOL,
     todo::TOOL,
     context::TOOL,
+    docs::TOOL,
 ];
 
 // Look one up by name.

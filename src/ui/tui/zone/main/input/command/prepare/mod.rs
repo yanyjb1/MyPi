@@ -1,4 +1,4 @@
-//! `/prepare` — the workspace facts in front of one message.
+// `/prepare` — the workspace facts in front of one message.
 
 use std::path::{Path, PathBuf};
 
@@ -18,13 +18,12 @@ pub fn run(call: &Call<'_>) -> Done {
     let text = call.args.to_string();
     Done::Submit {
         prefix: payload(call.cwd, !text.is_empty()),
+        skill: None,
         text,
     }
 }
 
-/// The whole preparation: the directory, the terms, their related files and the manifest.
-/// `body` asks for the line that introduces the user's own text; that text follows the
-/// prefix byte for byte.
+// The whole preparation: the directory, the terms, their related files and the manifest. `body` asks for the line that introduces the user's own text; that text follows the prefix byte for byte.
 pub(crate) fn payload(cwd: &str, body: bool) -> Option<String> {
     let cwd = cwd.trim();
     if cwd.is_empty() {
@@ -51,7 +50,7 @@ pub(crate) fn payload(cwd: &str, body: bool) -> Option<String> {
     Some(out)
 }
 
-/// The terms file, in priority order: the first one that exists.
+// The terms file, in priority order: the first one that exists.
 fn terms(cwd: &Path) -> Option<(&'static str, String)> {
     for name in TERMS {
         if let Ok(text) = std::fs::read_to_string(cwd.join(name)) {
@@ -61,7 +60,7 @@ fn terms(cwd: &Path) -> Option<(&'static str, String)> {
     None
 }
 
-/// The files an AI.md declares under a `prepare` fence, relative to the workspace root.
+// The files an AI.md declares under a `prepare` fence, relative to the workspace root.
 fn related(cwd: &Path) -> Vec<(String, String)> {
     let Ok(text) = std::fs::read_to_string(cwd.join(AI)) else {
         return Vec::new();
@@ -83,8 +82,7 @@ fn related(cwd: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// Every path listed inside a top-level fenced block whose info string is `prepare`. A
-/// `prepare` fence shown inside another block — documentation, an example — is not one.
+// Every path listed inside a top-level fenced block whose info string is `prepare`; a `prepare` fence shown inside another block, documentation or an example, is not one.
 fn declared(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut open: Option<(bool, usize)> = None;
@@ -118,7 +116,7 @@ fn declared(text: &str) -> Vec<String> {
     out
 }
 
-/// The manifest's own declarations: the four sections, comments and blank lines as they stand.
+// The manifest's own declarations: the four sections, comments and blank lines as they stand.
 fn manifest(cwd: &Path) -> Option<String> {
     let text = std::fs::read_to_string(cwd.join("Cargo.toml")).ok()?;
     let mut out = String::new();
@@ -136,7 +134,7 @@ fn manifest(cwd: &Path) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// One section: a blank line, the path it came from, and the body.
+// One section: a blank line, the path it came from, and the body.
 fn section(out: &mut String, header: &str, body: &str) {
     out.push('\n');
     out.push_str("==> ");

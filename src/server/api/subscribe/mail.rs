@@ -12,7 +12,11 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<(
     let session = i64_of(ask, "session")?;
     emit::require_writer(api, viewer, session)?;
     let text = opt_str_of(ask, "text")?.unwrap_or_default();
-    let prefix = opt_str_of(ask, "prefix")?.map(str::to_string);
+    // A skill's body leads the letter; the front end only names it.
+    let prefix = super::skill::lead(
+        super::skill::body(api, session, ask)?,
+        opt_str_of(ask, "prefix")?.map(str::to_string),
+    );
     let suffix = opt_str_of(ask, "suffix")?.map(str::to_string);
     // A letter may be all context: `/prepare` with no words of its own.
     if text.trim().is_empty() && prefix.is_none() && suffix.is_none() {

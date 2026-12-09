@@ -1,4 +1,4 @@
-// `pools` — the models and the profiles a session may be opened with.
+// `pools` — the models, the profiles and the skills a session may be opened or sent with.
 
 use std::path::PathBuf;
 
@@ -25,7 +25,11 @@ pub(crate) fn answer(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         })
         .collect();
     let cwd = cwd_of(api, ask)?;
-    Ok(json!({"models": models, "profiles": cfg.profiles(&cwd)}))
+    let skills: Vec<Value> = crate::server::agent::tools::skill::scan(&cwd)
+        .into_iter()
+        .map(|skill| json!({"id": skill.id(), "description": skill.description}))
+        .collect();
+    Ok(json!({"models": models, "profiles": cfg.profiles(&cwd), "skills": skills}))
 }
 
 // Where the ask stands: the directory it names, else the attached session's, else this process's.

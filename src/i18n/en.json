@@ -133,6 +133,8 @@
   "notice_no_session": "no session yet",
   "notice_nothing_to_compact": "no session yet: nothing to compact",
   "notice_memo_usage": "/memo list|history|add|mod|del",
+  "skill_unknown": "no such skill: {name}",
+  "cmd_skills": "enable a skill by name; its body becomes the message prefix",
   "hint_attach": "attach",
   "hint_back": "back",
   "hint_select": "select",

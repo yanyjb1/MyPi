@@ -1,7 +1,7 @@
-//! Completion candidates: which level the cursor is on, and what that level offers.
-//!
-//! Command names come from the input zone's table, model and profile names from
-//! the desk's pools, paths from one directory level scanned here (cached).
+// Completion candidates: which level the cursor is on, and what that level offers.
+//
+// Command names come from the input zone's table, model, profile and skill names from the desk's
+// pools, and paths from one directory level scanned here (cached).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,59 +11,82 @@ use super::candidate::Candidate;
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::zone::main::input::command::{self, Arg, path_shaped, word, word_index};
 
-/// How many candidates the popup shows at most.
+// How many candidates the popup shows at most.
 pub const MAX_VISIBLE: usize = 8;
 
-/// How many entries one directory listing may carry.
+// How many entries one directory listing may carry.
 const MAX_ENTRIES: usize = 2000;
 
-/// What a candidate is, for rendering.
+// What a candidate is, for rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidateKind {
-    /// A command name: rendered with a selection marker and a description column.
+    // A command name: rendered with a selection marker and a description column.
     Command,
-    /// Everything else: no marker, selection shows by color.
+
+    // Everything else: no marker, selection shows by color.
     Plain,
 }
 
-/// One completion candidate.
+// Which name pool a position draws from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pool {
+    // A model address, `provider:model`.
+    Model,
+
+    // A profile name.
+    Profile,
+
+    // A skill's scoped name, `project:<name>` or `global:<name>`.
+    Skill,
+}
+
+// One completion candidate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completion {
-    /// What this candidate is (decides the popup's row style).
+    // What this candidate is (decides the popup's row style).
     pub kind: CandidateKind,
-    /// The display name (files: name plus a `/` when a directory).
+
+    // The display name (files: name plus a `/` when a directory).
     pub name: String,
-    /// Char indices in `name` the typed text matched, ascending.
+
+    // Char indices in `name` the typed text matched, ascending.
     pub hits: Vec<usize>,
-    /// The gray text after the name.
+
+    // The gray text after the name.
     pub detail: String,
-    /// Directories are rendered as directories.
+
+    // Directories are rendered as directories.
     pub is_dir: bool,
-    /// The text that replaces the word this level occupies.
+
+    // The text that replaces the word this level occupies.
     pub insert: String,
 }
 
-/// Where a level's data comes from.
+// Where a level's data comes from.
 pub struct Look<'a> {
-    /// The session's working directory: relative paths resolve from it.
+    // The session's working directory: relative paths resolve from it.
     pub cwd: &'a Path,
-    /// `~` expands to it for lookups only.
+
+    // `~` expands to it for lookups only.
     pub home: &'a Path,
-    /// Model and profile names, asked for once at startup.
+
+    // Model and profile names, asked for once at startup.
     pub pools: Option<&'a Pools>,
-    /// The rungs the current model declares.
+
+    // The rungs the current model declares.
     pub efforts: &'a [String],
-    /// The language the command details read in.
+
+    // The language the command details read in.
     pub lang: Lang,
 }
 
-/// Directory listings kept between keystrokes: one `read_dir` per directory.
+// Directory listings kept between keystrokes: one `read_dir` per directory.
 #[derive(Default)]
 pub struct Scan {
     dirs: HashMap<PathBuf, Vec<Entry>>,
 }
 
-/// One name of a directory listing.
+// One name of a directory listing.
 struct Entry {
     name: String,
     lower: String,
@@ -94,26 +117,31 @@ fn list(dir: &Path) -> Vec<Entry> {
             }
         })
         .collect();
+
     // Directories first, then case-insensitive name; ranks sort stably on top.
     out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.lower.cmp(&b.lower)));
     out
 }
 
-/// What the cursor's word offers.
+// What the cursor's word offers.
 pub struct Found {
-    /// The word the cursor sits in, as typed.
+    // The word the cursor sits in, as typed.
     pub word: String,
-    /// Where that word starts (char index).
+
+    // Where that word starts (char index).
     pub from: usize,
-    /// Candidates for it.
+
+    // Candidates for it.
     pub items: Vec<Completion>,
-    /// Every candidate this level could offer, before the word filters it.
+
+    // Every candidate this level could offer, before the word filters it.
     pub total: usize,
-    /// The candidates are names from the pools, not paths or command names.
+
+    // The candidates are names from the pools, not paths or command names.
     pub names: bool,
 }
 
-/// Candidates for the word the cursor sits in. Empty = nothing to offer.
+// Candidates for the word the cursor sits in. Empty = nothing to offer.
 pub fn suggest(line: &str, cursor: usize, look: &Look, scan: &mut Scan) -> Found {
     let chars: Vec<char> = line.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -144,8 +172,8 @@ pub fn suggest(line: &str, cursor: usize, look: &Look, scan: &mut Scan) -> Found
     }
 }
 
-/// A line that starts with `/`: the command name first, then its argument positions.
-/// Returns the matches, whether they are names, and the level's whole list size.
+// A line that starts with `/`: the command name first, then its argument positions.
+// Returns the matches, whether they are names, and the level's whole list size.
 fn command_line(
     before: &str,
     word: &str,
@@ -157,12 +185,12 @@ fn command_line(
     }
     match command::slot(before) {
         Some(Some(Arg::Model)) => {
-            let names = pools(look, true);
-            (name_items(names, word), true, names.len())
+            let names = pools(look, Pool::Model);
+            (name_items(names, word, false), true, names.len())
         }
         Some(Some(Arg::Profile)) => {
-            let names = pools(look, false);
-            (name_items(names, word), true, names.len())
+            let names = pools(look, Pool::Profile);
+            (name_items(names, word, false), true, names.len())
         }
         Some(Some(Arg::Path)) => {
             let (items, total) = path_items(word, look, scan, true);
@@ -172,11 +200,15 @@ fn command_line(
             let items = effort_items(word, look.efforts);
             (items, false, look.efforts.len() + 1)
         }
+        Some(Some(Arg::Skill)) => {
+            let names = pools(look, Pool::Skill);
+            (name_items(names, word, true), true, names.len())
+        }
         Some(Some(Arg::Number | Arg::Text) | None) | None => (Vec::new(), false, 0),
     }
 }
 
-/// Every name a command line could offer at its first level.
+// Every name a command line could offer at its first level.
 fn command_total() -> usize {
     command::TABLE
         .iter()
@@ -184,19 +216,19 @@ fn command_total() -> usize {
         .sum()
 }
 
-/// The two name pools, or an empty run when the server has not answered yet.
-fn pools<'a>(look: &'a Look<'a>, models: bool) -> &'a [Candidate] {
+// One name pool, or an empty run when the server has not answered yet.
+fn pools<'a>(look: &'a Look<'a>, pool: Pool) -> &'a [Candidate] {
     let Some(pools) = look.pools else {
         return &[];
     };
-    if models {
-        &pools.models
-    } else {
-        &pools.profiles
+    match pool {
+        Pool::Model => &pools.models,
+        Pool::Profile => &pools.profiles,
+        Pool::Skill => &pools.skills,
     }
 }
 
-/// Command names (and aliases) starting at the word.
+// Command names (and aliases) starting at the word.
 fn command_items(word: &str, lang: Lang) -> Vec<Completion> {
     let mut out: Vec<(Rank, Completion)> = Vec::new();
     for meta in command::TABLE {
@@ -230,7 +262,7 @@ fn command_items(word: &str, lang: Lang) -> Vec<Completion> {
     out.into_iter().map(|(_, c)| c).collect()
 }
 
-/// The rungs this model declares, `auto` first: the popup offers nothing the command would refuse.
+// The rungs this model declares, `auto` first: the popup offers nothing the command would refuse.
 fn effort_items(word: &str, efforts: &[String]) -> Vec<Completion> {
     let mut out: Vec<(Rank, Completion)> = Vec::new();
     let rungs = std::iter::once("auto".to_string()).chain(efforts.iter().cloned());
@@ -254,9 +286,9 @@ fn effort_items(word: &str, efforts: &[String]) -> Vec<Completion> {
     out.sort_by_key(|(rank, _)| *rank);
     out.into_iter().map(|(_, c)| c).collect()
 }
-
-/// Model or profile names starting at the word.
-fn name_items(names: &[Candidate], word: &str) -> Vec<Completion> {
+// Model, profile or skill names starting at the word. A skill is one argument among more, so it is
+// inserted with a trailing space; a model or a profile ends the line it lands on.
+fn name_items(names: &[Candidate], word: &str, space: bool) -> Vec<Completion> {
     let mut out: Vec<(Rank, Completion)> = Vec::new();
     for item in names {
         let Some((rank, hits)) = matches(word, &item.value, false) else {
@@ -270,7 +302,11 @@ fn name_items(names: &[Candidate], word: &str) -> Vec<Completion> {
                 hits,
                 detail: item.detail.clone(),
                 is_dir: false,
-                insert: item.value.clone(),
+                insert: if space {
+                    format!("{} ", item.value)
+                } else {
+                    item.value.clone()
+                },
             },
         ));
     }
@@ -279,8 +315,8 @@ fn name_items(names: &[Candidate], word: &str) -> Vec<Completion> {
     out.into_iter().map(|(_, c)| c).collect()
 }
 
-/// Paths under the word's directory. `forced` is a path argument position: an empty word
-/// lists the workspace, anywhere else only a path-shaped word offers anything.
+// Paths under the word's directory. `forced` is a path argument position: an empty word
+// lists the workspace, anywhere else only a path-shaped word offers anything.
 fn path_items(word: &str, look: &Look, scan: &mut Scan, forced: bool) -> (Vec<Completion>, usize) {
     if !forced && !path_shaped(word) {
         return (Vec::new(), 0);
@@ -323,8 +359,8 @@ fn path_items(word: &str, look: &Look, scan: &mut Scan, forced: bool) -> (Vec<Co
     (out.into_iter().map(|(_, c)| c).collect(), total)
 }
 
-/// Expand a leading `~` to the home directory. For lookups only: what goes back
-/// into the input keeps the user's own form.
+// Expand a leading `~` to the home directory. For lookups only: what goes back
+// into the input keeps the user's own form.
 pub fn expand_tilde(s: &str, home: &Path) -> PathBuf {
     if s == "~" {
         return home.to_path_buf();
@@ -338,16 +374,16 @@ pub fn expand_tilde(s: &str, home: &Path) -> PathBuf {
     s.into()
 }
 
-/// How the typed text hit a candidate.
+// How the typed text hit a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rank {
     Prefix,
     Fuzzy,
 }
 
-/// A hit of `typed` in `name`: the accent positions, and how it was hit.
-///
-/// `dots` also matches past one leading dot, so `env` reaches `.env`.
+// A hit of `typed` in `name`: the accent positions, and how it was hit.
+//
+// `dots` also matches past one leading dot, so `env` reaches `.env`.
 fn matches(typed: &str, name: &str, dots: bool) -> Option<(Rank, Vec<usize>)> {
     let count = typed.chars().count();
     let typed = typed.to_lowercase();
@@ -371,7 +407,7 @@ fn matches(typed: &str, name: &str, dots: bool) -> Option<(Rank, Vec<usize>)> {
         .map(|hits| (Rank::Fuzzy, hits))
 }
 
-/// Positions of `needle`'s characters in `hay`, in order.
+// Positions of `needle`'s characters in `hay`, in order.
 fn is_subsequence(needle: &str, hay: &str) -> Option<Vec<usize>> {
     let mut hits = Vec::new();
     let mut it = hay.char_indices();
@@ -390,8 +426,8 @@ fn is_subsequence(needle: &str, hay: &str) -> Option<Vec<usize>> {
     Some(hits)
 }
 
-/// Positions of `needle`'s characters in `hay`, order ignored: covers swaps such
-/// as `mian` for `main.rs`.
+// Positions of `needle`'s characters in `hay`, order ignored: covers swaps such
+// as `mian` for `main.rs`.
 fn is_bag_match(needle: &str, hay: &str) -> Option<Vec<usize>> {
     let mut hay_chars: Vec<char> = hay.chars().collect();
     let mut hits = Vec::new();
@@ -405,7 +441,7 @@ fn is_bag_match(needle: &str, hay: &str) -> Option<Vec<usize>> {
     Some(hits)
 }
 
-/// The column the candidate list aligns to: right after the last `/` of the word.
+// The column the candidate list aligns to: right after the last `/` of the word.
 pub fn anchor_column(text: &str, cursor: usize, cursor_col: usize) -> usize {
     let before: String = text.chars().take(cursor).collect();
     let (_, word) = word(text, cursor);
@@ -419,7 +455,7 @@ pub fn anchor_column(text: &str, cursor: usize, cursor_col: usize) -> usize {
     cursor_col.saturating_sub(crate::ui::tui::text::display_width(segment))
 }
 
-/// The candidates' common prefix, for "extend a bit". `None` = no longer prefix.
+// The candidates' common prefix, for "extend a bit". `None` = no longer prefix.
 pub fn common_prefix(items: &[Completion]) -> Option<String> {
     let first = items.first()?.insert.clone();
     let mut prefix = first;
@@ -438,37 +474,38 @@ pub fn common_prefix(items: &[Completion]) -> Option<String> {
     Some(prefix)
 }
 
-/// What confirming a candidate means: a replacement in the input, or nothing.
+// What confirming a candidate means: a replacement in the input, or nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompletionAction {
-    /// Replace the input's `from..to` segment with this text.
+    // Replace the input's `from..to` segment with this text.
     Replace {
         from: usize,
         to: usize,
         text: String,
     },
-    /// No change needed.
+
+    // No change needed.
     None,
 }
 
-/// The popup's state: candidates, highlight, replaced segment, locked height.
+// The popup's state: candidates, highlight, replaced segment, locked height.
 #[derive(Debug, Clone, Default)]
 pub struct CompletionPopup {
     items: Vec<Completion>,
     selected: usize,
-    /// Start char index of the replaced segment.
+    // Start char index of the replaced segment.
     from: usize,
-    /// Where the replaced segment ends (the cursor at trigger time).
+    // Where the replaced segment ends (the cursor at trigger time).
     to: usize,
-    /// Row height locked for this completion session.
+    // Row height locked for this completion session.
     locked_height: Option<usize>,
 }
 
-/// One row of the popup, as the renderer needs it.
+// One row of the popup, as the renderer needs it.
 pub struct VisibleRow<'a> {
     pub kind: CandidateKind,
     pub name: &'a str,
-    /// Char indices in `name` the typed text matched.
+    // Char indices in `name` the typed text matched.
     pub hits: &'a [usize],
     pub detail: &'a str,
     pub selected: bool,
@@ -484,13 +521,13 @@ impl CompletionPopup {
         &self.items
     }
 
-    /// Row height locked for this session; `None` when closed.
+    // Row height locked for this session; `None` when closed.
     pub fn locked_height(&self) -> Option<usize> {
         self.locked_height
     }
 
-    /// The rows to draw, windowed so the selection stays visible. Top to bottom,
-    /// matching screen order.
+    // The rows to draw, windowed so the selection stays visible. Top to bottom,
+    // matching screen order.
     pub fn visible(&self, avail: usize) -> Vec<VisibleRow<'_>> {
         let avail = match self.locked_height {
             Some(h) => avail.min(h).min(MAX_VISIBLE),
@@ -515,7 +552,7 @@ impl CompletionPopup {
             .collect()
     }
 
-    /// Window start: the selection always lands inside `[start, start + avail)`.
+    // Window start: the selection always lands inside `[start, start + avail)`.
     fn window_start(&self, avail: usize) -> usize {
         let max_start = self.items.len().saturating_sub(avail);
         if self.selected < avail {
@@ -525,8 +562,8 @@ impl CompletionPopup {
         }
     }
 
-    /// Open showing `items`, replacing the `from..to` segment. `total` is the level's whole
-    /// list: a fresh completion locks that height and keeps it until it closes.
+    // Open showing `items`, replacing the `from..to` segment. `total` is the level's whole
+    // list: a fresh completion locks that height and keeps it until it closes.
     pub fn open(&mut self, items: Vec<Completion>, from: usize, to: usize, total: usize) {
         let locked = self.locked_height.unwrap_or(total.clamp(1, MAX_VISIBLE));
         // The same batch keeps the highlight; a different batch starts at the top.
@@ -554,7 +591,7 @@ impl CompletionPopup {
         self.locked_height = None;
     }
 
-    /// ↑ / ↓ move the highlight, stopping at the ends.
+    // ↑ / ↓ move the highlight, stopping at the ends.
     pub fn move_selection(&mut self, delta: isize) {
         if self.items.is_empty() {
             return;
@@ -564,7 +601,7 @@ impl CompletionPopup {
         self.selected = (cur + delta).clamp(0, last as isize) as usize;
     }
 
-    /// Confirm the highlighted candidate.
+    // Confirm the highlighted candidate.
     pub fn accept(&mut self) -> CompletionAction {
         let Some(item) = self.items.get(self.selected).cloned() else {
             return CompletionAction::None;
@@ -578,8 +615,8 @@ impl CompletionPopup {
         action
     }
 
-    /// Extend the input to the candidates' common prefix, if that is longer than
-    /// what is already typed.
+    // Extend the input to the candidates' common prefix, if that is longer than
+    // what is already typed.
     pub fn accept_common_prefix(&mut self, current: &str) -> Option<CompletionAction> {
         if self.items.len() < 2 {
             return None;

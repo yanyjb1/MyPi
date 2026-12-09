@@ -1,66 +1,70 @@
-//! The command vocabulary: a name, its argument kinds, one line of text, and its own dispatch.
-//! Each command declares its own `META`; this file names no command.
+// The command vocabulary: a name, its argument kinds, one line of text, and its own dispatch.
+// Each command declares its own `META`; this file names no command.
 
 use super::call::{Call, Done};
 
-/// Where the candidates for one argument position come from.
+// Where the candidates for one argument position come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
-    /// A filesystem path.
+    // A filesystem path.
     Path,
 
-    /// A model, addressed as `<provider>:<id>`.
+    // A model, addressed as `<provider>:<id>`.
     Model,
 
-    /// A profile name.
+    // A profile name.
     Profile,
 
-    /// A thinking effort: one of `auto`, `low`, `high`, `max`.
+    // A thinking effort: one of `auto`, `low`, `high`, `max`.
     Effort,
 
-    /// A number. No candidates.
+    // A skill's scoped name, as the server's pools spell it.
+    Skill,
+
+    // A number. No candidates.
     Number,
 
-    /// Free text. No candidates.
+    // Free text. No candidates.
     Text,
 }
 
-/// One command's declaration. The field order is fixed.
+// One command's declaration. The field order is fixed.
 #[derive(Debug, Clone, Copy)]
 pub struct CommandMeta {
-    /// The name with its leading slash.
+    // The name with its leading slash.
     pub name: &'static str,
 
-    /// Alternate spellings of the same command.
+    // Alternate spellings of the same command.
     pub aliases: &'static [&'static str],
 
-    /// The argument positions, in order.
+    // The argument positions, in order.
     pub args: &'static [Arg],
 
     // The i18n key of the one line help and completion read.
     pub detail: &'static str,
-    /// This command's own dispatch: the one entry the table keeps.
+
+    // This command's own dispatch: the one entry the table keeps.
     pub run: fn(&Call<'_>) -> Done,
 }
 
 impl CommandMeta {
-    /// The argument position `level` (0-based); `None` = past the last one.
+    // The argument position `level` (0-based); `None` = past the last one.
     pub fn arg(&self, level: usize) -> Option<Arg> {
         self.args.get(level).copied()
     }
 }
 
-/// Look a name (with its slash) up by name or alias.
+// Look a name (with its slash) up by name or alias.
 pub fn lookup<'a>(table: &'a [CommandMeta], name: &str) -> Option<&'a CommandMeta> {
     table
         .iter()
         .find(|c| same(c.name, name) || c.aliases.iter().any(|a| same(a, name)))
 }
 
-/// The word the cursor sits in: where it starts (char index) and what it holds.
-///
-/// A word is a run of non-space characters, so `src/main.rs` is one word here even though
-/// word delete stops at the slash.
+// The word the cursor sits in: where it starts (char index) and what it holds.
+//
+// A word is a run of non-space characters, so `src/main.rs` is one word here even though
+// word delete stops at the slash.
 pub fn word(line: &str, cursor: usize) -> (usize, String) {
     let chars: Vec<char> = line.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -71,7 +75,7 @@ pub fn word(line: &str, cursor: usize) -> (usize, String) {
     (start, chars[start..cursor].iter().collect())
 }
 
-/// The index of the word being typed on a line split by whitespace.
+// The index of the word being typed on a line split by whitespace.
 pub fn word_index(before: &str) -> usize {
     let words = before.split_whitespace().count();
     match before.chars().last() {
@@ -80,12 +84,12 @@ pub fn word_index(before: &str) -> usize {
     }
 }
 
-/// A word shaped like a path: anything holding a slash except the bare root.
+// A word shaped like a path: anything holding a slash except the bare root.
 pub fn path_shaped(word: &str) -> bool {
     word.contains('/') && word != "/"
 }
 
-/// Split one line into a known command and its argument text.
+// Split one line into a known command and its argument text.
 pub fn split<'t, 'i>(
     table: &'t [CommandMeta],
     input: &'i str,
@@ -113,7 +117,7 @@ fn same(a: &str, b: &str) -> bool {
     a.as_bytes() == b.as_bytes()
 }
 
-/// The table rules, checked while the table is built.
+// The table rules, checked while the table is built.
 pub const fn valid(table: &[CommandMeta]) -> bool {
     let mut i = 0;
     while i < table.len() {

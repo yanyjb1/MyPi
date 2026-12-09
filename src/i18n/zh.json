@@ -133,6 +133,8 @@
   "notice_no_session": "还没有会话",
   "notice_nothing_to_compact": "还没有会话，无从压缩",
   "notice_memo_usage": "/memo list|history|add|mod|del",
+  "skill_unknown": "没有这个 skill：{name}",
+  "cmd_skills": "按名字启用 skill，正文作为消息前缀",
   "hint_attach": "附着",
   "hint_back": "返回",
   "hint_select": "选择",

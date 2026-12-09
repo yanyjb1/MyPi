@@ -44,7 +44,7 @@ A paste longer than the collapse thresholds becomes one marker; the marker is re
 
 `route::classify` uses this zone's own table (`command::split`): a known command becomes `Command(meta, args)`, anything else `Message`. An unknown `/xxx` is a message.
 
-Every command is one module under `command/`, and every file declares its `META` and answers with one `Done`: a write plus the notice it owes, an exit (`/q`, `/resume`, `/new`), a hire (`/usage`), the picked profile (`/profile`), a message with the context it built (`/prepare`), a refusal notice, or `Hold` when an argument is missing — `Hold` leaves the line in the box and sends nothing. A plain message is written into a `subscribe submit` letter where it is typed.
+Every command is one module under `command/`, and every file declares its `META` and answers with one `Done`: a write plus the notice it owes, an exit (`/q`, `/resume`, `/new`), a hire (`/usage`), the picked profile (`/profile`), a message with the context it built (`/prepare`), a message naming a skill the server resolves (`/skills`), a refusal notice, or `Hold` when an argument is missing — `Hold` leaves the line in the box and sends nothing. A plain message is written into a `subscribe submit` letter where it is typed.
 
 `/prepare` builds the workspace preparation: the directory, one terms file (`AGENTS.md`, else `CLAUDE.md`, else `AI.md`), the files an `AI.md` lists under a `prepare` fence, the manifest's four sections. It travels in the message's `prefix`, so the history shows only the user's own words. `config.ui.tui.zone.main.input.autoPrepare` (default off) puts the same preparation on a session's first message and on the first message after a compaction; the structural window decides both.
 
@@ -87,9 +87,11 @@ Notices travel as a shout; the history zone draws them as short rows. A `/compac
 
 After every edit the zone recomputes `hang` from the cursor's word. While the word is in range it sets `pending_hire = Completion`; the main zone seats the desk on the action path and feeds it the editor's text, cursor and column. A hand's `Reply::Replace` is applied with `replace_range`, and a reply that lands on a new level seats the next hand at once. Esc is the one thing that keeps a word closed: the hand remembers the spot until the word changes.
 
+A word in range is one whose argument position takes candidates: a path, a model, a profile, an effort rung, or a skill name. Those come from the input zone's own table (`command::wants`), so the hire and the popup never disagree. Model, profile and skill names all arrive from one `call pools` answer, a skill's entry being its scoped name and its description; a skill is inserted with a trailing space because the message follows it.
+
 ### The pending queue
 
-`queue::Queue` keeps the sentences in order and mirrors the head into the server's one slot: the head is written when the queue stops being empty, the next head is written when the server says it took the slot, and clearing the last one clears the slot. `Alt+Up` pops the tail, so the head only moves when the queue empties.
+`queue::Queue` keeps the sentences in order, each carrying the scoped skill name the server resolves, and mirrors the head into the server's one slot: the head is written when the queue stops being empty, the next head is written when the server says it took the slot, and clearing the last one clears the slot. `Alt+Up` pops the tail, so the head only moves when the queue empties. A head the server refuses leaves the queue and returns to the box as the `/skills` line the user typed, while the next head takes the slot.
 
 The only `busy` source that matters is the bus: history shouts `busy` when any round says anything and `idle` when a round closes; this zone also shouts `busy` when it sends a message, so the first Enter after a send already knows a round is coming.
 

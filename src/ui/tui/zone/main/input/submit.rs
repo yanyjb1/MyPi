@@ -49,12 +49,12 @@ impl InputZone {
             }
             Route::Message if self.data.busy => {
                 let prefix = self.auto_prefix();
-                self.enqueue(prefix, text);
+                self.enqueue(prefix, None, text);
                 true
             }
             Route::Message => {
                 let prefix = self.auto_prefix();
-                self.send(prefix, text);
+                self.send(prefix, None, text);
                 true
             }
         }
@@ -72,8 +72,12 @@ impl InputZone {
         };
         match (meta.run)(&call) {
             Done::Write(write) => self.wrote(write),
-            Done::Submit { prefix, text } => {
-                self.leave(prefix, text);
+            Done::Submit {
+                prefix,
+                skill,
+                text,
+            } => {
+                self.leave(prefix, skill, text);
                 return;
             }
             Done::Exit(exit) => self.pending_exits.push(exit),
@@ -158,12 +162,12 @@ impl InputZone {
     }
 
     // A sentence sent while a round runs: the slot takes it, the round is untouched.
-    fn enqueue(&mut self, prefix: Option<String>, text: String) {
+    fn enqueue(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
         self.take_line();
         let Some(session) = self.session else {
             return;
         };
-        if let Some(letter) = self.queue.push(Outgoing::new(prefix, text), session) {
+        if let Some(letter) = self.queue.push(Outgoing::new(prefix, skill, text), session) {
             self.shared.mail.send(letter);
         }
         self.shouts
@@ -172,7 +176,7 @@ impl InputZone {
     }
 
     // A sentence sent while nothing runs: it opens a turn.
-    fn send(&mut self, prefix: Option<String>, text: String) {
+    fn send(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
         self.take_line();
         self.in_flight = Some(text.clone());
         // An opened turn is the first half of the double tap: the next Enter interrupts it.
@@ -183,13 +187,13 @@ impl InputZone {
         let effort = self.data.effort.clone();
         let Some(session) = self.session else {
             // The row does not exist yet: it is opened with this text, which follows it, the rung included.
-            self.pending_open = Some((prefix, text, effort));
+            self.pending_open = Some((prefix, skill, text, effort));
             self.opening_sent = true;
             let letter = self.draft.opening();
             self.shared.mail.send(letter);
             return;
         };
-        let mut frame = json!({"session": session, "prefix": prefix, "text": text});
+        let mut frame = json!({"session": session, "prefix": prefix, "skill": skill, "text": text});
         if !effort.is_empty() {
             frame["effort"] = json!(effort);
         }
@@ -202,11 +206,11 @@ impl InputZone {
     }
 
     // One message a command built: the mailbox while a round runs, a new turn otherwise.
-    fn leave(&mut self, prefix: Option<String>, text: String) {
+    fn leave(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
         self.prepare_pending = false;
         match self.data.busy {
-            true => self.enqueue(prefix, text),
-            false => self.send(prefix, text),
+            true => self.enqueue(prefix, skill, text),
+            false => self.send(prefix, skill, text),
         }
     }
 
@@ -235,6 +239,21 @@ impl InputZone {
         let reason = crate::ui::tui::lang::refused(self.data.lang, content)
             .unwrap_or_else(|| "the write was refused".to_string());
         self.say(&Notice::Refused(reason));
+    }
+
+    // The slot's head was refused: it comes out of the queue, and the reason is said.
+    pub(super) fn mail_refused(&mut self, content: &Value) {
+        let Some(session) = self.session else {
+            return;
+        };
+        let (taken, letter) = self.queue.refused(session);
+        if let Some(letter) = letter {
+            self.shared.mail.send(letter);
+        }
+        if let Some(msg) = taken {
+            self.prefill(&msg.line());
+        }
+        self.say_refused(content);
     }
 
     // The server took the slot: the head left the queue, and the next one takes the slot.

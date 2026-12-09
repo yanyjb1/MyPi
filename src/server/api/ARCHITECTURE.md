@@ -11,7 +11,7 @@ What is here, what each file holds, who talks to whom. Current state only.
 - `convert.rs` — the rewind cut, the only storage shape this domain renames.
 - `call/` — the read names: `init`, `blocks`, `meta`, `usage`, `todo`, `memo`, `children`, `config`, `pools`, `sessions`.
 - `post/` — the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate.
-- `subscribe/` — the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream).
+- `subscribe/` — the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream), and `skill.rs`, the one place a named skill's body is put in front of a message.
 
 ## What it talks to
 

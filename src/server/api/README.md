@@ -115,7 +115,7 @@ Subscribe: `watch`, `submit`, `compact`.
 - `call memo`: `session` (current only), `op`, `scope`, `name` → `names`, or `content`, or `history`.
 - `call children`: `session` → `session`, and `rows`: each child's `id`, `name`, `cwd`, `anchor`, `rounds`, `bytes`, `last_ts`, `first_user` and `running`.
 - `call config`: `key` → the value; a bare `models.model.<address>` answers the whole entry.
-- `call pools`: nothing → `models`, `profiles`.
+- `call pools`: `session` or `cwd` (both optional) → `models`, `profiles`, `skills` (each with `id` and `description`).
 - `call sessions`: `under` (optional directory) → `rows`: main sessions, newest first, each carrying `first_user`, `bytes`, `last_ts`, `memos`.
 - `post meta`: `name`, `content` → `{}`; the result is a `stream signal`.
 - `post init`: `cwd`, `name`, `model`, `profile`, `effort`, `fallback` (optional) → `{"session"}`, plus `cwd` when `fallback` moved the directory.
@@ -123,9 +123,9 @@ Subscribe: `watch`, `submit`, `compact`.
 - `post memo`: `session` (current only), `op`, `scope`, `name`, `content` → `{}`.
 - `post default_model`: `model` → `{}`.
 - `post interrupt`: `session` → `{}`.
-- `post mailbox`: `session`, `text`, `prefix`, `suffix` (all but `session` optional) → `{}`.
+- `post mailbox`: `session`, `text`, `prefix`, `skill`, `suffix` (all but `session` optional) → `{}`.
 - `subscribe watch`: `session`, or `null` to stop following → nothing.
-- `subscribe submit`: `session`, `text`, `prefix`, `suffix`, `effort` (optional) → `turn`.
+- `subscribe submit`: `session`, `text`, `prefix`, `skill`, `suffix`, `effort` (optional) → `turn`.
 - `subscribe compact`: `session`, `retention` (`{"chars"}` or `{"blocks"}`), `focus` → `turn`.
 
 A `post meta` payload's `name` and `content`:

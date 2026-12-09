@@ -13,7 +13,7 @@ What each file holds, who calls it, and what it depends on. Current state only.
 7. `frame.rs` — the frames this zone decodes; private.
 8. `boot.rs` — startup questions, the draft reset, the config keys; private.
 9. `draft.rs` — the memo a session opens from, shared with every zone until its row exists; private.
-10. `queue.rs` — sentences sent while a round ran, and the server's one slot they mirror; private.
+10. `queue.rs` — sentences sent while a round ran, the skill each one names, and the server's one slot they mirror; private.
 11. `notice.rs` — the sentences a command earns, as i18n keys; private.
 12. `ctx.rs` — `Data` (one row per id, `DRAFT` for a draft), `Ctx`, `Money` (with the subagents' pool), `Context`, `Currency`, which is what the parts read; private.
 13. `editor/` — the text, undo, paste store, separators and script classes, submission ring; private.
@@ -64,7 +64,7 @@ InputZone
 - `hang` is `command::wants(before, word)`: the same pure rule the completion engine lists by, so the hire and the candidates never disagree.
 - A metadata write lands the moment it leaves; only `/model` and `/compact` wait in `pending_notice` for their door's answer, and speak only when it carries no error.
 - `deliver_event` decodes only the frames it named: `call init`, `call meta`, `call config`, `call usage`, `post meta`, `post default_model`, `subscribe compact`, `subscribe submit`, and the app's `local` answers to a draft's writes. It declares no `stream` and no `notice`: the conversation's live frames are not its business.
-- `hear` takes `cwd`, `usage`, `tick`, `busy`, and `signal` — the slot taken and the fields another front end changed — and the statusline hears the rest.
+- `deliver_event` decodes only the frames it named: `call init`, `call meta`, `call config`, `call usage`, `post meta`, `post mailbox`, `post default_model`, `subscribe compact`, `subscribe submit`, and the app's `local` answers to a draft's writes. It declares no `stream` and no `notice`: the conversation's live frames are not its business. A refused `post mailbox` hands the head back into the box and writes the next one in its place.
 - The thinking effort is memory-only and belongs to the row: a draft's copy rides `post init`, a session's comes from `call init` and every `/effort` receipt, and an unset one reads `auto` in the pill, since a draft never receives `call init`.
 
 ## Must stay in sync

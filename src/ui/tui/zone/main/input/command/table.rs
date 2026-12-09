@@ -2,8 +2,8 @@
 
 use super::meta::{self, CommandMeta};
 use super::{
-    cdp, compact, effort, hub, memo, model, name, new, prepare, profile, quit, resume, switch,
-    usage,
+    cdp, compact, effort, hub, memo, model, name, new, prepare, profile, quit, resume, skills,
+    switch, usage,
 };
 
 pub const TABLE: &[CommandMeta] = &[
@@ -21,6 +21,7 @@ pub const TABLE: &[CommandMeta] = &[
     hub::META,
     new::META,
     quit::META,
+    skills::META,
 ];
 
 const _: () = assert!(meta::valid(TABLE));

@@ -22,6 +22,7 @@ What is here, what each file holds, and who talks to whom; current state only.
 - `fs/skeleton.rs` — the report's skeleton over a line table: the gutter width and a numbered source line, the innermost piece holding a line, and the seam drawn around a range.
 - `fs/fault.rs` — the batch's audit: one check per unit written into, by the language that owns it, with every error and warning landing once, whether under the edit whose lines it hit, under the write that replaced the file whole, or in the unit's list on the last answer that can take it.
 - `fs/change.rs` — `context` for the piece around a changed line with its line numbers and the excerpt, plus `receipt`, `line_of` and `lines_of`.
+- `skill.rs` — skill discovery: the two scopes and their roots in priority order, the frontmatter scan, the scoped name every caller addresses a skill by, one skill's body, and the scoped name-and-description list injected into a system prompt.
 
 ## Tool areas
 
@@ -41,6 +42,7 @@ Each area's own files and relations are in its architecture document.
 12. `subagent/` — `task` and `final`, documented in `subagent/README.md` and `subagent/ARCHITECTURE.md`.
 13. `browser/` — `browser`, documented in `browser/README.md` and `browser/ARCHITECTURE.md`.
 14. `search/` — `search`, documented in `search/README.md` and `search/ARCHITECTURE.md`.
+15. `docs/` — `docs`, documented in `docs/README.md`.
 
 ## What it talks to
 

@@ -1,66 +1,66 @@
-//! What the input zone says after a command: one sentence, keyed for i18n.
+// What the input zone says after a command: one sentence, keyed for i18n.
 
 use crate::ui::tui::lang::Lang;
 use serde_json::{Value, json};
 
-/// One line the input zone puts on the bus: what a command asked for, or why it refused.
+// One line the input zone puts on the bus: what a command asked for, or why it refused.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    /// `/cdp`: the directory asked for.
+    // `/cdp`: the directory asked for.
     Cwd(String),
 
-    /// `/cdp`: no such directory, so the move did not land.
+    // `/cdp`: no such directory, so the move did not land.
     NoDir(String),
 
-    /// `/name`: the name asked for; `None` clears it.
+    // `/name`: the name asked for; `None` clears it.
     Named(Option<String>),
 
-    /// `/switch`: the model this session moves to, as `provider:model`.
+    // `/switch`: the model this session moves to, as `provider:model`.
     Switched(String),
 
-    /// `/model`: the model a new session opens with, as `provider:model`.
+    // `/model`: the model a new session opens with, as `provider:model`.
     Default(String),
 
-    /// `/effort`: the effort this session now runs with.
+    // `/effort`: the effort this session now runs with.
     Effort(String),
 
-    /// `/effort` with a rung this model does not declare.
+    // `/effort` with a rung this model does not declare.
     NotDeclared(String),
 
-    /// `/effort` on a model whose wire names none.
+    // `/effort` on a model whose wire names none.
     NoEffort,
 
-    /// A write the server refused for a reason only it knows.
+    // A write the server refused for a reason only it knows.
     Refused(String),
 
-    /// `/cdp` in the init that opened the session: the directory could not be a workspace.
+    // `/cdp` in the init that opened the session: the directory could not be a workspace.
     CwdFallback,
 
-    /// `/compact`: what it keeps, and the focus.
+    // `/compact`: what it keeps, and the focus.
     Compacted {
         chars: Option<u64>,
         blocks: Option<u64>,
         focus: Option<String>,
     },
 
-    /// `/profile`: the prompt the row will open with; `None` clears it.
+    // `/profile`: the prompt the row will open with; `None` clears it.
     Profile(Option<String>),
 
-    /// `/profile` after a session started.
+    // `/profile` after a session started.
     ProfileAfterStart,
 
-    /// `/usage` or `/compact` with no session open.
+    // `/usage` or `/compact` with no session open.
     NoSession,
 
-    /// `/compact` with no session open.
+    // `/compact` with no session open.
     NothingToCompact,
 
-    /// `/memo` without a usable operation.
+    // `/memo` without a usable operation.
     MemoUsage,
 }
 
 impl Notice {
-    /// The sentence this language reads.
+    // The sentence this language reads.
     pub fn text(&self, lang: Lang) -> String {
         if let Self::Compacted {
             chars,
@@ -74,7 +74,7 @@ impl Notice {
         crate::i18n::render(lang.code(), key, &args)
     }
 
-    /// `info`, or `warn` for a refusal.
+    // `info`, or `warn` for a refusal.
     pub fn level(&self) -> &'static str {
         match self {
             Self::ProfileAfterStart
@@ -89,7 +89,7 @@ impl Notice {
         }
     }
 
-    /// The i18n key and its holes; `Compacted` is composed in `compacted` instead.
+    // The i18n key and its holes; `Compacted` is composed in `compacted` instead.
     fn keyed(&self) -> (&'static str, Value) {
         match self {
             Self::Cwd(path) => ("notice_cwd", json!({ "path": path })),
@@ -114,7 +114,7 @@ impl Notice {
     }
 }
 
-/// The compaction line: a base by retention, then the focus suffix when there is one.
+// The compaction line: a base by retention, then the focus suffix when there is one.
 fn compacted(
     lang: Lang,
     chars: &Option<u64>,

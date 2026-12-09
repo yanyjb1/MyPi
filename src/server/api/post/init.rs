@@ -63,7 +63,14 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
     let manuals = Arc::new(registry::roster(&tools));
     let tools_json = serde_json::to_string(&*manuals).map_err(|_| Refuse::new("internal"))?;
 
-    let system = resolved.system;
+    let mut system = resolved.system;
+    if cfg.skill_auto_injection() {
+        let index = crate::server::agent::tools::skill::index(&cwd);
+        if !index.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&index);
+        }
+    }
     let landed = api.writer().push(Submit {
         rows: vec![
             Row::Request {

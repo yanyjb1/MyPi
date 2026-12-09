@@ -2,6 +2,7 @@
 
 mod cd;
 pub mod contract;
+mod docs;
 pub(crate) mod engine;
 pub(crate) mod fs;
 mod kairos;
@@ -11,6 +12,7 @@ pub(crate) mod registry;
 #[cfg(feature = "browser")]
 pub(crate) mod search;
 mod shell;
+pub(crate) mod skill;
 pub(crate) mod spec;
 pub(crate) mod subagent;
 mod summary;

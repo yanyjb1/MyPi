@@ -95,7 +95,7 @@ Keys, borrowed while the panel is on duty: `↑↓` with `k`/`w`, `→` with `l`
 - **A frozen height.** The strip never grows or shrinks while a hand is sitting: the input and the transcript would both move under the reader.
 - **A hand is a part of the input.** It borrows the editor's keys and draws its own rows; it never talks to the session itself, it asks the desk.
 - **The word decides.** The input asks for the hand on every edit of a trigger word, so deleting a character and typing the level again reopens the same popup; Esc is the only thing that keeps one word closed, and it is spent as soon as the word changes.
-- **Names are asked on every hire.** The completion hand holds the seat until the answer lands, so the popup opens with its height already fixed; a hand that is merely dismissed leaves at once.
+- **Names are asked on every hire.** The completion hand holds the seat until the answer lands, so the popup opens with its height already fixed; a hand that is merely dismissed leaves at once. Model, profile and skill names all come from one `call pools` answer, so this hand reads no file and holds no directory of its own.
 - **The height counts the level, not the word.** A completion locks the row count of the level it opened on — the whole command table, one directory's entries, the whole name pool — and keeps it through every later level of the same completion, so narrowing the word never resizes the strip.
 - **Data flows down.** The desk owns the workspace; a hand is handed it, never reads it from a global.
 - **The strip is occasional.** Eight rows is the ceiling whatever sits in it: the transcript is what the reader came for, and the strip must not push it away.
@@ -104,7 +104,7 @@ Keys, borrowed while the panel is on duty: `↑↓` with `k`/`w`, `→` with `l`
 ## 3. Unresolved
 
 1. The completion popup's anchor column is pushed after the first draw; the first frame of a hire draws at column zero.
-2. A failed `call pools` leaves completion without model or profile names until the next hire.
+2. A failed `call pools` leaves completion without model, profile or skill names until the next hire.
 3. Copy goes out as OSC 52 and the terminal answers nothing: one that refuses the sequence leaves the note claiming a copy that never reached the clipboard.
 
 ## 4. Config fields

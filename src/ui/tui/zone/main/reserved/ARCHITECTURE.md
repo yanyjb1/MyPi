@@ -6,7 +6,7 @@ What each file holds, who calls it, and what it depends on. Current state only.
 
 - `mod.rs` — `ReservedZone`: the seat, the frozen report, the frames it decodes; private.
 - `hand.rs` — `Hand`, `Report`, `IDLE_ROWS`, `MAX_ROWS`, `window_start`; private.
-- `pools.rs` — `Pools`: model addresses and profile names, decoded from `call pools`; private.
+- `pools.rs` — `Pools`: model addresses, profile names and scoped skill names, decoded from `call pools`; private.
 - `hands/mod.rs` — the three hands, and the rendering they share; private.
 - `hands/render.rs` — `Align`, `block`, `Grid`, `clip`, `fit`, `right`, `wrap`: how a placed block and its grid rows are drawn; private.
 - `hands/completion/` — `controller` (the hand), `engine` (candidates), `popup` (drawing); private.

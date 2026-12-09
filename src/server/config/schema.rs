@@ -12,7 +12,8 @@ keys! {
     KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL = "config", "server.request.compact", "retainTail", Int, DefaultValue::Int(20000), "Characters of the tail a compaction keeps verbatim; one character is one unit.", true;
     KEY_CONFIG_SERVER_REQUEST_COMPACT_INSTRUCTION_FILE = "config", "server.request.compact", "instructionFile", Text, DefaultValue::Null, "Compaction instruction file; a profile's compact.md wins.", true;
     KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS = "config", "server.agent.loop", "maxToolCalls", BoolOrInt, DefaultValue::Int(20000), "Fence on tool-call rounds; false turns it off.", true;
-    KEY_CONFIG_SERVER_AGENT_LOOP_SCROOGE = "config", "server.agent.loop", "scrooge", Bool, DefaultValue::Bool(false), "Forbid a model change mid-session.", true;
+    KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION = "config", "server.agent", "skillAutoInjection", Bool, DefaultValue::Bool(true), "Inject available skill names and descriptions into a new session's first message.", true;
+    KEY_CONFIG_SERVER_AGENT_LOOP_SCROOGE = "config", "server.agent.loop", "scrooge", Bool, DefaultValue::Bool(false), "Forbid a model change in-session.", true;
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_MAX_RETRIES = "config", "server.agent.loop.request", "maxRetries", Int, DefaultValue::Int(10), "Attempts after the first before a request fails.", true;
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_RETRY_INTERVAL = "config", "server.agent.loop.request", "retryInterval", Int, DefaultValue::Int(30), "Seconds between retry attempts.", true;
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_RETRY_TIMEOUT = "config", "server.agent.loop.request", "retryTimeout", Int, DefaultValue::Int(120), "Seconds one attempt waits for the response head.", true;

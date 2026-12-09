@@ -33,6 +33,12 @@ impl InputZone {
                     self.say_refused(&frame.payload);
                 }
             }
+            ("post", "mailbox") => {
+                // The slot's head was refused, a skill name it named among the reasons: the sentence comes back.
+                if frame.payload.get("error").is_some() {
+                    self.mail_refused(&frame.payload);
+                }
+            }
             ("local", "cwd") => {
                 // A draft's own refusal: the path stayed where it was, so say why.
                 if let Some(path) = frame

@@ -26,6 +26,7 @@ Each tool's own manual lives beside its code, and this file holds only what ever
 15. `memo` — `memo/memo/tool.rs`.
 16. `todo` — `memo/todo/tool.rs`.
 17. `context` — `memo/context/tool.rs`.
+18. `docs` — `docs/tool.rs`.
 
 ### Enabling a session
 
@@ -214,6 +215,7 @@ The field each one takes, and its own rules, are in `fs/edit/README.md` and `fs/
 11. `browser` — `browser/README.md`.
 12. `search` — `search/README.md`.
 13. `memo`, `todo` and `context` — `memo/README.md`.
+14. `docs` — `docs/README.md`.
 
 ## 2. Design intent
 
@@ -233,3 +235,4 @@ None at this layer.
 
 1. `config.server.agent.tools.outputMaxLines` — inline line budget, 120 by default, which `read` does not follow because it keeps its own.
 2. `config.server.agent.tools.outputMaxBytes` — inline byte budget, 32768 by default, which `read` and `grep` do not follow because they keep their own.
+3. `config.server.agent.skillAutoInjection` — put the available skill names and descriptions into a new session's system prompt; the body stays behind `docs` and `/skills`.

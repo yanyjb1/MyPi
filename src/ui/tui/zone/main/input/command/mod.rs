@@ -14,6 +14,7 @@ mod prepare;
 mod profile;
 mod quit;
 mod resume;
+mod skills;
 mod switch;
 mod table;
 mod usage;

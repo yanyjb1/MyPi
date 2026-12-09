@@ -1,18 +1,19 @@
-//! The two name pools completion draws from, decoded from `call pools`.
+// The name pools completion draws from, decoded from `call pools`.
 
 use serde_json::Value;
 
 use super::hands::completion::candidate::Candidate;
 
-/// Model addresses and profile names, ready for the completion engine.
+// Model addresses, profile names and scoped skill names, ready for the completion engine.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Pools {
     pub models: Vec<Candidate>,
     pub profiles: Vec<Candidate>,
+    pub skills: Vec<Candidate>,
 }
 
 impl Pools {
-    /// Decode the `pools` answer.
+    // Decode the `pools` answer.
     pub fn of(answer: &Value) -> Pools {
         let models = answer
             .get("models")
@@ -49,6 +50,28 @@ impl Pools {
                     .collect()
             })
             .unwrap_or_default();
-        Pools { models, profiles }
+        let skills = answer
+            .get("skills")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| {
+                        Some(Candidate {
+                            value: row.get("id")?.as_str()?.to_string(),
+                            detail: row
+                                .get("description")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Pools {
+            models,
+            profiles,
+            skills,
+        }
     }
 }
