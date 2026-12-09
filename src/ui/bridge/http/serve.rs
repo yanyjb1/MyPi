@@ -181,7 +181,7 @@ fn ask(stream: &mut TcpStream, hub: &Hub, frame: Frame, keep_alive: bool) -> std
             return respond::respond_json(stream, "502 Bad Gateway", &answer, keep_alive);
         }
     };
-    match held.ask(frame) {
+    match rpc::ask(&held, frame) {
         Ok(answer) => respond::respond_json(stream, "200 OK", &rpc::answer(&answer), keep_alive),
         Err(e) => {
             let answer = respond::error("upstream_silent", &e);

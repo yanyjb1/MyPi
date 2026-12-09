@@ -5,23 +5,11 @@ import os
 import store
 
 START_CWD = os.getcwd()
-PROFILE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "default_profile.txt")
 
 # The address the Weixin backend answers at, and the CDN it keeps media on: used when the login left none.
 DEFAULT_BASE = "https://ilinkai.weixin.qq.com"
 DEFAULT_CDN = "https://novac2c.cdn.weixin.qq.com/c2c"
 
-
-def default_profile():
-    try:
-        with open(PROFILE_FILE, encoding="utf-8") as f:
-            for line in f:
-                name = line.strip()
-                if name:
-                    return name
-    except OSError:
-        pass
-    return None
 
 
 class State:
@@ -85,6 +73,6 @@ class State:
         return changed
 
     def new_draft(self, cwd=None):
-        self.draft = {"cwd": cwd or START_CWD, "model": None, "effort": "auto", "profile": default_profile()}
+        self.draft = {"cwd": cwd or START_CWD, "model": None, "effort": "auto", "profile": None}
         self.current = None
         return self.draft

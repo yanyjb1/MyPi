@@ -159,7 +159,7 @@ fn handle_text(
         None => hub.bare(),
     };
     let ans = match held {
-        Ok(h) => match h.ask(frame) {
+        Ok(h) => match rpc::ask(&h, frame) {
             Ok(ans_frame) => rpc::answer(&ans_frame),
             Err(e) => respond::error("upstream_silent", &e),
         },

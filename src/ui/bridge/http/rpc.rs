@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::ipc::contract::Frame;
 
 use crate::ui::bridge::adapter::manifest::Adapter;
+use crate::ui::bridge::manager::Held;
 
 // The kinds a front end may send; `register` is the bridge's own word and never crosses.
 const KINDS: &[&str] = &["call", "post", "subscribe", "host", "local"];
@@ -33,10 +34,18 @@ pub fn frame_of(adapter: &Adapter, body: &Value) -> Result<Frame, (u16, Value)> 
             ),
         ));
     }
-    let payload = match body.get("payload") {
+    let mut payload = match body.get("payload") {
         Some(value) if value.is_object() => value.clone(),
         Some(_) | None => json!({}),
     };
+    // An adapter's own name is the profile its sessions open with: `adapters.yml` says who it is.
+    if kind == "post"
+        && name == "init"
+        && payload.get("profile").is_none_or(Value::is_null)
+        && let Some(map) = payload.as_object_mut()
+    {
+        map.insert("profile".to_string(), Value::String(adapter.name.clone()));
+    }
     Ok(Frame::new(kind, name, payload))
 }
 
@@ -53,6 +62,26 @@ pub fn answer(frame: &Frame) -> Value {
 // Whether this frame starts following a conversation: the door answers it with a stream, not a reply.
 pub fn is_watch(frame: &Frame) -> bool {
     frame.kind == "subscribe" && frame.name == "watch" && session_of(frame).is_some()
+}
+
+// One frame asked, and an `init` refused asked once more with its profile taken out: that second try is what opens the default profile.
+pub fn ask(held: &Held, frame: Frame) -> Result<Frame, String> {
+    let again = without_profile(&frame);
+    let answer = held.ask(frame);
+    match (again, &answer) {
+        (Some(second), Ok(reply)) if reply.payload.get("error").is_some() => held.ask(second),
+        _ => answer,
+    }
+}
+
+// The same `init` with no profile, and `None` for every other frame: only a frame that named one is asked again.
+fn without_profile(frame: &Frame) -> Option<Frame> {
+    if frame.kind != "post" || frame.name != "init" {
+        return None;
+    }
+    let mut payload = frame.payload.clone();
+    payload.as_object_mut()?.remove("profile")?;
+    Some(Frame::new(frame.kind.clone(), &frame.name, payload))
 }
 
 fn bad(message: &str) -> (u16, Value) {

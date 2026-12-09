@@ -118,8 +118,7 @@ A `sessions` row carries the session's own columns plus `first_user`, `bytes`, `
 
 ## 5. Writes
 
-1. `init` takes `cwd`, `name`, `model`, `profile`, `effort` and `fallback`, and answers
-   `{"session"}`, plus `cwd` when `fallback` moved the directory.
+1. `init` takes `cwd`, `name`, `model`, `profile`, `effort` and `fallback`, and answers `{"session"}`, plus `cwd` when `fallback` moved the directory. A `profile` left out is the adapter's own name, stamped on by the door; an `init` the server refuses is asked once more without it.
 2. `delete` takes `session` and answers `{}`; that session's stream closes.
 3. `memo` takes `session`, `op`, `scope`, `name` and `content`, and answers `{}`.
 4. `default_model` takes `model` and answers `{}`.

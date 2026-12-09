@@ -51,6 +51,10 @@ Only the session being talked to has a stream of the bot's, which is what keeps 
 
 Hosted sessions live in memory only: the config file never holds them. A restart forgets what was hosted and leaves the pairing, the token and the context tokens intact.
 
+## The profile
+
+The door opens a session on the profile named after this adapter, the name `adapters.yml` gives it, unless the draft names one through `/profile`. A name no directory answers for opens the default profile instead.
+
 ## The language
 
 `words.py` carries every line twice, English and Chinese, and the bot reads `config.ui.lang` from the server once at startup.

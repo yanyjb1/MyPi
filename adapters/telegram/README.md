@@ -43,6 +43,10 @@ Only the session being talked to has a stream of the bot's, which is what keeps 
 
 `/quit` lets a session go for kept: the stream and the door's keeping both end.
 
+## The profile
+
+The door opens a session on the profile named after this adapter, the name `adapters.yml` gives it, unless the draft names one through `/profile`. A name no directory answers for opens the default profile instead.
+
 ## When the stream ends
 
 A talked-to session outlives its stream. A bridge restart, a proxy that drops the connection without a word, or the ten minutes of silence after which the door lets a session go all end the reader's connection; the bot asks for it again, waiting twice as long after each failure up to half a minute. A stream silent for ninety seconds counts as ended: a socket a dropped proxy left behind never reports its own end.

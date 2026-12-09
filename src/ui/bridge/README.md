@@ -14,7 +14,9 @@ One TCP port and nothing behind it: no path, no query, no second address. What a
 2. `POST /` asks for one frame, and answers with the server's reply.
 3. `GET /` with `Upgrade: websocket` opens a full-duplex WebSocket frame stream, for a client that wants one.
 
-A `POST` names its adapter in the `X-Bridge-Adapter` head; there is no other way to say it. A name the file does not carry is refused with `403`. The body is `{kind, name, payload}`, carried as it arrived: `call`, `post` and `subscribe` cross unchanged, and the answer is the payload the server wrote.
+A `POST` names its adapter in the `X-Bridge-Adapter` head; there is no other way to say it. A name the file does not carry is refused with `403`. The body is `{kind, name, payload}`, carried as it arrived, with the one exception below: `call`, `post` and `subscribe` cross unchanged, and the answer is the payload the server wrote.
+
+An adapter's own name is the profile its sessions open with, so an `init` that names none is stamped with it: a front end carries the name `adapters.yml` gave it without repeating the name. An `init` the server refuses is asked once more with its profile taken out, and that second try is what opens the default profile; the adapter sees one answer either way.
 
 Two kinds are the door's own. `local` looks at this machine on the page's behalf: `list` answers the names one directory holds, `title` answers what each of a list of addresses calls itself since a browser may not read another site's head, and `git` answers one directory's branch and its two change counts, empty outside a repository.
 

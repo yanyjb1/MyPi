@@ -528,17 +528,8 @@ class App:
         try:
             answer = self.door.post("init", ask)
         except Refused as e:
-            if ask.get("profile") and "unknown profile" in (e.message or "").lower():
-                bad = ask.pop("profile")
-                self.say(words.t("profile_fallback", profile=bad))
-                try:
-                    answer = self.door.post("init", ask)
-                except Refused as e2:
-                    self.say(words.t("spawn_failed", words=e2.message))
-                    return
-            else:
-                self.say(words.t("spawn_failed", words=e.message))
-                return
+            self.say(words.t("spawn_failed", words=e.message))
+            return
         session = answer.get("session")
         if not session:
             self.say(words.t("spawn_no_id"))

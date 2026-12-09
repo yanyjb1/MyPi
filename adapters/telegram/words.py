@@ -12,7 +12,6 @@ WORDS = {
     "message_suffix": ("\nThis message was sent at %(at)s (from telegram)", "\n本条消息发送于：%(at)s（来自 telegram）"),
     "never": ("never", "还没有过"),
     "spawn_failed": ("Cannot start one: %(words)s", "呜喵，新会话建不起来了：%(words)s"),
-    "profile_fallback": ("Unknown profile \"%(profile)s\"; falling back to the default profile.", "呜喵，找不到「%(profile)s」这个配置（是不是名字写错啦？），先帮你回落到默认配置启动喵~"),
     "spawn_no_id": ("Cannot start one: the door gave no number.", "呜喵，桥那边没有给新会话编号呢…"),
     "spawned": ("Session %(session)d is up.", "%(session)d 号会话已经乖乖建好起来了喵~"),
     "spawn_cwd": ("\nIts directory is %(cwd)s", "\n工作目录在 %(cwd)s 喵"),
