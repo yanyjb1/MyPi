@@ -1,4 +1,4 @@
-// search: the query beside the name, and the numbered title-plus-link hits below it.
+// search: the query beside the name, and the numbered hits below it — text rows, or image rows that link the caption to its page and offer the file.
 
 import { pre } from "../tools.js";
 
@@ -24,7 +24,7 @@ export function head() {
   return null;
 }
 
-// Numbered search results: title above, single-line truncated URL below (full URL on hover).
+// Numbered hits: text rows, or image rows with the caption linked and an open-image button.
 export function tail(c) {
   const raw = c.result.trim();
   if (!raw) return null;
@@ -43,12 +43,13 @@ export function tail(c) {
   }
 
   for (const hit of parsed.hits) {
-    box.append(renderHit(hit));
+    box.append(parsed.image ? renderImage(hit) : renderText(hit));
   }
   return box;
 }
 
-function renderHit(hit) {
+// A text hit: the title above, the single-line truncated URL below (full URL on hover).
+function renderText(hit) {
   const item = document.createElement("div");
   item.className = "search-item";
 
@@ -79,6 +80,52 @@ function renderHit(hit) {
   return item;
 }
 
+// An image hit: the caption opens its page, then the page address and a button that opens the file itself.
+function renderImage(hit) {
+  const item = document.createElement("div");
+  item.className = "search-item";
+
+  const num = document.createElement("span");
+  num.className = "search-num";
+  num.textContent = hit.num;
+
+  const main = document.createElement("div");
+  main.className = "search-main";
+
+  const page = isHttpUrl(hit.sourceUrl) ? hit.sourceUrl : "";
+  const caption = document.createElement(page ? "a" : "span");
+  caption.className = "search-title";
+  caption.textContent = hit.title;
+  if (page) {
+    caption.href = page;
+    caption.target = "_blank";
+    caption.rel = "noopener noreferrer";
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "search-meta";
+
+  const domain = document.createElement("span");
+  domain.className = "search-url";
+  domain.textContent = displayUrl(hit.sourceUrl);
+  domain.title = hit.sourceUrl;
+  meta.append(domain);
+
+  if (isHttpUrl(hit.imageUrl)) {
+    const open = document.createElement("a");
+    open.className = "img-open";
+    open.href = hit.imageUrl;
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+    open.textContent = "open image";
+    meta.append(open);
+  }
+
+  main.append(caption, meta);
+  item.append(num, main);
+  return item;
+}
+
 function isHttpUrl(url) {
   return /^https?:\/\//i.test(url);
 }
@@ -90,14 +137,17 @@ function displayUrl(url) {
 function parseHeader(text) {
   const first = String(text || "").split("\n", 1)[0].trim();
   if (!first) return null;
-  const match = first.match(/^([a-z0-9_-]+):\s*(?:no results|pages?\s+[^,]+,\s*(\d+\s+results?))/i);
-  if (!match) return null;
-  return {
-    provider: match[1],
-    count: match[2] || "no results",
-  };
+  const images = first.match(/^(.+?):\s*(?:no images|(\d+)\s+images)\s*$/i);
+  if (images) {
+    return { provider: images[1].trim(), count: images[2] ? `${images[2]} images` : "no images" };
+  }
+  const results = first.match(/^(.+?):\s*(?:no results|pages?\s+[^,]+,\s*(\d+\s+results?))/i);
+  if (!results) return null;
+  return { provider: results[1].trim(), count: results[2] || "no results" };
 }
 
+// Both families print a header line, then numbered blocks with indented sub-lines: text carries URL then snippet,
+// images carry `image:`/`page:`/`source:`. The presence of any `image:` sub-line marks the whole result as images.
 function parseResults(text) {
   const lines = String(text || "").split("\n");
   const hits = [];
@@ -118,15 +168,31 @@ function parseResults(text) {
 
     const hitMatch = line.match(/^(\d+)\.\s+(.+)$/);
     if (hitMatch) {
-      current = { num: hitMatch[1], title: hitMatch[2].trim(), url: "" };
+      current = { num: hitMatch[1], title: hitMatch[2].trim(), lines: [] };
       hits.push(current);
       continue;
     }
 
-    if (current && !current.url && /^\s+\S+/.test(line)) {
-      current.url = trimmed;
+    if (current && /^\s+\S/.test(line)) current.lines.push(trimmed);
+  }
+
+  const image = hits.some((h) => h.lines.some((l) => /^image:\s*/i.test(l)));
+  for (const hit of hits) {
+    if (image) {
+      hit.imageUrl = field(hit.lines, "image");
+      hit.sourceUrl = field(hit.lines, "page");
+    } else {
+      hit.url = hit.lines[0] || "";
+      hit.snippet = hit.lines[1] || "";
     }
   }
 
-  return { hits: hits.filter((h) => h.url), cut };
+  const usable = hits.filter((h) => (image ? h.imageUrl : h.url));
+  return { image, hits: usable, cut };
+}
+
+function field(lines, name) {
+  const prefix = new RegExp(`^${name}:\\s*`, "i");
+  const found = lines.find((l) => prefix.test(l));
+  return found ? found.replace(prefix, "") : "";
 }

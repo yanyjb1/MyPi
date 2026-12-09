@@ -187,7 +187,7 @@ export function renderFigures(source) {
     .join("");
   return (
     '<div class="fig-card" data-fig-card>' +
-    '<div class="fig-head"><span class="fig-badge">FIGURES // EDITORIAL VIEW</span>' +
+    '<div class="fig-head"><span class="fig-badge">FIGURES</span>' +
     '<div class="fig-actions">' +
     '<button type="button" class="fig-btn" data-fig-act="copy-card">Copy Card</button>' +
     '<button type="button" class="fig-btn" data-fig-act="export">Export PNG</button>' +
