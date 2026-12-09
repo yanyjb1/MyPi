@@ -4,7 +4,7 @@
 import { at } from "../../core/template.js";
 import { closePanel, state } from "../../core/store.js";
 import { interrupt } from "../../core/api.js";
-import { empty, value } from "./say.js";
+import { empty, unwrapChip, value } from "./say.js";
 import { summon } from "./summon.js";
 import { send } from "./talk.js";
 import { isDraft, speak } from "../chat/list.js";
@@ -23,22 +23,41 @@ async function submit() {
   else send(text);
 }
 
-// A chip is one token for the cursor and one token for Backspace.
-function wholeChip(event) {
+// Find an adjacent chip to unwrap (Backspace from its right) or remove (Delete from its left).
+function adjacentChip(range, forward) {
+  let node = range.startContainer;
+  if (node.nodeType === Node.TEXT_NODE) {
+    if (forward) {
+      if (range.startOffset < node.textContent.length) return null;
+      node = node.nextSibling;
+    } else {
+      if (range.startOffset > 0) return null;
+      node = node.previousSibling;
+    }
+  } else {
+    node = forward ? node.childNodes[range.startOffset] || null : node.childNodes[range.startOffset - 1] || null;
+  }
+  while (node && node.nodeType === Node.TEXT_NODE && node.textContent.length === 0) {
+    node = forward ? node.nextSibling : node.previousSibling;
+  }
+  if (node && node.nodeType !== Node.TEXT_NODE && node.classList && node.classList.contains("chip-token")) {
+    return node;
+  }
+  return null;
+}
+
+function wholeChip(event, forward) {
   const picked = window.getSelection();
   if (!picked || !picked.rangeCount) return false;
   const range = picked.getRangeAt(0);
   if (!range.collapsed) return false;
-  let node = range.startContainer;
-  if (node.nodeType !== Node.TEXT_NODE) {
-    node = node.childNodes[range.startOffset] || null;
-  }
-  if (node && node.nodeType !== Node.TEXT_NODE && node.classList && node.classList.contains("chip-token")) {
-    event.preventDefault();
-    node.remove();
-    return true;
-  }
-  return false;
+  const chip = adjacentChip(range, forward);
+  if (!chip) return false;
+  event.preventDefault();
+  if (forward) chip.remove();
+  else unwrapChip(chip);
+  complete(at("say"));
+  return true;
 }
 
 // The arrows, Tab and Enter belong to the popover while it stands; everything else falls through.
@@ -72,8 +91,8 @@ export function keys() {
 
   box.addEventListener("keydown", (event) => {
     if (claimed(event)) return;
-    if (event.key === "Backspace" && wholeChip(event)) return;
-    if (event.key === "Delete" && wholeChip(event)) return;
+    if (event.key === "Backspace" && wholeChip(event, false)) return;
+    if (event.key === "Delete" && wholeChip(event, true)) return;
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       submit();

@@ -76,6 +76,8 @@ export function replace(box, span, node, tail) {
     const after = document.createTextNode(tail);
     node.parentNode.insertBefore(after, node.nextSibling);
     spot.setStartAfter(after);
+  } else if (node.nodeType === Node.TEXT_NODE) {
+    spot.setStart(node, node.length);
   } else {
     spot.setStartAfter(node);
   }
@@ -105,6 +107,59 @@ function moveBack(range, count) {
     }
   }
   range.setEnd(node, at);
+}
+
+// Screen X of a character offset before the current caret, so a popover aligns with the word it completes.
+export function caretLeft(box, charOffset) {
+  const picked = window.getSelection();
+  if (!picked || !picked.rangeCount) return null;
+  const cur = picked.getRangeAt(0);
+  if (!box.contains(cur.startContainer)) return null;
+  const said = before(box);
+  const back = Math.max(0, said.length - charOffset);
+  const spot = document.createRange();
+  spot.selectNodeContents(box);
+  spot.setEnd(cur.startContainer, cur.startOffset);
+  if (back > 0) moveBack(spot, back);
+  spot.collapse(false);
+  const rect = spot.getBoundingClientRect();
+  if (rect && (rect.width || rect.height || rect.left)) return rect.left;
+  // Collapsed ranges at a node boundary or text-node end can yield a zero rect; measure the preceding character or node instead.
+  let endNode = spot.endContainer;
+  let endOffset = spot.endOffset;
+  if (endNode.nodeType !== Node.TEXT_NODE && endOffset > 0) {
+    const prev = endNode.childNodes[endOffset - 1];
+    if (prev && prev.nodeType === Node.TEXT_NODE) {
+      endNode = prev;
+      endOffset = prev.length;
+    } else if (prev && prev.getBoundingClientRect) {
+      const prevRect = prev.getBoundingClientRect();
+      if (prevRect.width || prevRect.height || prevRect.right) return prevRect.right;
+    }
+  }
+  if (endNode.nodeType === Node.TEXT_NODE && endOffset > 0) {
+    const charRange = document.createRange();
+    charRange.setStart(endNode, endOffset - 1);
+    charRange.setEnd(endNode, endOffset);
+    const charRect = charRange.getBoundingClientRect();
+    if (charRect && (charRect.width || charRect.height || charRect.right)) return charRect.right;
+  }
+  const boxRect = box.getBoundingClientRect();
+  return boxRect.left + (parseFloat(getComputedStyle(box).paddingLeft) || 0);
+}
+
+// Replace a file chip with its full path minus the last character, leaving the caret at the end.
+export function unwrapChip(chip) {
+  const raw = chip.dataset.value || chip.textContent || "";
+  const textNode = document.createTextNode(raw.slice(0, -1));
+  chip.replaceWith(textNode);
+  const picked = window.getSelection();
+  if (!picked) return;
+  const spot = document.createRange();
+  spot.setStart(textNode, textNode.length);
+  spot.collapse(true);
+  picked.removeAllRanges();
+  picked.addRange(spot);
 }
 
 export { at };

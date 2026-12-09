@@ -19,6 +19,11 @@
     flex: none;
   }
 
+  body[data-rail="open"] #rail-open,
+  body[data-panel="open"] #panel-toggle {
+    display: none;
+  }
+
   /* The title takes the brand's own box at the middle of the bar, hung from the head's own top padding: a box of
      type where the list has a box of image, opening on one line with it. Centring it would not do, because this
      head pads 0.75rem above and 0.5rem below, and a centred box would sit 2px high in a band that is 56px tall. */

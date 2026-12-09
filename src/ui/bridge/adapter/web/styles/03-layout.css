@@ -55,23 +55,6 @@
     background: rgb(var(--veil));
   }
 
-  /* Each drawer has one chevron in and one chevron out, and each hides while the other shows. */
-  body[data-rail="open"] #rail-open {
-    display: none;
-  }
-
-  body[data-rail="closed"] #rail-open {
-    display: inline-flex;
-  }
-
-  body[data-panel="open"] #panel-toggle {
-    display: none;
-  }
-
-  body[data-panel="closed"] #panel-close {
-    display: none;
-  }
-
   /* Room for a list, a reading column and a drawer: 16rem + 34rem + 21rem, the two ends only as wide as they are. */
   @media (min-width: 71rem) {
     body {

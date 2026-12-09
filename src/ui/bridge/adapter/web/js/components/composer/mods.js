@@ -1,6 +1,6 @@
 // The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the engine the model is picked on; each widget redraws itself alone, and the box above them is `input.js`'s business.
 
-import { at, build } from "../../core/template.js";
+import { at, build, clear, text } from "../../core/template.js";
 import { compact, contextWindow, rungs, setRung, switchModel } from "../../core/api.js";
 import { address, announce, slot, state } from "../../core/store.js";
 import { back } from "../chat/list.js";
@@ -69,36 +69,110 @@ function cycleEffort(delta = 1) {
   setRung(next);
 }
 
-// The model picker: one option a model, the one in force selected.
-function models(picked) {
-  const box = at("model");
+let modelHover = -1;
+
+function modelOptions(picked) {
   const list = (state.pools && state.pools.models) || [];
-  // A picker is rebuilt only when the models themselves changed: rebuilding one under a finger shuts its open list and rolls it back to the top.
-  const stamp = (picked || "") + "|" + list.map((one) => one.address).join(",");
-  if (box.dataset.stamp === stamp) return;
+  const options = list.map((m) => ({
+    address: m.address,
+    name: m.name || m.address,
+    provider: m.provider || "",
+  }));
+  if (picked && !options.some((m) => m.address === picked)) {
+    options.push({ address: picked, name: picked, provider: "" });
+  }
+  return options;
+}
+
+function closeModelMenu() {
+  const menu = at("model-menu");
+  const btn = at("model");
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+  modelHover = -1;
+}
+
+function chooseModel(picked) {
+  closeModelMenu();
+  if (!picked || picked === address()) return;
+  if (state.session) switchModel(picked);
+  else {
+    const held = slot();
+    held.model = picked;
+    held.effort = "auto";
+    announce();
+  }
+}
+
+function highlightModel(index) {
+  const menu = at("model-menu");
+  if (!menu) return;
+  const rows = menu.querySelectorAll(".item");
+  if (!rows.length) return;
+  modelHover = Math.min(Math.max(index, 0), rows.length - 1);
+  rows.forEach((row, i) => {
+    row.dataset.on = i === modelHover ? "1" : "0";
+  });
+  rows[modelHover].scrollIntoView({ block: "nearest" });
+}
+
+function openModelMenu() {
+  const menu = at("model-menu");
+  const btn = at("model");
+  if (!menu || !btn || btn.disabled) return;
+  models(address(), true);
+  menu.hidden = false;
+  btn.setAttribute("aria-expanded", "true");
+  const rows = menu.querySelectorAll(".item");
+  const current = Array.from(rows).findIndex((row) => row.dataset.on === "1");
+  modelHover = current >= 0 ? current : 0;
+  if (rows[modelHover]) rows[modelHover].scrollIntoView({ block: "nearest" });
+}
+
+// The model picker: a themed listbox matching the page's popovers, one item per model.
+function models(picked, force = false) {
+  const box = at("model");
+  const label = at("model-label");
+  const menu = at("model-menu");
+  const options = modelOptions(picked);
+  const active = picked || (options[0] && options[0].address) || "";
+  const stamp = active + "|" + options.map((one) => one.address).join(",");
+  if (!force && box.dataset.stamp === stamp) return;
   box.dataset.stamp = stamp;
-  box.replaceChildren();
-  if (!list.length) {
-    const one = build("tpl-option");
-    one.textContent = "no models";
-    box.append(one);
+  if (!options.length) {
+    if (label) label.textContent = "no models";
+    box.title = "";
     box.disabled = true;
+    closeModelMenu();
+    if (menu) clear(menu);
     return;
   }
   box.disabled = false;
-  for (const m of list) {
-    const one = build("tpl-option");
-    one.value = m.address;
-    one.textContent = m.provider + " · " + (m.name || m.address);
-    box.append(one);
-  }
-  if (picked && !list.some((m) => m.address === picked)) {
-    const one = build("tpl-option");
-    one.value = picked;
-    one.textContent = picked;
-    box.append(one);
-  }
-  box.value = picked || list[0].address;
+  const current = options.find((m) => m.address === active) || options[0];
+  if (label) label.textContent = current.name;
+  box.title = current.provider ? current.provider + " · " + current.name : current.name;
+  if (!menu) return;
+  clear(menu);
+  options.forEach((m, index) => {
+    const node = build("tpl-menu-item");
+    node.setAttribute("role", "option");
+    const selected = m.address === active;
+    node.dataset.on = selected ? "1" : "0";
+    node.dataset.value = m.address;
+    node.setAttribute("aria-selected", selected ? "true" : "false");
+    text(node, "name", m.name);
+    if (m.provider) text(node, "detail", m.provider);
+    else node.querySelector('[data-ref="detail"]').remove();
+    node.addEventListener("mouseenter", () => {
+      modelHover = index;
+    });
+    node.addEventListener("click", (e) => {
+      e.stopPropagation();
+      chooseModel(m.address);
+    });
+    menu.append(node);
+  });
 }
 
 // The box or the notice, whichever this conversation earns: one slot, and this side puts one of the two in it. A conversation a task call spawned takes no messages, so it shows the words and the way back instead of a box that could not send.
@@ -156,16 +230,42 @@ export function where() {
 }
 
 export function wire() {
-  at("model").addEventListener("change", (e) => {
-    const picked = e.target.value;
-    if (!picked) return;
-    if (state.session) switchModel(picked);
-    else {
-      const held = slot();
-      held.model = picked;
-      held.effort = "auto";
-      announce();
+  at("model").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const menu = at("model-menu");
+    if (menu && menu.hidden) openModelMenu();
+    else closeModelMenu();
+  });
+
+  at("model").addEventListener("keydown", (e) => {
+    const menu = at("model-menu");
+    if (!menu || menu.hidden) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        openModelMenu();
+      }
+      return;
     }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      highlightModel(modelHover + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      highlightModel(modelHover - 1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const rows = menu.querySelectorAll(".item");
+      const chosen = rows[modelHover];
+      if (chosen) chooseModel(chosen.dataset.value);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeModelMenu();
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const capsule = at("engine-capsule");
+    if (capsule && !capsule.contains(e.target)) closeModelMenu();
   });
 
   const ring = at("context-ring");

@@ -88,13 +88,17 @@
   .popover {
     position: absolute;
     z-index: 5;
-    min-width: 12rem;
+    min-width: 13rem;
+    max-width: min(26rem, calc(100% - 1rem));
     max-height: 16rem;
     overflow: auto;
+    padding: 0.25rem;
     border: 1px solid rgb(var(--line-2));
-    border-radius: 2px;
-    background: rgb(var(--layer-1));
+    border-radius: 3px;
+    background: rgb(var(--layer-1) / 0.92);
+    backdrop-filter: blur(12px);
     box-shadow: var(--shadow);
+    scrollbar-width: thin;
   }
 
   .popover[hidden] {
@@ -103,19 +107,51 @@
 
   .popover .item {
     display: flex;
-    gap: 0.5rem;
-    padding: 0.2rem 0.6rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 2px;
     font-family: var(--mono);
     font-size: 12px;
+    line-height: 18px;
+    color: rgb(var(--ink-2));
     cursor: pointer;
+    transition:
+      background 100ms ease,
+      color 100ms ease;
+  }
+
+  .popover .item:hover {
+    background: rgb(var(--hover));
+    color: rgb(var(--ink));
   }
 
   .popover .item[data-on="1"] {
-    background: rgb(var(--accent) / 0.2);
+    background: rgb(var(--accent) / 0.16);
+    color: rgb(var(--ink));
+    box-shadow: inset 2px 0 0 rgb(var(--accent));
+  }
+
+  .popover .item [data-ref="name"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .popover .item .dir {
+    flex: 0 0 auto;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
     color: rgb(var(--ink-4));
+  }
+
+  .popover .item[data-on="1"] .dir {
+    color: rgb(var(--ink-3));
   }
 
   /* A native modal, so a destructive write cannot be a slip. */

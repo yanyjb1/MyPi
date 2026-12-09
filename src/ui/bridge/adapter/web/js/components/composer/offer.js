@@ -127,13 +127,13 @@ export async function offer() {
   const box = at("say");
   const said = before(box);
   const typed = word(box).text;
-  if (said.includes("\n") || !said.trimStart().startsWith("/")) {
+  if (said.includes("\n") || !said.startsWith("/")) {
     return paths(typed, false);
   }
   const index = wordIndex(said);
   // The word carries the leading slash; the table's names do not.
   if (index === 0) return commands(typed.replace(/^\//, ""));
-  const name = said.trim().slice(1).split(/\s+/)[0];
+  const name = said.slice(1).split(/\s+/)[0];
   const kind = argOf(name, index - 1);
   if (kind === "path") return paths(typed, true);
   if (kind === "model") return models(typed);

@@ -177,10 +177,13 @@
 							<svg class="model-sparkle" viewBox="0 0 16 16" aria-hidden="true">
 								<path d="M8 1.5c0 3.6-2.9 6.5-6.5 6.5 3.6 0 6.5 2.9 6.5 6.5 0-3.6 2.9-6.5 6.5-6.5-3.6 0-6.5-2.9-6.5-6.5z" />
 							</svg>
-							<select id="model" aria-label="model"></select>
-							<svg class="caret" viewBox="0 0 16 16" aria-hidden="true">
-								<path d="M4.5 6.5l3.5 3.5 3.5-3.5" />
-							</svg>
+							<button type="button" class="model-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-label="model">
+								<span id="model-label"></span>
+								<svg class="caret" viewBox="0 0 16 16" aria-hidden="true">
+									<path d="M4.5 6.5l3.5 3.5 3.5-3.5" />
+								</svg>
+							</button>
+							<div id="model-menu" class="popover model-menu" role="listbox" aria-label="model" hidden></div>
 							<div class="capsule-divider" id="capsule-divider" hidden></div>
 							<button type="button" class="capsule-effort" id="effort-btn" title="Thinking effort · Scroll or Click to cycle" aria-label="thinking effort" hidden>
 								<span id="effort-text">auto</span>
@@ -364,10 +367,6 @@
 
 		<template id="tpl-queue-line">
 			<div class="line"></div>
-		</template>
-
-		<template id="tpl-option">
-			<option value=""></option>
 		</template>
 
 		<template id="tpl-dialog">

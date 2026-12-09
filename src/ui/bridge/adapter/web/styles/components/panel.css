@@ -34,6 +34,10 @@
     transform: translateY(-50%);
   }
 
+  body[data-panel="closed"] #panel-close {
+    display: none;
+  }
+
   /* The name stands in the brand's own box, line height and all: a line of type where the list has an image, so
      the drawer's head carries its contents at the same height as the other two. */
   .panel-name {

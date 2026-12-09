@@ -291,6 +291,7 @@
 
   /* The engine slot: model on the left, effort on the right, sharp and compact. */
   .engine-capsule {
+    position: relative;
     display: inline-flex;
     align-items: center;
     height: var(--mod-h);
@@ -325,10 +326,11 @@
     pointer-events: none;
   }
 
-  /* A select is as wide as its longest option unless it is told otherwise, and that is what kept the capsule at
-     its widest with no effort beside it. It shrinks with the box now, and its own text ends in an ellipsis. */
-  .engine-capsule select#model {
-    appearance: none;
+  /* A custom picker button instead of a native select, so the menu wears the page's own surface and rules. */
+  .engine-capsule .model-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     max-width: 17rem;
     min-width: 0;
     flex: 0 1 auto;
@@ -341,13 +343,29 @@
     font-weight: 500;
     letter-spacing: 0.02em;
     padding: 0 0.35rem 0 0.45rem;
-    text-overflow: ellipsis;
     cursor: pointer;
     box-sizing: border-box;
+    transition: color 120ms ease;
   }
 
-  .engine-capsule select#model:focus {
+  .engine-capsule .model-btn:hover:not(:disabled) {
+    color: rgb(var(--accent));
+  }
+
+  .engine-capsule .model-btn:disabled {
+    color: rgb(var(--ink-4));
+    cursor: default;
+  }
+
+  .engine-capsule .model-btn:focus-visible {
     outline: none;
+  }
+
+  .engine-capsule #model-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .engine-capsule .caret {
@@ -356,11 +374,44 @@
     pointer-events: none;
     color: rgb(var(--ink-4));
     flex: 0 0 auto;
-    margin-right: 0.25rem;
+    transition: transform 140ms ease;
   }
 
-  .engine-capsule[data-effort="0"] .caret {
-    margin-right: 0;
+  .engine-capsule .model-btn[aria-expanded="true"] .caret {
+    transform: rotate(180deg);
+    color: rgb(var(--accent));
+  }
+
+  .engine-capsule[data-effort="0"] .model-btn {
+    padding-right: 0.25rem;
+  }
+
+  .model-menu {
+    bottom: calc(100% + 0.4rem);
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+  }
+
+  .model-menu .item {
+    justify-content: flex-start;
+    gap: 0.5rem;
+    font-family: var(--font);
+  }
+
+  .model-menu .item .dir {
+    order: -1;
+    flex: 0 0 clamp(3.5rem, 32%, 5.2rem);
+    max-width: none;
+    font-size: inherit;
+    text-transform: uppercase;
+  }
+
+  .model-menu .item [data-ref="name"] {
+    flex: 1 1 auto;
   }
 
   .capsule-divider {
@@ -465,8 +516,9 @@
 
   #complete-menu {
     bottom: 100%;
-    left: 0.5rem;
-    margin-bottom: 0.3rem;
+    left: 0;
+    min-width: 15rem;
+    margin-bottom: 0.4rem;
   }
 
   @media (max-width: 767px) {

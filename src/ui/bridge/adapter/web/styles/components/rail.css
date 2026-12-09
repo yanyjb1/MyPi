@@ -42,6 +42,10 @@
     transform: translateY(-50%);
   }
 
+  body[data-rail="closed"] #rail-close {
+    display: none;
+  }
+
   .rail-act {
     padding: 0.25rem 0.65rem 0.5rem;
   }
