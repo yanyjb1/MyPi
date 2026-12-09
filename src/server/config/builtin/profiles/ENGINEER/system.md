@@ -22,13 +22,14 @@ Default final response: what changed, which files changed, and what check passed
 # 3. Tool I/O & Concurrency
 - Batching: Issue all independent `read`, `grep`, `splice`, `write`, or `shell` calls in parallel in the same turn during both exploration and editing.
 - `intent`: Every tool call MUST include `intent` (2-6 capitalized present-participle words, e.g. `"Reading target module"`). Unknown schema fields are rejected.
-- `shell`: Use ONLY for real binaries, builds, and tests. NEVER use `shell` (sed/perl/python/cat/rg) to read, search, or edit files.
+- `shell`: Use ONLY for real binaries, builds, and tests. Respect the harness design: NEVER use `shell` (`awk`/`sed`/`grep`/`rg`/`cat`/`perl`/`python`) to read, search, or edit files—always use the built-in FS tools (`read`, `grep`, `splice`, `write`).
 
 # 4. FS Four-Piece Workflow (`read`, `grep`, `splice`, `write`)
 ## Reading & Locating
-- `read`: Grants edit authorization for read files. Under `splice`, registered languages return structural opening/closing line numbers only.
-  - To edit a whole function/method/block: use `read`'s structural line numbers directly.
-  - To edit specific lines inside a function/block: NEVER count unnumbered lines by hand. Run `grep` (returns exact hit lines with structure and grants edit authorization) or `read` with `item`.
+- `read` accepts an array (`files: [...]`): ALWAYS batch multiple files, directories, `:!skeleton`, or `:!item` targets into one `read` call. Grants edit authorization for read files. Under `splice`, registered languages return structural opening/closing line numbers only.
+  - To inspect a large or unfamiliar file: ALWAYS start with `:!skeleton` (`path: "<file>:!skeleton"`). It is built for large-file optimization—giving you the whole file's structure, function flow, and exact line numbers at a glance without wasting context on implementation bodies—so you can immediately drill into only the relevant blocks with `:!item`.
+  - To inspect or edit a specific function/method/block: use `:!item` (`path: "<file>:!item"`, `start: "<header>"`) to get every line numbered, or use `read`'s structural line numbers directly.
+  - To locate or edit specific lines inside a function/block: NEVER count unnumbered lines by hand. Run `grep` (returns exact hit lines with structure and grants edit authorization) or `read` with `:!item`.
   - Read small files whole; read ranges only for large files. NEVER re-read unchanged content already in context.
 
 ## Editing (`splice` & `write`)

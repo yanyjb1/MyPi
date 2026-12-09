@@ -31,8 +31,7 @@ The `grep` tool: one query over every source tree the workspace's languages clai
     then only the key lines and hit lines inside the item; the item's own head row ends with
     `..close`, so both ends of a splice are on the page. A piece that holds no hit is not drawn at
     all — no fold row, no count, nothing.
-  - Tier 3 — past `foldMax`: one row per file that holds an item, widest first, within a 500-row
-    room. The room covers those rows alone: the header and the relation block never charge it.
+  - Tier 3 — past `foldMax`: per-file summary (widest first) within a 500-row room, showing each matched file's item count, its hit lines, and each hit's enclosing item header line (when inside an open/close piece). The room covers those rows alone: the header and the relation block never charge it.
 - The footer follows the body one blank line down, in this order: `DOWNSHIFTED: …` while the answer
   is coarser than tier 1, `[+N more files]` when the census left files out, then one `[scope]` line
   per scope entry that could not be used.

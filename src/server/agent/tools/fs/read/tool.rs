@@ -43,7 +43,7 @@ const FILE_FIELDS: &[Param] = &[
     Param::new(
         "path",
         Kind::Text,
-        "File or directory path. Append `:!item` (paired with `start` as the block header) or `:!skeleton` for structural views (e.g. `\"src/lib.rs:!item\"`, `\"src/lib.rs:!skeleton\"`).",
+        "File or directory path. Actively use `:!skeleton` (e.g. `\"src/lib.rs:!skeleton\"`) to get a whole file's structural outline with line numbers before reading details, or `:!item` (e.g. `\"src/lib.rs:!item\"`, paired with `start` as the block header) to fetch a complete function/struct/section by name.",
     ),
     Param::df(
         "start",
@@ -61,16 +61,17 @@ const FILE_FIELDS: &[Param] = &[
 const PARAMS: &[Param] = &[Param::new(
     "files",
     Kind::Objects(FILE_FIELDS),
-    "List of targets to read in order. Each item's failure is isolated and does not abort the rest.",
+    "Array of read target objects (`[{path, start?, limit?}, ...]`). Always batch multiple files, directories, or `:!skeleton`/`:!item` lookups into this single array in one call instead of issuing separate `read` calls. Each element's failure is isolated and does not abort the rest.",
 )];
 
 pub(crate) const TOOL: Tool = Tool {
     name: "read",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Reads files or directories and grants edit/delete authorization for every file read. Under `splice`, registered languages return structural key line numbers (use `:!item` for full line-numbered blocks, or `grep` to pinpoint an interior line); read a directory to inspect layout and module dependencies.",
-    fields: "Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
-             - File mode: Programming/script source and structured data/config files default to an 800-line / 256 KiB cap with structural parsing (`:!skeleton`, `:!item`, and key line numbers under `splice`); structured prose documents (e.g. Markdown) and unparsed plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). Files with module or reference graphs append a neighbourhood view (`exports`, dependencies, callers) once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
-             - Directory mode: Lists immediate children (files with line counts) plus one level deeper, at the session's directory or at the top-level directory of the temp dir the target sits in, and inside its source tree; collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.\n\
-             - A path ending `:!item` names a file or a directory and reads `start` as a block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`): every block whose own header equals it answers whole with every line numbered. A path ending `:!skeleton` (e.g. `path: \"src/lib.rs:!skeleton\"`) draws only the lines its language calls structural, each with its line number, so one call outlines a whole document.",
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Batch-reads an array of files or directories and grants edit/delete authorization for every file read. Actively use `:!skeleton` to outline unfamiliar or large files and `:!item` to extract exact line-numbered blocks by header—do NOT guess line ranges or fall back to shell `cat`/`sed`/`awk`/`grep`.",
+    fields: "Input `files` is an array of target objects—always batch multiple reads into one call. Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
+             - `:!skeleton` mode (USE ACTIVELY for large/unfamiliar files): Append `:!skeleton` to `path` (e.g. `path: \"src/lib.rs:!skeleton\"`) before reading a large or unfamiliar file in full. Built specifically for large-file optimization: instead of burning context on hundreds of lines of implementation bodies, `:!skeleton` strips the noise and gives you the whole file's structural layout, function/control flow, and exact 1-based line numbers at a glance—then follow up with `:!item` (or a targeted range) on only the parts you need.\n\
+             - `:!item` mode (USE ACTIVELY for targeted reading): Append `:!item` to `path` and set `start` to the block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`) whenever you know the symbol/function/heading you want (from `:!skeleton`, `grep`, or module exports). It returns every matching block whole with every line numbered, ready for `splice`—no manual line-range guessing needed.\n\
+             - Window / File mode: Programming/script source and structured data/config files default to an 800-line / 256 KiB cap with structural parsing (key line numbers under `splice`); structured prose documents (e.g. Markdown) and unparsed plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). Files with module or reference graphs append a neighbourhood view (`exports`, dependencies, callers) once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
+             - Directory mode: Lists immediate children (files with line counts) plus one level deeper, at the session's directory or at the top-level directory of the temp dir the target sits in, and inside its source tree; collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.",
     params: PARAMS,
     run,
     summary,

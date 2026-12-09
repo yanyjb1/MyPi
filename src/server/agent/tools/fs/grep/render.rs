@@ -122,7 +122,7 @@ pub(crate) fn answer(
     }
     out.push('\n');
     let omitted = if tier == 3 {
-        let (rows, more) = census(files, zone, &mut shown, LEDGER_MAX);
+        let (rows, more) = census(files, zone, &mut shown, &mut drawn, LEDGER_MAX);
         out.push_str(&rows);
         more
     } else {
@@ -160,10 +160,17 @@ fn groups(files: &[scan::File]) -> Vec<(&'static SymbolIndex, Vec<usize>)> {
 fn footer(tier: usize, lavish: bool, omitted: usize, misses: &[String]) -> String {
     let mut out = String::new();
     if tier > 1 {
-        let hint = if lavish {
-            "DOWNSHIFTED: narrow down the `scope`.\n"
-        } else {
-            "DOWNSHIFTED: set `lavish` true to raise the answer tier, or narrow down the `scope`.\n"
+        let hint = match (tier, lavish) {
+            (3, true) => {
+                "DOWNSHIFTED: narrow down the `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header you care about.\n"
+            }
+            (3, false) => {
+                "DOWNSHIFTED: set `lavish` true to raise the answer tier, narrow down the `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header you care about.\n"
+            }
+            (_, true) => "DOWNSHIFTED: narrow down the `scope`.\n",
+            (_, false) => {
+                "DOWNSHIFTED: set `lavish` true to raise the answer tier, or narrow down the `scope`.\n"
+            }
         };
         out.push_str(hint);
     }
@@ -315,11 +322,12 @@ fn outline(file: &scan::File, raw: &[mask::Shown<'_>], width: usize, label: &str
     out
 }
 
-// The census's rows: one per file that holds an item, widest first, within the room, and how many files the room could not hold.
+// Tier 3: per-file summary (widest first) with each hit line and its enclosing item header (for open/close blocks), within the row room.
 fn census(
     files: &[scan::File],
     zone: &scan::Zone,
     shown: &mut BTreeSet<usize>,
+    drawn: &mut BTreeMap<usize, BTreeSet<usize>>,
     room: usize,
 ) -> (String, usize) {
     let mut rows: Vec<(usize, String, usize)> = files
@@ -332,12 +340,64 @@ fn census(
         })
         .collect();
     rows.sort_by_key(|row| std::cmp::Reverse(row.2));
+    let total = rows.len();
     let mut out = String::new();
-    for (at, path, count) in rows.iter().take(room) {
-        let _ = writeln!(out, "  {path}  {}", view::plural(*count, "item"));
-        shown.insert(*at);
+    let mut used = 0usize;
+    let mut listed = 0usize;
+    for (at, path, count) in rows {
+        if used >= room {
+            break;
+        }
+        let _ = writeln!(out, "  {path}  {}", view::plural(count, "item"));
+        used += 1;
+        listed += 1;
+        shown.insert(at);
+
+        let file = &files[at];
+        let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
+        let width = skeleton::width(raw.len());
+        let mut lines: BTreeSet<usize> = BTreeSet::new();
+        for item in &file.items {
+            if used >= room {
+                break;
+            }
+            // Only emit the enclosing item header when the item is an open/close block.
+            let has_envelope = item.open < item.close
+                || file
+                    .table
+                    .line(item.open)
+                    .is_some_and(|line| line.mate.is_some());
+            if has_envelope
+                && !item.hits.contains(&item.open)
+                && let Some(mask::Shown::Line(text)) = raw.get(item.open)
+            {
+                out.push_str(&skeleton::numbered(
+                    width,
+                    Some(item.open + 1),
+                    text.as_ref(),
+                ));
+                out.push('\n');
+                lines.insert(item.open);
+                used += 1;
+            }
+            for &hit in &item.hits {
+                if used >= room {
+                    break;
+                }
+                let Some(mask::Shown::Line(text)) = raw.get(hit) else {
+                    continue;
+                };
+                out.push_str(&skeleton::numbered(width, Some(hit + 1), text.as_ref()));
+                out.push('\n');
+                lines.insert(hit);
+                used += 1;
+            }
+        }
+        if !lines.is_empty() {
+            drawn.insert(at, lines);
+        }
     }
-    (out, rows.len().saturating_sub(room))
+    (out, total.saturating_sub(listed))
 }
 
 // One answered call's stamp: the files whose lines an answer showed, into `seen`.
