@@ -1,35 +1,30 @@
 # splice — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## Dependency boundaries
 
-## Files
+1. This tool may reach the file it edits only through the workspace's licensed zones and its per-path write lock; it never writes outside them and never writes without holding the lock across the whole of one merged batch.
+2. It may ask the language layer what a piece is, whether a text parses, and what the checker said; it may not re-derive a syntax or a piece boundary of its own.
+3. It may hand its written lines to the batch's audit and receive the diagnostics that hit them; the audit's placement rule is not its own.
+4. It may not open the database, read a configuration file, or write a session row. The authorisation it keeps is a stamp the read side left, and a file it was not shown in this conversation is unauthorized.
 
-1. `mod.rs` — module declarations, the tool export, and the two names `final` reuses.
-2. `tool.rs` — the tool's face: the parameter table, the batch-aware run (authorisation, one merged write per file, one answer per call, the file's one item outcome, the audit's later half), the merged snapshot and the flattening of every call's items.
-3. `edit.rs` — one range: its snapshot coordinates, its block, the macros it fills, the ranges it cuts, the anchor and overlap rules, the reverse-order splice and the whole-line write `final` reuses.
-4. `fmt.rs` — the language's parser through the gate: the merged text handed over once as a judge, the blocks it blames when it refuses, and the word it carries about a path it never read.
-5. `receipt.rs` — the answer: the verdict line, one block per range, the word a refused range carries, the segment memo with the coordinates of the lines around each change, and the footer's shared report. Every fault it states opens with `!ERROR:`, and the batch's own word about a path the parser never read opens with `!WARN`.
+## Internal roles
 
-## What it talks to
+1. **The tool's face** owns the call: it resolves the path, gathers every call of the batch that names the same file, takes the snapshot once, writes once, and answers each call from the one merged result.
+2. **The range** owns one edit: its snapshot coordinates, the anchor it lands on, the macros it fills, the ranges it cuts, and the overlap rule that decides which of two ranges loses.
+3. **The parser** is a judge and never a layout: it reads the merged text once, and when it refuses, it names the blocks it blames so only those are left out.
+4. **The receipt** owns the answer: the verdict line, one block per range, the word a refused range carries, and the segment memo the front end draws.
+5. **The authorisation** is granted only by a clean verdict, so a call that left anything out revokes it and the model's way back is one read.
 
-- The tool environment: the workspace and its per-path write lock, the read stamps, the batch, the turn's stop and the shells.
-- The call view: the one-line history summary.
-- `fs::lang`: the line table, the parser, the checker and the stains each context line carries.
-- `fs::fault`: the handover by which the compiler's faults reach the answer of the call whose lines they hit.
-- `fs::workspace`: atomic writes and the per-path write lock.
-- `fs::change`: the block's lines and the receipt `final` reuses.
-- The platform: the turn's stop signal and the process group a parser is killed with.
-- The tool contract: parameters, argument kinds, the schema and the flat comparison an anchor uses.
-- Who calls it: the registry holds the tool; `read` asks whether a body carries line numbers at all; a child's draft reuses the whole-line write.
+## Flow
+
+1. A call arrives, the file is resolved and the batch's other calls on it are gathered; the licence is read before the write lock is taken.
+2. Inside the lock the snapshot is read, every range is judged against the ranges already accepted, the macros are filled once, and the parser sees the merged text.
+3. What survived is written atomically and the snapshot is dropped; a stopped turn writes nothing and leaves the file exactly as it stood.
+4. Every call of the batch is answered from that one result, in call order, and the licence is stamped again only when the whole landing was clean.
 
 ## Must stay in step
 
-1. The two anchor words and the drift rule: a bare number names a blank line only there, and the tool's own schema states it.
-2. The edit item's kinds and both fields: the schema renders an integer or a string, so the parser and the referee are two halves of one rule.
-3. The parser's blame and the answer's rows: a block left out is named by the same position the batch's edits hold, so how a text is tried block by block stays in `fmt.rs` alone.
-4. The checked file, its landing places and the per-call slots are built together, and the audit reads them as they are.
-5. The receipt's footer tags and the audit's report lines are one family, since both land in the same footer.
-6. The authorisation is granted only for a clean `OK`, so the batch's clean state and the answer's verdict must agree.
-7. The whole-line write and the child's final draft: they are the only other consumer of that write, and they carry no anchor words at all.
-8. The tool's name and `read`'s line-number gate: a body carries line numbers only while `splice` is in the session's list.
-9. The `!ERROR:` and `!WARN` markers this tool writes and both front ends read: the level rides in the marker, never in the words after it.
+1. The anchor rule and the tool's own schema: a bare line number names a blank line and nothing else, and both ends of a range read the same way.
+2. The parser's blame and the answer's rows: a block left out is named by the same position the call's edits hold.
+3. The clean state and the verdict: the authorisation is granted on a clean verdict alone, so the two must agree.
+4. The `!ERROR:` and `!WARN` markers and both front ends: the level rides in the marker, never in the words after it.
