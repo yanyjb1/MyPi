@@ -3,7 +3,7 @@
 import { bill, create, follow, letGo, open, windowed } from "../../core/api.js";
 import { at, clear } from "../../core/template.js";
 import { announce, dropPanel, ensure, keep, slot, state } from "../../core/store.js";
-import { send } from "../composer/talk.js";
+import { leaveSession, restoreBoxDraft, send } from "../composer/talk.js";
 import { absorb, forget } from "./stream.js";
 
 export async function enter(id, from = null) {
@@ -14,7 +14,10 @@ export async function enter(id, from = null) {
     await letGo(id);
   }
   if (state.follow) state.follow.close();
-  if (state.active !== id) dropPanel();
+  if (state.active !== id) {
+    leaveSession(state.session);
+    dropPanel();
+  }
   const held = ensure(id);
   state.active = id;
   state.refusal = null;
@@ -22,6 +25,7 @@ export async function enter(id, from = null) {
   state.pinned = true;
   held.under = from ? from.id : null;
   reset(held);
+  restoreBoxDraft(id);
   keep(id);
   announce();
   // A socket that broke mid-round lost the batches it missed: the pieces go, and the round's stored rows are read back whole.
@@ -66,11 +70,13 @@ function reset(held) {
 // Opening a draft writes nothing: the rail keeps its rows and the server keeps its count.
 export function fresh() {
   if (state.follow) state.follow.close();
+  leaveSession(state.session);
   dropPanel();
   state.follow = null;
   state.active = null;
   state.session = null;
   keep(null);
+  restoreBoxDraft(null);
   // The new draft keeps the directory and the model the last one stood on: only the effort starts over.
   const held = slot();
   state.draft = { cwd: held.cwd, model: held.model, effort: "auto" };

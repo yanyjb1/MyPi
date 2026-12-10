@@ -162,4 +162,22 @@ export function unwrapChip(chip) {
   picked.addRange(spot);
 }
 
+export function setText(box, text) {
+  box.textContent = text || "";
+}
+
+export function prependText(box, text) {
+  const said = String(text || "");
+  if (!said) return;
+  const cur = value(box);
+  box.textContent = cur ? said + "\n" + cur : said;
+  const picked = window.getSelection();
+  if (!picked) return;
+  const spot = document.createRange();
+  spot.selectNodeContents(box);
+  spot.collapse(false);
+  picked.removeAllRanges();
+  picked.addRange(spot);
+}
+
 export { at };

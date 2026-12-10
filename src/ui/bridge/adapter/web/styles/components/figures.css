@@ -239,6 +239,19 @@
     gap: 0.5rem;
   }
 
+  .fig-wide .fig-item {
+    align-items: center;
+  }
+
+  .fig-wide .fig-media,
+  .fig-pair .fig-media {
+    width: 100%;
+  }
+
+  .fig-wide .fig-caption {
+    align-self: stretch;
+  }
+
   /* Many pictures in rows of equal height, folded by their true ratios. */
   .fig-gallery {
     display: flex;
@@ -260,14 +273,32 @@
     height: auto;
   }
 
+  .fig-gallery-row.is-single {
+    justify-content: center;
+  }
+
+  .fig-gallery-row.is-single .fig-item {
+    align-items: center;
+  }
+
   .fig-gallery-row.is-single .fig-media {
-    max-height: 440px;
+    width: 100%;
+    max-height: none;
+  }
+
+  .fig-gallery-row.is-single .fig-caption {
+    align-self: stretch;
   }
 
   .fig-gallery-row .fig-media img {
     height: 100%;
     max-height: none;
     object-fit: cover;
+  }
+
+  .fig-gallery-row.is-single .fig-media img {
+    height: auto;
+    object-fit: contain;
   }
 
   .fig-item {
@@ -289,7 +320,6 @@
     display: block;
     width: 100%;
     height: auto;
-    max-height: 380px;
     object-fit: contain;
   }
 
@@ -393,11 +423,25 @@
     .fig-bento .fig-media,
     .fig-bento.is-top .fig-item:first-child .fig-media,
     .fig-bento.is-top .fig-item:not(:first-child) .fig-media {
+      aspect-ratio: auto !important;
+      width: auto;
+      max-width: 100%;
       max-height: 360px;
+      margin: 0 auto;
+    }
+
+    .fig-pair .fig-item {
+      align-items: center;
+    }
+
+    .fig-pair .fig-caption {
+      align-self: stretch;
     }
 
     .fig-compare-grid .fig-media img,
     .fig-bento .fig-media img {
+      width: auto;
+      max-width: 100%;
       height: auto;
       max-height: 360px;
       object-fit: contain;

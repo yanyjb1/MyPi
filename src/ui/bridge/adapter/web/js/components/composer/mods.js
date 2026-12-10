@@ -1,9 +1,10 @@
 // The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the engine the model is picked on; each widget redraws itself alone, and the box above them is `input.js`'s business.
 
-import { at, build, clear, text } from "../../core/template.js";
-import { compact, contextWindow, gitStatus, rungs, setRung, switchModel } from "../../core/api.js";
+import { at, build, clear, ref, text } from "../../core/template.js";
+import { compact, contextWindow, gitStatus, interrupt, rungs, setRung, switchModel } from "../../core/api.js";
 import { address, announce, slot, state } from "../../core/store.js";
 import { back } from "../chat/list.js";
+import { takeBack } from "./talk.js";
 import { money } from "../../core/format.js";
 
 const CIRCUMFERENCE = 56.5; // 2 * PI * 9 ≈ 56.55
@@ -189,9 +190,15 @@ function standing() {
   if (spawned && !readonly) {
     const notice = build("tpl-readonly");
     notice.querySelector(".back").addEventListener("click", back);
+    notice.querySelector(".stop").addEventListener("click", () => interrupt());
     box.append(notice);
   } else if (!spawned && readonly) {
     readonly.remove();
+  }
+  const activeReadonly = box.querySelector(".readonly");
+  if (activeReadonly) {
+    const stopBtn = activeReadonly.querySelector(".stop");
+    if (stopBtn) stopBtn.hidden = !(state.session && state.session.busy);
   }
 }
 
@@ -256,12 +263,21 @@ export function draw() {
   // inside a box that must stay the box's own height.
   const queue = at("queue");
   const said = (held && held.queued) || [];
-  if (queue.dataset.count !== String(said.length)) {
-    queue.dataset.count = String(said.length);
+  const sig = said.map((one) => (typeof one === "string" ? one : one.text)).join("\0");
+  if (queue.dataset.sig !== sig) {
+    queue.dataset.sig = sig;
     queue.replaceChildren(
-      ...said.map((line, at) => {
+      ...said.map((item, idx) => {
+        const line = typeof item === "string" ? item : item.text;
         const node = build("tpl-queue-line");
-        node.textContent = at + 1 + " · " + line;
+        node.title = line;
+        ref(node, "idx").textContent = String(idx + 1);
+        ref(node, "text").textContent = line;
+        if (idx === said.length - 1) {
+          const btn = ref(node, "take");
+          btn.hidden = false;
+          btn.addEventListener("click", () => takeBack());
+        }
         return node;
       }),
     );

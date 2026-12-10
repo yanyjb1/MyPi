@@ -373,7 +373,11 @@
 		</template>
 
 		<template id="tpl-queue-line">
-			<div class="line"></div>
+			<div class="line">
+				<span class="q-idx" data-ref="idx"></span>
+				<span class="q-text" data-ref="text"></span>
+				<button type="button" class="q-take" data-ref="take" title="Alt+Up: bring back to editor" aria-label="bring back to editor" hidden>Alt+↑ ↩</button>
+			</div>
 		</template>
 
 		<template id="tpl-dialog">
@@ -388,7 +392,14 @@
 		<template id="tpl-readonly">
 			<div class="readonly">
 				<span class="said">this conversation takes no messages</span>
-				<button type="button" class="btn back">back to the session</button>
+				<span class="readonly-acts">
+					<button type="button" class="btn danger stop" aria-label="stop" title="stop subagent" hidden>
+						<svg viewBox="0 0 16 16" aria-hidden="true">
+							<rect x="5" y="5" width="6" height="6" rx="0.5" />
+						</svg>
+					</button>
+					<button type="button" class="btn back">back to the session</button>
+				</span>
 			</div>
 		</template>
 

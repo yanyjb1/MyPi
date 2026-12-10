@@ -3,7 +3,16 @@
 
 import { bill, blocks, open, reason, refresh } from "../../core/api.js";
 import { announce, state } from "../../core/store.js";
+import { takeHead, yieldQueue } from "../composer/talk.js";
 import { loaded } from "./window.js";
+
+// Remove transient (non-error) notices from the live turn when the next block or notice arrives.
+function dropShortNotices(held) {
+  const before = held.live.length;
+  if (!before) return false;
+  held.live = held.live.filter((one) => one.type !== "notice");
+  return held.live.length !== before;
+}
 
 export function absorb(held, frame) {
   if (frame.kind !== "stream") return;
@@ -12,12 +21,16 @@ export function absorb(held, frame) {
   // The round this stream is saying: its landed copy is not drawn beside it.
   if (payload.turn != null) held.liveTurn = payload.turn;
   if (frame.name === "notice") {
-    held.live.push({
-      type: "notice",
-      level: (payload.text && payload.text.kind) || "notice",
-      text: reason(payload.text),
-    });
-    announce("tail");
+    const level = (payload.text && payload.text.kind) || "notice";
+    const text = reason(payload.text);
+    if (level === "error") {
+      held.notices.push({ text });
+      announce("sheet");
+    } else {
+      dropShortNotices(held);
+      held.live.push({ type: "notice", level, text });
+      announce("tail");
+    }
     return;
   }
   if (frame.name === "signal") {
@@ -36,12 +49,14 @@ export function absorb(held, frame) {
         if (live && live.turn === payload.turn && held.usage) live.before = held.usage.context;
       });
     } else if (payload.signal === "user" || payload.signal === "mailbox") {
-      // The api treats the writer as the issuer, so this page's own letter comes back wordless: its words are the
-      // queue's.
-      if (payload.text) echo(held, payload.text);
-      else {
-        // A queued line opening takes one line off the composer's queue: the composer moves with it.
-        const opened = held.queued.shift();
+      dropShortNotices(held);
+      // Another writer sent a message: return any unsent local queue lines back to the compose box.
+      if (payload.text) {
+        yieldQueue(held);
+        echo(held, payload.text);
+      } else {
+        // A queued line opening takes one line off the composer's queue and mirrors the next head.
+        const opened = takeHead(held);
         if (opened) {
           held.live.push({ type: "user", text: opened });
           announce();
@@ -86,6 +101,7 @@ export function forget() {
 // One live piece: text grows its own row, thinking grows the last one, calls grow by id. Whether this piece opened
 // the round is what the caller says the page with.
 function piece(held, payload) {
+  dropShortNotices(held);
   const started = !held.busy;
   held.busy = true;
   // A new round is what a rewind's own line was waiting for: the conversation moved on.
@@ -193,6 +209,7 @@ function newest(said) {
 
 // One batch of a running round landed: its rows are storage's now, so the live pieces go and the rows are read back. The shape they were drawn in stands as this round's node until the rows are in hand, so nothing the reader was reading is taken off the page.
 function stored(held, payload) {
+  if (dropShortNotices(held)) announce("tail");
   const ranges = payload.ranges || [];
   if (!ranges.length) return;
   const round = { turn: payload.turn, ranges, compact: !!payload.compact };

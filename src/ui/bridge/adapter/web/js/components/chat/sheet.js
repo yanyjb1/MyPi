@@ -313,6 +313,20 @@ export function draw() {
     if (node.parentNode !== sheet) sheet.append(node);
     here.add(node);
   }
+  // Persistent error notices from the stream, each closable by the user.
+  for (const item of held.notices || []) {
+    const line = noteLine("error", "notice", item.text);
+    const close = document.createElement("button");
+    close.className = "icon";
+    close.textContent = "×";
+    close.addEventListener("click", () => {
+      held.notices = held.notices.filter((one) => one !== item);
+      announce("sheet");
+    });
+    line.append(close);
+    sheet.append(line);
+    here.add(line);
+  }
   held.refusalNode = null;
   if (state.refusal) {
     const line = noteLine("error", "refused", state.refusal);

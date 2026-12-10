@@ -6,7 +6,7 @@ import { closePanel, state } from "../../core/store.js";
 import { interrupt } from "../../core/api.js";
 import { empty, unwrapChip, value } from "./say.js";
 import { summon } from "./summon.js";
-import { send } from "./talk.js";
+import { flushOnUnload, saveBoxDraft, send, takeBack } from "./talk.js";
 import { isDraft, speak } from "../chat/list.js";
 import { accept, close, complete, isOpen, move as movePick } from "./path.js";
 
@@ -15,9 +15,11 @@ async function submit() {
   if (!text.trim()) return;
   if (summon(text)) {
     empty(at("say"));
+    saveBoxDraft();
     return;
   }
   empty(at("say"));
+  saveBoxDraft();
   close();
   if (isDraft()) await speak(text);
   else send(text);
@@ -91,6 +93,13 @@ export function keys() {
 
   box.addEventListener("keydown", (event) => {
     if (claimed(event)) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === "ArrowUp") {
+      if (takeBack()) {
+        event.preventDefault();
+        complete(at("say"));
+      }
+      return;
+    }
     if (event.key === "Backspace" && wholeChip(event, false)) return;
     if (event.key === "Delete" && wholeChip(event, true)) return;
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -99,8 +108,13 @@ export function keys() {
     }
   });
 
-  box.addEventListener("input", () => complete(at("say")));
+  box.addEventListener("input", () => {
+    saveBoxDraft();
+    complete(at("say"));
+  });
   box.addEventListener("blur", () => setTimeout(close, 120));
+
+  window.addEventListener("pagehide", flushOnUnload);
 
   // The directory field completes its own word: Tab and Enter pick from the same popover.
   at("cwd").addEventListener("blur", () => setTimeout(close, 120));

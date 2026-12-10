@@ -57,6 +57,9 @@ export function blank(id) {
     effort: "auto",
     usage: null,
     queued: [],
+    inSlot: false,
+    // Persistent stream notices (e.g. error-level) kept until the user dismisses them.
+    notices: [],
     // The conversation a task call spawned this one from; `null` for a session the user started.
     under: null,
     // A compaction round this page opened and is still writing: before/after are its context figures when measured.
@@ -148,5 +151,29 @@ export function kept() {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   } catch {
     return null;
+  }
+}
+
+const DRAFT_PREFIX = "mypi.draft.";
+
+export function draftKey(id) {
+  return id ? String(id) : "draft";
+}
+
+export function saveDraft(key, text) {
+  try {
+    const k = DRAFT_PREFIX + key;
+    if (text) sessionStorage.setItem(k, text);
+    else sessionStorage.removeItem(k);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+export function loadDraft(key) {
+  try {
+    return sessionStorage.getItem(DRAFT_PREFIX + key) || "";
+  } catch {
+    return "";
   }
 }

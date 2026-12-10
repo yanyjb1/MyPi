@@ -232,22 +232,41 @@ function buildFigure(host) {
     figure.append(caption);
   }
 
-  img.addEventListener("load", () => {
+  let settled = false;
+  const onLoad = () => {
+    if (settled) return;
+    settled = true;
     const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
     figure.dataset.ratio = String(ratio);
-    media.style.aspectRatio = String(ratio);
     const gallery = figure.closest("[data-fig-gallery]");
-    if (gallery) layoutGallery(gallery);
-    else {
-      const pair = figure.closest("[data-fig-pair]");
-      if (pair) tunePair(pair, ratio);
-      const compare = figure.closest(".fig-compare");
-      if (compare) tuneCompare(compare);
-      const bento = figure.closest(".fig-bento");
-      if (bento) tuneBento(bento);
+    if (gallery) {
+      layoutGallery(gallery);
+      return;
     }
-  });
+    const pair = figure.closest("[data-fig-pair]");
+    if (pair) {
+      media.style.maxWidth = Math.max(160, Math.round(ratio * 420)) + "px";
+      tunePair(pair, ratio);
+      return;
+    }
+    const compare = figure.closest(".fig-compare");
+    if (compare) {
+      media.style.aspectRatio = String(ratio);
+      tuneCompare(compare);
+      return;
+    }
+    const bento = figure.closest(".fig-bento");
+    if (bento) {
+      media.style.aspectRatio = String(ratio);
+      tuneBento(bento);
+      return;
+    }
+    // Standalone wide figure: scale up small images and cap height via max-width so the frame hugs the image tightly.
+    media.style.maxWidth = Math.max(160, Math.round(ratio * 480)) + "px";
+  };
+  img.addEventListener("load", onLoad);
   img.addEventListener("error", () => {
+    settled = true;
     media.textContent = "";
     const failed = document.createElement("div");
     failed.className = "fig-fallback";
@@ -267,6 +286,7 @@ function buildFigure(host) {
     if (gallery) layoutGallery(gallery);
   });
   img.src = url;
+  if (img.complete && img.naturalWidth > 0) onLoad();
   return figure;
 }
 
@@ -326,14 +346,27 @@ function layoutGallery(gallery) {
     if (!row.length) return;
     const line = document.createElement("div");
     line.className = "fig-gallery-row";
-    if (row.length === 1) line.classList.add("is-single");
+    const single = row.length === 1;
+    if (single) line.classList.add("is-single");
     for (const item of row) {
       const ratio = ratios[items.indexOf(item)];
-      item.style.flex = ratio + " 1 0%";
       const media = item.querySelector(".fig-media");
-      if (media) {
-        media.style.height = "";
-        if (item.dataset.ratio) media.style.aspectRatio = String(ratio);
+      if (single) {
+        item.style.flex = "0 1 auto";
+        item.style.width = "100%";
+        if (media) {
+          media.style.height = "";
+          media.style.aspectRatio = "";
+          media.style.maxWidth = Math.max(160, Math.round(ratio * 440)) + "px";
+        }
+      } else {
+        item.style.flex = ratio + " 1 0%";
+        item.style.width = "";
+        if (media) {
+          media.style.height = "";
+          media.style.maxWidth = "";
+          if (item.dataset.ratio) media.style.aspectRatio = String(ratio);
+        }
       }
       line.append(item);
     }
@@ -467,7 +500,7 @@ async function exportCard(card) {
   link.href = URL.createObjectURL(blob);
   link.download = "mypi-figure-" + Date.now() + ".png";
   link.click();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   toast("High-resolution PNG exported");
 }
 

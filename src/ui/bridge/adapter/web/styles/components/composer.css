@@ -27,25 +27,94 @@
     color: rgb(var(--ink-2));
   }
 
+  .readonly-acts {
+    --mod-h: 1.85rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: none;
+  }
+
+  .readonly-acts .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--mod-h);
+    box-sizing: border-box;
+  }
+
+  .readonly-acts .back {
+    padding: 0 0.7rem;
+  }
+
   /* The queue stands over the box as its own small list, and never changes the box's height: it scrolls inside a
      ceiling of its own, so one queued line and ten of them leave the compose box exactly where it was. */
   .queue {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
     max-width: var(--reading);
     width: 100%;
-    margin: 0 auto 0.4rem;
-    max-height: 4.5rem;
+    margin: 0 auto 0.45rem;
+    max-height: 6.5rem;
     overflow-y: auto;
     scrollbar-width: thin;
-    font-family: var(--mono);
-    font-size: 11px;
-    line-height: 16px;
-    color: rgb(var(--warn));
+    padding: 0.25rem 0.32rem;
+    border: 1px solid rgb(var(--warn) / 0.28);
+    border-radius: 3px;
+    background: rgb(var(--layer-1) / 0.72);
+    font-size: 12px;
+    line-height: 1.35;
   }
 
   .queue .line {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.18rem 0.35rem;
+    border-radius: 2px;
+    background: rgb(var(--warn) / 0.08);
+    min-width: 0;
+  }
+
+  .queue .q-idx {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.4;
+    padding: 0 0.32rem;
+    border-radius: 2px;
+    color: rgb(var(--warn));
+    background: rgb(var(--warn) / 0.16);
+  }
+
+  .queue .q-text {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: rgb(var(--ink-2));
+  }
+
+  .queue .q-take {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.4;
+    padding: 0.05rem 0.35rem;
+    border-radius: 2px;
+    border: 1px solid rgb(var(--line) / 0.6);
+    background: transparent;
+    color: rgb(var(--ink-3));
+    cursor: pointer;
+    transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+  }
+
+  .queue .q-take:hover {
+    color: rgb(var(--warn));
+    border-color: rgb(var(--warn) / 0.45);
+    background: rgb(var(--warn) / 0.1);
   }
 
   .queue:empty {
@@ -464,7 +533,8 @@
     align-items: center;
   }
 
-  .deck-acts .btn {
+  .deck-acts .btn,
+  .readonly-acts .stop {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -491,23 +561,27 @@
     color: #fff;
   }
 
-  .deck-acts .btn.danger {
+  .deck-acts .btn.danger,
+  .readonly-acts .stop.danger {
     border: 1px solid rgb(var(--danger) / 0.45);
     background: rgb(var(--danger) / 0.12);
     color: rgb(var(--danger));
   }
 
-  .deck-acts .btn.danger:hover:not([disabled]) {
+  .deck-acts .btn.danger:hover:not([disabled]),
+  .readonly-acts .stop.danger:hover:not([disabled]) {
     border-color: rgb(var(--danger));
     background: rgb(var(--danger));
     color: #fff;
   }
 
-  .deck-acts .btn[hidden] {
+  .deck-acts .btn[hidden],
+  .readonly-acts .stop[hidden] {
     display: none;
   }
 
-  .deck-acts .btn svg {
+  .deck-acts .btn svg,
+  .readonly-acts .stop svg {
     width: 0.95rem;
     height: 0.95rem;
     display: block;
