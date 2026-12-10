@@ -1,27 +1,17 @@
 # read — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## 1. Dependency boundaries
 
-## Files
+1. The tool reads through the shared tool environment: the workspace and its canonical path form, the session's read stamps, whether the session's editor locates a change by line, the vision flag, and the persistent-document names.
+2. Every line-level and structural fact comes from the language registry: the line table, the graph facts a language supplies, the source-tree answer, and the stains a file's own language prints, kept to the lines the answer drew.
+3. One file's neighbourhood comes from the graph layer; a language without facts has no view.
+4. It never edits, never writes, and never asks a compiler; a file no language sorts is streamed rather than loaded whole.
+5. A directory's freshness verdict and the persistent-document names must compare the same exact stems, upper-cased, or a configured name matches nothing on disk.
 
-1. `mod.rs` — module declarations and the one re-export.
-2. `tool.rs` — the tool's face: the path array, the mode a path's suffix names, the per-kind budgets and the per-item limit under them, one path's answer and the module view that follows a source body, sharing the body it already read.
-3. `dir.rs` — directory listings: one level per directory, each level's stamp verdict, entry counts and the per-level fold.
-4. `items.rs` — the `:!item` mode: the pieces whose own header equals the one the model named, under the one file or directory it named.
+## 2. Internal flow
 
-## What it talks to
-
-- The tool environment: the workspace, the read stamps, whether `splice` is allowed, vision and the persistent documents.
-- The call view: the one-line history summary.
-- The workspace: the canonical path form every comparison uses.
-- `lang`: the line table, the graph facts a language supplies, the source-tree answer and the stains each file's own language prints, kept to the lines the answer drew.
-- `lang::graph`: one file's neighbourhood, printed by its language or by the machine's default.
-- The platform clock: the local stamp a listing prints.
-- `splice`: the gate that decides whether a body carries line numbers.
-- Who calls it: the registry holds the tool; the front door runs it like any other tool.
-
-## Must stay in step
-
-1. Read's caps and the engine: the front door skips measuring for `read` because the tool cuts its own files; remove either half and a single-line file reaches the context whole.
-2. The directory verdict and the persistent-documents config: a configured stem is compared exactly, so a name the config upper-cases still matches nothing on disk written lower case.
-3. A span's line, a body's gutter and `splice`'s anchors agree: all three count the file's own lines from one, so a window, a fold or an item that shifts one of them shifts all three.
+1. The face owns one call: it resolves every named path first, then answers each in order, so a module view can fold a child the same call reads.
+2. A path dispatches by its suffix and kind: a directory goes to the listing role, an item or skeleton suffix picks a structured rendering, and everything else is a windowed body that may carry its module view.
+3. The listing role judges each level alone under the freshness rule, folding any crowded level into counts.
+4. The item role answers every piece whose own header equals the one the model named, whole and numbered, but only within the single file or directory the call names.
+5. Line numbering, the gutter, and an edit's anchors all count the file's own lines from one, so a window, a fold, or an item that shifts one shifts all three.

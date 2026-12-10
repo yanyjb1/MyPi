@@ -1,25 +1,15 @@
 # kairos — architecture
 
-## Files
+## Dependency boundaries
 
-1. `mod.rs` — module declarations and the tool export.
-2. `tool.rs` — the `kairos` tool manual and parameters.
-3. `service.rs` — operation dispatch and rendering.
-4. `command.rs` — a line admitted at call time as a `JobRunner`: only `run_to` is left.
-5. `text.rs` — the text `JobRunner`: nothing to run, so only the clock makes it due.
-6. `duration.rs` — relative duration parse (`10min`, `1h30m`).
+1. This tool reaches the loop only through the job contract: it hands over a job spec and holds the session's job host, while the scheduler, the pool, the per-run output and the wakes belong to the loop and never to this tool.
+2. A command is admitted through the shell guard before its job exists, so a job only ever exists for a command that already passed; changing the alias expansion or the guard changes what a job may run.
+3. A command receipt is painted through the language layer, while a text receipt carries no coordinates because a note has no code to paint.
+4. The session's job host arrives through the source port, attached when the loop books the session, and this tool answers through the engine and the registry like every other tool.
 
-## Relations
+## Internal roles
 
-- Depends on `contract::job` for `JobSpec`, `JobHost` and the receipt shapes; the scheduler, the pool and the wakes live in `loop/job`.
-- Depends on `shell` for `admit` and the guard, so a job only exists for a command that already passed.
-- Depends on `fs/lang` for a command receipt's coordinates: the command text is stained under a `.sh` suffix and the answer joins that receipt's own `memo` key; a `text` receipt joins none.
-- Depends on `Source::jobs` for the session's `JobHost`; the loop attaches it when it books the session.
-- Answers through the engine and the registry like every tool.
-- Kept in step with `shell`: every kairos command goes through `admit`, and the guard runs once on the final text.
-
-## Must stay in step
-
-1. `JobSpec` and `loop/job`: the port is the whole surface a tool sees; a new job field starts there.
-2. `admit` and the frozen line: changing either the alias expansion or the guard changes what a job may run.
-3. The query operations and the batch rule: `list`, `status`, `result` and `cancel` refuse an array, and the engine's item model expects one item for each.
+1. **The tool face** turns one operation into a batch of tasks and answers one receipt per task for a starting batch, or one value for a query batch.
+2. **A command task** is admitted at call time and afterwards only spawns its frozen line under a timeout.
+3. **A text task** has nothing to run, so it only becomes due on the clock.
+4. The service is built lazily per session, so the roles above exist only once something asks for the job host.

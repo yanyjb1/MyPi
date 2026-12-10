@@ -1,49 +1,16 @@
 # resume — architecture
 
-What each file holds and who calls it. Current state only.
+## 1. Dependency boundary
 
-## Files
+1. Inward: the zone contract and nothing else — the kinds it hears, the claims it makes, the size, the outcome, and the shared post box.
+2. Outward: the shared page chassis and its list column for the frame and the reader's position, the action vocabulary for what a key means, the text and theme helpers for a body row and its inks, and the display text layer for the words it says.
+3. Forbidden: other zones, the live conversation, the socket, the database, the agent loop and the terminal. What a key means is decided here; the list column only performs the small moves a key implies.
+4. Callers: the app alone, through the zone surface.
 
-1. `mod.rs` — the module list and the re-exports, public.
-2. `zone.rs` — `ResumeZone`, `Row`, `Scope`, the `Zone` implementation, the row helpers, public.
-3. `render.rs` — the page: head, filter, one block per session, hints, ages, private.
+## 2. Inside
 
-## What it exposes
-
-- `ResumeZone` through `Zone`.
-- `Row`, `Scope` for the renderer.
-
-## What it calls
-
-- `zone::contract` for `Kind`, `Claim`, `Outcome`, `TermSize`, `Zone`, `ZoneId`.
-- `action::{Action, Key, KeyCode, Mods}`.
-- `zone::page` for the chassis: the edge, the head, the filter box, the key hints, the margins and the body's row budget.
-- `zone::page::Picker` for the stored list: the rows, the filter words, the cursor and the window.
-- `text::card` for the rows inside the body, `theme::fixed` for the colors.
-- `theme::Accent` for the title, the filter's prompt and every key, read off the shared palette.
-- `lang` for the display language and the server's own words; `i18n` through `lang`'s table.
-
-## Who calls it
-
-`App` only, through the `Zone` surface.
-
-## What it does not know
-
-The other zones, the session, the socket, the database, the agent loop, and the terminal.
-
-Which key means what: it decides that itself, and asks the picker only for the small moves a key implies. The picker in turn knows nothing of sessions, scopes or the two-step delete.
-
-## Must stay in sync
-
-1. `Row::of` and the `call sessions` answer's fields.
-2. `Scope` and the `under` field of the list request.
-3. `pending_delete`, `failed` and the render's confirming marker: both are said on the block's own title row.
-4. `start` and `session(None)`: both reset the page.
-5. `haystack` and the fields a reader can search for: the page tells the picker what text to match, and `render::title` shows the same four fields.
-6. `render::hints` and the keys `keys()` claims.
-7. `accent` and the panel: the renderer reads the live color off the palette on every draw.
-8. `window` in the render and `block_height`: a block may be cut part-way, so the window is counted in physical rows and the picker's `settle_scroll` is not used here.
-
-## Not wired
-
-1. The memo column is a count: the list request carries no memo names.
+1. The page holds the stored list, the scope it is read under, the row whose deletion is armed, the last refusal, and the server's opening word, which it keeps until the page is left.
+2. The list is refetched on entry and on every scope change, because it is a fact about the outside that no snapshot can be trusted to hold.
+3. Matching narrows what is visible and never reorders or rewrites the rows, so a filtered list keeps the order the store gave it.
+4. A deletion is armed on one press and confirmed on the next; any other key disarms it, and an armed row and a refusal are both said on that row's own block.
+5. The body is counted in physical rows rather than in rows of the list, because a block may be cut part-way, so the list column's own scroll settling is not used here.

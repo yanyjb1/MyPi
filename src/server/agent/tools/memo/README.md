@@ -1,99 +1,17 @@
 # memo, todo, context
 
-The record tools: `memo` stores notes, `todo` maintains one list, and `context` reads the history
-back. All three answer a structured payload the front end renders, and the tool itself holds no
-database handle.
+The record family holds the durable side of a session's working memory—the notes a user shares, the checklist the model keeps, and the history of calls—and describes each as a structured answer a front end draws. It owns what a record means and how a tool describes it; it never persists, replays or renders anything itself.
 
-## 1. Design / Schema
+## 1. Design intent
 
-### memo
+1. **The tool describes, the loop stores.** A note write hands the loop one effect landed with its result block, so the tool never holds a store handle.
+2. **The checklist is replayed, not kept.** Its state is the sum of recorded calls from the newest reset, so the tool stores no list of its own.
+3. **The answer is what is drawn.** Every read answers structured JSON beside its text, and the front end draws that side rather than parsing prose.
+4. **History is read back, not kept.** A listing is queried from what was recorded, and a long one becomes a file rather than an unbounded block.
 
-| field | value |
-|---|---|
-| `type` | `add`, `mod`, `del`, `show`, `history`, `list` |
-| `scope` | `current` or `global`, default `current` |
-| `name`, `content` | the note |
+## 2. Deliberately not done / known limitations
 
-`add`, `mod` and `del` are `current` only; a `global` write is refused. `show`, `history` and
-`list` take both scopes.
-
-A memo write returns placeholder text and one `Memo` effect; the loop lands it in the same commit
-as the result block, so the tool itself never stores a note. Reads go through `Source::memo`.
-
-### The note's coordinates
-
-A `memo` answer that carries a note's body carries that body's coordinates too, because a note is a
-`.md` text and its fences are the only lines an ink covers:
-`{"spans": [[line, from, to, ink], …]}`, each entry on the body's own 1-based line, its two edges
-UTF-16 units and half-open, and `ink` one of `comment`, `keyword`, `function`, `string`, `number`,
-`type`, `operator` or `punctuation`.
-
-A write (`add`, `mod`) puts them in the result's memo: the body as it will read back, and a `del`
-has no body to paint. `show` puts them in the same object that already carries the note, as an extra
-`spans` key beside its `content`. The two list answers carry none: `history` and `list` answer rows
-already laid as tables, not one body a reader scrolls.
-
-### todo
-
-| field | value |
-|---|---|
-| `type` | `set`, `tick`, `view` |
-| `items` | the whole list; `set` replaces it, and `items: []` clears it |
-| `ids` | item numbers, 1-based |
-| `done` | default `true`; `false` clears the tick |
-
-`set` replaces the list, `tick` marks item numbers done or clears the tick, and `view` prints the
-list with those numbers. Numbers are positions; an out-of-range number drops the whole call and
-nothing changes.
-
-A todo result's memo carries the whole list, so a front end maintains it by replacement. A
-fully-ticked list stays until the next `set`; nothing clears itself.
-
-### context
-
-| field | value |
-|---|---|
-| `type` | `query`, `show` |
-| `anchor` | a `#<ref>` hash or a block id |
-| `direction` | `before` or `after`, default `after` |
-| `limit` | default 3 |
-| `tool` | a name or `all`, default `shell` |
-| `ids` | the blocks `show` names |
-
-`query` needs `anchor` and `direction`; `tool` is one name or `all`. `anchor` takes a `#<ref>` (the
-hash printed when a result was truncated) or a block id. The answer is a JSON array of
-`{id, tool, ok, summary}`, one element per recorded call.
-
-`show` answers a JSON array of `{id, request, result}`; request and result are the stored text
-parsed back into JSON, `null` when the block carries none.
-
-Past ten rows, or past three shown blocks, the text lands in `Export::dir()` (`<temp>/mypi`) and
-the reply names the file. The name carries the session and the parameters, so the same query in
-one session overwrites its own file and no two sessions collide. The memo still carries every row.
-
-### Query answers
-
-The tools that read history answer JSON, and the same value rides along as the memo: `context`
-`query`/`show`, `memo` `show`/`history`/`list`. The front end draws what the memo carries and does
-not parse the text.
-
-Each tool declares a `summary` naming the call in a history listing. It carries only the least
-that locates the call: the operation for `memo`, `todo` and `context`, plus the name or anchor
-when the call names one.
-
-## 2. Design intent
-
-- **The tool describes, the loop stores.** A memo write is one effect landed with its result
-  block; a tool never opens the database.
-- **One list, replaced whole.** A todo memo carries the entire list, so a front end never merges a
-  diff or guesses which item moved.
-- **History is read back, not kept.** `context` reads through `Source`; a long answer becomes a
-  file rather than an unbounded block.
-
-## 3. Unresolved
-
-None.
-
-## 4. Config fields
-
-None. The three tools read no key of their own.
+1. A note is written current-scope only; a global note is read, never written.
+2. A checklist is replaced whole, and the numbers it prints are positions a later tick refers to, so nothing is merged item by item.
+3. A note's body carries only the coordinates of its lines; the tool renders no other styling.
+4. History is not cached: every read reconstructs its answer from what the session recorded.

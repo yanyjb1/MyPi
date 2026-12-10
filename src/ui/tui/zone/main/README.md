@@ -1,80 +1,18 @@
 # main — the chat zone
 
-History above, the input box below, the desk between them.
+## Responsibility boundary
 
-## 1. Design / Schema
+This zone is the terminal's chat page: it hosts the three sub-zones that fill it, arbitrates the rows each occupies, and owns the event bus that lets them cooperate without naming one another. It does not reach outside the page except for the contract types it implements and the actions it forwards.
 
-### State
+## Design intent
 
-| field | meaning |
-|---|---|
-| `history` / `input` / `reserved` | the three sub-zones, private |
-| `keys: Keys` | the two static seat tables, plus what a hand lends at runtime |
-| `size: Option<TermSize>` | the last size handed down |
-| `heights: Heights` | the last row division |
-| `shouts` | events this zone put out, not yet on the bus |
+- One host, private children: the sub-zones never name each other; only this zone holds more than one of them.
+- Events, not channels: children publish named events on a shared bus and hear the names they care about; this zone alone knows who is on the bus.
+- Bottom-up rows: the editor sizes itself to its content, the desk freezes its height, and the transcript takes whatever remains.
+- Claims from the consumer: the page's key table is assembled from what the children themselves declare, and an edit seats a completion hand on the same action frame, so its asks leave with the edit.
+- Exits are data: a child reports what it cannot finish, and this zone turns it into a navigation request or a quit.
 
-### The surface
+## Deliberately not done / known limits
 
-- `keys()` — the union of the three sub-zones' claims, in seat order.
-- `kinds()` — all five classes: the zone receives what its children read and forwards it.
-- `start(size, memo)` — remember the size, read `tree.focus` out of the memo.
-- `session(id)` — attach or detach the three children; on attach ask `call init`, `call meta` and
-  the structural window.
-- `event(frame)` — keep the size on a resize, read the conversation's directory out of `call meta`
-  and `stream signal`, hand the frame to every child that declared its class, seat a hand the
-  editor asked for, then flush the bus.
-- `action(action)` — resolve it to a seat, dispatch, carry the desk's requests, flush.
-- `render()` — history rows, one gap row, input rows, the desk's rows, and the cursor's column.
-
-### The bus
-
-One vocabulary: `(name, content)`. A sub-zone puts events in its own `shouts`; the main zone does
-the same; `flush` hands each to the other two and repeats until the queue is dry. A shouter never
-hears its own event, and a shout raised during delivery lands on the same queue instead of nesting.
-
-Names today: `cwd`, `usage`, `busy`, `queue`, `echo`, `retract`, `notice`
-(`zone::contract::shout::name`).
-
-### Rows
-
-`arbitrate` divides the terminal from the bottom: input asks (capped at a fifth), the desk freezes
-its height, one gap row, history takes the rest. `settle` re-arbitrates after the desk had a chance
-to change and broadcasts only when the numbers moved.
-
-### Exits
-
-| exit | becomes |
-|---|---|
-| `OpenTree` | `Outcome::Show { to: Tree }` |
-| `OpenResume` | `Outcome::Show { to: Resume }` |
-| `OpenHub` | `Outcome::Show { to: Hub }` |
-| `Quit` | `Outcome::Quit` |
-| `New` | history and editor cleared, `Local::Detach` |
-
-A `local / disconnected` frame becomes `Local::Quit`: no session, no screen worth keeping.
-
-## 2. Design intent
-
-- **One host, private children.** The three sub-zones never name each other; only the main zone
-  holds more than one of them.
-- **Events, not channels.** Children do not call each other; they shout a name on the bus and hear
-  the names they care about. The main zone is the only party that knows who is on the bus.
-- **Bottom-up rows.** The input knows its content, the desk freezes its height, the transcript
-  takes what is left.
-- **Claims from the consumer.** The key table is assembled from the children's own declarations.
-- **Exits are data.** A child says what it cannot finish; the main zone turns it into a request or
-  a handover.
-- **An edit seats the hand.** `deliver_hires` runs on the action path, so the hand's asks leave
-  with the same frame; a reply that moves the word seats the next hand at once.
-
-## 3. Unresolved
-
-1. The usage gauge's denominator costs one `call config` per model; a missing answer leaves the
-   gauge hidden.
-2. Terminal-too-small behaviour is clamping, not a designed degradation.
-
-## 4. Config fields
-
-None here. The history zone asks its own five through `call config`, and the input zone asks the
-context window.
+- The gauge's denominator is one lookup per model, and a model that names no window leaves it saying `?` rather than a share.
+- A terminal too small to fit the page is clamped rather than gracefully degraded.

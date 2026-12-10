@@ -1,33 +1,20 @@
 # session — architecture
 
-What is here, what each file holds, who calls whom. Current state only.
+## 1. Dependency boundary
 
-## Files
+1. Upstream is IPC only: one client connection and the frame contract. The session opens the connection, sends frames out, and blocks for the next frame in.
+2. The endpoint merely tells the session where the server listens; the session never starts, owns, or reconnects the server.
+3. Forbidden: reaching past IPC into transport or server internals, and knowing anything above it — no rendering, no terminal, no zone layout, and no payload beyond the round and the cut.
 
-1. `mod.rs` — the module list and the re-exports; public.
-2. `up.rs` — `Up`: the connection, frames out, the blocking next, and this front end's name; private.
-3. `session.rs` — `Session`: the identity, attach and detach, send, next, the window, close and hang-up; public.
-4. `structure.rs` — `Turn`, `Structure`, `ranges_of`: the rounds, their ranges, the snapshot, the cut; public.
+## 2. Internal roles
 
-## What it talks to
+1. The connection half carries frames out and blocks for the next one in; it holds no conversation identity and never touches the window.
+2. The session owns the conversation identity and the structural window over that single connection.
+3. On each inbound frame the session first checks that the frame belongs to the attached conversation, then folds it into the window, then hands the frame back whole.
+4. On the way out the session fills in the conversation identity only when the writer left it out, so a caller reading another conversation keeps its own.
+5. The window is keyed by round, so key order is round order; binding or releasing a conversation empties it because a round belongs to exactly one conversation.
 
-- **`ipc::client`**: one connection; `connect`, `send`, `next`, `close`.
-- **`ipc::contract`**: `Frame` only.
-- **`ipc::endpoint`**: where the server listens; the session does not start it.
-- **Knows nothing about**: terminals, zones, block fields beyond an id, doors' payloads beyond the round and the cut.
+## 3. Invariants
 
-## Inside
-
-`Session` holds the identity and the window, each behind a lock, over the one connection. `Up` writes, blocks on the next frame, and names the connection.
-
-`next` takes the next frame off the connection and folds its payload into the window before handing it back whole. `send` fills in the session id and does nothing else.
-
-## Must stay in sync
-
-1. `structure::Turn` and the wire's `ranges` and `compact`: pairwise, closed intervals, oldest round first.
-2. The payload shapes the window reads (`structure`, `turn` with `ranges`, `signal: rewind` with `block`) and the api frames that carry them.
-3. `Structure::of` and the snapshot a `call init` answer carries.
-
-## Not wired
-
-1. A frame for another conversation is not recognised: one connection follows one conversation.
+1. Round boundaries are closed block intervals, oldest round first, matching the structure snapshot the wire delivers.
+2. A rewind keeps every round before the one owning the named block, that round trimmed to the named block's head, and nothing after it.

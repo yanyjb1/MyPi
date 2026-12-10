@@ -1,46 +1,15 @@
 # hub — architecture
 
-What each file holds and who calls it. Current state only.
+## 1. Dependency boundary
 
-## Files
+1. Inward: the zone contract and nothing else — the kinds it hears, the claims it makes, the size, the outcome, and the shared palette.
+2. Outward: the shared page chassis and picker for layout, the action vocabulary for what a key means, and the display text layer for the words it says. It reads one conversation's own answers and no other zone's state.
+3. Forbidden: the agent loop, the database, the note of what a job means, and any other zone. It decides nothing about a child beyond the blocks the structure says exist.
 
-1. `mod.rs` — the module list and the re-export, public.
-2. `zone.rs` — `HubZone`, `Row`, `Block`, the `Zone` implementation, `title`, public.
-3. `render.rs` — the page: head, the note under it, three rows per child, the preview, hints, private.
+## 2. Inside
 
-## What it exposes
-
-- `HubZone` through `Zone`.
-- `Row`, `Block`, `title` for the renderer.
-
-## What it calls
-
-- `zone::contract` for `Kind`, `Claim`, `Outcome`, `TermSize`, `Zone`, `ZoneId`, `Structure`.
-- `action::{Action, Key, KeyCode, Mods}`.
-- `zone::page` for the chassis and for `Picker`.
-- `theme::{Accent, fixed}` for the colors, read off the shared palette on every draw.
-- `text::bytes` for the transcript size; `lang` and `i18n` for the page's own words.
-
-## Who calls it
-
-`App` only, through the `Zone` surface.
-
-## What it does not know
-
-The other zones, the agent loop, the database, or what a job means.
-
-Which key means what: it decides that itself. It also decides nothing about a child's history beyond which blocks the structure says exist.
-
-## Must stay in sync
-
-1. `Row::of` and the `call children` answer's columns: `id` alone is required, and every other field falls back, so an answer missing one still lists its children.
-2. `Block::of` and the shape of a block row; `short_kind` and the wire's block types.
-3. `Block` here and the tree's own projection: both write `role: summary`, and the renderer splits on the same `": "`.
-4. `keys()` and `render::hints`.
-5. `anim` and `tick`: the page refetches on that clock and nowhere else.
-6. `zone.rs`'s `mine` and the echoed `session` on a `call children` answer: one connection follows one conversation, and this page speaks about that one.
-7. The preview's `session` check and `call blocks`: a reply without it is discarded, so every answer the preview reads names the child it speaks about.
-
-## Not wired
-
-1. Duplicate claims between this page and `resume` are not rejected at boot.
+1. One zone holds the whole page: the conversation it lists, the child the preview follows, that child's structural window and the blocks in hand, the ranges asked for and unanswered, the cursor, and the language.
+2. The list and the preview are two separate witnesses: the list is a fact about the outside and is refetched, while the preview is a window into one child and grows only when the reader moves.
+3. Reading is three answers — the child list, a structure, a range of blocks — and each is accepted only when it echoes the conversation or the child it is about.
+4. A key moves either the list or the preview, whichever holds the attention; the preview leaves first on a back press, and the page leaves on the next one.
+5. The clock belongs to the page, not to the frame loop: it is named only while a child runs or a preview is open, and an idle page asks nothing.

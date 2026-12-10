@@ -1,22 +1,21 @@
 # edit — architecture
 
-## Files
+## 1. Dependency boundaries
 
-1. `mod.rs` — module declarations and the tool export.
-2. `tool.rs` — the tool's face: its parameters, the licensed read, the unique-run match, the one-line receipt, the excerpt memo and the audit handover.
+1. It reaches the file it edits only through the workspace's licensed zones and the per-path write lock; it never opens the target itself and never writes outside them.
+2. It may ask the language layer what a piece is, and for the coordinates and stains of the text it wrote; it may not re-derive a piece boundary of its own.
+3. It hands its written result to the batch's audit and receives the diagnostics that land on the changed lines; where a fault is placed is the audit's rule, not its own.
+4. It may not open the database, read a configuration file, or write a session row; the authorisation it keeps is the stamp the read side left, and a file it was not shown in this conversation is unauthorized.
 
-## Relations
+## 2. Internal flow
 
-- Depends on `workspace` for the licensed zones, the per-path write lock and atomic writes; the read, the match and the write happen inside one lock, and the read must already hold the conversation's licence.
-- Depends on `fs/lang` for the line table's pieces and for the excerpt's stains, so the memo's item comes from the same structure the other file tools read and its coordinates from the same constructor they use.
-- Depends on `fs/change` for the excerpt around the change and the receipt's line arithmetic.
-- Hands its written shell to the batch's audit like every written call; the diagnostics land under the answer that wrote the lines.
-- Consumed by the engine and the registry like every tool.
-- Kept in step with `fs/splice`: either name may be in a session's list, never both; the mutual exclusion is settled in the profile's tool list and recorded in the tools README.
+1. A call resolves its path and reads the licence before taking the write lock; an unread path is refused and its licence revoked at once.
+2. Inside the lock the file is read once, its own line ending kept, the quoted run matched to exactly one place, and the new text written atomically; a run seen zero or several times is refused.
+3. The written result joins the batch's audit, and the change's coordinates and one-line receipt ride the answer.
 
-## Must stay in step
+## 3. Must stay in step
 
-1. The item a memo draws and the piece the language reports are the same piece; a change to what counts as a piece reaches both.
-2. The receipt's line arithmetic and the write it describes come from the same change; a change to the landing rule changes both together.
-3. A memo never reaches past the item the change sits in: the window is the fallback only when no item holds the change.
-4. The excerpt's lines and its `spans` are one excerpt: a line the memo draws is a line a span may cover, numbered by the file's own 1-based lines and counted in UTF-16 units, and a changed line carries none.
+1. The piece the change context draws and the piece the language reports are one; a change to what counts as a piece reaches both.
+2. The receipt's line arithmetic and the write it describes come from the same change; a change to the landing rule moves both together.
+3. The licence and the clean write are one: the authorisation is granted only by a clean landing, so a refused call leaves the caller one read away.
+4. The line numbers the caller sees and the write that landed are one; a reformat would move every one of them, so the tool never reformats.

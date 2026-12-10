@@ -1,6 +1,6 @@
 # tools
 
-The tool layer: one table of tools, one front door for every call, and one manual beside each family. A tool is a function over the environment it is handed: it reads what it needs from that environment, answers one output, and never opens the database, the configuration file or the loop.
+The tool layer: one table of tools and one front door for every call. A tool is a function over the environment it is handed: it reads what it needs from that environment, answers one output, and never opens the database, the configuration file or the loop.
 
 ## 1. Design intent
 

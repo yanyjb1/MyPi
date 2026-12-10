@@ -1,28 +1,22 @@
 # graph — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## Dependency boundaries
 
-## Files
+- A language supplies its module facts as callbacks handed the session's loader; it names a path and reads nothing itself, and this layer never names a language.
+- The suffixes a walk may read come from the registry, so foreign files are never parsed.
+- `read` and `grep` decide when to build and hand over the session's one loader; each keeps its own memory of what was shown.
+- Every fact that reaches the disk takes the loader; no language probes the disk or reads a file itself.
 
-1. `mod.rs` — module declarations and the entries' re-exports.
-2. `types.rs` — the shared shapes: units, declarations, edges, children and one neighbourhood.
-3. `builder.rs` — turning facts into a neighbourhood: the unit a file belongs to, unit lookup, child expansion, size, incoming/outgoing and declared-by.
-4. `loader.rs` — the one read-only disk door, and the batch's cache behind it: a text, its line table and a listing answer again only while the disk still looks as they did; the batch's whole memory — texts, tables, listings and the walks over the whole tree — is let go when the batch ends, or at once when the batch writes a file, a shell runs, or the directory moves, and that release hands the freed pages back to the system so a large tree does not linger in the heap.
-5. `importers.rs` — the upward search: the deadline, whole-level drops and the boundary.
-6. `view.rs` — the default narration and its printing parts: relative paths, plurals, clipping, headings, node/edge/boundary lines and grouped importers.
+## Internal roles
 
-## What it talks to
+- The loader: the one read-only disk door and the batch's cache — a text, its line table and a listing answer again only while the disk still looks as they did.
+- The builder: turning facts into one neighbourhood — the unit a file belongs to, child expansion, size, incoming/outgoing and declared-by.
+- The importer walk: the upward search one directory at a time, the deadline, whole-level drops and the boundary.
+- The view: the default narration — relative paths, plurals, clipping, headings, node/edge/boundary lines and grouped importers.
 
-- **The language's module facts**: as callbacks, handed the session's loader. A language names a path and reads nothing itself; this layer never names a language.
-- **The language's suffixes**: the suffixes a walk may read, so foreign files are never parsed.
-- **The row shape every narration answers.**
-- **`read` and `grep`**: both decide when to build, both hand over the session's one loader, and both keep their own memory of what was shown.
+## Invariants
 
-## Must stay in step
-
-1. The boundary's fields and a language's scan line: the fields a view needs to say why a walk ended must stay in one answer.
-2. A unit and the fine file it lands on: incoming matching uses the unit, child dependencies use the file. Collapsing one into the other loses either the unit count or the sibling names.
-3. The walk's suffix filter and the registry's suffixes: a language that answers for a pointer but is not in the language list would walk every file.
-4. Every fact that reaches the disk takes the loader, and no language probes the disk or reads a file itself: a callback that enumerates a directory or tests a path itself does so once per call instead of once per batch.
-5. Every write into the tree says so: a file put on disk without the loader forgetting it answers the next reader with what stood there before the write, and a shell that changes the tree without clearing the loader answers the same way. No walk outlives its batch, so none answers for a tree another batch changed.
-6. Every move of the session's directory clears the loader: a cache built against the tree it left answers nothing about the tree it entered.
+- The boundary's fields and a language's scan line stay in one answer, so a view can say why a walk ended.
+- Incoming matching uses the unit while child dependencies use the fine file; collapsing one into the other loses either the unit count or the sibling names.
+- Every write into the tree is told to the loader and every move of the session's directory clears it, so no stale answer outlives the tree it spoke for.
+- No walk outlives its batch, so none answers for a tree another batch changed.

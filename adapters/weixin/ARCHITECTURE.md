@@ -1,44 +1,24 @@
 # adapters/weixin — architecture
 
-What is here, what each file holds, who calls whom. Current state only.
+## Roles
 
-## Files
+1. The dispatcher holds the whole bot — the paired contact, the hosted sessions, and the one talked-to session — and hands each inbound message to the right handler.
+2. A live stream belongs to one talked-to session; it folds the pieces the door sends into a turn and sends a block as one message once that block ends.
+3. The outbox is one ordered queue on one thread, so messages leave in the order produced and a refused send is retried.
+4. The door is the bridge client: one call and its answer, and one connection's stream of frames.
+5. The Weixin client is the iLink backend and nothing else: the long poll, text out, the typing ticket, and encrypted media both ways.
 
-1. `app.py` is the loop and the state of the whole bot: `Live` one talked-to session's stream, `App` the pairing, the hosted sessions and the dispatch.
-2. `bot.py` is the Weixin iLink API and nothing else: the long poll, text out, the typing ticket, and the encrypted upload and download of media.
-3. `media.py` is AES-128-ECB with PKCS#7 padding and the small readers of a media key and an image format; pure Python, so no dependency is added.
-4. `bridge.py` is the door: one frame with its answer, and the stream a watched session answers on.
-5. `commands.py` is every `/` word; `turn.py` is one round's block and call counts; `attach.py` lands a received picture or file and names its path; `read.py` asks the door for the newest words a session wrote; `show.py` writes a fact for a phone; `words.py` is every line, twice.
-6. `login.py` is the QR login: draw a code, poll its status, write the token; `qr.py` is the byte-mode encoder and its terminal drawing.
-7. `store.py` is the one file carried between runs; `state.py` is what the process holds and what it remembers.
+## Flow
 
-## What it talks to
+1. Inbound: the dispatcher records the context token, pairs the first contact, ignores anyone else, and hands the words and any attachment to the handler.
+2. Stream: the talked-to session's live stream keeps it booked on the server; a block leaves as one message at a boundary, a new call, or once it stops growing.
+3. Hand-over: the dispatcher gives a session to the door, drops its live stream, and polls the door's host list; the first round that ends under a hand-over is said once.
+4. Login: with no token the dispatcher draws a code, polls its status, and writes what the backend returns.
+5. Persistence: only the token, pairing, backend address and context tokens survive a restart; hosted sessions and the draft die with the process.
 
-- **`bot.Weixin`**: one authenticated client for the iLink backend, holding the poll cursor, how long the server wants the next poll held, and the typing tickets.
-- **`bridge.Door`**: one frame with its answer, and `bridge.Feed` the frames of one watched session. The bot is a client of the door, never of the server.
-- **The backend**: `getUpdates`, `sendMessage`, `getConfig`/`sendTyping`, `getUploadUrl` and the CDN, `notifyStart`/`notifyStop`.
+## Boundaries
 
-## Inside
-
-```text
-main
- ├── State            ── token, pairing, context tokens from store; hosted and current in memory
- └── App
-     ├── Door         ── one frame per call/post/subscribe, one Feed per watched session
-     ├── Weixin       ── the long poll and every outbound call
-     ├── Outbox       ── one queue, one thread, a refused send retried
-     ├── Live         ── one talked-to session's stream, folded into a Turn
-     └── watch_hosted ── a poll on host/list: a kept session whose round ended is said once
-```
-
-- `App.listen` opens a `Live` for the talked-to session; its stream is what keeps that session alive on the server. `Live.absorb` folds each piece into the `Turn`, and a block leaves as one message when it ends.
-- `App.host` hands a session to the door, drops its `Live`, and remembers whether it was mid-round for the first poll to compare against. `App.check` reads `host/list` and says the one round that ended under a hand-over.
-- `App.admit` reads one inbound message: it records the context token, pairs the first contact, ignores anything not from the paired contact, and hands the words and any attachment to `App.handle`.
-- `Weixin.download` and `Weixin._upload` are the two directions of media, both AES-128-ECB; `attach.receive` lands the decrypted bytes and `App` folds the path into the message the model reads.
-
-## Must stay in sync
-
-1. `bot.py`'s item type numbers and `attach.py`'s `TAKEN` / `OTHERS`: a new item shape the backend sends needs its place on one list or the other.
-2. `bridge.py`'s frame names and the door's stream: a piece named here is one the door sends.
-3. `store.py`'s keys and the config file `README.md` describes: a renamed key stops reading the remembered token and would need a fresh one.
-4. `media.py`'s `padded_size` and `encrypt`: the size sent to `getUploadUrl` is the ciphertext size the encryption actually produces.
+1. The bot is always a client of the door, never the server or a session's internals.
+2. The Weixin client never learns of sessions; the dispatcher never speaks the raw backend.
+3. A session has no file field, so files cross only as paths named to the model.
+4. The kinds of inbound items, the frame names of the door's stream, and the remembered keys must move together with their producers.

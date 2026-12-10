@@ -1,62 +1,19 @@
 # main — architecture
 
-What each file holds, who calls it, and what it depends on. Current state only.
+## Dependencies
 
-## Files
+- Allowed: the zone contract types, the shared action and accent types, and the three sub-zones it owns directly as private parts.
+- Forbidden: it must not know the app, the session, the socket, the database, the agent loop, the picker, or the tree; those live above or beside it.
 
-- `mod.rs` — the module list and the re-export, public.
-- `zone.rs` — `MainZone`, the bus flush, the directory reader, the `Zone` implementation, public.
-- `arbitrate.rs` — `Heights`, `arbitrate`, `settle`, `broadcast`, the cursor's position, private.
-- `desk.rs` — `Hire`, `Reply` — what the input asks for and what a hand hands back, private.
-- `keys.rs` — `Keys`: the two static seat tables and the keys a hand lends, private.
-- `pane.rs` — `Pane`: the row ask, grant and broadcast a sub-zone answers, private.
-- `geometry.rs` — input container height, scroll, cursor clamping, private.
-- `num/` — compact, exact, and money formatting, private.
-- `history/` — `HistoryZone`, private.
-- `input/` — `InputZone`, private.
-- `reserved/` — `ReservedZone`, private.
+## Internal roles
 
-## What it talks to
+- The host holds the three sub-zones, implements the zone contract, and drives every entry point: events, actions, ticks and render.
+- The bus is one shared vocabulary of named events: each part publishes into its own queue, and a flush hands each event to the other parts until the queue drains; a publisher never hears its own event, and a shout raised mid-delivery joins the same queue.
+- The arbiter divides the terminal from the bottom: the editor asks for its content height, the desk freezes its height, a gap row is reserved, and the transcript takes the rest; it re-arbitrates once the desk settles and broadcasts only when the numbers move.
+- The seats merge the children's declared key claims into one ordered table; a hand lent at runtime is seated ahead of the static claims.
+- Exits are converted into navigation requests or a quit, and a disconnected frame becomes a quit.
 
-- `zone::contract` for `Zone`, `Claim`, `Kind`, `Outcome`, `TermSize`, `Shout`, `name`, `Frame`, `Structure`.
-- `ui::tui::action::Action`, and `ui::tui::theme::Accent` for the one live color.
-- The three sub-zone crates directly; they are private fields.
+## Control flow
 
-## What calls it
-
-`App` only, through the `Zone` surface.
-
-## What it does not know
-
-The app, the session, the socket, the database, the agent loop, the picker, and the tree.
-
-## Inside
-
-```text
-MainZone
- ├── history  ── blocks, live tail, the two regions, viewport, products
- ├── input    ── editor, statusline, exits, hires
- ├── reserved ── desk, completion, usage panel, memo panel
- ├── keys     ── seats and loans
- ├── size / heights / shouts
-```
-
-- `event` and `action` end in `flush`, which drains every child's `shouts` and delivers them to the other two.
-- `tick` runs the statusline's own clock, `settle`, the hand that the editor asked for, and the history zone's settled dirty set with its asks; then it folds the children's revisions into one number the app compares.
-- `settle` re-arbitrates rows, seats a pending hand, and flushes again.
-- `render` calls each child in row order; the desk reports the cursor's column back to the input. The children lay rows only: every model change and every ask happens in `tick` or on an action.
-
-## Must stay in sync
-
-1. `shout::name` and the children that shout or hear each name.
-2. `Hire` and the desk's hand table.
-3. `arbitrate` and the three children's `pane::Pane`: `request_height` / `assign` / `on_height_changed`.
-4. `keys::Keys::new` and the two static seat tables: history's `keys::CLAIMS` and `InputZone::CLAIMS`.
-5. `exits` and every `ExitRequest`.
-6. `Keys::seat` and the seat order: a lent hand first, then history and input as they were passed.
-7. A child's mutating entry point and its `revision`: a change that skips the bump never draws.
-8. `HistoryZone::anim` and `Zone::anim`: the ESC row's clock is the only time-driven row here.
-
-## Not wired
-
-Nothing.
+- Events and actions both end in a bus flush; a tick advances the statusline clock, arbitrates rows, seats a pending hand, and folds the children's revisions into one number the app compares.
+- Render calls each child in row order and only lays rows; every model change and every request happens in a tick or on an action.

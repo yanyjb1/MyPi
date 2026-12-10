@@ -1,73 +1,26 @@
 # kairos
 
-A long command or a text note scheduled for later: the call starts a job and returns, and a
-finished job wakes the session. A slow command therefore does not hold a round open.
+Holds a long command or a text note until a later time: a call starts a job and returns at once, and a finished job wakes the session, so slow work never holds a round open. It owns admission of a command and the shape of a task, never the run itself.
 
-## 1. Design / Schema
+## 1. Design intent
 
-### One call
+1. **Long work leaves the round.** A job is started and forgotten until its wake; the model's turn is never held open by a slow command.
+2. **Admission happens once.** A command is admitted before its job exists, so a blocked command never starts later through the clock.
+3. **One completion per job.** A command finishing, a child submitting and a clock arriving are the same event to the caller: one receipt, one wake.
+4. **The loop owns the run.** A starting call only writes a job spec and hands it to the session's host; the scheduler, the pool and the wakes are the loop's business.
+5. **The service is lazy.** A session that never runs a job keeps no scheduler and no output folder.
 
-| field | value |
-|---|---|
-| `type` | `now`, `after`, `every`, `list`, `status`, `result`, `cancel` |
-| `tasks` | `now`/`after`/`every`: one item per task, with `content`, `kind` (`command`/`text`, default `command`), `timeout`, `delay`, `expr`, `count` (default 3) |
-| `id` | `status`/`result`/`cancel`: the job to ask for |
+## 2. Boundaries
 
-`now`, `after` and `every` take an array; `list`, `status`, `result` and `cancel` are query
-operations and refuse one. A text job has no completion of its own, so it refuses `now`.
+1. A starting call answers one receipt per task, and one task's failure never stops the ones after it.
+2. A query call takes no tasks and answers one value the caller reads.
+3. A text task has no completion of its own, so it only becomes due on the clock.
 
-Every command is admitted at call time through `shell::admit` and the admitted line is frozen, so a
-job exists only for a command that already passed the guard. The guard sees the final text once,
-after aliases and `#ref` are resolved.
+## 3. Deliberately not done
 
-### Jobs
+- No tool creates a job itself; it hands over a spec and the loop owns the run.
+- A command is never re-checked at wake time, because it was admitted when the job was built.
 
-- A job is created by the loop, never by a tool. The tool writes a `contract::job::JobSpec` and
-  holds the session's `JobHost`; the scheduler, the pool, the per-run files and the wakes live in
-  `loop/job`.
-- A session's service is built the first time anything asks for it, so a session that never runs a
-  job keeps no scheduler and no output folder.
-- One job, one completion: a command finishes, a child submits, or the clock arrives. The receipt
-  names the job; the wake reports it done under the same id.
-- A starting operation answers one receipt per task, so its memo is an array.
+## 4. Known limitations
 
-### Answers
-
-`list`, `status`, `result` and `cancel` answer JSON, and the same value rides along as the memo.
-`now`, `after` and `every` answer the receipts they started. The history summary names the
-operation; a `kairos` call's own parameters are the interesting part.
-
-A `command` receipt carries the admitted command line's coordinates under its own `memo` key:
-`{"spans": [[line, from, to, ink], …]}`, where `line` is the command text's own 1-based line, `from`
-and `to` a half-open UTF-16 range on it, and `ink` one of `comment`, `keyword`, `function`, `string`,
-`number`, `type`, `operator`, `punctuation`. A `text` receipt carries none, because a note has no code
-to paint.
-
-A task that runs a session of its own carries that session's `label`, the stem of its answer file.
-`status` also counts the round trips it has billed: one per block carrying a usage stamp, which is
-the only figure that says what a subagent has actually cost.
-
-## 2. Design intent
-
-- **Long work leaves the round.** A job is started and forgotten until its wake; the model's turn
-  is not held open by a slow command.
-- **Admission happens once.** The command is admitted before the job exists, so a blocked command
-  never starts later through the clock.
-- **One completion per job.** A command finishing, a child submitting and a clock arriving are the
-  same event to the caller: one receipt, one wake.
-
-## 3. Unresolved
-
-1. A `kairos` call in a sub-session fails at call time: a child has no job service, and the roster
-   does not screen for it.
-
-## 4. Config fields
-
-| key | use |
-|---|---|
-| `config.server.agent.tools.kairos.maxConcurrent` | jobs one session may run at once |
-| `config.server.agent.tools.kairos.timeoutSecs` | one job's deadline |
-| `config.server.agent.tools.kairos.maxOutputBytes` | retained output per job |
-| `config.server.agent.tools.kairos.maxRetained` | finished jobs kept for `result` |
-
-The numbers are read by the loop, not by the tool.
+1. A `kairos` call in a sub-session fails at call time, because a child has no job service and the roster does not screen for it.

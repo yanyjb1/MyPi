@@ -1,27 +1,20 @@
 # yaml
 
-A `.yml` or `.yaml` document: every key and every item is a piece, and the only question the parser asks is whether the text is legal YAML.
+A YAML document: every key and every item is a piece, and the only question the parser asks is whether the text is legal YAML.
 
-## 1. Design / Schema
+## 1. Tool selection
 
-- Suffixes: `.yml`, `.yaml`.
-- A key line is a piece labelled `key`, and a `- ` line is a piece labelled `item`. A key whose value stands on its own line reaches over that nested body; every other key owns its own line.
-- An item's own key is the item's name, so `- uses: actions/checkout@v4` answers to `uses`.
-- A block scalar (`|`, `>`, with any chomping marker) owns its whole body, and no line of that body is read as a key: the body is a string, and a `foo:` inside it is text. Its body reaches while lines stay deeper than its own marker line, so a sibling item or key at that depth ends it, and a bare marker — `- |` — is a piece of its own.
-- Parser: `serde_yaml` in process, every document of the text. A text it reads as legal YAML is legal, whatever dialect the document was written for: GitHub Actions' `on:`, docker compose, a Kubernetes `!Custom` tag, an Ansible `!vault` block, a GitLab `!reference`, `%YAML` directives, `<<: *anchor` merge keys and several `---` documents all read.
-- No formatter, no checker, no tests, no graph, no symbol index: a commit leaves the file exactly as the model wrote it.
+1. Syntax checker → serde_yaml
+2. Semantic checker → none
+3. Test support → none
 
 ## 2. Design intent
 
-- **Legality, not dialect.** A workflow file, a compose file and a Kubernetes manifest are ordinary YAML; they need no dialect of their own. What the parser refuses is what no YAML parser would accept — a tab as indentation, a key written twice, a quote left open — and those are exactly the mistakes a hand-written config makes.
-- **A template is not YAML.** Helm's `{{- if }}` standing on its own line is not legal YAML before it is rendered, so it is refused. That is the parser doing its job, not a gap: a file that is not YAML until a renderer touches it has no syntax a YAML reader can judge.
-- **Indentation is the structure.** YAML's own hierarchy is its indentation, so a key's reach is decided by the lines indented deeper than it, and nothing else.
-- **Duplicates are errors.** The parser refuses a key written twice in one mapping, which is the classic copy-paste accident in a long workflow file.
+1. Legality, not dialect: a workflow, a compose file and a Kubernetes manifest are ordinary YAML, and what the parser refuses is what no YAML parser would accept.
+2. A template is not YAML: a Helm directive standing on its own line is refused, which is the parser doing its job rather than a gap.
+3. Indentation is the structure: a key's reach is decided by the lines indented deeper than it and nothing else.
+4. Duplicates are errors: the parser refuses a key written twice in one mapping, the classic copy-paste accident.
 
-## 3. Unresolved
+## 3. Known limits
 
-- A flow collection written across several lines (`key: [a,\n b]`) has its entries on lines no piece numbers.
-
-## 4. Config fields
-
-None. YAML reads no key of its own.
+1. A flow collection written across several lines has its entries on lines no piece numbers.

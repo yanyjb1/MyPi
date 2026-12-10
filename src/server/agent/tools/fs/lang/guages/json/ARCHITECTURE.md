@@ -1,22 +1,18 @@
 # json — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## Dependency boundaries
 
-## Files
+1. It is registered in `lang`'s language list; no tool names it.
+2. Its parser runs in process, so it asks the shared process gate for nothing and holds no child.
+3. It answers the registry's contract with a line table, its own shape and a parser; it declares no graph, symbol index, checker, tests or formatter.
 
-1. `mod.rs` — the language's registration: its name, one suffix, the sorter, the parser and the stainer; no graph, no relation index, no checker, no tests, no formatter.
-2. `outline.rs` — the line table and the bracket scan: one piece per container, its label `container` and the key it answers to, and where each container opens and closes.
-3. `parse.rs` — the parser: one `serde_json` verdict on a text, and the line and column it names when the text does not parse.
-4. `highlight.rs` — the stainer: quoted strings, numbers, the three literals and the document's own marks; a document has no comments.
+## Internal roles
 
-## Relations
+1. The registration: its name, its one suffix, its sorter, its parser and its stainer.
+2. The sorter: one piece per container, the key it answers to, and where each container opens and closes.
+3. The stainer: quoted strings, numbers, literals and the document's own marks; a document has no comments.
 
-- Registered in `lang`'s language list; no tool names it.
-- Its parser runs in process, so it asks the shared process gate for nothing and holds no child of its own.
-- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no formatter.
+## Invariants
 
-## Must stay in step
-
-1. `outline.rs` is the one place a container's two lines are decided: the table numbers pieces by it, and nothing else reads a bracket itself.
-2. The scanner and the parser agree by construction: a document whose brackets do not pair answers no pieces, and that is exactly a document the parser refuses.
-3. A container's piece never names a line between its own two ends, so a fold shows the document's shape and nothing of its content.
+1. One scan decides a container's two lines: the table numbers pieces by it, and nothing else reads a bracket itself.
+2. The scanner and the parser agree by construction: a document whose brackets do not pair yields no pieces, which is exactly what the parser refuses.

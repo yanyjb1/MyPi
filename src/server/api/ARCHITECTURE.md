@@ -1,74 +1,22 @@
 # api — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## 1. Dependency boundaries
 
-## Files
+1. Above it sits only the wire, which opens the api, hands it frames, and reports a connection joining or leaving; nothing above sees past these doors.
+2. Below it sit the loop, storage and config: the loop books and drives a session's running turn, storage lends a reader and takes every write, and config supplies values the api never parses.
+3. It must never know the front end, the terminal, SQL, column names or block bodies, and it opens neither a database connection nor a file of its own.
+4. It carries the loop's events and storage's rows through untouched, renaming a stored shape only where a write's own vocabulary demands it.
 
-- `mod.rs` — module declarations and the three exports.
-- `dispatch.rs` — `Api`, `Conn`, `Refuse`: the connection table, the frame entry, the booking of an existing session, the shutdown that closes the database.
-- `route.rs` — the name tables: kind plus name pick the write or read; JSON picks its arguments.
-- `relay.rs` — the stream: viewers per session, the running turn, the buffer, the frame shapes.
-- `convert.rs` — the rewind cut, the only storage shape this domain renames.
-- `call/` — the read names: `init`, `blocks`, `meta`, `usage`, `todo`, `memo`, `children`, `config`, `pools`, `sessions`.
-- `post/` — the writes: `meta` unpacks to `name`, `cwd`, `switch`, `effort`, `rewind`; also `init`, `delete`, `memo`, `default_model`, `interrupt`; `emit.rs` holds the writer gate.
-- `subscribe/` — the session stream: `watch` (a session, or none), `submit`, `compact`, `mail` (the pending letter), `close` (a deleted session's stream), and `skill.rs`, the one place a named skill's body is put in front of a message.
+## 2. Internal roles
 
-## What it talks to
+1. The connection table registers each front end by its viewer id, refuses a frame before hello, and releases a slot on goodbye or a lost connection.
+2. The router picks one read, write or subscription from a frame's kind and name and reads that name's arguments out of its payload.
+3. The read side borrows a reader from storage and answers without touching a row's meaning; the write side passes each write to storage, the loop or config and then emits a signal.
+4. The subscribe side watches a session, opens turns, keeps the one pending mailbox letter, and closes a deleted session's stream.
+5. The relay holds each session's viewers, its running turn and a buffer of what the turn has said, fans every frame to the watchers, and owns the writer slot that names whoever opened the turn.
 
-- **`agent::r#loop`**: `Loop::{book, booked, deliver, interrupt, drop, forget, change, write_mail,
-  clear_mail, model, todo}`, `Birth`, `Message`, `Change`, `Retention`, and the live line `Event`.
-- **`agent::request`**: `Request::new(Options)` once, at startup; `Options` carries the providers,
-  the retry policy, the per-address output caps, the streaming mode and the compaction tail.
-- **`agent::tools`**: `registry::{names, roster}` when `init` writes the archive.
-- **`storage`**: `Writer` for every row and every deletion, `ReadPool` for the connection and `Reader` for every read,
-  `query::{Sheet, Cond, Order, Query, Val}` for the filtered reads.
-- **`config`**: `Config`, read once at startup; `resolve_profile`, `default_model`, `models`,
-  `profiles`, `get_json`, `set_default_model`, and the loop/request values read while `Api::open`
-  builds them.
-- **Who calls it**: `ipc::server` — `Api::open`, `connect`, `receive`, `disconnect`, `idle_for`,
-  `shutdown` (on the way out).
-- **Knows nothing about**: the front end, the terminal, SQL, column names, block bodies.
+## 3. Flow
 
-## Inside
-
-```text
-Api::receive
-  → register  ── hello / bye
-  → call      ── route::call   → call/*  ── Reader
-  → post      ── route::post   → meta unpack / delete → post/*  ── Writer, Loop, Config
-                                  ↑ result → Relay::signal, then close
-  → subscribe ── route::subscribe → watch | submit | compact | mail | close ── Relay, Loop
-  → reply frame, or the error frame
-
-Relay::start
-  → Sender<Event> handed to Loop::new    (live output, signals, a turn's ranges and its mark)
-```
-
-- `Api::open` builds the request half and the loop, in that order, so the loop's events already have
-  a dispatcher when the first turn opens.
-- `Api::ensure_booked` puts a session the loop has never seen back on the table: it reads the
-  session row and its archive, takes the tool names out of the archive's manuals, and books.
-- `relay.rs` keeps the set of sessions some connection follows and hands back every session that
-  has just lost its last watcher; `Api::open` wires that to `Loop::drop`. A session nobody follows
-  therefore leaves the table, its jobs and its browser tabs with it, and its running turn loses the
-  name that held the writer slot, so the next front end to write takes it. A child session is never
-  followed, so its booking stays with the sub-agent runner.
-- `watch` with no session stops following: it is how a front end says it left a conversation.
-- `submit` and `compact` share `submit::open`: the busy check, the booking, the delivery, and the
-  writer slot.
-- `rewind` cuts the list and then calls `Loop::forget`, so the loop reads that session's history
-  again before its next turn.
-
-## Must stay in step
-
-1. `route.rs` and the `call/` `post/` `subscribe/` files: a name here is one function there, a
-   `meta` name is one write there, and `delete` is its own name.
-2. `relay.rs`'s frame shapes and `README.md`'s tables: the front end reads one and this writes it.
-3. `post/init.rs`'s archive and `Loop`'s request assembly: both expand the same names through
-   `registry::roster`, so a session's stored manuals and its live manuals are the same bytes.
-4. `Api::open`'s `Options` and `Config`'s accessors: a value added to one needs its key in the other.
-5. `post/delete.rs` and `relay::close`: a session leaves the table, the relay and the database.
-
-## Not wired
-
-1. `usage` quotes only what `models.yml` declares; a model with no price answers `null`.
+1. A frame enters the connection table, the router sends it to the read, write or subscribe role, and that role either answers the connection or asks the relay to emit.
+2. The relay's emitter and the loop's settled ranges share one queue per session, so a front end hears a turn's receipt before the next turn's first frame.
+3. A connection that starts watching mid-turn is handed the buffer, so the frames the turn already produced reach it too.

@@ -1,22 +1,19 @@
 # xml — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## Dependency boundaries
 
-## Files
+1. It is registered in `lang`'s language list; no tool names it.
+2. Its parser runs in process, so it asks the shared process gate for nothing and holds no child.
+3. It answers the registry's contract with a line table, its own shape and a parser; it declares no graph, symbol index, checker, tests or formatter.
 
-1. `mod.rs` — the language's registration: its name, one suffix, the sorter, the parser and the stainer; no graph, no relation index, no checker, no tests, no formatter.
-2. `outline.rs` — the tag scan and the line table: where each element opens, where it closes, what anchor it answers to, where a tag's `>` is found past a quoted attribute, how comments, CDATA sections and declarations are stepped over, and one piece per element, its label `element` and the tag or `tag#id` it answers to.
-3. `parse.rs` — the parser: one `quick-xml` pass over a text, the mismatched tag it names, and the open tags it counts at the document's end.
-4. `highlight.rs` — the stainer: comments, CDATA bodies, declarations, tag and attribute names, quoted values and entities.
+## Internal roles
 
-## Relations
+1. The registration: its name, its one suffix, its sorter, its parser and its stainer.
+2. The sorter: where each element opens and closes, the anchor it answers to, how comments, CDATA and declarations are stepped over, and one piece per element.
+3. The stainer: comments, CDATA bodies, declarations, tag and attribute names, quoted values and entities.
 
-- Registered in `lang`'s language list; no tool names it.
-- Its parser runs in process, so it asks the shared process gate for nothing and holds no child of its own.
-- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no relation index, no checker, no tests, no formatter.
+## Invariants
 
-## Must stay in step
-
-1. `outline.rs` is the one place an element's two lines are decided: the table numbers pieces by it, and nothing else reads a tag itself.
-2. The line count moves by the newlines of the run just stepped over, never by rescanning the text behind it: a scan of a document is one pass over it.
-3. An element's anchor carries its `id` or `name` whenever it has one, so a header a model copies is the header the item mode answers.
+1. One scan decides an element's two lines: the table numbers pieces by it, and nothing else reads a tag itself.
+2. The line count moves by the newlines of the run just stepped over, never by rescanning the text behind it, so a scan is one pass.
+3. An element's anchor carries its id or name whenever it has one, so a copied header is the header the item mode answers.

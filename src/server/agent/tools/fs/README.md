@@ -1,44 +1,16 @@
 # fs
 
-The file tools: `read`, `grep`, `edit`, `splice` and `write`, with the audit, process gate, change
-context and report skeleton they share.
+The file tools and the audit, process gate, change context and report skeleton they share; this region reads and writes the user's files and turns a batch of writes into one checked, optionally committed result.
 
-## 1. Design / Schema
+## 1. Design intent
 
-- A session gets `edit` or `splice`, never both; naming both keeps `splice`.
-- Every written file joins the batch's audit: one check per unit after the last write, and one test
-  run for any test the batch declared.
-- Every external program runs through the process gate: one child leads its own group, and the turn's
-  stop kills the whole tree.
+1. One language registry answers every tool, so a new language stays one knowledge file and one registry entry rather than a change in each tool.
+2. Reading is the price of changing: the editing tools require a prior read while the writing tool replaces a whole file and needs none, because authorisation is the model's picture of the file, not the tool's.
+3. Every written file keeps the line ending it already had, so a write never churns lines it did not touch.
+4. A change carries its own context and every report is drawn from one skeleton, so an answer stays small and reads the same whichever tool drew it.
+5. Every external program a tool runs goes through one process gate, so a turn's stop kills the whole child tree instead of leaking it.
 
-- A session holding only the file tools — `read`, `grep`, `edit` or `splice`, and `write`, with
-  nothing that could run a command — gains a commit. `write` queues one by writing
-  `.commitmessage` at the workspace root; the batch commits once its check has passed, every file
-  set in its own language's style, and the paths handed to git one by one. A file whose own
-  uncommitted changes predate the session holds the whole commit back.
-- A change carries its own context: the piece around it, its line numbers and a one-line receipt.
-- Every written text keeps the line ending the file already had: a file whose lines end in CRLF is
-  written back as CRLF, a new one as LF. The tools match and parse plain lines and put the ending
-  back once, at the write.
-- Reports are drawn from one skeleton: numbered source lines, the pieces of a line range and the
-  seam around an error.
+## 2. Boundaries
 
-## 2. Design intent
-
-- One language registry answers every tool, so a new language is one knowledge file and one registry
-  entry.
-- `edit` and `splice` require a read; `write` replaces a whole file and needs none.
-- The audit answers once per batch, so every written call reads the same compiler result.
-- A commit happens after the check, never before, so a batch that fails to compile never enters the
-  history.
-- The layout runs before the check, so the lines the check names are the lines the file now holds.
-- A deletion needs the file read, and the text the read saw: a file the user changed since is theirs
-  again.
-
-## 3. Unresolved
-
-None at this layer.
-
-## 4. Config fields
-
-None at this layer; each tool lists its own.
+1. A batch's check runs once, after its last write, and its commit follows only a passed check, so a batch that fails to compile never enters the history.
+2. A deletion needs the file read and the exact text that read saw, so a file the user changed since is theirs again and is not deleted.

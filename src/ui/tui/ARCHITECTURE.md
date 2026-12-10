@@ -1,67 +1,28 @@
 # tui — architecture
 
-What is here, what each file holds, who calls whom. Current state only.
+## 1. Dependency boundaries
 
-## Files
+1. It may reach the session for the shared connection and the structural window, the i18n layer for display text, the version control layer for statusline facts, the escape stripper that keeps control bytes out of a card, and the platform for one memory-reclaim call at the wide moments a round gives.
+2. It is entered from the process entry point through a single run function.
+3. It must not reach the server process, the database, the socket, the agent loop, or the model.
 
-- `mod.rs` — the module list and the re-exports; public.
-- `run.rs` — `run`: the terminal, the loop, the doorbell wait, the exit path; public.
-- `wake.rs` — `Bell`, `Woke`: the one queue every door rings so the loop sleeps on a single wait; private.
-- `signal.rs` — `watch`: the four stop signals ring the doorbell; private.
-- `config.rs` — `ThemeConfig`, `TodoFold`; public.
-- `lang/` — the display language and the server's own words; public.
-- `action.rs` — `Action`, `Key`, `KeyCode`, `Mods`, crossterm projections; public.
-- `term.rs` — `Term`, `Input`, `read`: alternate screen, flags, size, one frame, and a blocking read; public.
-- `app/` — `App`: registry, display ledger, delivery, landing, lifecycle, memo; public.
-- `zone/` — `contract`, `registry`, `page` (the full-screen chassis), the three major zones; public.
-- `theme/` — the live accent, the fixed palette, and the syntax palette a theme file fills; public.
-- `text/` — display width, truncation, wrapping, the card frame, and paths as text; public.
+## 2. Inside
 
-## What it talks to
+1. The frame loop owns the terminal and turns once per round; the app owns the session, the zone registry, the single display right, the handover memo, and the one outbound post box.
+2. A zone declares the input claims and frame kinds it hears, answers input, frames, and ticks, and renders its own rows; the app only ever talks to the zone currently holding the screen.
+3. Supporting roles sit beneath the app: the screen handles the alternate screen and the raw read, input projection turns terminal events into actions, text supplies width, truncation, wrapping, and the shared card frame, theming carries the live accent and the fixed and syntax palettes, display text localizes strings, and the wake queue gathers the events that turn the loop.
+4. One round, in order: the size, then whatever woke the loop (an action, a focus change, a stop signal, or a server frame), then the showing zone's tick, a draw when its rows moved or an animation fell due, then a sleep until the next event or animation frame.
+5. The app classifies a frame by kind and checks the showing zone's declaration before handing it over; it lands local asks itself and sends every outbound request through one path that stamps the session id.
 
-- **Calls**: `ui::session` for the shared connection and the structural window; `crate::i18n` for display text; `crate::git` for the statusline.
-- **Is called by**: `ui::tui::run`, from the process entry point.
-- **Does not know**: the server process, the database, the socket, the agent loop, or the model.
+## 3. Must stay in sync
 
-## Inside
+1. The upstream frame kinds and the app's classification: one wire class maps to one declared kind.
+2. Actions and claims: every new action kind has to fall under a claim.
+3. The zone contract and every implementation evolve together.
+4. Boot order holds the first screen: attach the session before the first zone is started.
+5. A zone's mutations, its revision, and its animation period move together: a change that skips the bump never draws, and a time-driven row's period is also the loop's sleep budget.
 
-```text
-App
- ├── session: Arc<Session>
- ├── zones: Vec<Box<dyn Zone>>   ── Main, Resume, Tree
- ├── owner: Option<ZoneId>
- ├── memo: Memo
- ├── size / accent / attached
- └── finished
-
-MainZone
- ├── history / input / reserved
- └── keys, heights
-```
-
-- `App::pump_frame` settles one frame already off the doorbell: an answer to its writer, a push to the showing zone, then its asks.
-- `App::deliver` classifies by `kind`, checks the showing zone's declaration, hands the frame over.
-- `App::action` resolves the claim, hands the action over, carries the outcome.
-- `App::flush` is the only outbound path: it fills in the session id and calls the session.
-- `App::tick` runs the showing zone's side effects once a round and lands what it asks for.
-- `App::frame` draws only when the showing zone's `revision` moved or its `anim` fell due; otherwise it returns `None` and the round ends without composing a screen.
-- `App::wait` says how long the loop may sleep before the showing zone needs its next animation frame; `None` waits forever.
-
-`run` owns the terminal; `App` owns the session.
-One round, in order: the size, then whatever the doorbell rang for (a key, a focus change, a stop signal, or a server frame), then the zone's tick, a draw if the frame says so, then a sleep until a door rings again or the next animation frame falls due.
-
-## Must stay in sync
-
-1. `zone::Kind` and the app's frame translation: one upstream class, one declaration.
-2. `Action` and `Claim`: a new action kind has to be claimable.
-3. `Zone` and every implementation: one method added is four edits.
-4. `App::boot` order and the zone that shows: attach first, start second.
-5. `Memo` aliases with the zones that write and read them (`tree.focus` is the only one).
-6. The accent broadcast and every painter that resolves it.
-7. A zone's mutating entry points and its `revision`: a change that skips the bump never draws.
-8. `Zone::anim` and the row a clock drives: a time-driven row needs a period, and that period is also the loop's sleep budget, or the row freezes when nothing else changes.
-
-## Not wired
+## 4. Not wired
 
 1. Suspend and resume: no trigger path, no handling.
-2. The main zone's bus is the only cross-sub-zone channel; there is no other.
+2. The main zone's internal bus is the only cross-sub-zone channel; there is no other.

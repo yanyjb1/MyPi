@@ -1,22 +1,19 @@
 # yaml — architecture
 
-What is here, what each file holds, who talks to whom. Current state only.
+## Dependency boundaries
 
-## Files
+1. It is registered in `lang`'s language list; no tool names it.
+2. Its parser runs in process, so it asks the shared process gate for nothing and holds no child.
+3. It answers the registry's contract with a line table, its own shape and a parser; it declares no graph, symbol index, checker, tests or formatter.
 
-1. `mod.rs` — the language's registration: its name, two suffixes, the sorter, the parser and the stainer; no graph, no symbol index, no checker, no tests, no formatter.
-2. `outline.rs` — the block scan and the line table: how a line reads, what a key opens below it, how far a nested body reaches, how far a scalar's body runs, which text is a scalar's marker, and one piece per key or item with the scalar bodies it steps over whole.
-3. `parse.rs` — the parser: one `serde_yaml` verdict over every document of a text, and the line it names when the text does not parse.
-4. `highlight.rs` — the stainer: comments, quotes and block scalar bodies, the literals, anchors and the document's own marks.
+## Internal roles
 
-## Relations
+1. The registration: its name, its two suffixes, its sorter, its parser and its stainer.
+2. The sorter: how a line reads, what a key opens below it, how far a nested or scalar body reaches, and one piece per key or item.
+3. The stainer: comments, quotes and block scalar bodies, literals, anchors and the document's own marks.
 
-- Registered in `lang`'s language list; no tool names it.
-- Its parser runs in process, so it asks the shared process gate for nothing and holds no child of its own.
-- Answers the registry's contract: the line table, this language's own shape, and a parser. No graph facts, no symbol index, no checker, no tests, no formatter.
+## Invariants
 
-## Must stay in step
-
-1. `outline.rs` is the one place a line's indentation and reach are decided: the table numbers pieces by it, and nothing else measures indentation itself.
-2. A scalar's body is measured from its marker line's own depth, so a sibling item or key at that depth ends the body and starts a piece of its own.
-3. A line inside a scalar is stepped over whole: it carries no number, and nothing that follows is read from it.
+1. One scan decides a line's indentation and reach: the table numbers pieces by it, and nothing else measures indentation itself.
+2. A scalar's body is measured from its marker line's depth, so a sibling at that depth ends it and starts a piece of its own.
+3. A line inside a scalar is stepped over whole: it carries no number and nothing after it is read from it.

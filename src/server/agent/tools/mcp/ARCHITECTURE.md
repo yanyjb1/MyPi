@@ -1,23 +1,16 @@
 # mcp — architecture
 
-## Files
+## Dependency boundaries
 
-1. `mod.rs` — the `mcp` tool: list and call.
-2. `bridge.rs` — `McpBridge`, `ServerInfo`, `ToolInfo`, `McpResult`, `McpContent`.
-3. `setup.rs` — `mcp.json` → the server table, read for the session's cwd; the project's file replaces the global one.
-4. `sync.rs` — `SyncMcpBridge`: one lazy stdio server per name; a rescan re-reads the table and drops the pool when the table or the directory changed; a stop kills the group of the server a call waits on.
-5. `stdio.rs` — one stdio server process in a process group of its own: spawn, JSON-RPC, pending map, stderr tail, shutdown.
+1. It is reached from above only through the tool contract: an environment carrying the session's position, the stop signal and the bridge port, and one output per call.
+2. It leans on the platform's process-group and stop primitives to end a server, and on the workspace for the session's current position; it never decides that position itself.
+3. It must not reach the loop's session state, storage or the front end; the global config path and the session's cwd both arrive from above.
+4. No transport or JSON-RPC vocabulary crosses the bridge seam in either direction; above it only the abstract operations and their value types exist.
 
-## Relations
+## Internal roles
 
-- Depends on `contract::view::Source` for `mcp(session, cwd)`, which builds and rescans the bridge.
-- Depends on `platform::proc` and `platform::stop` for the server's process group and the stop action that kills it.
-- Depends on `workspace`'s cwd: the table is read for where the session stands.
-- Consumed by the engine and the registry like every tool.
-- Kept in step with `loop/session/source`: the loop supplies the global path and the session's cwd; the domain never decides where the session stands.
-
-## Must stay in step
-
-1. `mcp::setup::table` and `loop/session/source`: the loop supplies the global path and the session's cwd; the domain never decides where the session stands.
-2. `McpBridge` and `SyncMcpBridge`: the seam is the whole surface above the transport; a new operation starts there.
-3. The stop action and the process group: a stop kills the group of the server a call waits on, and the next call starts that server again.
+1. **The tool** decodes arguments, drives one or more calls in order, and renders the answer; it holds no transport knowledge, and one item's failure never stops the ones after it.
+2. **The bridge** is the seam: it names the operations above the transport — browsing servers and tools, running a tool, rescanning for a changed position, and shutting down — and the value types they exchange.
+3. **The synchronous backend** keeps, per session, a table resolved for the current position and one lazy stdio server per configured name; a rescan that finds a changed table or position drops them all, an unchanged one is a no-op.
+4. **A stdio server** is one child process in its own process group: it owns the JSON-RPC exchange and a per-call deadline, fails every waiting call when the process dies, and restarts on the next use.
+5. **The stop path** kills by the server's process tree rather than its lock, so a stop can end a wait the call is holding while that call still holds the lock.

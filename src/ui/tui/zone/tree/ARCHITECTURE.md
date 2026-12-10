@@ -1,56 +1,19 @@
 # tree — architecture
 
-What each file holds and who calls it. Current state only.
+## 1. Boundaries
 
-## Files
+1. The parent app drives it only through the shared zone contract, the same surface every page implements.
+2. It may cross into the page chassis and its picker for layout, filtering and the visible window, the action and key vocabulary, the language table, theme and text while drawing, and display-width measurement.
+3. It must never touch other zones, the session, the socket, the database, the agent loop, or the terminal; it knows none of them.
+4. It owns the meaning of its own keys and asks the picker only for the small moves a key implies; the picker in turn knows nothing of blocks, rounds, forks or the rewind.
 
-- `mod.rs` — the module list and the re-exports, public.
-- `zone.rs` — `TreeZone`, `Node`, the `Zone` implementation, public.
-- `rows.rs` — `Row`, public.
-- `source.rs` — `rows`: the structure and the blocks joined, then laid out, private.
-- `layout.rs` — `NodeRef`, `ForkRef`, `RowGeom`, `Placed`, `rows`, private.
-- `render.rs` — the page: head, filter, one row per block, hints, private.
+## 2. Internal flow
 
-## What it exposes
+The zone splits into four roles that pass the conversation's state along a one-way path.
 
-- `TreeZone` through `Zone`.
-- `Row` for callers that inspect the projection.
+1. The state holds the structural window, the fetched blocks joined on the block id, the projected picker (rows, filter words, cursor and visible window), and the flags describing how the page reads the conversation.
+2. The projection joins structure and blocks into rows and computes each row's tree geometry; it is the only role that knows how a block becomes a line.
+3. The renderer turns the current window into drawn lines through the shared chassis, reading the live palette on every draw.
+4. The zone implementation speaks the shared contract: it claims keys, folds incoming frames (structure, blocks, config, terminal size) into the state and marks it stale, rebuilds the rows lazily, asks for the blocks the window shows, and turns an action into either an outcome or a memo note.
 
-## What it calls
-
-- `zone::contract` for `Zone`, `Kind`, `Claim`, `Outcome`, `Structure`, `TermSize`.
-- `action::{Action, Key, KeyCode, Mods}`.
-- `zone::page` for the chassis: the edge, the head, the filter box, the key hints, the margins and the body's row budget.
-- `zone::page::Picker` for the projected list: the rows, the filter words, the cursor and the window.
-- `zone::page::body_rows` from the zone's own side effects, so the ask covers what the draw shows.
-- `lang` for the display language; `i18n` through `lang`'s own table.
-- `theme::fixed`, `theme::Accent` and `text::take_width` while drawing; the title, the filter's prompt, the keys and the user node take the live color.
-- `unicode_width` for display columns.
-
-## Who calls it
-
-`App` only, through the `Zone` surface.
-
-## What it does not know
-
-The other zones, the session, the socket, the database, the agent loop, and the terminal.
-
-Which key means what: it decides that itself, and asks the picker only for the small moves a key implies. The picker in turn knows nothing of blocks, turns, forks or the rewind.
-
-## Must stay in sync
-
-1. `Row` fields and `source::rows` / `render::paint`.
-2. `Node::of` and the block row's field names.
-3. `layout::rows` and `RowGeom` / `render::prefix`.
-4. The memo alias `tree.focus` and `Main::start`.
-5. `only_user` and the filter in `source::rows`.
-6. `render::haystack` and the language: the filter's matchable text changes with the display language, so the picker is rebuilt whenever `lang` or the rows change.
-7. `render::hints` and the keys `keys()` claims, including the two that follow `cherish`.
-8. `accent` and the panel: the renderer reads the live color off the palette on every draw.
-9. `blocks` and the structure it is joined with: a fresh snapshot drops every node it no longer names.
-10. `before` and the request: it names the block ahead of the row, because the request keeps everything up to the block it names.
-
-## Not wired
-
-1. `source::rows` feeds one fork; multi-fork projection has no data source.
-2. A block the window did not carry is drawn without a summary.
+A draw rebuilds rows only when the state moved, refreshes the picker's filter and window, then hands the visible slice to the renderer. A focus leaves a memo note naming the block; a rewind asks the parent to cut everything up to the row.
