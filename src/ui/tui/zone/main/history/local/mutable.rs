@@ -124,10 +124,12 @@ impl Mutable {
     }
 
     // A message this front end just put out: it takes its place by arrival, like everything else.
-    pub fn echo(&mut self, text: &str) -> usize {
+    pub fn echo(&mut self, text: &str, prefix: Option<&str>, suffix: Option<&str>) -> usize {
         self.open = None;
         let mut block = blank(BlockKind::User, None);
         block.text = Some(text.to_string());
+        block.prefix = prefix.map(str::to_string);
+        block.suffix = suffix.map(str::to_string);
         self.entries.push(Entry::Block(block));
         self.entries.len() - 1
     }
@@ -299,6 +301,8 @@ fn blank(kind: BlockKind, call_id: Option<&str>) -> Block {
         kind,
         content: None,
         text: None,
+        prefix: None,
+        suffix: None,
         name: None,
         args: None,
         intent: None,

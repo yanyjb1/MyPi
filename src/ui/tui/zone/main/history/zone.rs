@@ -108,7 +108,7 @@ pub struct HistoryZone {
     // The id ranges asked for and not yet answered.
     pub(super) asking: HashSet<[i64; 2]>,
     // Echoes that arrived while the running region was owed a refetch: they belong to the next round, and drawing them now would let the refetch's wipe take them.
-    pub(super) held_echo: Vec<String>,
+    pub(super) held_echo: Vec<(String, Option<String>, Option<String>)>,
     // A closed turn whose receipt does not line up: the ranges its own rows must come from.
     pub(super) pending: Option<Vec<[i64; 2]>>,
     // A fresh attach lays the structure out again.
@@ -394,12 +394,16 @@ impl HistoryZone {
     }
 
     // One user line this front end or another wrote: it draws at once, unless the running region is still owed a refetch — that wipe would take it, so it waits for the next round.
-    pub(super) fn echo(&mut self, text: &str) {
+    pub(super) fn echo(&mut self, text: &str, prefix: Option<&str>, suffix: Option<&str>) {
         if self.pending.is_some() {
-            self.held_echo.push(text.to_string());
+            self.held_echo.push((
+                text.to_string(),
+                prefix.map(str::to_string),
+                suffix.map(str::to_string),
+            ));
             return;
         }
-        let at = self.local.running_mut().echo(text);
+        let at = self.local.running_mut().echo(text, prefix, suffix);
         self.mark(Idx::Turn(at as u32));
         self.shouts
             .push(Shout::new(name::TICK, serde_json::json!({})));
@@ -407,8 +411,8 @@ impl HistoryZone {
 
     // The refetch wiped the running region: the lines held back take their places in the empty round now.
     pub(super) fn release_echo(&mut self) {
-        for text in std::mem::take(&mut self.held_echo) {
-            self.echo(&text);
+        for (text, prefix, suffix) in std::mem::take(&mut self.held_echo) {
+            self.echo(&text, prefix.as_deref(), suffix.as_deref());
         }
     }
 
@@ -576,7 +580,9 @@ impl HistoryZone {
                 // The draft is over the moment this front end puts a message out.
                 self.banner = false;
                 if let Some(text) = content.get("text").and_then(Value::as_str) {
-                    self.echo(text);
+                    let prefix = content.get("prefix").and_then(Value::as_str);
+                    let suffix = content.get("suffix").and_then(Value::as_str);
+                    self.echo(text, prefix, suffix);
                 }
             }
             name::RETRACT => {

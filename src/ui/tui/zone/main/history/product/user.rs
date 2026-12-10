@@ -2,6 +2,7 @@
 
 use ratatui::style::Color;
 
+use crate::ui::tui::text::{display_width, take_width};
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::local::content::Block;
 use crate::ui::tui::zone::main::history::markdown;
@@ -25,6 +26,9 @@ pub(crate) fn rows(block: &Block, width: usize) -> Vec<Row> {
     let fill = Ink::Fixed(fixed::USER_BG);
     let avail = width.saturating_sub(GUTTER_COLS);
     let mut out = vec![gutter(fill, width)];
+    if let Some(prefix) = first_line_preview(block.prefix.as_deref(), avail) {
+        out.push(wrap_row(prefix, fill, width));
+    }
     for row in body(text, avail) {
         let mut line = Row::new(Lead::None);
         line.push(Run::accent(GUTTER).fill(fill));
@@ -33,8 +37,34 @@ pub(crate) fn rows(block: &Block, width: usize) -> Vec<Row> {
         pad(&mut line, width, fill);
         out.push(line);
     }
+    if let Some(suffix) = first_line_preview(block.suffix.as_deref(), avail) {
+        out.push(wrap_row(suffix, fill, width));
+    }
     out.push(gutter(fill, width));
     out
+}
+
+/// First non-empty line of a prefix/suffix, clipped to `max_cols` with an ellipsis when truncated or multi-line.
+fn first_line_preview(raw: Option<&str>, max_cols: usize) -> Option<String> {
+    let mut non_empty = raw?.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = non_empty.next()?;
+    let has_more = non_empty.next().is_some();
+    if max_cols == 0 {
+        return Some(String::new());
+    }
+    if !has_more && display_width(first) <= max_cols {
+        return Some(first.to_string());
+    }
+    let (kept, _) = take_width(first, max_cols.saturating_sub(1));
+    Some(format!("{kept}…"))
+}
+
+fn wrap_row(text: String, fill: Ink, width: usize) -> Row {
+    let mut row = Row::new(Lead::None);
+    row.push(Run::accent(GUTTER).fill(fill));
+    row.push(Run::fixed(text, fixed::DIM).fill(fill));
+    pad(&mut row, width, fill);
+    row
 }
 
 /// The body at this width: markdown spans, then the row breaks.

@@ -95,7 +95,11 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
             }
             if matches!(field, Some("user") | Some("mailbox")) {
                 match content.get("text").and_then(Value::as_str) {
-                    Some(text) => zone.echo(text),
+                    Some(text) => {
+                        let prefix = content.get("prefix").and_then(Value::as_str);
+                        let suffix = content.get("suffix").and_then(Value::as_str);
+                        zone.echo(text, prefix, suffix);
+                    }
                     // No words: the api read this front end as the writer, so the words are its own.
                     None => zone.shouts.push(Shout::new(name::MAILBOX, json!({}))),
                 }

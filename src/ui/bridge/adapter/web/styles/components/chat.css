@@ -221,6 +221,44 @@
     font-size: 11px;
     line-height: 18px;
     color: rgb(var(--ink-4));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .you-box .wrap[data-more="1"] {
+    cursor: pointer;
+  }
+
+  .you-box .wrap[data-more="1"]:hover,
+  .you-box .wrap[data-open="1"] {
+    color: rgb(var(--ink-2));
+  }
+
+  .wrap-tip {
+    position: fixed;
+    z-index: 40;
+    max-width: min(36rem, calc(100vw - 1.5rem));
+    max-height: min(18rem, 45vh);
+    overflow: auto;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid rgb(var(--line-2));
+    border-radius: 3px;
+    background: rgb(var(--layer-1) / 0.96);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.5;
+    color: rgb(var(--ink-2));
+    white-space: pre-wrap;
+    word-break: break-word;
+    scrollbar-width: thin;
+  }
+
+  .wrap-tip[hidden] {
+    display: none;
   }
 
   .md {
