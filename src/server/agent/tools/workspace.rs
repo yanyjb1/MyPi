@@ -215,11 +215,19 @@ fn resolve_path(
     }
     if must_exist {
         if !real.exists() {
-            return Err(anyhow!("file not found: {}", real.display()));
+            return Err(anyhow!("file not found: {}", shown_path(cwd, &real)));
         }
         if real.is_dir() && !allow_dir {
-            return Err(anyhow!("{} is a directory", real.display()));
+            return Err(anyhow!("{} is a directory", shown_path(cwd, &real)));
         }
     }
     Ok(real)
+}
+
+// The path as the answer spells it: under `cwd` it reads relative, anything else as it stands.
+fn shown_path(cwd: &std::path::Path, real: &std::path::Path) -> String {
+    match real.strip_prefix(cwd) {
+        Ok(rest) => rest.to_string_lossy().replace('\\', "/"),
+        Err(_) => real.display().to_string(),
+    }
 }

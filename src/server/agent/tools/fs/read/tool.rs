@@ -129,12 +129,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
                     out.push('\n');
                 }
                 let _ = write!(out, "{}[error: {e:#}]", header(&path));
-                let outcome = if item.text("path").is_ok_and(|raw| !raw.trim().is_empty()) {
-                    format!("{path}: {e:#}")
-                } else {
-                    format!("{e:#}")
-                };
-                outcomes.push(ItemOk::failed(outcome));
+                outcomes.push(ItemOk::failed(format!("{e:#}")));
             }
         }
     }
