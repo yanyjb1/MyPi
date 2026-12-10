@@ -1,17 +1,16 @@
-//! The keys the editor acts on, named one by one.
+// The keys the editor acts on, named one by one.
 
 use crate::ui::tui::action::{Key, KeyCode, Mods};
 use crate::ui::tui::zone::Claim;
 
-/// No modifiers held.
+// No modifiers held.
 const PLAIN: Mods = Mods {
     ctrl: false,
     alt: false,
     shift: false,
 };
 
-/// Everything the editor acts on. `AnyChar` covers the plain typing keys; the rest are
-/// named so no key is taken by accident.
+// Everything the editor acts on; `AnyChar` covers plain typing, and the rest are named so no key is taken by accident.
 pub const CLAIMS: &[Claim] = &[
     Claim::AnyChar,
     Claim::Paste,
@@ -138,6 +137,16 @@ pub const CLAIMS: &[Claim] = &[
             ctrl: false,
             alt: false,
             shift: true,
+        },
+    }),
+    #[cfg(feature = "figures_in_tui")]
+    // Ctrl+G opens the figures page; no other seat names this key.
+    Claim::Key(Key {
+        code: KeyCode::Char('g'),
+        mods: Mods {
+            ctrl: true,
+            alt: false,
+            shift: false,
         },
     }),
 ];

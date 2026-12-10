@@ -187,5 +187,13 @@
   "hub_rounds": "{n} rounds",
   "hub_preview_empty": "no block yet",
   "hint_peek": "read",
-  "hint_interrupt": "interrupt"
+  "hint_interrupt": "interrupt",
+  "cmd_figures": "read this conversation's pictures full screen",
+  "figures_title": "figures · {count}",
+  "figures_position": "[{at}/{count}]",
+  "figures_empty": "this conversation has no picture yet",
+  "figures_loading": "loading…",
+  "figures_failed": "this picture could not be read: {detail}",
+  "hint_prev_next": "previous / next",
+  "hint_quit": "quit"
 }

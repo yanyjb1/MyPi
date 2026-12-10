@@ -320,6 +320,13 @@ impl MainZone {
                         memo: Vec::new(),
                     };
                 }
+                #[cfg(feature = "figures_in_tui")]
+                ExitRequest::OpenFigures => {
+                    outcome = Outcome::Show {
+                        to: ZoneId::Figures,
+                        memo: Vec::new(),
+                    };
+                }
                 ExitRequest::Quit => outcome = Outcome::Quit,
                 ExitRequest::New => {
                     self.history.reset();

@@ -7,6 +7,8 @@ license = "Apache-2.0"
 default = ["browser"]
 # 浏览器工具族：两套调试协议客户端、HTML 读取与转换、URL 解析。没有浏览器的机器用 --no-default-features 编。
 browser = ["dep:url"]
+# TUI 看图页：终端图像协议与图片解码。默认不编，免得所有构建都背上这两个依赖。
+figures_in_tui = ["dep:ratatui-image", "dep:image"]
 
 [dependencies]
 # 手写 HTTP/1.1 客户端所用的 TLS：纯 Rust，不依赖系统 OpenSSL
@@ -34,3 +36,8 @@ url = { version = "2", optional = true }
 quick-xml = "0.42"
 toml = "1"
 include_dir = "0.7.4"
+# ---- 看图页 ----
+# 终端图像协议：Kitty / Sixel / iTerm2 / 半块字符；不启用 chafa，免得运行期动态链接 libchafa
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"], optional = true }
+# 图片解码：只挑常见的几种格式
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"], optional = true }

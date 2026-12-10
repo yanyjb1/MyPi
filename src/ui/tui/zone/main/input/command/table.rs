@@ -1,5 +1,7 @@
 // The table: every command's declaration, its own dispatch, and the two lookups.
 
+#[cfg(feature = "figures_in_tui")]
+use super::figures;
 use super::meta::{self, CommandMeta};
 use super::{
     cdp, compact, effort, hub, memo, model, name, new, prepare, profile, quit, resume, skills,
@@ -19,6 +21,8 @@ pub const TABLE: &[CommandMeta] = &[
     prepare::META,
     resume::META,
     hub::META,
+    #[cfg(feature = "figures_in_tui")]
+    figures::META,
     new::META,
     quit::META,
     skills::META,

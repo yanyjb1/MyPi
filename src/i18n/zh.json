@@ -187,5 +187,13 @@
   "hub_rounds": "{n} 轮",
   "hub_preview_empty": "还没有块",
   "hint_peek": "翻阅",
-  "hint_interrupt": "打断"
+  "hint_interrupt": "打断",
+  "cmd_figures": "全屏翻看本会话的图片",
+  "figures_title": "图 · {count} 张",
+  "figures_position": "[{at}/{count}]",
+  "figures_empty": "这个会话还没有图片",
+  "figures_loading": "正在读取…",
+  "figures_failed": "这张图片读取失败：{detail}",
+  "hint_prev_next": "上一张 / 下一张",
+  "hint_quit": "退出"
 }

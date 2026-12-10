@@ -42,8 +42,8 @@ pub fn run(session: Arc<Session>, startup: app::Startup) -> Result<()> {
         app.tick();
 
         // A failed draw means the terminal is gone; the exit path below still runs.
-        if let Some(lines) = app.frame(Instant::now())
-            && term.draw(lines, app.cursor()).is_err()
+        if let Some(canvas) = app.frame(Instant::now())
+            && term.draw(canvas, app.picture()).is_err()
         {
             break;
         }

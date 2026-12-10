@@ -13,12 +13,32 @@ use ratatui::text::Line;
 use crate::ui::tui::action::{self, Action};
 use crate::ui::tui::zone::TermSize;
 
+// One frame: the rows a page drew, and the hardware cursor when the editor asks for it.
+pub struct Canvas {
+    pub lines: Vec<Line<'static>>,
+    pub cursor: Option<(u16, u16)>,
+}
+
+// A picture a page paints itself: the cells are its own, so nothing here knows what protocol carries them.
+pub trait Picture {
+    fn paint(&mut self, buf: &mut ratatui::buffer::Buffer);
+}
+
+impl Canvas {
+    // A frame of rows alone, which is what every page but one draws.
+    pub fn of(lines: Vec<Line<'static>>, cursor: Option<(u16, u16)>) -> Canvas {
+        Canvas { lines, cursor }
+    }
+}
+
 // What the terminal produced on its own.
 pub enum Input {
     // The user did something.
     Action(Action),
+
     // The window took (`true`) or lost (`false`) focus.
     Focus(bool),
+
     // The terminal changed size; the loop re-reads it at the top of the round.
     Resize,
 }
@@ -51,13 +71,16 @@ impl Term {
         })
     }
 
-    // One frame: the owning zone's lines, and the hardware cursor when the editor asks for it.
-    // ratatui hides the cursor every frame unless the frame says where it goes, so `None` is "no cursor this frame".
-    pub fn draw(&mut self, lines: Vec<Line<'static>>, cursor: Option<(u16, u16)>) -> Result<()> {
+    pub fn draw(&mut self, canvas: Canvas, picture: Option<&mut dyn Picture>) -> Result<()> {
         self.inner.draw(|f| {
-            f.render_widget(ratatui::widgets::Paragraph::new(lines), f.area());
-            if let Some((x, y)) = cursor {
+            let area = f.area();
+            f.render_widget(ratatui::widgets::Paragraph::new(canvas.lines), area);
+            if let Some((x, y)) = canvas.cursor {
                 f.set_cursor_position((x, y));
+            }
+            // The picture goes over the rows inside this same frame, so no cell is left for the terminal to blank.
+            if let Some(picture) = picture {
+                picture.paint(f.buffer_mut());
             }
         })?;
         Ok(())

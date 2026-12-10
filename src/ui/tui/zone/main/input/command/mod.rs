@@ -4,6 +4,8 @@ mod call;
 mod cdp;
 mod compact;
 mod effort;
+#[cfg(feature = "figures_in_tui")]
+mod figures;
 mod hub;
 mod memo;
 mod meta;

@@ -64,6 +64,11 @@ pub trait Zone {
     // This zone's rows for the frame.
     fn render(&mut self) -> Vec<Line<'static>>;
 
+    // The picture this zone paints into the cells its rows left; most pages paint none.
+    fn picture(&mut self) -> Option<&mut dyn crate::ui::tui::term::Picture> {
+        None
+    }
+
     // Where the hardware cursor goes, in terminal coordinates.
     fn cursor(&self) -> Option<(u16, u16)> {
         None

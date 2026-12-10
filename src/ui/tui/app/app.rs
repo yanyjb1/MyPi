@@ -5,11 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ratatui::text::Line;
-
 use super::startup::Startup;
 use crate::ui::session::Session;
 use crate::ui::tui::action::Action;
+use crate::ui::tui::term::Canvas;
 use crate::ui::tui::theme::Palette;
 use crate::ui::tui::zone::{
     Frame, Kind, Local, Mail, Memo, Outcome, Shared, TermSize, Zone, ZoneId, matches,
@@ -123,8 +122,7 @@ impl App {
         self.flush();
     }
 
-    // The rows to draw now; `None` = nothing changed and no animation is due.
-    pub fn frame(&mut self, now: Instant) -> Option<Vec<Line<'static>>> {
+    pub fn frame(&mut self, now: Instant) -> Option<Canvas> {
         let owner = self.owner?;
         let zone = &mut self.zones[owner.index()];
         let rev = zone.revision();
@@ -142,8 +140,15 @@ impl App {
             return None;
         }
         let lines = zone.render();
+        let cursor = zone.cursor();
         self.drawn = Some((zone.revision(), now));
-        Some(lines)
+        Some(Canvas { lines, cursor })
+    }
+
+    // The picture the showing zone paints into the cells its rows left; most zones paint none.
+    pub fn picture(&mut self) -> Option<&mut dyn crate::ui::tui::term::Picture> {
+        let owner = self.owner?;
+        self.zones[owner.index()].picture()
     }
 
     // One input from the loop.

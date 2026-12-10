@@ -152,6 +152,12 @@ impl InputZone {
                 }
                 return true;
             }
+            #[cfg(feature = "figures_in_tui")]
+            I::OpenFigures => {
+                self.pending_exits.push(ExitRequest::OpenFigures);
+                self_managed = true;
+                Effect::Nothing
+            }
             I::None => Effect::Nothing,
         };
         match eff {

@@ -99,6 +99,34 @@ impl Panel {
         )
     }
 
+    // The cells the body occupies: a page that paints a picture needs the rectangle, not just the row count.
+    #[cfg(feature = "figures_in_tui")]
+    pub fn body_area(&self) -> ratatui::layout::Rect {
+        let air = air(
+            self.size,
+            self.filter.is_some(),
+            self.note.is_some(),
+            self.extra.len(),
+            &self.hints,
+        );
+        let mut above = 1usize;
+        let mut owed = false;
+        if self.note.is_some() {
+            above += usize::from(air.note) + 1;
+            owed = air.note;
+        }
+        if self.filter.is_some() {
+            above += usize::from(owed || air.caption) + 1 + usize::from(air.caption) + 3;
+            owed = false;
+        }
+        if owed {
+            above += 2;
+        }
+        let top = (above as u16).min(self.size.rows);
+        let rows = (self.body_rows() as u16).min(self.size.rows.saturating_sub(top));
+        ratatui::layout::Rect::new((2 + self.margin()) as u16, top, self.content() as u16, rows)
+    }
+
     // The whole page, the body drawn where the caller put it.
     pub fn draw(&self, body: Vec<Line<'static>>) -> Vec<Line<'static>> {
         let width = self.size.cols as usize;

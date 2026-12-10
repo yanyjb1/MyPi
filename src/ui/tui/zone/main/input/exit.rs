@@ -11,6 +11,10 @@ pub enum ExitRequest {
     // `/hub`: this conversation's subagents are the app's to show.
     OpenHub,
 
+    #[cfg(feature = "figures_in_tui")]
+    // `/figures` or Ctrl+G: this conversation's pictures, full screen.
+    OpenFigures,
+
     // Quit the program.
     Quit,
 

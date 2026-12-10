@@ -1,6 +1,4 @@
-//! Key to intent: the input zone's own reading of a key press. One key, one meaning.
-//!
-//! A key that is lent away never reaches this table; the borrower reads it.
+// Key to intent: the input zone's own reading of a key press, one key to one meaning; a key lent away never reaches this table.
 
 use crate::ui::tui::action::{Key, KeyCode, Mods};
 
@@ -52,6 +50,8 @@ pub enum Intent {
     Esc,
 
     // Step the thinking effort one rung up the ladder (Shift+Tab).
+    #[cfg(feature = "figures_in_tui")]
+    OpenFigures,
     CycleEffort,
     None,
 }
@@ -68,6 +68,10 @@ pub fn translate(key: Key) -> Intent {
     }
     if shift && matches!(code, KeyCode::Tab) {
         return Intent::CycleEffort;
+    }
+    #[cfg(feature = "figures_in_tui")]
+    if ctrl && matches!(code, KeyCode::Char('g')) {
+        return Intent::OpenFigures;
     }
     match code {
         KeyCode::Esc => {

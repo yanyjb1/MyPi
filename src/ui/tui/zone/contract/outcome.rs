@@ -8,6 +8,8 @@ pub enum ZoneId {
     Resume,
     Tree,
     Hub,
+    #[cfg(feature = "figures_in_tui")]
+    Figures,
 }
 
 impl ZoneId {
@@ -18,6 +20,8 @@ impl ZoneId {
             ZoneId::Resume => 1,
             ZoneId::Tree => 2,
             ZoneId::Hub => 3,
+            #[cfg(feature = "figures_in_tui")]
+            ZoneId::Figures => 4,
         }
     }
 
@@ -27,6 +31,9 @@ impl ZoneId {
             0 => ZoneId::Main,
             1 => ZoneId::Resume,
             2 => ZoneId::Tree,
+            3 => ZoneId::Hub,
+            #[cfg(feature = "figures_in_tui")]
+            4 => ZoneId::Figures,
             _ => ZoneId::Hub,
         }
     }
