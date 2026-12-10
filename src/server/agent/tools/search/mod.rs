@@ -16,34 +16,53 @@ const PROVIDER: usize = 1;
 const PAGES: usize = 2;
 const LIMIT: usize = 3;
 
-// Every name the one `provider` field accepts, by what was built: the text engines and Bing's image source only with the browser, the open image sources always.
-const PROVIDERS: &[&str] = &[
-    #[cfg(feature = "browser")]
-    crate::browser::ENGINES[0],
-    #[cfg(feature = "browser")]
-    crate::browser::ENGINES[1],
-    #[cfg(feature = "browser")]
-    crate::browser::ENGINES[2],
-    image::NAMES[0],
-    image::NAMES[1],
-    image::NAMES[2],
-    image::NAMES[3],
-    #[cfg(feature = "browser")]
-    image::BING,
-];
+// The text engines and Bing's image source exist only in a browser build, so each build contributes its own names.
+#[cfg(feature = "browser")]
+const ENGINES: &[&str] = crate::browser::ENGINES;
+#[cfg(not(feature = "browser"))]
+const ENGINES: &[&str] = &[];
+#[cfg(feature = "browser")]
+const BROWSER_IMAGE: &[&str] = &[image::BING];
+#[cfg(not(feature = "browser"))]
+const BROWSER_IMAGE: &[&str] = &[];
+
+const ACCEPTED: usize = ENGINES.len() + image::NAMES.len() + BROWSER_IMAGE.len();
+
+// Every name the one `provider` field accepts: engines, then the open image sources, then the browser one.
+const PROVIDERS: &[&str] = &joined::<ACCEPTED>([ENGINES, image::NAMES, BROWSER_IMAGE]);
+
+const fn joined<const N: usize>(parts: [&[&'static str]; 3]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut at = 0;
+    let mut part = 0;
+    while part < parts.len() {
+        let mut i = 0;
+        while i < parts[part].len() {
+            out[at] = parts[part][i];
+            at += 1;
+            i += 1;
+        }
+        part += 1;
+    }
+    out
+}
 
 // The provider's description follows the build, because the text engines exist only with the browser.
 #[cfg(feature = "browser")]
 const PROVIDER_ABOUT: &str = "The one source this query runs against. Text engines: google, bing, \
-     baidu. Image sources, named by their IMAGE: label: IMAGE:wikimedia (broadest, encyclopedic and \
-     nature), IMAGE:openverse (openly-licensed photos), IMAGE:nasa (space and earth science), \
-     IMAGE:europe_pmc (captioned figures inside biomedical papers), IMAGE:bing (general web image \
-     search, widest reach).";
+     baidu. Image sources, by IMAGE: label: IMAGE:wikimedia (encyclopedic), IMAGE:openverse (openly \
+     licensed), IMAGE:nasa (space and earth), IMAGE:europe_pmc (biomedical paper figures), \
+     IMAGE:openi (biomedical paper figures), IMAGE:met (museum art), IMAGE:sciencebase (USGS earth \
+     science), IMAGE:zenodo (deposited paper figures), IMAGE:inaturalist (wildlife photos), \
+     IMAGE:gbif (specimens, best by species name), IMAGE:pubchem (one 2D structure per compound \
+     name), IMAGE:bing (general web image search, widest reach).";
 #[cfg(not(feature = "browser"))]
-const PROVIDER_ABOUT: &str = "The one image source this query runs against, named by its IMAGE: \
-     label: IMAGE:wikimedia (broadest, encyclopedic and nature), IMAGE:openverse (openly-licensed \
-     photos), IMAGE:nasa (space and earth science), IMAGE:europe_pmc (captioned figures inside \
-     biomedical papers).";
+const PROVIDER_ABOUT: &str = "The one image source this query runs against, by its IMAGE: label: \
+     IMAGE:wikimedia (encyclopedic), IMAGE:openverse (openly licensed), IMAGE:nasa (space and \
+     earth), IMAGE:europe_pmc (biomedical paper figures), IMAGE:openi (biomedical paper figures), \
+     IMAGE:met (museum art), IMAGE:sciencebase (USGS earth science), IMAGE:zenodo (deposited paper \
+     figures), IMAGE:inaturalist (wildlife photos), IMAGE:gbif (specimens, best by species name), \
+     IMAGE:pubchem (one 2D structure per compound name).";
 
 const PARAMS: &[Param] = &[
     Param::new(

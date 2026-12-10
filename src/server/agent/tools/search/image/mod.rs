@@ -4,12 +4,19 @@
 #[cfg(feature = "browser")]
 mod bing;
 mod europe_pmc;
+mod gbif;
 mod hit;
 mod http;
+mod inaturalist;
+mod met;
 mod nasa;
+mod openi;
 mod openverse;
 mod output;
+mod pubchem;
+mod sciencebase;
 mod wikimedia;
+mod zenodo;
 
 use std::sync::Arc;
 
@@ -24,6 +31,13 @@ pub(crate) const NAMES: &[&str] = &[
     openverse::NAME,
     europe_pmc::NAME,
     nasa::NAME,
+    met::NAME,
+    sciencebase::NAME,
+    openi::NAME,
+    zenodo::NAME,
+    inaturalist::NAME,
+    gbif::NAME,
+    pubchem::NAME,
 ];
 
 // Bing's image source, which drives a browser tab; only when the browser is built in.
@@ -39,6 +53,13 @@ fn source(name: &str) -> Option<&'static dyn Source> {
         openverse::NAME => Some(&openverse::Openverse),
         europe_pmc::NAME => Some(&europe_pmc::EuropePmc),
         nasa::NAME => Some(&nasa::Nasa),
+        met::NAME => Some(&met::Met),
+        sciencebase::NAME => Some(&sciencebase::ScienceBase),
+        openi::NAME => Some(&openi::OpenI),
+        zenodo::NAME => Some(&zenodo::Zenodo),
+        inaturalist::NAME => Some(&inaturalist::INaturalist),
+        gbif::NAME => Some(&gbif::Gbif),
+        pubchem::NAME => Some(&pubchem::PubChem),
         _ => None,
     }
 }
