@@ -27,12 +27,11 @@ impl InputZone {
     pub(super) fn enter(&mut self) -> bool {
         let text = self.editor.expanded_text();
         if text.trim().is_empty() {
-            // Only a running round has the double tap: the second Enter interrupts.
-            if self.data.busy
-                && self
-                    .enter_armed
-                    .take()
-                    .is_some_and(|at| at.elapsed() < ENTER_WINDOW)
+            // An empty box closes the double tap: the second Enter stops whatever runs, and an idle session stays silent.
+            if self
+                .enter_armed
+                .take()
+                .is_some_and(|at| at.elapsed() < ENTER_WINDOW)
                 && let Some(session) = self.session
             {
                 self.shared
@@ -229,6 +228,8 @@ impl InputZone {
             .unwrap_or_else(|| "the session is still in a turn".to_string());
         self.shouts
             .push(Shout::new(name::RETRACT, json!({"reason": reason})));
+        // No round opened, so the box is idle again: nothing is running behind a refused submit.
+        self.data.busy = false;
         if let Some(text) = self.in_flight.take() {
             self.prefill(&text);
         }
