@@ -257,7 +257,7 @@ fn elapsed(started: Instant) -> u64 {
 
 /// A call the user's stop kept from running: it still answers, so the batch keeps its shape.
 fn interrupted(call: &ToolCall) -> ToolResult {
-    let text = format!("the call never ran: {INTERRUPTED}");
+    let text = INTERRUPTED.to_string();
     let items = vec![ItemOk::failed(text.clone())];
     failed(call, items, text, Instant::now(), None)
 }

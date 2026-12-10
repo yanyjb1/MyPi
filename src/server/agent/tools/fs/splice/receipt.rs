@@ -165,11 +165,9 @@ pub(crate) fn refused(path: &str, why: &str) -> String {
     format!("splice {path}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}")
 }
 
-// A call the user stopped before anything was written.
+// A call the user stopped before anything was written: the verdict alone, since the reason rides the result's last line.
 pub(crate) fn interrupted(path: &str) -> String {
-    format!(
-        "splice {path}: FAILED, NOTHING WRITTEN\n\n!ERROR: interrupted: the user stopped the turn"
-    )
+    head(path, 0, 0)
 }
 
 // The verdict line: the file, and what became of it.

@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::server::agent::tools::contract::output::ToolOutput;
 
 /// Why a call cut short by the user says so; the front door repeats it as the result's reason.
-pub(crate) const INTERRUPTED: &str = "interrupted: the user stopped the turn";
+pub(crate) const INTERRUPTED: &str = "Interrupted by user";
 
 /// What a tool hands back when the turn was stopped before it could touch anything.
 pub(crate) fn stopped(path: &Path) -> ToolOutput {

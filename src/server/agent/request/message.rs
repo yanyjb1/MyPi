@@ -12,10 +12,6 @@ pub struct ImagePart {
 /// The text a reply carries when the model said nothing at all. Three places must agree on
 /// these bytes byte-for-byte, otherwise a restart changes what the model saw.
 pub const DEFAULT_EMPTY_REPLY: &str = "SYSTEM: (no reply body — empty response)";
-
-/// The text a reply carries when the user interrupted it.
-pub const INTERRUPTED_REPLY: &str = "SYSTEM: UserInterrupted.";
-
 /// One stored block, read back. Only what the wire needs; the rest of the columns stay behind.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
