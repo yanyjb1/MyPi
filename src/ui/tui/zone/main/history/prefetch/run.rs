@@ -307,7 +307,7 @@ impl Run {
     fn lay(&mut self, local: &mut Local, opts: &Opts<'_>, id: SegId) -> (Vec<Row>, Vec<i64>) {
         let width = self.width();
         local.prepare(id.idx, opts, width);
-        match local.shape(id.idx) {
+        match local.shape(id.idx, width) {
             Shape::Fixed(rows) => {
                 if id.piece > 0 {
                     return (Vec::new(), Vec::new());

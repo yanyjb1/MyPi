@@ -75,6 +75,7 @@ pub(crate) fn of(
                 .as_deref()
                 .or(block.content.as_deref())
                 .unwrap_or(""),
+            width,
         )),
         BlockKind::Assistant | BlockKind::Reasoning => super::text::product(block, opts),
     }

@@ -318,7 +318,7 @@ impl Local {
     }
 
     // What this position draws, as the run takes it.
-    pub fn shape(&self, idx: Idx) -> Shape<'_> {
+    pub fn shape(&self, idx: Idx, width: usize) -> Shape<'_> {
         match idx {
             Idx::Turn(at) => {
                 let at = at as usize;
@@ -327,7 +327,7 @@ impl Local {
                 };
                 match entry {
                     Entry::Notice { text, level, .. } => {
-                        Shape::Rows(product::notice_rows(text, *level))
+                        Shape::Rows(product::notice_rows(text, *level, width))
                     }
                     Entry::Block(block) => match self.running.product(at) {
                         Some(Product::Text(text)) => {
@@ -345,7 +345,7 @@ impl Local {
                 match &slot.kind {
                     SlotKind::Next => Shape::Dead,
                     SlotKind::Notice { text, level, .. } => {
-                        Shape::Rows(product::notice_rows(text, *level))
+                        Shape::Rows(product::notice_rows(text, *level, width))
                     }
                     SlotKind::Block { id, held } => match held {
                         None => Shape::Missing(*id),
@@ -365,7 +365,7 @@ impl Local {
     // How many segments this position takes; `1` while its content is missing.
     pub fn count(&mut self, idx: Idx, opts: &Opts<'_>, width: usize) -> usize {
         self.prepare(idx, opts, width);
-        match self.shape(idx) {
+        match self.shape(idx, width) {
             Shape::Segs(segs, _) => segs.len(),
             Shape::Fixed(rows) => usize::from(!rows.is_empty()),
             Shape::Rows(rows) => usize::from(!rows.is_empty()),

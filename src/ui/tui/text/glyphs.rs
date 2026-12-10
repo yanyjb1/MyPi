@@ -1,6 +1,8 @@
 //! The glyph table: plain UTF-8, no Nerd Font needed.
 
 pub(crate) const OK: &str = "[ok]";
+pub(crate) const INFO: &str = "[i]";
+pub(crate) const WARN: &str = "[!]";
 pub(crate) const ERR: &str = "[!!]";
 pub(crate) const PENDING: &str = "[*]";
 
