@@ -14,7 +14,7 @@ use super::contract::{
 use super::live::{Line, Stream};
 use super::message::{Message, Usage};
 use super::protocol::Output;
-use super::retry::{Failure, RetryPolicy};
+use super::retry::RetryPolicy;
 use super::transport::client::Client;
 use crate::server::config::Provider;
 
@@ -124,18 +124,7 @@ impl Ask for Request {
                 message
             }
             Err(e) => {
-                match e.downcast_ref::<Failure>() {
-                    Some(Failure::BrokenCall { detail }) => input.blocks.as_ref().land(
-                        Block {
-                            kind: Kind::Assistant,
-                            content: Some(format!("SYSTEM: ({detail})")),
-                            ts: Some(crate::platform::time::now_stamp()),
-                            ..Block::default()
-                        },
-                        None,
-                    )?,
-                    _ => forward.abandon(),
-                }
+                forward.abandon();
                 return Err(e);
             }
         };

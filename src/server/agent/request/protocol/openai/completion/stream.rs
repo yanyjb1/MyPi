@@ -13,7 +13,7 @@ use crate::server::agent::request::message::{AssistantMessage, Usage};
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
-use crate::server::agent::request::protocol::{Output, fault, silence};
+use crate::server::agent::request::protocol::{Output, silence};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ApiUsage {
@@ -157,11 +157,7 @@ pub(crate) fn decode(
         if !content.is_empty() {
             out.block(blocks::assistant(&content));
         } else if !interrupted {
-            let body = match silence(finish.as_deref()) {
-                Ok(text) => text.to_string(),
-                Err(why) => return Err(fault(out, why)),
-            };
-            out.block(blocks::assistant(&body));
+            return Err(silence(finish.as_deref()));
         }
     } else {
         if !content.is_empty() {

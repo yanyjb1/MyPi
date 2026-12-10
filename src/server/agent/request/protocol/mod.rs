@@ -10,4 +10,4 @@ mod verdict;
 
 pub(crate) use contract::build;
 pub use contract::{Endpoint, Output, Protocol, ProtocolRequest, WireRequest};
-pub(crate) use verdict::{broken_calls, fault, silence};
+pub(crate) use verdict::{broken_calls, silence};
