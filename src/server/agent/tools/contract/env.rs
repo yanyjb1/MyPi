@@ -373,7 +373,7 @@ impl Defaults {
             limits: self.limits,
             grep: self.grep,
             shell: self.shell.clone(),
-            stop,
+            stop: stop.clone(),
             session,
             batch_len: 0,
             tools: tools.into_iter().collect(),
@@ -396,7 +396,7 @@ impl Defaults {
             shells: Vec::new(),
             ledger: Ledger::default(),
             pending: None,
-            lang: crate::server::agent::tools::fs::lang::graph::Loader::new(),
+            lang: crate::server::agent::tools::fs::lang::graph::Loader::with_stop(stop),
         })
     }
 }

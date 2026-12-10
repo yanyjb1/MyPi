@@ -136,7 +136,7 @@ fn level(dir: &Path, skip: Option<&Path>, docs: &[String], loader: &Loader) -> V
         .all(dir)
         .iter()
         .filter(|entry| skip.is_none_or(|skip| skip != entry.path.as_path()))
-        .map(|entry| row(entry.name.clone(), entry.path.clone(), entry.dir, docs))
+        .map(|entry| row(entry.name.clone(), entry.path.clone(), entry.dir, docs, loader))
         .collect();
     let current = current_docs(&rows);
     for row in &mut rows {
@@ -209,7 +209,7 @@ enum Kind {
     Plain,
 }
 
-fn row(name: String, path: PathBuf, dir: bool, docs: &[String]) -> Entry {
+fn row(name: String, path: PathBuf, dir: bool, docs: &[String], loader: &Loader) -> Entry {
     if dir {
         return Entry {
             name,
@@ -221,7 +221,7 @@ fn row(name: String, path: PathBuf, dir: bool, docs: &[String]) -> Entry {
             tag: "",
         };
     }
-    let (at, size) = facts(&path);
+    let (at, size) = facts(&path, loader);
     Entry {
         kind: classify(&path, docs),
         name,
@@ -253,10 +253,9 @@ fn classify(path: &Path, docs: &[String]) -> Kind {
     if head && rest { Kind::Doc } else { Kind::Plain }
 }
 
-// A file's stamp and size from one look at its metadata.
-// Blocking: one file at a time, up to MAX_BYTES read per file, so a wide directory stalls the listing.
+// A file's stamp and its line count, read in 8 KiB blocks so a wide level never holds a whole file per name. A raised stop ends the scan, so a stopped listing stops here.
 #[allow(clippy::naive_bytecount)]
-fn facts(path: &Path) -> (Option<SystemTime>, String) {
+fn facts(path: &Path, loader: &Loader) -> (Option<SystemTime>, String) {
     use std::io::Read as _;
 
     let Ok(meta) = std::fs::metadata(path) else {
@@ -269,13 +268,15 @@ fn facts(path: &Path) -> (Option<SystemTime>, String) {
     let Ok(file) = std::fs::File::open(path) else {
         return (at, "unknown".to_string());
     };
-    // A whole-file read here cost one heap block per listed file; this scan holds 8 KiB.
     let mut reader = std::io::BufReader::new(file);
     let mut buf = [0u8; 8192];
     let mut newlines = 0usize;
     let mut last = 0u8;
     let mut seen = 0usize;
     loop {
+        if loader.stopped() {
+            return (at, "unknown".to_string());
+        }
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
@@ -289,15 +290,10 @@ fn facts(path: &Path) -> (Option<SystemTime>, String) {
     if seen == 0 {
         return (at, "0 lines".to_string());
     }
-    let lines = if last == b'\n' {
-        newlines
-    } else {
-        newlines + 1
-    };
+    let lines = if last == b'\n' { newlines } else { newlines + 1 };
     (at, format!("{lines} lines"))
 }
 
-// A directory's own entry counts, without opening what it holds.
 fn counts(dir: &Path, loader: &Loader) -> String {
     let kids = loader.all(dir);
     let files = kids.iter().filter(|kid| !kid.dir).count();

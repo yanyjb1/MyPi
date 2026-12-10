@@ -265,6 +265,10 @@ fn items(table: &Table, hits: &[usize]) -> Vec<Item> {
 pub(crate) fn collect(picked: &[Picked], matcher: &Matcher, loader: &Loader) -> Vec<File> {
     let mut named: BTreeSet<PathBuf> = BTreeSet::new();
     for one in picked {
+        // The walk itself answers a stop: a large tree is left where it stands, and what was read before stands.
+        if loader.stopped() {
+            break;
+        }
         if one.file {
             named.insert(one.base.clone());
             continue;

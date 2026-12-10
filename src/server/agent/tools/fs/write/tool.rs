@@ -96,6 +96,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             Outcome::Stopped => return Ok(stopped(&p)),
         }
     }
+    // The parser ran and the stop landed while it did: nothing reaches the disk.
+    if stop.is_stopped() {
+        return Ok(stopped(&p));
+    }
     let written = content.clone();
 
     // The line ending is the file's own: a file that already ended its lines in CRLF keeps doing so, and a new one is LF.

@@ -18,7 +18,7 @@ pub struct ToolInfo {
     pub name: String,
     pub description: String,
     pub required: Vec<String>,
-    /// The tool's declared parameter map, verbatim from its `inputSchema`.
+    // The tool's declared parameter map, verbatim from its `inputSchema`.
     pub parameters: Value,
 }
 
@@ -36,10 +36,11 @@ pub enum McpContent {
 
 pub trait McpBridge: Send + Sync {
     fn servers(&self) -> Vec<ServerInfo>;
-    fn tools(&self, server: &str) -> Result<Vec<ToolInfo>>;
-    /// One tool call. A stop that lands meanwhile kills the server; the next call starts it again.
+    // One server's tools; a stop that lands meanwhile kills the server it is listing, and the next call starts it again.
+    fn tools(&self, server: &str, stop: &Arc<Stop>) -> Result<Vec<ToolInfo>>;
+    // One tool call; a stop that lands meanwhile kills the server, and the next call starts it again.
     fn call(&self, server: &str, tool: &str, args: Value, stop: &Arc<Stop>) -> Result<McpResult>;
-    /// Re-read the table for where the session stands; a no-op when the table is unchanged.
+    // Re-read the table for where the session stands; a no-op when the table is unchanged.
     fn rescan(&self, cwd: &Path) -> Result<()>;
     fn shutdown(&self);
 }

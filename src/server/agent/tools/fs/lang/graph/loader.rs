@@ -9,6 +9,7 @@ use parking_lot::RwLock;
 
 use super::super::registry;
 use super::super::table::Table;
+use crate::platform::stop::Stop;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
 pub(crate) const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -107,6 +108,8 @@ impl Held {
 
 // The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
 pub(crate) struct Loader {
+    // The turn's stop, shared with the batch: once raised, every door below answers nothing rather than walking the disk.
+    stop: Arc<Stop>,
     // Every text and line table this batch holds.
     held: RwLock<Held>,
     // Every directory listed, junk skipped, with the directory's own write time.
@@ -122,8 +125,15 @@ pub(crate) struct Loader {
 }
 
 impl Loader {
+    // A loader no turn will ever stop: the language helpers that read a file of their own have no batch behind them.
     pub(crate) fn new() -> Self {
+        Self::with_stop(Stop::new())
+    }
+
+    // One batch's loader under the session's stop: a raised stop ends a walk of a large tree where it stands.
+    pub(crate) fn with_stop(stop: Arc<Stop>) -> Self {
         Loader {
+            stop,
             held: RwLock::new(Held::default()),
             dirs: RwLock::new(HashMap::new()),
             all: RwLock::new(HashMap::new()),
@@ -133,8 +143,16 @@ impl Loader {
         }
     }
 
+    // Whether the turn's stop has been raised.
+    pub(crate) fn stopped(&self) -> bool {
+        self.stop.is_stopped()
+    }
+
     // One file's text, held once and answered again only while the file still stands as it was.
     pub(crate) fn read(&self, path: &Path) -> Option<Arc<String>> {
+        if self.stopped() {
+            return None;
+        }
         let now = stamp(path);
         if let Some(held) = self.held.write().text(path, now) {
             return held;
@@ -146,6 +164,9 @@ impl Loader {
 
     // One directory's entries, junk skipped, directories first, names case-insensitive.
     pub(crate) fn entries(&self, dir: &Path) -> Arc<[Entry]> {
+        if self.stopped() {
+            return Arc::from(Vec::new());
+        }
         let now = written_at(dir);
         if let Some((held, listed)) = self.dirs.read().get(dir)
             && *held == now
@@ -189,6 +210,9 @@ impl Loader {
 
     // One directory's entries for a listing: every name, junk included.
     pub(crate) fn all(&self, dir: &Path) -> Arc<[Entry]> {
+        if self.stopped() {
+            return Arc::from(Vec::new());
+        }
         let now = written_at(dir);
         if let Some((held, listed)) = self.all.read().get(dir)
             && *held == now
@@ -204,6 +228,9 @@ impl Loader {
 
     // Every readable file under one directory, walked once for this batch.
     pub(crate) fn files(&self, dir: &Path) -> Arc<[PathBuf]> {
+        if self.stopped() {
+            return Arc::from(Vec::new());
+        }
         if let Some(held) = self.files.read().get(dir).cloned() {
             return held;
         }
@@ -216,6 +243,9 @@ impl Loader {
 
     // What one path is: a file, a directory, or neither when it holds nothing. Taken once per batch, and forgotten when the batch puts the path on disk.
     pub(crate) fn entry(&self, path: &Path) -> Option<Entry> {
+        if self.stopped() {
+            return None;
+        }
         if let Some(held) = self.kinds.read().get(path) {
             return Some(held.clone());
         }

@@ -8,9 +8,11 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use super::{dir, items};
+use crate::platform::stop::Stop;
 use crate::server::agent::request::contract::ItemOk;
 use crate::server::agent::request::message::ImagePart;
 use crate::server::agent::tools::contract::env::Env;
+use crate::server::agent::tools::contract::halt::INTERRUPTED;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
 use crate::server::agent::tools::fs::lang::graph::{self, Loader};
@@ -101,6 +103,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     // Every file this call showed, with the spans its own language stained in it.
     let mut stained: Vec<Value> = Vec::new();
     for (item, target) in items.iter().zip(targets) {
+        // A stop ends the batch here: what earlier paths answered stands, and the rest are named by the front door.
+        if env.stop.is_stopped() {
+            break;
+        }
         let result = match target {
             Ok(held) => match &held.mode {
                 Mode::Item(wanted) => named(env, &held.path, &held.shown, wanted, &mut stained),
@@ -132,6 +138,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
                 outcomes.push(ItemOk::failed(format!("{e:#}")));
             }
         }
+    }
+    // A stop leaves the paths it never reached answered all the same: one item each, so the call keeps the shape its arguments named.
+    while outcomes.len() < total {
+        outcomes.push(ItemOk::failed(INTERRUPTED));
     }
     let mut produced = ToolOutput::text(out);
     produced.items = outcomes;
@@ -339,7 +349,7 @@ fn block(
                 !key_only,
                 "`:!skeleton` requires a supported structured file; this file type has no structural outline"
             );
-            let streamed = streamed(path, offset, limit, max_bytes)?;
+            let streamed = streamed(path, offset, limit, max_bytes, &env.stop)?;
             let numbers = if splice { Numbers::All } else { Numbers::None };
             let lines = streamed.lines.iter().map(|line| Some(line.as_str()));
             assemble(offset, streamed.total, limit, lines, &numbers, max_bytes)
@@ -535,7 +545,13 @@ struct Streamed {
 
 // A file of any other kind, streamed line by line so a huge one never lands in memory whole.
 // Blocking: the whole file is read here, capped at MAX_STREAM_BYTES.
-fn streamed(path: &Path, offset: usize, limit: usize, max_bytes: usize) -> Result<Streamed> {
+fn streamed(
+    path: &Path,
+    offset: usize,
+    limit: usize,
+    max_bytes: usize,
+    stop: &Stop,
+) -> Result<Streamed> {
     use std::io::BufRead as _;
 
     let meta = std::fs::metadata(path).context("failed to read file size")?;
@@ -553,6 +569,9 @@ fn streamed(path: &Path, offset: usize, limit: usize, max_bytes: usize) -> Resul
     let mut total = 0usize;
     loop {
         buf.clear();
+        if stop.is_stopped() {
+            break;
+        }
         if reader.read_until(b'\n', &mut buf)? == 0 {
             break;
         }

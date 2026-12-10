@@ -42,7 +42,7 @@ impl SyncMcpBridge {
         Ok(Self::new(cwd.to_path_buf(), global.to_path_buf(), config))
     }
 
-    fn server_for(&self, name: &str) -> Result<Arc<Mutex<Server>>> {
+    fn server_for(&self, name: &str, stop: &Arc<Stop>) -> Result<Arc<Mutex<Server>>> {
         let existing = self
             .servers
             .lock()
@@ -83,12 +83,20 @@ impl SyncMcpBridge {
         };
         // Relative paths anchor where the session stands, not where the process launched.
         config.cwd = Some(cwd);
-        let mut server = stdio::spawn(name, &config)?;
-        if let Err(e) = server.initialize() {
-            server.shutdown();
+        let spawned = stdio::spawn(name, &config)?;
+        // The handshake blocks on the same pipe a call does: the stop kills the server it is starting.
+        let server = Arc::new(Mutex::new(spawned));
+        let hook = kill_on_stop(&server, stop);
+        let handshake = {
+            let mut held = server.lock().unwrap_or_else(|e| e.into_inner());
+            held.initialize()
+        };
+        if let Err(e) = handshake {
+            let mut held = server.lock().unwrap_or_else(|e| e.into_inner());
+            held.shutdown();
             return Err(anyhow!("MCP server `{name}` handshake failed: {e:#}"));
         }
-        let server = Arc::new(Mutex::new(server));
+        drop(hook);
         self.servers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -96,8 +104,10 @@ impl SyncMcpBridge {
         Ok(server)
     }
 
-    fn tools_of(&self, name: &str) -> Result<Vec<ToolInfo>> {
-        let server = self.server_for(name)?;
+    fn tools_of(&self, name: &str, stop: &Arc<Stop>) -> Result<Vec<ToolInfo>> {
+        let server = self.server_for(name, stop)?;
+        // A list waits on the same pipe a call does: the stop kills the server whose tools are being read.
+        let _hook = kill_on_stop(&server, stop);
         let mut cursor: Option<String> = None;
         let mut out = Vec::new();
         loop {
@@ -141,18 +151,9 @@ impl SyncMcpBridge {
         args: Value,
         stop: &Arc<Stop>,
     ) -> Result<McpResult> {
-        let server = self.server_for(name)?;
-        // The kill goes by the tree, never by the server's own lock: the call holds that lock while it waits, and the wait is exactly what the stop has to end.
-        let (process, closed) = {
-            let server = server
-                .lock()
-                .map_err(|_| anyhow!("MCP server `{name}` is poisoned"))?;
-            (server.process(), server.closed_flag())
-        };
-        let _hook = stop.on_stop(move || {
-            process.stop();
-            closed.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
+
+        let server = self.server_for(name, stop)?;
+        let _hook = kill_on_stop(&server, stop);
         let value = {
             let mut server = server
                 .lock()
@@ -161,6 +162,18 @@ impl SyncMcpBridge {
         };
         result_of(name, value)
     }
+}
+
+// The one way a stop ends a server stuck on a pipe: by the process tree, never by the server's own lock, which a blocked request holds while it waits.
+fn kill_on_stop(server: &Arc<Mutex<Server>>, stop: &Arc<Stop>) -> crate::platform::stop::Hook {
+    let (process, closed) = {
+        let server = server.lock().unwrap_or_else(|e| e.into_inner());
+        (server.process(), server.closed_flag())
+    };
+    stop.on_stop(move || {
+        process.stop();
+        closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    })
 }
 
 fn tool_of(server: &str, value: &Value) -> Result<ToolInfo> {
@@ -280,8 +293,8 @@ impl McpBridge for SyncMcpBridge {
             .collect()
     }
 
-    fn tools(&self, server: &str) -> Result<Vec<ToolInfo>> {
-        self.tools_of(server)
+    fn tools(&self, server: &str, stop: &Arc<Stop>) -> Result<Vec<ToolInfo>> {
+        self.tools_of(server, stop)
     }
 
     fn call(&self, server: &str, tool: &str, args: Value, stop: &Arc<Stop>) -> Result<McpResult> {
