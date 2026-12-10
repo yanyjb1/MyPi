@@ -64,8 +64,7 @@ Deletion has no command: the resume picker owns it.
 
 - `Enter` with a non-empty box and no round running: the line leaves as a turn.
 - `Enter` with a non-empty box while a round runs, and the line is a **message**: it joins the queue and its head is written to the server's one slot. Nothing opens now.
-- A second `Enter` inside 600 ms, the box now empty, interrupts the round; the sentence waiting in the slot opens the next one. Any other key spends the arm.
-- A line that opened a round arms that window too, so a twice-tapped `Enter` on a fresh line both opens and stops.
+- A second `Enter` inside 600 ms, the box now empty, sends `post interrupt` whether or not a round is running: the server stays silent on an idle session, so the front end never has to know. Any other key spends the arm.
 - A command skips all of that: it runs at once, and the server decides whether this connection may write.
 - `Alt+Up` takes the newest queued sentence back into the box, above what is already there.
 - `Esc` interrupts. A second un-lent `Esc` inside 400 ms asks for the tree.
@@ -93,7 +92,7 @@ A word in range is one whose argument position takes candidates: a path, a model
 
 `queue::Queue` keeps the sentences in order, each carrying the scoped skill name the server resolves, and mirrors the head into the server's one slot: the head is written when the queue stops being empty, the next head is written when the server says it took the slot, and clearing the last one clears the slot. `Alt+Up` pops the tail, so the head only moves when the queue empties. A head the server refuses leaves the queue and returns to the box as the `/skills` line the user typed, while the next head takes the slot.
 
-The only `busy` source that matters is the bus: history shouts `busy` when any round says anything and `idle` when a round closes; this zone also shouts `busy` when it sends a message, so the first Enter after a send already knows a round is coming.
+The only `busy` source that matters is the bus: history shouts `busy` when any round says anything and `idle` when a round closes; this zone also shouts `busy` when it sends a message, so the first Enter after a send already knows a round is coming. A submit the server refuses clears it at once: nothing opened, so the next line starts a turn instead of joining a queue. The double tap's stop is sent whatever the flag says, since the server ignores it on an idle session.
 
 ### The data it reads
 
