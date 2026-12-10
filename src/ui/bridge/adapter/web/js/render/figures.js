@@ -233,12 +233,18 @@ function buildFigure(host) {
   }
 
   img.addEventListener("load", () => {
-    figure.dataset.ratio = String(img.naturalWidth / Math.max(1, img.naturalHeight));
+    const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
+    figure.dataset.ratio = String(ratio);
+    media.style.aspectRatio = String(ratio);
     const gallery = figure.closest("[data-fig-gallery]");
     if (gallery) layoutGallery(gallery);
     else {
       const pair = figure.closest("[data-fig-pair]");
-      if (pair) tunePair(pair, Number(figure.dataset.ratio));
+      if (pair) tunePair(pair, ratio);
+      const compare = figure.closest(".fig-compare");
+      if (compare) tuneCompare(compare);
+      const bento = figure.closest(".fig-bento");
+      if (bento) tuneBento(bento);
     }
   });
   img.addEventListener("error", () => {
@@ -286,10 +292,33 @@ function tunePair(pair, ratio) {
   }
 }
 
-// The gallery's pictures share a row height that follows their true ratios: a row breaks at three, or once its ratios add past 4.2.
+// Two compared pictures share row space by their true ratios so both stand at equal height without cropping.
+function tuneCompare(compare) {
+  const items = [...compare.querySelectorAll(".fig-compare-grid > .fig-item")];
+  for (const item of items) {
+    const ratio = Number(item.dataset.ratio) || 1.33;
+    item.style.setProperty("--fig-flex", String(ratio));
+  }
+}
+
+// Three pictures pick a lead-left or lead-top bento depending on the lead image's natural aspect ratio.
+function tuneBento(bento) {
+  const items = [...bento.querySelectorAll(":scope > .fig-item")];
+  if (items.length !== 3) return;
+  const leadRatio = Number(items[0].dataset.ratio);
+  if (!leadRatio) return;
+  bento.classList.toggle("is-top", leadRatio >= 1.45);
+}
+
+// The gallery's pictures share a row height that follows their true ratios and the container's width.
 function layoutGallery(gallery) {
   const items = [...gallery.querySelectorAll(".fig-item")];
   if (!items.length) return;
+  const width = gallery.clientWidth || 680;
+  const narrow = width < 520;
+  gallery.dataset.layoutBucket = narrow ? "narrow" : "wide";
+  const maxCols = narrow ? 2 : 3;
+  const maxSum = narrow ? 2.2 : 4.2;
   const ratios = items.map((item) => Number(item.dataset.ratio) || 1.33);
   let row = [];
   let sum = 0;
@@ -297,11 +326,15 @@ function layoutGallery(gallery) {
     if (!row.length) return;
     const line = document.createElement("div");
     line.className = "fig-gallery-row";
-    const height = Math.min(260, Math.max(150, Math.round(680 / Math.max(1.2, sum))));
+    if (row.length === 1) line.classList.add("is-single");
     for (const item of row) {
-      item.style.flex = ratios[items.indexOf(item)] + " 1 0%";
+      const ratio = ratios[items.indexOf(item)];
+      item.style.flex = ratio + " 1 0%";
       const media = item.querySelector(".fig-media");
-      if (media) media.style.height = height + "px";
+      if (media) {
+        media.style.height = "";
+        if (item.dataset.ratio) media.style.aspectRatio = String(ratio);
+      }
       line.append(item);
     }
     gallery.append(line);
@@ -311,12 +344,25 @@ function layoutGallery(gallery) {
   gallery.textContent = "";
   items.forEach((item, idx) => {
     const ratio = ratios[idx];
-    if (row.length >= 3 || (row.length > 0 && sum + ratio > 4.2)) flush();
+    if (row.length >= maxCols || (row.length > 0 && sum + ratio > maxSum)) flush();
     row.push(item);
     sum += ratio;
   });
   flush();
 }
+
+const galleryObserver =
+  typeof ResizeObserver !== "undefined"
+    ? new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const gallery = entry.target;
+          const bucket = entry.contentRect.width < 520 ? "narrow" : "wide";
+          if (gallery.dataset.layoutBucket && gallery.dataset.layoutBucket !== bucket) {
+            layoutGallery(gallery);
+          }
+        }
+      })
+    : null;
 
 let wired = false;
 
@@ -371,6 +417,10 @@ export function mount(root) {
   }
   for (const gallery of root.querySelectorAll("[data-fig-gallery]")) {
     if (!gallery.querySelector(".fig-gallery-row")) layoutGallery(gallery);
+    if (galleryObserver && !gallery.dataset.figObserved) {
+      gallery.dataset.figObserved = "1";
+      galleryObserver.observe(gallery);
+    }
   }
 }
 
