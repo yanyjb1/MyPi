@@ -1,112 +1,33 @@
-# loop architecture
+# loop — architecture
 
-## Files
+## Dependency boundaries
 
-```text
-mod.rs                  declarations and public exports
-job/mod.rs              JobService (the JobHost), Factory, Values
-job/job.rs              Id, TaskState, Spec, Job, ScheduleEntry, State
-job/scheduler.rs        one thread per session: pool, clocks, skips, prune, wake
-job/output.rs           the per-run temp file, an OutputSink; the per-session directory
-job/cron.rs             five-field cron parse and next
-job/wake.rs             Wake, WakeSink, the command wake texts
-session/mod.rs          session types
-session/book.rs         Loop, Birth, Message, scheduler, turn start, bind, book_child, unbook, forget
-session/handle.rs       per-session state: the two configs, the cwd handle, mailbox, transcript, flags
-session/config.rs       the request side: provider, model, system, manuals, effort, compact
-session/jobs.rs         Slots (the wake router), the scheduler's values from config
-session/agent.rs        AgentRunner: books a child, waits for its turn, drops it
-session/settings.rs     fence and scrooge
-session/mailbox.rs      the wake queue, the one user slot, the wake wait
-session/change.rs       Model, Cwd, and Effort (memory only, no row)
-session/child.rs        a sub-session's draft, budget, answer path, submit flag, nudges
-session/source.rs       Source over storage's reader, plus the handles it builds on demand
-session/export.rs       Export: a full text out of the database as a file
-session/history.rs      Transcript: the session's cached history and the request half's read port
-turn/mod.rs             turn types (ask, cycle, fence)
-turn/cycle.rs           lap loop, mailbox drain, child nudge, settle
-turn/ask.rs             the request boundary, as re-exports
-turn/fence.rs           tool-round count
-pen/mod.rs              row writers
-pen/turn.rs             turn open, append, settle
-pen/blocks.rs           the request half's block sink: one lap's rows, flushed as one submission
-pen/spill.rs            artifact row
-pen/effect.rs           memo, alias, subagent rows
-```
+1. The loop owns sessions, turns, mailboxes, job lifetimes and row writes. It reaches storage only through the writer and reader it was built with, and it never writes SQL.
+2. It asks the request half for a lap, a results batch or a compaction, and hands one batch of calls to the tool layer. Neither half reaches back: the loop implements the ports they declare and imports neither private shape.
+3. It may not open a model connection of its own; each session's connection belongs to its handle, and the loop only raises the stop that ends it.
+4. The live line is the request half's vocabulary. The loop adds tool events to it and invents no shape of its own.
+5. The api is the only caller from outside: it books, delivers, interrupts, drops, forgets, changes, writes a letter and clears one.
 
-The live line is not here: `Event`, `Element`, `Stream`, `Notice` and `ToolEvent` are the request
-half's types, re-exported from this domain's root.
+## Internal roles
 
-## Relations
+1. **The session handle** holds one session's state: its two configs, its working-directory handle, its mailbox, its cached transcript, its stop signal and its flags. Every lock is per session, so no process-global current session exists.
+2. **The turn cycle** runs laps: it takes both mailboxes at every blocking point, asks for a lap, hands the calls to the tool layer, hands the results back, appends what landed and settles the turn. A lap that dies returns here, which flushes what it produced and settles before the error goes up.
+3. **The row writer** turns a turn's blocks, effects, artifacts, opening and settlement into one submission, so an effect's anchor is a row index in the same commit. A lap's request blocks for calls that never answered are dropped before that commit.
+4. **The transcript** is the read side and the session's cache: read when the session opens, appended as blocks land, read again after a rewind or a compaction.
+5. **The job scheduler** owns everything with a lifetime — a per-session service, a concurrency pool, a clock, one output file per run, and a wake that opens a turn. A tool describes a job and holds a port; the loop creates, cancels and runs it.
+6. **The sub-session runner** books a child, waits for its turn, reads its submission and drops it, reporting the answer path in the wake.
 
-- `Loop::book` reads the session's transcript, inserts a handle and starts the turn scheduler.
-  `Source::jobs` builds that session's job service on its first job, and `Source::mcp` builds its
-  MCP bridge on its first `mcp` call (rescanning when the session moved). `Loop::drop` reverses all
-  three through `unbook`, which also wakes the parked scheduler: an interrupt raises the stop flag
-  and kills the session's child even when no turn runs (nothing is there to kill, and the flag is
-  reset when the next turn opens), and a scheduler left parked keeps the handle alive.
-- `Loop::deliver` refuses a sub-session and a busy session, and otherwise opens a turn through
-  `pen::turn::open` and starts `turn::cycle::run`.
-- `Loop::write_mail` and `Loop::clear_mail` are the slot's only writers from outside.
-- `Loop::forget` reads a session's history again; the api calls it after a rewind.
-- The scheduler waits on `Mailbox::wait_any`; when idle it takes a wake text first, then the slot,
-  and opens a turn. A turn the slot opens is announced on the live line so the api can name it. A
-  letter the running turn has not taken parks the scheduler on the mailbox bell, which a turn's end
-  rings; a task waiting for a pool slot waits on the job bell a finished job rings.
-- `start_turn` appends the turn's opening message to the session's transcript; `turn::cycle::run`
-  takes both boxes into the running turn at every blocking point (`take_mail`: wakes as `wake`
-  blocks, a letter as a `user` block plus the take signal) and ends the turn only when the model
-  asks for no tools and both boxes are empty; it expands the session's tool names
-  through `tools::roster`, asks through `Ask::lap` with the session's shared snapshot, runs
-  `Batch::run`, hands the finished calls back through `Ask::results`, appends the landed blocks and
-  the effects anchored on their result blocks, flushes the lap, and settles through
-  `pen::turn::settle`. A lap that dies returns to `cycle::run`, which flushes its blocks and settles
-  the turn before the error goes up. A compaction reloads the transcript after it settles.
-- A child effect lands as an archive row, a session row and the result block in one submission; the
-  child's rows carry the model its `task` call named, and the loop re-derives `vision` from the
-  model facts it copied at start.
-  session row points at the child's own archive. After the commit the loop attaches the child's
-  `State` (draft, budget, answer path) and starts an `agent` job; `session::agent::AgentRunner`
-  books the child, waits on the handle's settle bell until the turn ends (or the task's deadline
-  passes, which interrupts it), reads the submit flag, drops the child through `unbook` and reports
-  the answer path in the wake.
-- A sub-session round that ends with an empty mailbox and no submit gets one more user block, at
-  most three times, before the turn is allowed to end.
-- `job::JobService` answers `tools::contract::job::JobHost`; `session::jobs::Slots` holds the session
-  table, routes each finished job's wake into its session's mailbox, and `Values` is the four config
-  keys plus the pool a job's round count is read through.
-- `pen::blocks::Pen` implements `BlockSink`: it holds one lap's block rows (the block's five usage
-  numbers plus their sum) and their artifact rows, records each result block's row index by call id,
-  and writes the whole lap once. `pen::effect` adds memo and alias rows at those indexes and resolves
-  deletions by name inside the session's visible blocks.
-- `session::source` answers the tool ports over storage's read plan (`Sheet`, `Cond`, `Query`): the
-  filtering, ordering and limit run in SQL, and the caller names columns and values only.
-- `session::history::Transcript` answers `History`: it holds the session's list from its newest
-  compaction marker on as one flat message list, hands it out as a shared snapshot, appends each
-  landed block, and reads the list again on `reload`. `turns` reads the database for compaction, and
-  `holder` holds a citation's hash. A marked round contributes only its summary, and the summary
-  goes out under the user role: the request after a compaction opens with it.
-- `pen::turn::land_compaction` writes a finished compaction in one submission: the summary block,
-  one borrowed round per kept round, and the `Row::Compact` mark. The mark never rides the round's
-  opening rows, and nothing lands piecemeal, so a compaction that fails leaves the list as it
-  found it.
-- `pen::turn::settle` writes `Row::Settle` and, when the session's first turn reported a prompt, a
-  `Row::Baseline`. Later turns and compaction turns never report one.
-- `session::change` writes `Row::Switch` or `Row::MoveCwd` and updates the handle. A change never
-  touches the archive: a session keeps the one it was created with.
-- `Loop::new` takes the writer and the read pool, reads the tool values out of `config`, builds `tools::Engine`, and keeps the same
-  `Source` handle for the roster's availability gate.
-  `Source` handle for the roster's availability gate.
+## A stop, across the roles
 
-## Callers
+1. One stop signal belongs to the session, and its handle raises it. The actions a running call registered run at once, and the session's connection shuts, so a blocked read ends rather than waiting for the host.
+2. An idle session hears nothing, and a stop on a session with no turn is a no-op that leaves the flag for the next turn to open.
+3. The turn cycle settles a stopped turn as interrupted, never as broken: no notice, no retry, no error text.
+4. Every call the reply had begun is answered by the tool layer, so the turn's record and what the front end heard agree; a call after a result that ended the round is left unnamed, and its request block is dropped before the commit.
+5. A cancelled job and a stopped turn are different things: a job's cancellation settles the job, while a stop settles the turn the tool was running in.
 
-- The API calls `Loop::book`, `deliver`, `interrupt`, `drop`, `forget`, `change`, `write_mail`,
-  `clear_mail`.
-- The scheduler, turn and job threads live inside this domain.
-- The request half implements `Ask`; the tool half implements `Batch` and its ports are answered by
-  `session::source` and `session::export`. Neither touches `Handle`, the session's config, or `pen`.
-- Storage consumes `Row`s and returns `Landed` ids; the loop never writes SQL.
+## Must stay in step
 
-## Not wired
-
-- Same-batch calls that have not landed are invisible to `Source`.
+1. The stop signal and its holders — the session handle, each job's cancellation and the environment a tool is handed — which are one type with one flag and no second way to say stopped.
+2. The ports the loop implements and the halves that declare them: a new port is a trait there and a field filled here.
+3. A result that asks for the round's end and the turn's settlement: the round ends as finished rather than as an interruption.
+4. The child's rows and the effect that created it: the archive, the session row and the result block land in one submission, and only after it does the child's job start.

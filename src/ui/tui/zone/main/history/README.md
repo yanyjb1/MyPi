@@ -1,326 +1,38 @@
 # history — the transcript the reader scrolls
 
-## 1. Design / Schema
+The zone that draws the conversation: positions, their content, the rows each one takes, and the window on screen. It does not fetch a session's structure, decide what a turn is, or talk to the server except through the asks it posts into the shared box.
 
-Four parts: the local section, the prefetch layer, a display step, and the frame that decides when
-any of it runs.
+## 1. Design intent
 
-1. The local section holds positions, and each position's content plus its product; it hands down a position and what it draws, and it evicts content past `cacheMargin`, oldest admission first, with the reader's window and blocks in use exempt.
-2. The prefetch layer holds laid segments and gaps; it hands down rows in screen order, and it evicts by segment, whole segments only.
-3. The display step holds nothing; it hands down screen lines and evicts nothing.
-4. The frame holds the revision the last draw showed; it hands down `None` while nothing changed, and evicts nothing.
+1. **Indexes and content are separate**, so a position can exist before its content arrives and the reader can name anything the window holds.
+2. **Content lives in exactly two regions**, so one block is one copy: no third table, no cache answering a second time for the same block.
+3. **The budget counts content, not positions**, so memory does not follow the length of the conversation; a block that leaves comes back through the same ask as one that never arrived.
+4. **The budget settles against the window the last draw kept**, one overscan wide, so a scroll never takes away a row it is about to draw.
+5. **Drawing follows a counter**, so an idle frame costs a comparison and only an animation draws without content.
 
-A draft draws none of the four: with no session attached, and until this front end puts a message
-out, the zone answers the wordmark instead — a fixed pixel grid drawn as half-blocks, centered, and
-only when the terminal holds it whole. A smaller terminal draws the ordinary empty screen.
+## 2. Roles inside
 
-### Local section
+1. **The local section** holds positions and, per position, its content and its product. A position is a numbered place in the finished conversation or an entry of the round still running; the two regions are what a rewind renumbers and what a receipt hands over.
+2. **The prefetch layer** holds laid segments in render order, with the gaps between them; a segment enters whole and leaves whole.
+3. **The product** is one block's laid rows, built at the width it will be drawn at and rebuilt when its content, the width or the fold budget moves.
+4. **The frame** decides when any of it runs: it holds the revision the last draw showed and hands down nothing while that number has not moved.
 
-A position is either `Fixed(i64)` or `Turn(u32)`.
+## 3. What a receipt means
 
-`Fixed` numbers the finished conversation: `-N..-1` is the restored past, newest at `-1`; `0..M` is
-this front end's own run. `Turn` numbers the entries of the running round while it grows; those
-numbers do not survive the handover.
+1. A receipt names the ids a turn kept. The ids this front end does not hold yet are the ones it must ask for, so a receipt naming an earlier lap lines up with a region that lap already emptied.
+2. A receipt that does not line up means the running region no longer matches the rows the turn kept. The receipt is then the truth: the zone takes its numbering at once, asks for those rows, and binds each to its own position as it arrives.
+3. Until the last row is in hand the running round keeps the screen and the statusline stays busy, so nothing grows beside it; the receipt that closes the round is what ends it.
+4. A user line arriving while a refetch is owed is held back, because that refetch wipes the region and would take the line with it; it takes its place once the wipe is done.
 
-A fixed position holds one of three things: a block (with its content when it is in hand), a line
-this front end says (a notice), or `Next`. `Next` keeps its number and draws nothing. A block with
-no content is one of the restored past whose rows have not been fetched, or one the budget took
-back; both draw the `…` row and ask for the block. A short-lived notice leaves the finished section
-as soon as new content lands: the next frame turns it into `Next` and drops its rows, so a retry's
-repeated failures retire together once the turn's own content moves.
+## 4. A call and its answer
 
-Content is one `Block`: id, kind, the text or arguments it carries, name, intent, call id, the
-result and its ok, memo, and duration. A tool exchange is two blocks: a request and the result that
-answers it.
+1. A pair is a call id, never a neighbour, because a round commits every request before any of its results.
+2. A card is drawn from both halves of its exchange and rebuilt from the stream it has, so partial arguments already produce a partial card.
+3. Every status a card draws comes from the per-item outcomes the result carries, never from the result's text; a call the user interrupted or a deadline cut short is a failure like any other.
+4. A card that shows source paints it from the result's memo alone; the backend supplies the coordinates, and a card never works out a syntax of its own.
 
-A request finds its result by call id, never by position: the upstream writes every request of a
-round before any of its results, so two calls in one round sit next to each other. The pairing index
-lives in the finished region; the running round answers from its own entries.
+## 5. Known limits
 
-The running round is an ordered list of entries; each entry is a block or a notice, and it carries
-the product derived from it. Entries take their places by arrival. A block entry takes an upstream
-id when the round's receipt arrives; a notice never does. The receipt is checked by count first: the
-ids this front end does not hold yet must equal the number of block entries, notices are not counted.
-That is what lets a receipt naming a turn's earlier laps line up with a region they already emptied.
-
-A turn that runs several laps hands each lap's rows over as it goes: a structure receipt with
-`closed: false` names the turn's ids as they stand, and the ids this front end does not hold yet (the
-rows of the lap just stored) leave the running region for the fixed one, a notice keeping its place.
-A batch the running region does not line up with is left for the receipt that ends the turn.
-
-A receipt that does not line up means the turn was cut short: a tool call interrupted before its
-arguments were complete never ran, and a request that never ran leaves no row behind. The zone takes
-the receipt's numbering at once (one empty position per id), asks the database for those rows, and
-binds each row to its own position as it arrives. When the last one is in hand the turn's blocks go
-and its notices land after them. Until then the running round keeps the screen and the statusline
-stays busy, so nothing else grows beside it. Only the receipt with `closed: true` ends the round: it
-clears the pin, drops the busy flag and puts the idle call out.
-
-The two regions are the only holders of block content. What the budget takes away leaves the slot's
-number and kind behind, so a later scroll asks for it again instead of keeping it twice.
-
-### A user block
-
-A message the reader's own front end sent is drawn from that front end's echo. A message another front
-end sent arrives on the session stream as `signal: user` or `signal: mailbox` carrying its `text`, and
-is drawn the same way. A `signal: mailbox` with no `text` says the server read this front end as the
-writer: history asks input for the letter it holds and draws what comes back.
-A user line that arrives while the running region is owed a refetch is held back instead: that refetch
-wipes the region and asks only for the closed round's own ids, so a line belonging to the next round
-would be drawn and then lost. It takes its place once the wipe is done.
-
-### Products
-
-One product per block: text blocks hand over segments, everything else hands over rows folded at a
-width. A whole-block product is built at the width it will be drawn at; a text product is built
-without one.
-
-A text product carries the coordinates the block arrived with: the backend's per-line ranges, on the
-block's own lines. Each segment keeps that table and the line it starts at in the whole text, so a
-segment laid on its own still knows which range covers which of its lines. A block whose result
-carries no coordinates has an empty table, and everything it draws is plain.
-
-The product is built on the first use of a position and kept on the block. It goes when the block's
-content changes, and when the width, the fold budget or the accent's options move. A product that
-would draw nothing is not kept.
-
-The running round rebuilds a block's product when a piece lands: a card is laid again from the
-stream it has, and a running card builds only the rows its fold keeps, so a long output costs the
-budget, not the output.
-
-A text block does not rebuild. Its product holds the segments already closed and re-splits only the
-open tail, so one piece costs the tail, not the block. The tail's rows go and the run lays that
-piece again; the closed segments keep theirs. A piece that only lengthens the open line still
-re-lays that line, which is the one quadratic left in the layer.
-
-A compaction summary is rows rather than segments: each piece of it drops the product and lays it
-again, which is what keeps its two banners outside the summary's own tail.
-
-### Tool cards
-
-A tool exchange draws as one card, built from the request and the result it pairs with. The card
-shows one of three phases: `Pending` (no settled result yet), `Ok`, `Err`. The phase picks the edge,
-the fill and the glyph; a call the user interrupted or a deadline cut short is `Err` like any other
-failure, and its card body is the error color end to end. The file a call names sits in the header
-in the path color, red when the call failed.
-
-A result carries one outcome per item its arguments named, and every status the card draws comes
-from those outcomes, never from the result's text.
-
-A call that names several items draws one row per item, each with that item's own glyph, and a
-failed item's text under its own row. The five tools whose arguments are arrays — `read`, `alias`,
-`kairos`, `mcp` and `task` — draw this way; a single-item call draws exactly its one row, so the
-shape does not change with the count. Only a failed item's own text is drawn: the successful items'
-bodies never enter the card, which is what keeps a batch's file contents out of the history.
-
-A live result that was cut adds one row after the family's own rows, outside every fold:
-`[N lines & M truncated, see the #ref later]`, where M is the full text's byte count in KB or MB. It belongs to the live block alone; once the
-result lands, the stored text carries the same fact in its last line.
-
-The header prints the call's `intent` after the colon, as the request carried it.
-
-The call half is read from the arguments as they stream: `partial` decodes the fields a fragment has
-reached, so an edit draws its `old`/`new` text and a write its numbered content before the arguments
-finish. Only a key that is itself complete is trusted; a value cut mid-string is drawn as far as it
-arrived.
-
-A card that shows source paints it from the result's memo alone: the command a `shell` call ran, the
-script a `browser` eval ran, the lines a `read` or `grep` answer drew, the excerpt an `edit` or `splice`
-result carries, and the content a `write` wrote. The backend supplies the coordinates, one range per
-line of that text; a card never works out a syntax of its own, and a result whose memo carries none
-draws its text plain.
-
-An `edit` result is drawn from its memo plus its arguments: the memo names what the request cannot
-(the line an `exact` match sat on, the text a `mass` range replaced) and the arguments carry the
-rest. A call with no diff memo — `final`'s `edit` — draws the same shape from its arguments alone.
-
-A `splice` header names the file alone, with no intent beside it: the change is the body.
-
-A `read` call draws one row per path under a `Read:` title, the path in the path color with the range
-and the item it asked for appended; a path that failed turns red and carries its reason in
-parentheses. The reason never repeats the path, and a path the workspace could not find says only
-that it is not there.
-
-A `grep` answer's head row carries the query and the counts the tool measured; a section title stands
-bold, a scope warning or a folded-down notice in the warn color, and a hit's own path in the path
-color.
-
-A `splice` result is drawn from its memo alone: one segment per range, each holding the item's own
-lines around the change, the lines that went, the lines that stand there now, and the reason when the
-range was refused. A change that covers an item whole, or that no item holds, carries only the two
-sides. Segments are laid top to bottom by the line each one names, never in the order the call sent
-them; a segment that named no range at all keeps its place at the end.
-Two sides of one segment that hold the same count of lines are paired in order, so the run that
-changed is reversed on both.
-
-A diff line carries its text in one color end to end — marker, number, bar and body — and only the
-run that changed is reversed, with the indentation never part of it. Its sign and line number are
-padded together, so the bar sits in one column; a number the line above already printed is left out.
-A line-number jump inside one side is one `…` row. A tab takes three columns wherever a gutter or a
-code body is drawn, and the indentation of a diff line or a writer's preview draws one dim glyph per
-space and a dim arrow per tab.
-
-The call half of a `todo` call is one row: the phase glyph, the operation, the numbers a `tick`
-named with their item text, and the counts the result carries. A `tick` with `done: false` reads as
-`untick` and leaves the text uncrossed. The checklist itself is the pinned product, never part of
-the card.
-
-### A compaction round
-
-The round a compaction writes is bracketed by two banners, and only its summary draws. Its other
-block is the instruction the request carried: the record, never a row.
-
-A banner is one row: `>>>---label---<<<`. The arrow runs narrow tier by tier as the width goes —
-three, then two, then one — and the rule between them takes what is left; a width that cannot frame
-the label draws it bare, cut to the row. The label is `compaction started` for the banner the round
-opens with and `compacted` for the one it closes with; on that one the gauge's figures follow as
-`compacted · 245.0K -> ~18.9K`, the context before the round and the estimate it left, marked with a
-tilde as an estimate. A figure this front end did not measure is left out, and a round it only reads
-back never shows the lower figure.
-
-The summary is folded to one row — `summarizing` while it arrives, `summary` once the round is over
-— and `Ctrl + O` lays it out as markdown.
-
-Which blocks belong to a compaction round comes from the structural window; the figures come from
-this front end's own `call usage` asks, one when the round starts and one when it closes. The brief
-window between the two is the only state the round owns.
-
-### Prefetch layer
-
-The unit is the segment: it enters whole and leaves whole. A segment is painted once from the
-coordinates its block carries, then kept with the rows it took.
-
-Segments are laid in render order. A named position is `SegId { idx, piece }`. A row after each
-segment is a gap; the gap belongs to the segment's tail.
-
-A segment whose content is not in hand draws one `…` row and reports the block id; nothing is
-cached for it.
-
-The run keeps one reserved tail slot: the pin, a list of rows laid under the newest segment. It is
-not a segment and takes no `SegId`; `len` and `row` count it, `trim` and `at` do not. The zone
-rebuilds it every draw from the checklist and from what is still running, so a round close never
-has to clear it.
-
-The pin is the checklist, then the ESC row while a call, a thought or a compaction runs. It scrolls
-like any other row: it is not an overlay, and going up walks into the transcript above it. The ESC
-row reads `spinner ESC <elapsed> · <label>`; the label is the intent of the earliest unfinished
-call, `thinking` while only reasoning arrives, or `COMPACTING` while the history is being folded. A
-thought keeps `ESC` in the accent and sweeps the label; a call keeps the label in the accent and
-sweeps `ESC`; a compaction sweeps its own label. The starburst turns one frame per tick and the
-sweep walks 30 columns a second on the row's own clock.
-
-The display range is a start plus the rows the screen has. Three starts:
-
-- `Latest`: the last rows of the run. New content lands on screen by itself.
-- `At(SegId, row)`: one fixed place. The screen does not move when content lands elsewhere.
-- `Pin(row)`: a row of the pin. It only happens when the screen is shorter than the pin itself.
-
-A move stocks the side it heads for. The prefetch layer reports the span of finished positions it
-still holds rows for, and the local section keeps it: the run's reach. After a move the zone walks
-past that reach in the direction the reader moved, over the next blocks, and every one whose
-content is not in hand is asked for — together with whatever the move itself landed on, in one
-ask. The block count is `overscan`. A direction already stocked asks nothing, so a page of
-scrolling costs one ask at most, and a wheel notch that leaves the side stocked costs none.
-
-A move made while the start follows the newest anchors on the newest position's head first: a
-start that answers a move with `Latest` again would leave the screen deaf to its own scroll while
-the run holds no rows.
-
-### Frames
-
-One round belongs to the app: it drains what the terminal said, then what the connection said, then
-runs the side effects, then draws only if the showing zone's rows changed.
-
-Inside this zone a frame is three steps. Ingest appends to the model — a piece, a block, a receipt —
-and records the position it touched in a dirty set; it never lays anything. A text piece is the one
-exception: it grows the position's product in place and records the piece the run must lay again,
-so a batch of pieces costs its tails, not the block. The tick applies both sets: a dirty position
-loses its laid rows and its product, a grown one loses the rows of its tail piece and everything
-after it, the content budget is settled against the window the last draw kept, and what the last
-draw lacked leaves as a block request. The draw then spends the window and trims the rows around
-it; it changes nothing.
-
-The zone counts its own revisions: every entry point that can change the rows bumps one. The app
-draws when that number moved since the last draw, or when the ESC row's clock fell due. Nothing else
-draws, so an idle front end runs no layout at all.
-
-### Display
-
-The display turns laid rows into screen lines: it resolves each color slot to a terminal color,
-puts the `▮` or `↳` mark in front of the row, and emits the line. It holds no state.
-
-### Rows and marks
-
-One row is a list of runs; a run is text plus an optional foreground slot, an optional background
-slot, and modifiers. A row also carries a lead: `None` (the block draws its own edge), `First` (it
-opens a natural line), or `Wrapped` (it is a continuation).
-
-## 2. Design Intent
-
-- **Indexes and content are separate** so that a position can exist before its content arrives. The
-  view can name anything in the structural window; content is fetched on demand.
-- **Content lives only in the two regions** so that one block is one copy: no third table, no cache
-  that answers a second time for the same block.
-- **The budget counts content, not positions** so that memory does not follow the length of the
-  conversation; a block that leaves comes back through the same ask as one that never arrived.
-- **The budget settles against the window the last draw kept, one overscan wide** so that a scroll
-  never takes away a row it is about to draw, and a block whose content just arrived survives until
-  the draw lays it: an empty window protects nothing, so without the window a fetch would be dropped
-  before it could reach the screen and the same ask would repeat forever. A block outside that
-  window comes back through the same ask as one that never arrived.
-- **Ingest only appends** so that a batch of stream pieces costs one append each, not one layout
-  each; the shape of a round is decided once, at the draw that shows it.
-- **One layout per changed position per draw** so that a screen never derives the same block twice
-  for one frame.
-- **Drawing follows a counter** so that an idle frame costs a comparison, and an animation is the
-  only thing that draws without content.
-- **Blocks keep ids, not positions**: a rewind changes positions, never ids.
-- **A pair is a call id, not a neighbour** because a round commits every request before any result,
-  so the call and its answer are not adjacent.
-- **`Next` keeps its number** so that a rewind does not renumber anything the reader has already
-  seen.
-- **The segment is the unit** because the coordinates arrive for the whole text: a range can cross a
-  row boundary, and a fenced block, a paragraph and a table are each laid and painted in one piece.
-- **Gaps belong to the segment's tail** so that laying one segment never has to look at its
-  neighbor.
-- **Folding lives in the product** because it depends on width, while segments do not.
-- **The range is a start plus a height** so that the screen is a slice of the run, and a growing
-  block only changes the rows after its last settled row.
-- **The pin is a row set after the segments, not a layer above them** so that one scroll model
-  covers the checklist and the transcript, and a short screen still shows the checklist.
-- **The pin is rebuilt every draw** so that no handover, width change or round close has to know
-  about it.
-- **Display is stateless** so that the same rows always produce the same screen.
-- **A card is drawn from both halves of its exchange**, so the request's position owns the rows; a
-  result landing re-lays that position, not only its own.
-- **A card is rebuilt from the stream it has**, so partial arguments produce a partial card and
-  nothing waits for the call to finish.
-- **A compaction round is bracketed, not boxed** so that the fold reads as one place in the
-  conversation, the summary below it staying ordinary text.
-- **A compaction's figures are asked for, not stored** so that nothing about the gauge has to cross
-  the structure the app hands down.
-
-## 3. Unresolved
-
-- The structural snapshot is read out of the frames this zone declared; the zone lays its
-  positions from it.
-- Block content arrives through a `call blocks` letter; the zone asks per round, once per range.
-- The checklist follows `call init` and the memo of every todo result; nothing asks for it
-  separately.
-- The full text of a truncated result lives in `artifacts`; the front end has no way to read it, and
-  a stored block carries no truncation field, only the result text's last line.
-- `write`'s memo carries the new content's coordinates and nothing else, so its card previews the
-  text that landed but has no old file to diff against. An `edit` card draws its diff from the request
-  plus one memo field, so context lines outside the replaced range are not shown.
-
-## 4. Config fields
-
-1. `config.ui.tui.zone.main.history.cacheMargin` — blocks that keep their content and product.
-2. `config.ui.tui.zone.main.history.focusLine` — rows above the sight line when a block is focused.
-3. `config.ui.tui.zone.main.history.cardFoldBudget` — rows a card head or tail may take.
-4. `config.ui.tui.zone.main.history.scrollHeight` — rows one wheel notch walks.
-5. `config.ui.tui.zone.main.history.overscan` — blocks kept in hand past the edge the reader moves toward.
-6. `config.ui.tui.zone.main.history.todoFold` — task-list folding policy.
-7. `config.ui.tui.theme.syntax` — the palette file code is painted from.
-
-8. `config.ui.lang` — the language a compaction banner's figures read in.
+1. The structural snapshot is read out of the frames this zone declared, and block content arrives through a per-round ask.
+2. A truncated result's full text lives in the artifact store and no front end can read it; a stored block carries only the last line of the result text.
+3. A writer's card previews the text that landed but has no old file to diff against.
