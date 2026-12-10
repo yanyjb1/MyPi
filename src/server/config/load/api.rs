@@ -424,7 +424,7 @@ impl Config {
             .values
             .get(KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL)
             .and_then(Value::as_int)
-            .unwrap_or(20000)
+            .unwrap_or(0)
             .max(0) as usize
     }
 

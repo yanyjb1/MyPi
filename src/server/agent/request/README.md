@@ -130,7 +130,7 @@ ending and fails the lap. The placeholder therefore means one thing only.
 Consumers ask the configuration for these; the request half receives the values, it never reads a file.
 
 1. `config.server.request.streaming` — `immediate` sends one piece per chunk, `buffered` one piece per block.
-2. `config.server.request.compact.retainTail` — characters a compaction keeps when the caller names no budget.
+2. `config.server.request.compact.retainTail` — characters a compaction keeps when the caller names no budget; 0 summarizes the whole history.
 3. `config.server.agent.loop.request.maxRetries` — retries after the first attempt.
 4. `config.server.agent.loop.request.retryInterval` — fixed wait between attempts, in seconds.
 5. `config.server.agent.loop.request.retryTimeout` — how long one attempt waits for the response head, in seconds.

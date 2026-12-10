@@ -101,7 +101,7 @@
   "config_tools_edit_splice": "`edit` 和 `splice` 互斥，`splice` 优先",
   "config_value_bad": "这个值不能用：{detail}",
   "cmd_cdp": "切换工作目录（持久化，后续相对路径以它为准）",
-  "cmd_compact": "把历史压缩成检查点：`/compact 20k` 保留约 20k 字符的尾巴，`/compact 18` 保留最新 18 个块，后面还能跟一句焦点",
+  "cmd_compact": "把历史压缩成检查点：`/compact 20k` 保留约 20k 字符的尾巴，`/compact 18` 保留最新 18 个块，不带参数则全部压缩，后面还能跟一句焦点",
   "cmd_effort": "思考强度：auto，或该模型声明的档位（只在本会话内，不落库）",
   "cmd_memo": "备忘录：list、history、add、mod、del；scope 默认 global",
   "cmd_model": "换模型并写为默认（改配置文件，新会话以它开场）",

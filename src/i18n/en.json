@@ -101,7 +101,7 @@
   "config_tools_edit_splice": "`edit` and `splice` are exclusive; `splice` wins",
   "config_value_bad": "cannot use this value: {detail}",
   "cmd_cdp": "switch the working directory; later relative paths resolve from it",
-  "cmd_compact": "fold the history into a checkpoint: `/compact 20k` keeps ~20k characters of tail, `/compact 18` keeps the newest 18 blocks, then an optional focus",
+  "cmd_compact": "fold the history into a checkpoint: `/compact 20k` keeps ~20k characters of tail, `/compact 18` keeps the newest 18 blocks, bare `/compact` folds it all, then an optional focus",
   "cmd_effort": "how hard to think: auto, or a rung the model declares (this session only, never stored)",
   "cmd_memo": "memos: list, history, add, mod, del; scope defaults to global",
   "cmd_model": "switch model and write it as the default (config file; a new session opens with it)",

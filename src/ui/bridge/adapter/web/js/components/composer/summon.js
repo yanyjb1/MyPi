@@ -62,7 +62,7 @@ word("model", ["model"], (said) => {
   if (found) defaultModel(found.provider + ":" + found.model);
   else pools();
 });
-word("compact", ["text"], (said) => compact(said));
+word("compact", ["number", "text"], (said) => compact(said));
 word("stop", [], () => interrupt());
 word("sessions", [], () => refresh());
 word("pools", [], () => pools());

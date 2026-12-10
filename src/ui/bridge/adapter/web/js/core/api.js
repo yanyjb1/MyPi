@@ -495,14 +495,28 @@ export function defaultModel(address) {
     .catch(failed);
 }
 
-export function compact(focus) {
+// The retention a compaction line names: `20k` characters, `18` blocks; any other head leaves the whole line as the focus.
+function keepOf(said) {
+  const text = String(said || "").trim();
+  if (!text) return { retention: null, focus: "" };
+  const [head, ...rest] = text.split(/\s+/);
+  const focus = rest.join(" ").trim();
+  const scaled = head.match(/^(\d+)[kK]$/);
+  if (scaled) return { retention: { chars: Number(scaled[1]) * 1000 }, focus };
+  if (/^\d+$/.test(head)) return { retention: { blocks: Number(head) }, focus };
+  return { retention: null, focus: text };
+}
+
+export function compact(said) {
   const held = state.session;
   if (!held) {
     failed(new Error("/compact needs a session"));
     return;
   }
+  const { retention, focus } = keepOf(said);
   const payload = { session: held.id };
-  if (focus && focus.trim()) payload.focus = focus.trim();
+  if (retention) payload.retention = retention;
+  if (focus) payload.focus = focus;
   // The issuer is not told by the stream: it marks the round its own turn number names, and takes the context before it folds.
   subscribe("compact", payload)
     .then((reply) => {

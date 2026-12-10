@@ -241,7 +241,7 @@ brought onto its own exit.
 
 - `config.server.api.defaultModel` — the model a session takes when `init` names none.
 - `config.server.request.streaming` — `immediate` or `buffered`, handed to the request half.
-- `config.server.request.compact.retainTail` — a compaction's default tail.
+- `config.server.request.compact.retainTail` — a compaction's default tail; 0 summarizes the whole history.
 - `config.server.agent.loop.maxToolCalls` — the turn's tool-round fence; `false` turns it off.
 - `config.server.agent.loop.scrooge` — true refuses a mid-session model change.
 - `config.server.agent.loop.tools.memoFolder` — where `delete` writes the memo export; empty = the platform's download folder.

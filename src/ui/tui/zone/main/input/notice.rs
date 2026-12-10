@@ -122,13 +122,16 @@ fn compacted(
     focus: &Option<String>,
 ) -> String {
     let base = match (chars, blocks) {
+        (Some(0), _) | (_, Some(0)) | (None, None) => {
+            crate::i18n::render(lang.code(), "notice_compact_all", &json!({}))
+        }
         (Some(n), _) => {
+            let n = crate::ui::tui::zone::main::num::compact(*n, lang);
             crate::i18n::render(lang.code(), "notice_compact_chars", &json!({ "n": n }))
         }
         (_, Some(n)) => {
             crate::i18n::render(lang.code(), "notice_compact_blocks", &json!({ "n": n }))
         }
-        _ => crate::i18n::render(lang.code(), "notice_compact_all", &json!({})),
     };
     match focus {
         Some(focus) => {

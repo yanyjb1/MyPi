@@ -9,7 +9,7 @@ pub(crate) const STREAMING: &[&str] = &["immediate", "buffered"];
 keys! {
     KEY_CONFIG_SERVER_API_DEFAULT_MODEL = "config", "server.api", "defaultModel", Text, DefaultValue::Null, "Model requests use unless the session says otherwise.", true;
     KEY_CONFIG_SERVER_REQUEST_STREAMING = "config", "server.request", "streaming", Text, DefaultValue::Text("immediate"), "immediate = every chunk; buffered = one piece per block.", true;
-    KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL = "config", "server.request.compact", "retainTail", Int, DefaultValue::Int(20000), "Characters of the tail a compaction keeps verbatim; one character is one unit.", true;
+    KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL = "config", "server.request.compact", "retainTail", Int, DefaultValue::Int(0), "Characters of the tail a compaction keeps verbatim; 0 summarizes the whole history.", true;
     KEY_CONFIG_SERVER_REQUEST_COMPACT_INSTRUCTION_FILE = "config", "server.request.compact", "instructionFile", Text, DefaultValue::Null, "Compaction instruction file; a profile's compact.md wins.", true;
     KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS = "config", "server.agent.loop", "maxToolCalls", BoolOrInt, DefaultValue::Int(20000), "Fence on tool-call rounds; false turns it off.", true;
     KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION = "config", "server.agent", "skillAutoInjection", Bool, DefaultValue::Bool(true), "Inject available skill names and descriptions into a new session's first message.", true;
