@@ -10,8 +10,8 @@
       },
       {
         "selector": "#divFullText",
-        "drop": [".tiao-wrap", ".ftyz", ".lenovo", ".keyword-search"],
-        "plaintify": ["span.footnote"]
+        "drop": [".ftyz", ".lenovo", ".keyword-search", ".TiaoYinV2"],
+        "plaintify": ["span.footnote", "a.alink"]
       }
     ]
   },

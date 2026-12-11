@@ -384,8 +384,8 @@
       out.appendChild(document.createTextNode(text));
       wrote = true;
     }
-    // A plaintified block ends the line it stood on, so the next block starts on its own.
-    out.appendChild(document.createElement("br"));
+    // A plaintified block ends the line it stood on, so the next block starts on its own; an inline one leaves the sentence it sits in running.
+    if (BREAKS.includes(el.tagName.toLowerCase())) out.appendChild(document.createElement("br"));
     // The element stays, stripped of every attribute and of every child element: only its words remain, so it still occupies its place in a row or list.
     for (const attr of Array.from(el.attributes)) el.removeAttribute(attr.name);
     el.replaceChildren(out);
