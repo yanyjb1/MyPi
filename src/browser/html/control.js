@@ -210,17 +210,17 @@
       const v = usable(parts);
       if (v) return v;
     }
-    for (const key of ["aria-label", "title", "alt"]) {
-      const v = usable(el.getAttribute(key));
-      if (v) return v;
-    }
+    // aria-label is the page's own spoken name for a control, whatever its markup wraps.
+    const aria = usable(el.getAttribute("aria-label"));
+    if (aria) return aria;
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
     if (tag === "input" && (type === "checkbox" || type === "radio")) {
       const label = usable(label_of(el));
       if (label) return label;
     }
-    if (tag === "input" || tag === "textarea") {
+    // A checkbox's value is a form code, not a name; only typed fields speak their value.
+    if ((tag === "input" && type !== "checkbox" && type !== "radio") || tag === "textarea") {
       const v = usable(el.value);
       if (v) return v;
     }
@@ -229,10 +229,7 @@
       const text = option ? usable(option.textContent) : "";
       if (text) return text;
     }
-    const labelled = usable(label_of(el));
-    if (labelled) return labelled;
-    const ph = usable(el.getAttribute("placeholder"));
-    if (ph) return ph;
+    // A control is named by the words it wraps; only one that wraps no words leans on its hints.
     const said = [];
     const speak = (node) => {
       for (const kid of Array.from(node.childNodes)) {
@@ -249,6 +246,15 @@
     speak(el);
     const spoken = usable(said.join(" "));
     if (spoken) return spoken;
+    // Title and alt are last-resort hints, read only when nothing a person sees names the control.
+    for (const key of ["title", "alt"]) {
+      const v = usable(el.getAttribute(key));
+      if (v) return v;
+    }
+    const labelled = usable(label_of(el));
+    if (labelled) return labelled;
+    const ph = usable(el.getAttribute("placeholder"));
+    if (ph) return ph;
     // Fallback for icon-only buttons where aria-label/title sits on an inner <svg> or <i>.
     for (const desc of el.querySelectorAll("[aria-label], [title], [alt]")) {
       if (gone(desc)) continue;

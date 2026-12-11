@@ -1,15 +1,18 @@
 [
   {
     "match": "^www\\.pkulaw\\.com/(chl|pfnl|gac|qikan)/[0-9a-f]+\\.html$",
+
     "keep": [
       { "selector": "#pku-download-btn", "drop": [] },
       {
         "selector": ".content",
+
         "drop": [".info", ".btn-list", ".link-external", ".change-wrap", "#divFullText", "h2.title a", ".ai-ftyz-explain", ".ftyz", ".lenovo"],
         "plaintify": ["h2.title", ".sub-title", ".user-info", ".fields"]
       },
       {
         "selector": "#divFullText",
+
         "drop": [".ftyz", ".lenovo", ".keyword-search", ".TiaoYinV2"],
         "plaintify": ["span.footnote", "a.alink"]
       }
@@ -17,9 +20,11 @@
   },
   {
     "match": "^www\\.pkulaw\\.com/advanced/(law|case|journal)(/|$)",
+
     "keep": [
       {
         "selector": ".form-content",
+
         "drop": [".fb-module_subscribe", ".dialog-container", ".noMoreOption", ".btn-list .sub"],
         "plaintify": [".item > label", ".form-title"]
       }
@@ -27,17 +32,20 @@
   },
   {
     "match": "^www\\.pkulaw\\.com/apps/journallist/qikauthor_qikan$",
+
     "keep": [
       { "selector": "#search-area__container", "drop": [".logo", ".adv_Entrance .sub"] },
       { "selector": ".result_wrapper", "drop": [".buy-dialog_wrapper"] },
       { "selector": ".imgage_total", "drop": [] },
       {
         "selector": ".left-container",
+
         "drop": [".el-tree-node__expand-icon", ".search-btn"],
         "plaintify": [".num"]
       },
       {
         "selector": "table.el-table__body",
+
         "drop": [".fbFunctionList-wrapper", ".journal-tips_wrapper"],
         "plaintify": [".subTitle"]
       },
@@ -45,27 +53,63 @@
     ]
   },
   {
-    "match": "^www\\.pkulaw\\.com/(law|case|journal)(/(chl|pfnl|qikan))?$",
+    "match": "^www\\.pkulaw\\.com/law/chl$",
+
     "keep": [
+      { "selector": ".search-wrap", "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"] },
       {
-        "selector": ".search-wrap",
-        "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
+        "selector": ".list-side-bar",
+        "drop": [".recursion-tree:not(:has(ul[portid=\"EffectivenessDicport\"])):not(:has(ul[portid=\"TimelinessDicport\"]))"],
+        "plaintify": [".filter-title"]
       },
-      { "selector": ".list-side-bar", "plaintify": [".filter-title"] },
       {
         "selector": ".list-wrap[name=\"OriginalList\"]",
-        "drop": [".list-tool-wrap", ".more", ".item .t > input", ".item .accompanying", ".item .operate-wrap", ".item .load-wrap", ".item .subscription", ".item .btnAudio", ".item .en", ".item .law-map"],
-        "plaintify": [".grouping-title", ".item .info"]
-      },
-      { "selector": ".pagination", "drop": [] },
-      { "selector": ".page", "drop": [] }
+        "drop": [".list-tool-wrap", ".grouping-title", ".more", ".item .t > input", ".item .t > a.btnAudio", ".item .t > a.en", ".item .add-report", ".item .operate-wrap", ".item .accompanying", ".item .load-wrap", ".subscription"],
+        "plaintify": [".item .info", ".item .label"]
+      }
     ]
   },
   {
-    "match": "^www\\.pkulaw\\.com/?$",
+    "match": "^www\\.pkulaw\\.com/case/pfnl$",
+
+    "keep": [
+      { "selector": ".search-wrap", "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"] },
+      {
+        "selector": ".list-side-bar",
+        "drop": [".slides-case", ".recursion-tree:not(:has(ul[portid=\"CategoryIntegrationport\"])):not(:has(ul[portid=\"TrialStepport\"]))"],
+        "plaintify": [".filter-title"]
+      },
+      {
+        "selector": ".list-wrap[name=\"OriginalList\"]",
+        "drop": [".list-tool-wrap", ".grouping-title", ".more", ".item .t > input", ".item .t > a.btnAudio", ".item .t > a.en", ".item .add-report", ".item .operate-wrap", ".item .accompanying", ".item .load-wrap", ".subscription"],
+        "plaintify": [".item .info", ".item .label"]
+      }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/journal/qikan$",
+
+    "keep": [
+      { "selector": ".search-wrap", "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"] },
+      {
+        "selector": ".list-side-bar",
+        "drop": [".recursion-tree:not(:has(ul[portid=\"NameSourceport\"])):not(:has(ul[portid=\"SpecialIdport\"]))"],
+        "plaintify": [".filter-title"]
+      },
+      {
+        "selector": ".list-wrap[name=\"OriginalList\"]",
+        "drop": [".list-tool-wrap", ".grouping-title", ".more", ".item .t > input", ".item .t > a.btnAudio", ".item .t > a.en", ".item .add-report", ".item .operate-wrap", ".item .accompanying", ".item .load-wrap", ".subscription"],
+        "plaintify": [".item .info", ".item .label"]
+      }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/(law|case|journal)?/?$",
+
     "keep": [
       {
         "selector": ".search-wrap",
+
         "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
       }
     ]

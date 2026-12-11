@@ -9,9 +9,10 @@
   {
     "match": "^kns\\.cnki\\.net/kns8s/defaultresult",
     "keep": [
-      { "selector": "#divGroup dl[groupid^='ZYZT']", "drop": [] },
-      { "selector": "#divGroup dl[groupid^='LYBSM']", "drop": [] },
+      { "selector": "#divGroup dl[groupid^='ZYZT']", "drop": ["a", "span", "i"] },
+      { "selector": "#divGroup dl[groupid^='LYBSM']", "drop": ["a", "span", "i"] },
       { "selector": "#briefBox p.no-content", "drop": [] },
+      { "selector": ".pages", "drop": [] },
       { "selector": "table.result-table-list", "drop": [], "plaintify": ["td.seq", "td.author", "td.source", "td.date", "td.data", "td.quote", "td.download", "td.operat"] }
     ]
   }
