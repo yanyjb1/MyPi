@@ -5,8 +5,8 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::ImageHit;
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -21,13 +21,13 @@ const RESPITE: Duration = Duration::from_secs(2);
 
 pub(super) struct OpenI;
 
-impl super::Source for OpenI {
+impl super::dispatch::Source for OpenI {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "{SEARCH}?query={}&it=x&m=1&n={want}&coll=pmc",
             encode_query(query)

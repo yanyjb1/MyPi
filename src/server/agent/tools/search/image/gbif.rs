@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::ImageHit;
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -15,13 +15,13 @@ const PAGE: &str = "https://www.gbif.org/occurrence";
 
 pub(super) struct Gbif;
 
-impl super::Source for Gbif {
+impl super::dispatch::Source for Gbif {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "{SEARCH}?q={}&mediaType=StillImage&limit={want}\
              &fields=key,scientificName,media,references",

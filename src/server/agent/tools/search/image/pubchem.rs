@@ -3,7 +3,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
+use super::dispatch::Ctx;
 use super::hit::ImageHit;
 use super::http;
 use crate::platform::url::encode_query;
@@ -17,7 +17,7 @@ const DRAWING: &str = "500x500";
 
 pub(super) struct PubChem;
 
-impl super::Source for PubChem {
+impl super::dispatch::Source for PubChem {
     fn name(&self) -> &'static str {
         NAME
     }

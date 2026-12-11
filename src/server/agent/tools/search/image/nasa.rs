@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::{ImageHit, MIN_SIDE};
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, MIN_SIDE, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -12,13 +12,13 @@ pub(super) const NAME: &str = "IMAGE:nasa";
 
 pub(super) struct Nasa;
 
-impl super::Source for Nasa {
+impl super::dispatch::Source for Nasa {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 100);
+        let want = overscan(limit, 100);
         let url = format!(
             "https://images-api.nasa.gov/search?q={}&media_type=image&page_size={want}",
             encode_query(query)

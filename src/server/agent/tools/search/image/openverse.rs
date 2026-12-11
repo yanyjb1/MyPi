@@ -2,8 +2,8 @@
 
 use anyhow::{Result, anyhow};
 
-use super::Ctx;
-use super::hit::{ImageHit, MIN_SIDE};
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, MIN_SIDE, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -11,13 +11,13 @@ pub(super) const NAME: &str = "IMAGE:openverse";
 
 pub(super) struct Openverse;
 
-impl super::Source for Openverse {
+impl super::dispatch::Source for Openverse {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "https://api.openverse.org/v1/images/?q={}&page_size={want}&mature=false",
             encode_query(query)

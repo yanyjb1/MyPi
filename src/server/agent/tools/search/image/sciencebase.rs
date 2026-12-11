@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::ImageHit;
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -15,13 +15,13 @@ const ITEM: &str = "https://www.sciencebase.gov/catalog/item";
 
 pub(super) struct ScienceBase;
 
-impl super::Source for ScienceBase {
+impl super::dispatch::Source for ScienceBase {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "{SEARCH}?q={}&format=json&max={want}&fields=title,id,files",
             encode_query(query)

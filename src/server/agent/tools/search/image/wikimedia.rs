@@ -2,8 +2,8 @@
 
 use anyhow::Result;
 
-use super::Ctx;
-use super::hit::{ImageHit, MIN_SIDE};
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, MIN_SIDE, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -14,14 +14,13 @@ const THUMB_WIDTH: u32 = 1600;
 
 pub(super) struct Wikimedia;
 
-impl super::Source for Wikimedia {
+impl super::dispatch::Source for Wikimedia {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        // Ask for more than needed, since the size filter drops some of them.
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "https://commons.wikimedia.org/w/api.php?action=query&generator=search\
              &gsrsearch={}&gsrnamespace=6&gsrlimit={want}&prop=imageinfo\

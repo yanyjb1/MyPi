@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::ImageHit;
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -16,13 +16,13 @@ const VIEWABLE: &[&str] = &[".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
 pub(super) struct Zenodo;
 
-impl super::Source for Zenodo {
+impl super::dispatch::Source for Zenodo {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "{SEARCH}?q={}&type=image&size={want}&sort=bestmatch",
             encode_query(query)

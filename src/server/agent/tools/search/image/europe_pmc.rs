@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use regex::Regex;
 
-use super::Ctx;
+use super::dispatch::Ctx;
 use super::hit::ImageHit;
 use super::http;
 use crate::platform::url::encode_query;
@@ -32,7 +32,7 @@ static BLOB: LazyLock<Regex> =
 
 pub(super) struct EuropePmc;
 
-impl super::Source for EuropePmc {
+impl super::dispatch::Source for EuropePmc {
     fn name(&self) -> &'static str {
         NAME
     }

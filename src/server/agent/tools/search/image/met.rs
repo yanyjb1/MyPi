@@ -3,7 +3,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
+use super::dispatch::Ctx;
 use super::hit::ImageHit;
 use super::http;
 use crate::platform::url::encode_query;
@@ -17,13 +17,13 @@ const SPARE: usize = 3;
 
 pub(super) struct Met;
 
-impl super::Source for Met {
+impl super::dispatch::Source for Met {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit + SPARE).clamp(limit, 40);
+        let want = (limit + SPARE).min(40).max(limit);
         let url = format!(
             "{SEARCH}?q={}&hasImages=true&limit={want}",
             encode_query(query)

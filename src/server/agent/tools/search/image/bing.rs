@@ -2,14 +2,14 @@
 
 use anyhow::Result;
 
-use super::Ctx;
+use super::dispatch::Ctx;
 use super::hit::ImageHit;
 
 pub(super) const NAME: &str = "IMAGE:bing";
 
 pub(super) struct Bing;
 
-impl super::Source for Bing {
+impl super::dispatch::Source for Bing {
     fn name(&self) -> &'static str {
         NAME
     }

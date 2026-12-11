@@ -13,7 +13,10 @@ const QUERY: usize = 0;
 const PROVIDER: usize = 1;
 #[cfg(feature = "browser")]
 const PAGES: usize = 2;
+#[cfg(feature = "browser")]
 const LIMIT: usize = 3;
+#[cfg(not(feature = "browser"))]
+const LIMIT: usize = 2;
 
 // The text engines and Bing's image source exist only in a browser build, so each build contributes its own names.
 #[cfg(feature = "browser")]
@@ -63,26 +66,30 @@ const PROVIDER_ABOUT: &str = "The one image source this query runs against, by i
      figures), IMAGE:inaturalist (wildlife photos), IMAGE:gbif (specimens, best by species name), \
      IMAGE:pubchem (one 2D structure per compound name).";
 
-const PARAMS: &[Param] = &[
-    Param::new(
-        "query",
-        Kind::Text,
-        "The search words, passed through verbatim.",
-    ),
-    Param::new("provider", Kind::Choice(PROVIDERS), PROVIDER_ABOUT),
-    Param::df(
-        "pages",
-        Kind::Number,
-        "For a text engine: how many result pages to merge, starting at 1.",
-        "1",
-    ),
-    Param::df(
-        "limit",
-        Kind::Number,
-        "For an image source: how many pictures to return.",
-        "8",
-    ),
-];
+const QUERY_ARG: Param = Param::new(
+    "query",
+    Kind::Text,
+    "The search words, passed through verbatim.",
+);
+const PROVIDER_ARG: Param = Param::new("provider", Kind::Choice(PROVIDERS), PROVIDER_ABOUT);
+const LIMIT_ARG: Param = Param::df(
+    "limit",
+    Kind::Number,
+    "For an image source: how many pictures to return.",
+    "8",
+);
+#[cfg(feature = "browser")]
+const PAGES_ARG: Param = Param::df(
+    "pages",
+    Kind::Number,
+    "For a text engine: how many result pages to merge, starting at 1.",
+    "1",
+);
+
+#[cfg(feature = "browser")]
+const PARAMS: &[Param] = &[QUERY_ARG, PROVIDER_ARG, PAGES_ARG, LIMIT_ARG];
+#[cfg(not(feature = "browser"))]
+const PARAMS: &[Param] = &[QUERY_ARG, PROVIDER_ARG, LIMIT_ARG];
 
 #[cfg(feature = "browser")]
 const ABOUT: &str = "Search the web through one engine and merge pages 1..N, or search one image \

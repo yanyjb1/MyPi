@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::Ctx;
-use super::hit::{ImageHit, MIN_SIDE};
+use super::dispatch::Ctx;
+use super::hit::{ImageHit, MIN_SIDE, overscan};
 use super::http;
 use crate::platform::url::encode_query;
 
@@ -17,13 +17,13 @@ const WANTED: &str = "/large.";
 
 pub(super) struct INaturalist;
 
-impl super::Source for INaturalist {
+impl super::dispatch::Source for INaturalist {
     fn name(&self) -> &'static str {
         NAME
     }
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
-        let want = (limit * 2).clamp(limit, 50);
+        let want = overscan(limit, 50);
         let url = format!(
             "{SEARCH}?q={}&photos=true&per_page={want}&order_by=votes&locale=en",
             encode_query(query)
