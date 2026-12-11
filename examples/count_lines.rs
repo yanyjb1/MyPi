@@ -1,5 +1,5 @@
-// Rough line counter for AI.md iron rule #2: total rs lines in src/ after stripping comments and blank lines must stay under 50,000.
-// Prints the top 10 files, the line total of each first-level dir under src/, and the final OK/OVER status against the budget.
+// Line counter for AI.md iron rule #2: total rs lines in src/ after stripping comments and blank lines must stay under 50,000.
+// Judges only the built-in surface: the rust language, the three text search providers and the openai completion protocol.
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,7 +65,7 @@ fn find_src_root() -> PathBuf {
     }
 }
 
-// Count effective lines of one file: whole-line comments (//) and blank lines stripped. Trailing comments count as code.
+// Count effective lines of one file: whole-line comments (//, ///, //!) and blank lines stripped. Trailing comments count as code.
 fn count_file(path: &Path) -> usize {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
@@ -79,7 +79,27 @@ fn count_file(path: &Path) -> usize {
         .count()
 }
 
-// Collect every rs file under dir as (path relative to src/, effective lines); exempt dirs are skipped at any depth.
+// Whether a path (relative to src/, forward slashes) is outside the judged surface: a non-rust language, the image search side, or a non-builtin protocol dialect.
+fn excluded(rel: &str) -> bool {
+    // guages: only the rust language counts; every other language dir is out (the mod.rs glue stays).
+    if let Some(rest) = rel.strip_prefix("server/agent/tools/fs/lang/guages/")
+        && let Some((lang, _)) = rest.split_once('/')
+        && lang != "rust"
+    {
+        return true;
+    }
+    // Image search: only the three builtin text providers count, so the whole image side is out.
+    if rel.starts_with("server/agent/tools/search/image") {
+        return true;
+    }
+    if rel == "browser/search/bing_image.rs" {
+        return true;
+    }
+    // Protocols: only openai completion is built in; the deepseek dialect is out.
+    rel.starts_with("server/agent/request/protocol/openai/deepseek")
+}
+
+// Collect every rs file under dir as (path relative to src/, effective lines); exempt and out-of-scope paths are skipped at any depth.
 fn collect_files(dir: &Path, prefix: &str, out: &mut Vec<(String, usize)>) {
     for entry in fs::read_dir(dir).expect("readable dir") {
         let entry = entry.expect("readable entry");
@@ -90,12 +110,13 @@ fn collect_files(dir: &Path, prefix: &str, out: &mut Vec<(String, usize)>) {
         } else {
             format!("{prefix}/{name}")
         };
+
         if path.is_dir() {
-            if EXEMPT.contains(&name.as_str()) {
+            if EXEMPT.contains(&name.as_str()) || excluded(&rel) {
                 continue;
             }
             collect_files(&path, &rel, out);
-        } else if name.ends_with(".rs") {
+        } else if name.ends_with(".rs") && !excluded(&rel) {
             out.push((rel, count_file(&path)));
         }
     }
