@@ -1,23 +1,17 @@
 [
   {
-    "match": "^www\\.pkulaw\\.com/(law|case|journal)?/?$",
+    "match": "^www\\.pkulaw\\.com/(chl|pfnl|gac|qikan)/[0-9a-f]+\\.html$",
     "keep": [
+      { "selector": "#pku-download-btn", "drop": [] },
       {
-        "selector": ".list-wrap[name=\"OriginalList\"]",
-        "drop": [
-          ".list-tool-wrap",
-          ".more",
-          ".item .t > input",
-          ".item .t > a",
-          ".item .accompanying",
-          ".item .operate-wrap",
-          ".item .load-wrap"
-        ],
-        "plaintify": [".grouping-title", ".item .info"]
+        "selector": ".content",
+        "drop": [".info", ".btn-list", ".link-external", ".change-wrap", "#divFullText", "h2.title a", ".ai-ftyz-explain", ".ftyz", ".lenovo"],
+        "plaintify": ["h2.title", ".sub-title", ".user-info", ".fields"]
       },
       {
-        "selector": ".search-wrap",
-        "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
+        "selector": "#divFullText",
+        "drop": [".tiao-wrap", ".ftyz", ".lenovo", ".keyword-search"],
+        "plaintify": ["span.footnote"]
       }
     ]
   },
@@ -26,23 +20,8 @@
     "keep": [
       {
         "selector": ".form-content",
-        "drop": [".fb-module_subscribe", ".dialog-container", ".noMoreOption", ".btn-list .sub"]
-      }
-    ]
-  },
-  {
-    "match": "^www\\.pkulaw\\.com/(chl|pfnl|gac|qikauthor_qikan)/[0-9a-f]+\\.html$",
-    "keep": [
-      { "selector": "#pku-download-btn", "drop": [] },
-      {
-        "selector": ".content",
-        "drop": [".info", ".btn-list", ".link-external", ".change-wrap", "#divFullText", "h2.title a"],
-        "plaintify": ["h2.title", ".sub-title", ".user-info", ".fields"]
-      },
-      {
-        "selector": "#divFullText",
-        "drop": [],
-        "plaintify": ["span.footnote"]
+        "drop": [".fb-module_subscribe", ".dialog-container", ".noMoreOption", ".btn-list .sub"],
+        "plaintify": [".item > label", ".form-title"]
       }
     ]
   },
@@ -63,6 +42,32 @@
         "plaintify": [".subTitle"]
       },
       { "selector": ".el-pagination", "drop": [] }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/(law|case|journal)(/(chl|pfnl|qikan))?$",
+    "keep": [
+      {
+        "selector": ".search-wrap",
+        "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
+      },
+      { "selector": ".list-side-bar", "plaintify": [".filter-title"] },
+      {
+        "selector": ".list-wrap[name=\"OriginalList\"]",
+        "drop": [".list-tool-wrap", ".more", ".item .t > input", ".item .accompanying", ".item .operate-wrap", ".item .load-wrap", ".item .subscription", ".item .btnAudio", ".item .en", ".item .law-map"],
+        "plaintify": [".grouping-title", ".item .info"]
+      },
+      { "selector": ".pagination", "drop": [] },
+      { "selector": ".page", "drop": [] }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/?$",
+    "keep": [
+      {
+        "selector": ".search-wrap",
+        "drop": [".search-tips", ".lvaiduo-enter", "#add-mySub", ".search-hd input"]
+      }
     ]
   }
 ]
