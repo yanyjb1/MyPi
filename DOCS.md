@@ -45,8 +45,9 @@
 
 ## FS语言支持
 
-位于`src/server/agent/tools/fs/lang/guages`下的文件为具体的语言支持，它们有独立的文档组织逻辑。具体表现为readme末尾，需要在开头加上独立的一节工具选定，该节内容参考如下（以rust为例，中文仅示例，具体写英文）：
+位于`src/server/agent/tools/fs/lang/guages`下的文件为具体的语言支持，它们有独立的文档组织逻辑。具体表现为readme末尾，需要在开头加上独立的一节工具选定&语言版本，该节内容参考如下（以rust为例，中文仅示例，无实意，具体写英文）：
 
 语法检查器 ->  rustfmt
 语义检查器 -> cargo check
 测试支持 -> cargo test
+支持的最低版本 -> 2018

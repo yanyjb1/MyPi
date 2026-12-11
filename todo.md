@@ -8,6 +8,11 @@ linux系统上必须手动mem reclaim，因为glibc不会自动释放空闲内�
 
 ### 改善
 
+1. typst语言支持
+2. 考虑根据tui的忙闲，给tui制作hook机制
+3. 重构tui的屎山代码。
+4. 审批模式？以及bash禁用heredoc/sed/这些，可以探索一下。
+
 ### 长期任务
 
 #### web工具的read rules
@@ -18,23 +23,3 @@ linux系统上必须手动mem reclaim，因为glibc不会自动释放空闲内�
 #### tool schema的清理
 
 重构完所有工具之后再说吧，也许需要和工具本身的行为一起重新清理。
-
-#### PPT制作的SKILL/MCP
-
-暂定的依赖库：https://github.com/yingkitw/ppt-rs
-这家支持SmartArt，且持续活跃更新，而且rust原生。
-预备做成SDL的形式，让模型写SDL即可。
-
-### 功能缺失
-
-1. SKILL系统
-2. webui的看图自动排版
-3. adapters默认的使用同名的profile，因此telegram等都需要自己专属的profile。换而言之，每个adapters默认在profile里启用与adapter同名的profile，如果不存在/起会话失败，那么回落默认profile。
-
-### 用户体验相关
-
-wake块的渲染还是不够有特色。🤔回头寻思一下。
-
-### 啥时候做
-
-1. pruneOnRewind这玩意啥时候能false啊，能开启分支会话后就可以导入ds的会话历史了🤔

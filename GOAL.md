@@ -28,3 +28,6 @@
 @v0.2.1
 1. SKILL，启动！目标是兼容通用SKILL，并提供/skill:xxx的命令作为快速入口。
 2. benches，启动！目标是通过`mypi --bench`的模式，完成前后端的性能测试，并输出关于运行时长、提供直观的性能参考依据。
+
+@ v0.2.2
+pruneOnRewind字段允许false，在仅增加parent字段的前提下，完成后端、tui、webui（不包含其余第三方adapters）相关改造，并提供ds网页对话导入脚本。
