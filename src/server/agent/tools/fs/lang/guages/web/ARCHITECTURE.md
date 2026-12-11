@@ -13,7 +13,7 @@
 2. The sorters: one per file kind, dispatching on the suffix, each reading its kind's structure, imports, selectors or exports.
 3. The stainer: one walk the three readers share, each reading the kind its own suffix names.
 4. The parser and formatter: one biome round trip, the switch that starts a kind's formatter for the gate, and the commit's own round trip with no switch.
-5. The graph, symbols and checker: the page root, one file per unit, the edges the three kinds write, one DOM anchor read from all three kinds at once, and biome's lint report under the same configuration.
+5. The graph, symbols and checker: the page root, one file per unit, the edges the three kinds write, one DOM anchor read from all three kinds at once, a script's own methods and declarations, and biome's lint report under the same configuration.
 
 ## Invariants
 

@@ -93,7 +93,7 @@ fn walk(p: &mut Painter) {
         p.number();
         return;
     }
-    if ch.is_alphanumeric() || ch == '_' && ch != '-' {
+    if ch.is_alphanumeric() || ch == '_' {
         let (line, from) = (p.line, p.col);
         let mut word = String::new();
         while !p.done() {

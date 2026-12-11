@@ -335,18 +335,35 @@ pub(crate) fn anchors(table: &Table) -> Vec<(char, String, usize)> {
             continue;
         };
         for part in exact.split([',', ' ', '>', '+', '~', '(', ')']) {
-            let part = part.trim();
-            let Some(kind) = part.chars().next().filter(|c| *c == '#' || *c == '.') else {
-                continue;
-            };
-            let name: String = part[1..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-                .collect();
-            if name.is_empty() || out.contains(&(kind, name.clone(), at)) {
-                continue;
+            for (kind, name) in anchors_of(part) {
+                if !out.contains(&(kind, name.clone(), at)) {
+                    out.push((kind, name, at));
+                }
             }
-            out.push((kind, name, at));
+        }
+    }
+    out
+}
+
+// Every `.class` and `#id` a compound selector names, wherever it stands inside the piece.
+fn anchors_of(part: &str) -> Vec<(char, String)> {
+    let mut out = Vec::new();
+    let mut chars = part.char_indices().peekable();
+    while let Some((_, c)) = chars.next() {
+        if c != '#' && c != '.' {
+            continue;
+        }
+        let mut name = String::new();
+        while let Some((_, n)) = chars.peek() {
+            if n.is_alphanumeric() || *n == '_' || *n == '-' {
+                name.push(*n);
+                chars.next();
+            } else {
+                break;
+            }
+        }
+        if !name.is_empty() {
+            out.push((c, name));
         }
     }
     out

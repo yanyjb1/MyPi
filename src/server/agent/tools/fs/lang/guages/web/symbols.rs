@@ -293,7 +293,7 @@ fn names(line: &Line, word: &str) -> bool {
         return false;
     };
     let tail = match line.label.as_deref() {
-        Some("var") => exact.split(['=', ' ']).next().unwrap_or(exact),
+        Some("var") => exact.split_whitespace().next_back().unwrap_or(exact),
         _ => exact
             .rsplit_once(' ')
             .map(|(_, tail)| tail)
