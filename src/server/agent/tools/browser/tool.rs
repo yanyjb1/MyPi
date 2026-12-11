@@ -35,9 +35,10 @@ const PARAMS: &[Param] = &[
     Param::new(
         "target",
         Kind::Text,
-        "The thing acted on: a URL for read/open, a CSS selector for click/double_click/fill/select/\
-         drag (the source to grab)/screenshot (the element to clip), and \"main\" for eval to run in \
-         the page's own world.",
+        "The thing acted on: a URL for read/open, or \"operable\" for read to list the current \
+         page's every control in full, a CSS selector for click/double_click/fill/select/drag (the \
+         source to grab)/screenshot (the element to clip), and \"main\" for eval to run in the \
+         page's own world.",
     ),
     Param::new(
         "value",
@@ -53,9 +54,10 @@ pub(crate) const TOOL: Tool = Tool {
     about: "Drive the session's work tab of a real browser through one operation: read a page as \
             Markdown or its DOM, open a URL, click, type, drag, scroll, evaluate JavaScript, or \
             screenshot. Search lives in `search`.",
-    fields: "type is always needed; target and value depend on it. read: target is the URL (blank reads \
-             the current tab) and value \"dom\" answers the DOM file instead of Markdown. open: target \
-             is the URL (blank opens a blank tab). click, double_click, fill, select: target is the CSS \
+    fields: "type is always needed; target and value depend on it. read: target is the URL or \
+             \"operable\" for the current tab's every control in full; blank reads the current tab, \
+             and value \"dom\" answers the DOM file instead of Markdown. open: target is the URL \
+             (blank opens a blank tab). click, double_click, fill, select: target is the CSS 
              selector; fill and select also take the text in value. drag: target is the source selector \
              to grab and value is the destination selector. scroll: value is the pixels, 600 by \
              default. eval: value is the JavaScript, and target \"main\" runs it in the page's own \
@@ -97,6 +99,7 @@ fn translate(
         op: op.to_string(),
         url: None,
         raw: false,
+        operable: false,
         query: None,
         provider: None,
         pages: 1,
@@ -105,6 +108,10 @@ fn translate(
         full_page: false,
         main: false,
     };
+    // A read takes "operable" as its target to list every control on the current page in full.
+    if op == "read" && target.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("operable")) {
+        args.operable = true;
+    }
     // A read asks for the DOM file with "dom" (or "raw"); any other value is not part of a read.
     if op == "read" {
         args.raw = value.as_deref().is_some_and(|v| {
@@ -113,6 +120,7 @@ fn translate(
         });
     }
     match op {
+        "read" if args.operable => {}
         "read" | "open" => args.url = target,
         "click" | "double_click" => args.selector = target,
         "fill" | "select" | "drag" => {

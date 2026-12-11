@@ -3,6 +3,7 @@ pub struct WebArgs {
     pub op: String,
     pub url: Option<String>,
     pub raw: bool,
+    pub operable: bool, // read the current tab's operable control list in full, instead of page content
     pub query: Option<String>,
     pub provider: Option<String>,
     pub pages: u32,

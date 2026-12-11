@@ -64,6 +64,17 @@ impl Scan {
         ));
         Ok(out)
     }
+    // The standalone operable read: every control inline, never folded to a file, since the caller asked for the whole list.
+    pub(crate) fn operable(&self) -> String {
+        if self.controls.is_empty() {
+            return "no operable controls".to_string();
+        }
+        let mut out = String::from("## operable\n\n");
+        for control in &self.controls {
+            out.push_str(&control.line());
+        }
+        out
+    }
 }
 
 // The scan expression. `regions` are the kept regions with their drops; empty reads the whole body.

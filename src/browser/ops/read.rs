@@ -52,6 +52,9 @@ pub(crate) fn run(
             .as_str()
             .ok_or_else(|| anyhow!("the page scan answered no text"))?;
         let found = scan(answer)?;
+        if args.operable {
+            return Ok(found.operable());
+        }
         if found.text == 0 {
             // A read that found nothing still carries the stamp: a page read on a timeout must not look like one that settled empty.
             return Ok(format!("{opening}{}", empty()));
