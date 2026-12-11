@@ -24,12 +24,11 @@ struct Control {
 impl Control {
     // One line, the same one inline and in the file the rest go to.
     fn line(&self) -> String {
-        let mut out = format!("- <{}>", self.kind);
-        if !self.name.is_empty() {
-            out.push_str(&format!(" {:?}", self.name));
+        if self.name.is_empty() {
+            format!("<{}>: `{}`\n", self.kind, self.select)
+        } else {
+            format!("{} <{}>: `{}`\n", self.name, self.kind, self.select)
         }
-        out.push_str(&format!(" -> `{}`\n", self.select));
-        out
     }
 }
 

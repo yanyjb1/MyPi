@@ -100,8 +100,8 @@ impl<'a> Writer<'a> {
                 self.out.push_str("---\n");
                 self.blank();
             }
-            "button" | "summary" | "label" => self.inline_children(node),
-            "input" | "select" | "textarea" => {}
+            "label" => self.inline_children(node),
+            "button" | "select" | "textarea" | "summary" | "input" => self.control(node, name),
             other if tree::BLOCKS.contains(&other) => {
                 self.blank();
                 self.inline_children(node);
@@ -291,7 +291,7 @@ impl<'a> Writer<'a> {
                 }
                 self.word(&format!("`{text}`"));
             }
-            "input" | "select" | "textarea" => {}
+            "button" | "select" | "textarea" | "summary" | "input" => self.control(node, name),
             "p" | "div" | "section" | "article" | "main" | "header" | "figure" | "figcaption"
             | "li" | "td" | "th" => {
                 self.blank();
@@ -300,6 +300,33 @@ impl<'a> Writer<'a> {
             }
             _ => self.inline_children(node),
         }
+    }
+
+    // Render a control in prose with its bare tag and label, stripped of all attributes.
+    fn control(&mut self, node: usize, tag: &str) {
+        let label = match tag {
+            "input" => ["data-mypi-label", "value", "placeholder", "aria-label"]
+                .iter()
+                .find_map(|key| {
+                    self.dom
+                        .attr(node, key)
+                        .map(tree::collapse)
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or_default(),
+            "textarea" => tree::collapse(&self.dom.raw_text(node)),
+            _ => {
+                let mut inner = self.nested();
+                inner.inline_children(node);
+                tree::collapse(&inner.out)
+            }
+        };
+        if label.is_empty() {
+            self.word(&format!("<{tag}>"));
+        } else {
+            self.word(&format!("<{tag}>{label}</{tag}>"));
+        }
+        self.gap = true;
     }
 
     // The mark of a phrase wraps everything the phrase holds, marks of its own included.

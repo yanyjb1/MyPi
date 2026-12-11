@@ -29,5 +29,40 @@
         "drop": [".fb-module_subscribe", ".dialog-container", ".noMoreOption", ".btn-list .sub"]
       }
     ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/(chl|pfnl|gac|qikauthor_qikan)/[0-9a-f]+\\.html$",
+    "keep": [
+      { "selector": "#pku-download-btn", "drop": [] },
+      {
+        "selector": ".content",
+        "drop": [".info", ".btn-list", ".link-external", ".change-wrap", "#divFullText", "h2.title a"],
+        "plaintify": ["h2.title", ".sub-title", ".user-info", ".fields"]
+      },
+      {
+        "selector": "#divFullText",
+        "drop": [],
+        "plaintify": ["span.footnote"]
+      }
+    ]
+  },
+  {
+    "match": "^www\\.pkulaw\\.com/apps/journallist/qikauthor_qikan$",
+    "keep": [
+      { "selector": "#search-area__container", "drop": [".logo", ".adv_Entrance .sub"] },
+      { "selector": ".result_wrapper", "drop": [".buy-dialog_wrapper"] },
+      { "selector": ".imgage_total", "drop": [] },
+      {
+        "selector": ".left-container",
+        "drop": [".el-tree-node__expand-icon", ".search-btn"],
+        "plaintify": [".num"]
+      },
+      {
+        "selector": "table.el-table__body",
+        "drop": [".fbFunctionList-wrapper", ".journal-tips_wrapper"],
+        "plaintify": [".subTitle"]
+      },
+      { "selector": ".el-pagination", "drop": [] }
+    ]
   }
 ]
