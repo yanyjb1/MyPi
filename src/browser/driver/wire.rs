@@ -166,7 +166,7 @@ impl Wire {
             let left = deadline.saturating_duration_since(Instant::now());
             let (got, value) = self.inbox.recv_timeout(left).map_err(|e| match e {
                 RecvTimeoutError::Disconnected => anyhow!(halt::Reset),
-                RecvTimeoutError::Timeout => anyhow!("timeout waiting for {method}"),
+                RecvTimeoutError::Timeout => anyhow!(halt::Silent),
             })?;
             if got == ABORT {
                 // A stop wakes every wait on the socket it reaches; only its own page's wait ends.

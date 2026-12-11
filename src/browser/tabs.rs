@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::driver::{Seat, Tab};
+use super::halt;
 use super::lifecycle;
 use super::page::Page;
 
@@ -176,7 +177,7 @@ fn with_tab<T>(
     setup: &lifecycle::Setup,
     session: i64,
     kind: TabKind,
-    f: impl FnOnce(&Page) -> anyhow::Result<T>,
+    mut f: impl FnMut(&Page) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     let key = (session, kind);
     let (gate, generation) = {
@@ -184,11 +185,27 @@ fn with_tab<T>(
         ensure(&mut guard).slot(key)
     };
     let _serial = gate.lock();
-    let ended = || anyhow::anyhow!("session {session} ended before the call reached its tab");
     if current(key) != generation {
-        return Err(ended());
+        return Err(ended(session));
     }
+    match attempt(setup, session, key, generation, &mut f) {
+        // A page that answered nothing is closed and replaced, so one held page costs a single call.
+        Err(e) if halt::is_silent(&e) => {
+            discard(key);
+            attempt(setup, session, key, generation, &mut f)
+        }
+        other => other,
+    }
+}
 
+// One run on the key's tab; a tab that vanished from the browser is recreated rather than waited on.
+fn attempt<T>(
+    setup: &lifecycle::Setup,
+    session: i64,
+    key: (i64, TabKind),
+    generation: u64,
+    f: &mut impl FnMut(&Page) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
     let seat = lifecycle::seat_of(setup)?;
     let known = POOL.lock().as_ref().and_then(|pool| {
         pool.tabs
@@ -196,17 +213,23 @@ fn with_tab<T>(
             .filter(|held| held.seat.port == seat.port)
             .map(|held| held.tab.clone())
     });
-    // A tab that vanished from the browser is recreated rather than waited on.
     let tab = match known {
         Some(tab) if seat.tabs()?.iter().any(|live| live.id == tab.id) => tab,
         _ => claim(seat)?,
     };
     if !hold(key, generation, seat, &tab) {
         seat.shut(&tab.id);
-        return Err(ended());
+        return Err(ended(session));
     }
     let active = Active { key };
-    let page = Page::open(seat, tab)?;
+    let page = match Page::open(seat, tab) {
+        Ok(page) => page,
+        Err(e) => {
+            // A tab that never attached leaves the pool at once, so the next call starts from a fresh one.
+            discard(key);
+            return Err(e);
+        }
+    };
     let lease = Lease {
         _active: active,
         page,
@@ -214,20 +237,39 @@ fn with_tab<T>(
     f(&lease.page)
 }
 
+// A tab taken out of the pool and closed; a claim still holding it closes it on its way out.
+fn discard(key: (i64, TabKind)) {
+    let gone = {
+        let mut guard = POOL.lock();
+        let Some(pool) = guard.as_mut() else {
+            return;
+        };
+        pool.retire(key)
+    };
+    if let Some(held) = gone {
+        held.seat.shut(&held.tab.id);
+    }
+}
+
+// The one error a call that arrived too late reads: its session ended before it reached a tab.
+fn ended(session: i64) -> anyhow::Error {
+    anyhow::anyhow!("session {session} ended before the call reached its tab")
+}
+
 pub(crate) fn with_search<T>(
     setup: &lifecycle::Setup,
     session: i64,
-    f: impl FnOnce(&Page) -> anyhow::Result<T>,
+    mut f: impl FnMut(&Page) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    with_tab(setup, session, TabKind::Search, f)
+    with_tab(setup, session, TabKind::Search, &mut f)
 }
 
 pub(crate) fn with_work<T>(
     setup: &lifecycle::Setup,
     session: i64,
-    f: impl FnOnce(&Page) -> anyhow::Result<T>,
+    mut f: impl FnMut(&Page) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    with_tab(setup, session, TabKind::Work, f)
+    with_tab(setup, session, TabKind::Work, &mut f)
 }
 
 pub fn close_session(session: i64) {
