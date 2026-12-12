@@ -406,13 +406,13 @@ pub(crate) fn row(
     }
 }
 
-// The lines of the item around one edit, taken from the file before the write, with the change's own lines cut out.
+// The lines of the block around one edit, taken from the file before the write, with the change's own lines cut out. The outermost piece holding the change frames it, and only that block's skeleton lines are drawn, the same lines a `:!skeleton` view keeps: a markdown section's prose, a function's body, stay out.
 fn excerpt(edit: &Edit, base: &[String], table: &Table) -> Context {
     // `edit.end` is one past the last line taken, so the first line after the change is numbered `end + 1`.
     match outermost(table, edit.start) {
         Some((open, end)) => Context {
-            before: run_of(base, open + 1, edit.start),
-            after: run_of(base, edit.end + 1, end + 1),
+            before: run_of(base, table, open + 1, edit.start),
+            after: run_of(base, table, edit.end + 1, end + 1),
         },
         None => Context::default(),
     }
@@ -424,8 +424,8 @@ fn outermost(table: &Table, at: usize) -> Option<(usize, usize)> {
     Some((open, line.mate.unwrap_or(open)))
 }
 
-// One 1-based inclusive range of the file, when it holds any line: each line with its own place, masked where it is drawn.
-fn run_of(base: &[String], first: usize, last: usize) -> Option<Run> {
+// One 1-based inclusive range of the file, keeping only the lines a skeleton draws, so prose and body lines between the structure stay out. `None` when the range holds no such line.
+fn run_of(base: &[String], table: &Table, first: usize, last: usize) -> Option<Run> {
     if base.is_empty() || last < first {
         return None;
     }
@@ -434,16 +434,11 @@ fn run_of(base: &[String], first: usize, last: usize) -> Option<Run> {
     if last < first {
         return None;
     }
-    let lines = shown(
-        first,
-        mask::block(
-            &base[first - 1..last]
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-        ),
-    );
-    Some(Run { lines })
+    let lines: Vec<(usize, String)> = (first..=last)
+        .filter(|at| table.in_skeleton(at - 1))
+        .map(|at| (at, mask::line(base[at - 1].as_str()).into_owned()))
+        .collect();
+    (!lines.is_empty()).then_some(Run { lines })
 }
 
 // The lines one 1-based inclusive range holds, owned.
