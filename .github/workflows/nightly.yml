@@ -23,27 +23,35 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
             features: default
+            asset: mypi-linux-x86_64.tar.gz
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             features: default
+            asset: mypi-linux-aarch64.tar.gz
           - target: i686-unknown-linux-musl
             os: ubuntu-latest
             features: default
+            asset: mypi-linux-i686-musl.tar.gz
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             features: default
+            asset: mypi-windows-x86_64.zip
           - target: i686-pc-windows-msvc
             os: windows-latest
             features: default
+            asset: mypi-windows-i686.zip
           - target: x86_64-apple-darwin
             os: macos-15-intel
             features: default
+            asset: mypi-macos-x86_64.tar.gz
           - target: aarch64-apple-darwin
             os: macos-15
             features: default
+            asset: mypi-macos-arm64.tar.gz
           - target: aarch64-linux-android
             os: ubuntu-latest
             features: nodefault
+            asset: mypi-android-arm64-termux.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -80,17 +88,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          name="${{ matrix.asset }}"
           ext=""; case "${{ matrix.target }}" in *windows*) ext=".exe";; esac
-          stage="mypi-nightly-${GITHUB_SHA:0:7}-${{ matrix.target }}"
-          mkdir -p "dist-out/$stage"
-          cp "target/${{ matrix.target }}/dist/mypi$ext" "dist-out/$stage/"
-          cp LICENSE docs/THIRD_PARTY_LICENSES.txt "dist-out/$stage/"
-          tar -czf "dist-out/$stage.tar.gz" -C dist-out "$stage"
+          stage="stage"
+          mkdir -p "$stage"
+          cp "target/${{ matrix.target }}/dist/mypi$ext" "$stage/"
+          cp LICENSE docs/THIRD_PARTY_LICENSES.txt "$stage/"
+          mkdir -p dist-out
+          case "$name" in
+            *.zip)
+              powershell -Command "Compress-Archive -Path '$stage/*' -DestinationPath 'dist-out/$name'"
+              ;;
+            *)
+              tar -czf "dist-out/$name" -C "$stage" .
+              ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:
           name: nightly-${{ matrix.target }}
-          path: dist-out/*.tar.gz
+          path: dist-out/*
           if-no-files-found: error
 
   publish:
@@ -112,4 +129,4 @@ jobs:
             gh release create nightly --prerelease --target "$GITHUB_SHA" \
               --title "nightly" --notes "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."
           fi
-          gh release upload nightly assets/*.tar.gz --clobber
+          gh release upload nightly assets/* --clobber
