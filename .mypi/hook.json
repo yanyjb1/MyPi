@@ -1,0 +1,6 @@
+{
+  "idle": {
+    "when": "unfocused",
+    "run": "notify-send -a MyPi -i /home/Arisha/Projects/Code/MyPi/assets/icons/mypi.svg '会话完成' \"$MYPI_SESSION 干完活了。\""
+  }
+}
