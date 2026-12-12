@@ -1,0 +1,134 @@
+# Rolling nightly: a push whose head commit message starts with [nightly] builds every
+# platform and overwrites the single `nightly` prerelease. Manual runs also work.
+name: nightly
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[nightly]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            features: default
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            features: default
+          - target: i686-unknown-linux-musl
+            os: ubuntu-latest
+            features: default
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            features: default
+          - target: i686-pc-windows-msvc
+            os: windows-latest
+            features: default
+          - target: x86_64-apple-darwin
+            os: macos-13
+            features: default
+          - target: aarch64-apple-darwin
+            os: macos-14
+            features: default
+          - target: aarch64-linux-android
+            os: ubuntu-latest
+            features: nodefault
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Short hash into version
+        shell: bash
+        run: echo "MYPI_GIT_HASH=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+
+      - name: i686 musl cross toolchain
+        if: matrix.target == 'i686-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://musl.cc/i686-linux-musl-cross.tgz | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/i686-linux-musl-cross/bin" >> "$GITHUB_PATH"
+          {
+            echo "CC_i686_unknown_linux_musl=i686-linux-musl-gcc"
+            echo "AR_i686_unknown_linux_musl=i686-linux-musl-ar"
+            echo "CARGO_TARGET_I686_UNKNOWN_LINUX_MUSL_LINKER=i686-linux-musl-gcc"
+          } >> "$GITHUB_ENV"
+
+      - name: Android NDK linker
+        if: matrix.target == 'aarch64-linux-android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC_aarch64_linux_android=$toolchain/aarch64-linux-android24-clang"
+            echo "AR_aarch64_linux_android=$toolchain/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$toolchain/aarch64-linux-android24-clang"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          flag=""
+          if [ "${{ matrix.features }}" = "nodefault" ]; then flag="--no-default-features"; fi
+          cargo build --profile dist --target "${{ matrix.target }}" $flag
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext=""; case "${{ matrix.target }}" in *windows*) ext=".exe";; esac
+          stage="mypi-nightly-${GITHUB_SHA:0:7}-${{ matrix.target }}"
+          mkdir -p "dist-out/$stage"
+          cp "target/${{ matrix.target }}/dist/mypi$ext" "dist-out/$stage/"
+          cp LICENSE docs/THIRD_PARTY_LICENSES.txt "dist-out/$stage/"
+          tar -czf "dist-out/$stage.tar.gz" -C dist-out "$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-${{ matrix.target }}
+          path: dist-out/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Overwrite the nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly --prerelease --target "$GITHUB_SHA" \
+              --title "nightly" --notes "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."
+          fi
+          gh release upload nightly assets/*.tar.gz --clobber

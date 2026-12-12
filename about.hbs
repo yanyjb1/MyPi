@@ -1,0 +1,18 @@
+THIRD-PARTY LICENSES
+
+This binary bundles third-party open-source crates under the licenses below.
+Each license text is reproduced in full under its heading.
+
+{{#each licenses}}
+================================================================================
+{{{name}}}
+================================================================================
+
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

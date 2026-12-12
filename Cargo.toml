@@ -41,3 +41,13 @@ include_dir = "0.7.4"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"], optional = true }
 # 图片解码：只挑常见的几种格式
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"], optional = true }
+
+[profile.dist]
+inherits = "release"
+# 性能优先：满级优化 + 跨 crate 全量 LTO + 单代码生成单元换取最大内联与最少跳转
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# 在性能基础上压体积：panic 直接 abort 省去展开表，剥符号表再瘦一圈
+panic = "abort"
+strip = "symbols"

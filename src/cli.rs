@@ -34,12 +34,17 @@ Options:
   --resume          Open the session-resume picker on startup
   --model <p:id>    Session model override (provider:id, not persisted)
   --lan             With `--bridge`: listen on the local network, not just this machine
+  --licenses        Print the bundled third-party licenses and exit
 
 Configuration: ~/.config/mypi/{config.yaml, models.yml, adapters.yml}, seeded on
                the first start and yours afterwards
 Sessions:      ~/.local/share/mypi/history.db
 Bridge:        ~/.config/mypi/adapters.yml lists the front ends the door serves
 Server socket: $XDG_RUNTIME_DIR/mypi-<hash>.sock (one per database)";
+
+// License texts compiled into the binary: our own and the bundled third-party notice.
+const LICENSE: &str = include_str!("../LICENSE");
+const THIRD_PARTY: &str = include_str!("../docs/THIRD_PARTY_LICENSES.txt");
 
 impl Cli {
     // Parse argv (excluding argv[0]); an unknown flag or a stray word is an error, so a typo like
@@ -54,7 +59,16 @@ impl Cli {
                     std::process::exit(0);
                 }
                 "-V" | "--version" => {
-                    println!("mypi {}", env!("CARGO_PKG_VERSION"));
+                    match option_env!("MYPI_GIT_HASH") {
+                        Some(hash) => println!("mypi {}+{hash}", env!("CARGO_PKG_VERSION")),
+                        None => println!("mypi {}", env!("CARGO_PKG_VERSION")),
+                    }
+                    std::process::exit(0);
+                }
+                "--licenses" => {
+                    println!("mypi is licensed under the Apache License 2.0.\n");
+                    println!("{LICENSE}\n");
+                    println!("{THIRD_PARTY}");
                     std::process::exit(0);
                 }
                 "--server" => cli.server = true,
