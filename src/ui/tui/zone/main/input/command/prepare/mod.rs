@@ -14,10 +14,10 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let text = call.args.to_string();
     Done::Submit {
-        prefix: payload(call.cwd, !text.is_empty()),
+        prefix: payload(&call.data.cwd, !text.is_empty()),
         skill: None,
         text,
     }

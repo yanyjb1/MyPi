@@ -1,22 +1,19 @@
-# input — the editor at the bottom
+# input — the editor and the statusline
 
 ## Responsibility boundary
 
-This zone is the text box and the statusline above it: it turns keys into edits or intents, classifies a submitted line as a message or a command, follows one session's data to render its row, and declares the exits and the completion hand it cannot resolve itself. It does not talk to the session, the socket, or the picker, and it owns no panel or popup of its own.
+This zone is the editor and the statusline above it: the only place a key press becomes an edit, an intent, a submitted line, or a request the rest of the page resolves. It owns no panel or popup, and nothing outside it acts on the draft's text.
 
 ## Design intent
 
-- A pure input device: the editor does not know whether a panel or a popup exists.
-- One key, one meaning: the key semantics are context-free; the state lives in the editor or in the armed timers.
-- Exits are data: the zone declares what it cannot finish and the parent decides.
-- A receipt is a done: the zone already knows what it sent, so the line it speaks is built from its own request and the receipt only says when.
-- Status is state, notices are events: refusals and confirmations belong in the transcript, not in a standing row.
-- The statusline is a table: adding a decoration is an entry, not a rewrite.
-- Completion is a hand: the zone only signals a trigger word and the desk owns the candidates.
-- Submission history is process-scoped: it survives a detach, and the ring is the only place a submitted line is kept.
+1. A pure input device: the editor behaves the same whether or not a panel or popup exists above it.
+2. One key, one meaning: key semantics are context-free, and the state that gives them meaning lives in the editor and its timers, not in the key.
+3. One row, two lives: a draft is the session row with nothing in it, so attaching, detaching and clearing all reduce to the same reset rather than a second box running beside the data.
+4. Exits are data: what the zone cannot finish it declares, and the parent decides.
+5. Status is state, notices are events: standing facts live in the statusline, while transient refusals and confirmations belong in the transcript.
 
 ## Deliberately not done / known limits
 
-- The final meaning of clearing the draft is undecided.
-- The gauge never hides: a window nobody named reads `?`, and the share waits for one.
-- A terminal too small to fit the editor is clamped rather than gracefully degraded.
+1. The editor is clamped when the terminal is too small rather than gracefully degraded.
+2. A statusline fact whose source has not answered shows an unknown marker rather than disappearing.
+3. Submission history lives only for the process and is never persisted.

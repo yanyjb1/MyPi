@@ -1,4 +1,4 @@
-//! `/compact` — fold the history into a checkpoint.
+// `/compact` — fold the history into a checkpoint.
 
 use super::meta::{Arg, CommandMeta};
 use crate::ui::tui::zone::Frame;
@@ -15,7 +15,7 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let Some(session) = call.session else {
         return Done::Notice(Notice::NothingToCompact);
     };
@@ -37,7 +37,7 @@ pub fn run(call: &Call<'_>) -> Done {
     send(session, Some(keep), focus)
 }
 
-/// What a compaction keeps: characters of the tail or a block count.
+// What a compaction keeps: characters of the tail or a block count.
 enum Keep {
     Chars(u64),
     Blocks(u64),
@@ -68,7 +68,7 @@ fn send(session: i64, keep: Option<Keep>, focus: Option<String>) -> Done {
     ))
 }
 
-/// A character count (`20k`) or a block count (`18`).
+// A character count (`20k`) or a block count (`18`).
 fn keep(token: &str) -> Option<Keep> {
     if let Some(count) = token.strip_suffix(['k', 'K']) {
         let count: u64 = count.parse().ok()?;

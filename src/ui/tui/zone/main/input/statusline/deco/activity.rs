@@ -1,4 +1,4 @@
-//! The row's head: `π` idle, spinning while busy.
+// The row's head: `π` idle, spinning while busy.
 
 use ratatui::text::Span;
 use serde_json::Value;
@@ -18,7 +18,7 @@ pub(super) fn make() -> Box<dyn Deco> {
 }
 
 impl Deco for Activity {
-    /// One live increment = one frame. The glyph only shows while the session is busy.
+    // One live increment = one frame; the glyph only shows while the session is busy.
     fn on_event(&mut self, event: &str, _content: &Value, _ctx: &Ctx) {
         if event == crate::ui::tui::zone::name::TICK {
             self.frame = (self.frame + 1) % SPINNER.len();

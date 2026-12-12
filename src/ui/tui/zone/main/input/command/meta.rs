@@ -44,7 +44,7 @@ pub struct CommandMeta {
     pub detail: &'static str,
 
     // This command's own dispatch: the one entry the table keeps.
-    pub run: fn(&Call<'_>) -> Done,
+    pub run: fn(&mut Call<'_>) -> Done,
 }
 
 impl CommandMeta {

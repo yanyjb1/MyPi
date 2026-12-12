@@ -11,5 +11,4 @@ mod pane;
 mod reserved;
 mod zone;
 
-pub use input::Draft;
 pub use zone::MainZone;

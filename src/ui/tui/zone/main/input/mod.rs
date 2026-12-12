@@ -5,7 +5,6 @@ mod boot;
 mod claim;
 pub mod command;
 mod ctx;
-mod draft;
 mod editor;
 mod exit;
 mod frame;
@@ -20,7 +19,6 @@ mod submit;
 mod zone;
 
 pub use ctx::{Ctx, Currency};
-pub use draft::Draft;
 pub use exit::ExitRequest;
 pub use notice::Notice;
 pub use zone::InputZone;

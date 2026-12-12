@@ -13,6 +13,6 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(_call: &Call<'_>) -> Done {
+pub fn run(_call: &mut Call<'_>) -> Done {
     Done::Exit(ExitRequest::OpenHub)
 }

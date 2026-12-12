@@ -1,10 +1,10 @@
 // What one command reads, and what it answers.
 
 use crate::ui::tui::zone::Frame;
-use crate::ui::tui::zone::main::Draft;
 
+use super::super::super::desk::{Effect, Hire};
+use super::super::ctx::Data;
 use super::super::{ExitRequest, Notice};
-use crate::ui::tui::zone::main::desk::{Effect, Hire};
 
 // One command's input.
 pub struct Call<'a> {
@@ -14,17 +14,8 @@ pub struct Call<'a> {
     // The session this front end follows; `None` = a draft.
     pub session: Option<i64>,
 
-    // Where the conversation stands.
-    pub cwd: &'a str,
-
-    // The rungs the model this front end shows declares; empty takes no effort.
-    pub efforts: &'a [String],
-
-    // What `~` stands for in this process.
-    pub home: &'a str,
-
-    // The draft every zone shares: a command without a session writes here.
-    pub draft: &'a Draft,
+    // The row the command reads and, without a session, writes.
+    pub data: &'a mut Data,
 }
 
 // One write: the letter as the command spelled it, and what to say once it lands.

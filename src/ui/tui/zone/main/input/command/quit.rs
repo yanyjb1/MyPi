@@ -1,4 +1,4 @@
-//! `/q` — leave.
+// `/q` — leave.
 
 use super::meta::CommandMeta;
 use crate::ui::tui::zone::main::input::ExitRequest;
@@ -13,6 +13,6 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(_call: &Call<'_>) -> Done {
+pub fn run(_call: &mut Call<'_>) -> Done {
     Done::Exit(ExitRequest::Quit)
 }

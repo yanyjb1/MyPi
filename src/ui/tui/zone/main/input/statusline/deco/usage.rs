@@ -1,6 +1,4 @@
-//! The usage gauge — `>--8.3%-----:1M`. The row's flexible deco.
-//!
-//! `~` prefixes the percentage when the count is an estimate; the dashes carry no mark.
+// The usage gauge — `>--8.3%-----:1M`, the row's flexible deco; `~` precedes the percentage when the count is an estimate.
 
 use ratatui::text::Span;
 use unicode_width::UnicodeWidthStr;
@@ -18,8 +16,7 @@ pub(super) fn make() -> Box<dyn Deco> {
 
 impl Deco for Usage {
     fn render(&self, t: &StatusTheme, budget: Option<usize>, ctx: &Ctx) -> Vec<Span<'static>> {
-        // A measured count wins; before one lands, the archive's floor stands in, marked;
-        // before either, the bar is a placeholder that reads zero rather than vanishing.
+        // A measured count wins; before one lands the archive's floor stands in marked, before either the bar reads zero.
         let (now, estimated) = if let Some(tokens) = ctx.data.context.tokens {
             (tokens, ctx.data.context.estimated)
         } else if let Some(floor) = ctx.data.baseline {
@@ -47,8 +44,7 @@ impl Deco for Usage {
         let overhead = 1 + pct_txt.width() + denom.width();
         let cells = budget.unwrap_or(overhead + 8).max(overhead + 1);
         let dash_w = cells - overhead;
-        // The percentage sits between the dashes: accent counts the used share,
-        // plain the rest. At zero the first accent cell stays.
+        // The percentage sits between the dashes: accent counts the used share, plain the rest; at zero the first accent cell stays.
         let used = (pct as usize * dash_w / 100).min(dash_w);
         let used = if dash_w > 0 { used.max(1) } else { 0 };
         let plain_rest = dash_w - used;
@@ -66,7 +62,7 @@ impl Deco for Usage {
     }
 }
 
-/// Token count: 1_000_000 -> "1M", 28_000 -> "28K", 590 -> "590".
+// Token count: 1_000_000 -> "1M", 28_000 -> "28K", 590 -> "590".
 fn fmt_tokens(n: u64) -> String {
     if n >= 1_000_000 {
         let m = n as f64 / 1_000_000.0;

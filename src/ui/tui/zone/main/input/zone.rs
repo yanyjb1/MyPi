@@ -9,8 +9,7 @@ use super::super::desk::Hire;
 use super::super::geometry;
 use super::super::pane::Pane;
 use super::boot::DEFAULT_MODEL_KEY;
-use super::ctx::{Ctx, DRAFT, Data};
-use super::draft::Draft;
+use super::ctx::{Ctx, Data};
 use super::editor::{Editor, History};
 use super::exit::ExitRequest;
 use super::notice::Notice;
@@ -28,9 +27,6 @@ use crate::ui::tui::zone::{Claim, Kind, Shared, Shout, TermSize, name};
 pub struct InputZone {
     // The post box and the palette every zone shares.
     pub(super) shared: Shared,
-
-    // The draft a session opens with; only this zone keeps one.
-    pub(super) draft: Draft,
 
     // Input viewport start (wrapped row). Independent of the cursor.
     pub scroll: usize,
@@ -70,15 +66,6 @@ pub struct InputZone {
 
     // A preparation waits for this session's first message, or the first after a compaction.
     pub(super) prepare_pending: bool,
-
-    // The structure snapshot of this attachment has been read.
-    pub(super) struct_seen: bool,
-
-    // The newest compaction round this attachment has seen.
-    pub(super) last_compact: Option<i64>,
-
-    // The line that opens a draft is out: the structure that answers `init` is not a second primer.
-    pub(super) opening_sent: bool,
 
     // When the last un-lent Esc fired: another one inside the window opens the tree.
     pub(super) esc_armed: Option<Instant>,
@@ -130,7 +117,6 @@ impl Default for InputZone {
     fn default() -> Self {
         Self {
             shared: Shared::default(),
-            draft: Draft::default(),
             scroll: 0,
             rows: 0,
             editor: Editor::new(),
@@ -144,9 +130,6 @@ impl Default for InputZone {
             in_flight: None,
             pending_open: None,
             prepare_pending: true,
-            struct_seen: false,
-            last_compact: None,
-            opening_sent: false,
             esc_armed: None,
             enter_armed: None,
             pending_notice: VecDeque::new(),
@@ -157,10 +140,7 @@ impl Default for InputZone {
             booted: false,
             term: TermSize { cols: 80, rows: 24 },
             // The zone opens on a draft: its row belongs to the id no session holds yet.
-            data: Data {
-                key: DRAFT,
-                ..Data::default()
-            },
+            data: Data::default(),
             shouts: Vec::new(),
             rev: 0,
             view: crate::ui::tui::text::Wrapped::default(),
@@ -190,22 +170,19 @@ impl InputZone {
     }
 
     pub fn draft_moved(&mut self, cwd: &str) {
-        self.draft.moved(cwd.into());
         self.moved(cwd);
     }
 
     pub fn draft_cleared(&mut self) {
-        self.draft.clear();
+        self.data.turn();
     }
 
     pub fn draft_cwd(&self) -> Option<String> {
-        let cwd = self.draft.cwd();
-        (!cwd.as_os_str().is_empty()).then(|| cwd.to_string_lossy().into_owned())
+        (!self.data.cwd.is_empty()).then(|| self.data.cwd.clone())
     }
 
     // A carried model is a draft's own: the row follows what would leave with the next message.
     pub fn draft_set_model(&mut self, model: &str) {
-        self.draft.set_model(model.to_string());
         self.model(model);
     }
 
@@ -360,19 +337,12 @@ impl InputZone {
     }
 
     pub(in crate::ui::tui::zone::main) fn attach(&mut self, session: i64, _size: TermSize) {
-        // A draft keeps working inside itself; entering a row is what refreshes the figures.
-        if self.session.is_some() {
-            self.opening_sent = false;
-        }
-        self.data.turn(session);
+        self.data.turn();
         self.session = Some(session);
         self.prepare_pending = false;
-        self.struct_seen = false;
-        self.last_compact = None;
         self.queue.clear();
         self.in_flight = None;
         self.pending_notice.clear();
-
         // The line that opened this row was waiting for its id.
         if let Some((prefix, skill, text, effort)) = self.pending_open.take() {
             self.in_flight = Some(text.clone());
@@ -398,11 +368,15 @@ impl InputZone {
 
     pub(in crate::ui::tui::zone::main) fn detach(&mut self) {
         self.session = None;
-        self.data.turn(DRAFT);
+        self.data.turn();
         self.prepare_pending = false;
-        self.struct_seen = false;
-        self.last_compact = None;
-        self.opening_sent = false;
+        self.blank();
+        self.want(DEFAULT_MODEL_KEY);
+        self.bump()
+    }
+
+    // Back to an empty box: the visuals and every transient interaction wiped, session and data untouched.
+    pub(in crate::ui::tui::zone::main) fn blank(&mut self) {
         self.pending_exits.clear();
         self.pending_hire = None;
         self.hang = false;
@@ -416,8 +390,6 @@ impl InputZone {
         self.queue.clear();
         self.in_flight = None;
         self.pending_notice.clear();
-        self.want(DEFAULT_MODEL_KEY);
-        self.bump()
     }
 
     pub(in crate::ui::tui::zone::main) fn take_shouts(&mut self) -> Vec<Shout> {

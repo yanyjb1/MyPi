@@ -65,36 +65,26 @@ impl ReservedZone {
         self.rev = self.rev.wrapping_add(1);
     }
 
-    // One memo ask, as the two doors spell it.
     fn memo_ask(&self, ask: &MemoAsk) {
-        let scope = ask.scope().as_str();
+        let (door, op) = match ask {
+            MemoAsk::List => ("call", "list"),
+            MemoAsk::History { .. } => ("call", "history"),
+            MemoAsk::Add { .. } => ("post", "add"),
+            MemoAsk::Mod { .. } => ("post", "mod"),
+            MemoAsk::Del { .. } => ("post", "del"),
+        };
+        let mut frame = json!({"session": self.session, "op": op, "scope": ask.scope().as_str()});
         match ask {
-            MemoAsk::List => {
-                self.shared.mail.send(Frame::new(
-                    "call",
-                    "memo",
-                    json!({"session": self.session, "op": "list"}),
-                ));
+            MemoAsk::History { name, .. } | MemoAsk::Del { name, .. } => {
+                frame["name"] = json!(name)
             }
-            MemoAsk::History { name, .. } => {
-                let content =
-                    json!({"session": self.session, "op": "history", "scope": scope, "name": name});
-                self.shared.mail.send(Frame::new("call", "memo", content));
+            MemoAsk::Add { name, content, .. } | MemoAsk::Mod { name, content, .. } => {
+                frame["name"] = json!(name);
+                frame["content"] = json!(content);
             }
-            MemoAsk::Add { name, content, .. } => {
-                let body = json!({"session": self.session, "op": "add", "scope": scope, "name": name, "content": content});
-                self.shared.mail.send(Frame::new("post", "memo", body));
-            }
-            MemoAsk::Mod { name, content, .. } => {
-                let body = json!({"session": self.session, "op": "mod", "scope": scope, "name": name, "content": content});
-                self.shared.mail.send(Frame::new("post", "memo", body));
-            }
-            MemoAsk::Del { name, .. } => {
-                let body =
-                    json!({"session": self.session, "op": "del", "scope": scope, "name": name});
-                self.shared.mail.send(Frame::new("post", "memo", body));
-            }
+            MemoAsk::List => {}
         }
+        self.shared.mail.send(Frame::new(door, "memo", frame));
     }
 
     // One key, when a hand is on duty. A hand that answers hands its reply to the editor.
@@ -306,11 +296,6 @@ impl ReservedZone {
                     self.usage.set_align(align);
                 }
             }
-            ("stream", _) | ("local", _) => {
-                if let Some(who) = self.on_duty.clone() {
-                    self.hand(&who).on_event("stream", &frame.payload);
-                }
-            }
             _ => {}
         }
         self.bump();
@@ -392,11 +377,7 @@ impl ReservedZone {
                 self.usage.display(content);
                 self.completion.set_model_entry(content);
             }
-            _ => {
-                if let Some(who) = self.on_duty.clone() {
-                    self.hand(&who).on_event(event, content);
-                }
-            }
+            _ => {}
         }
         self.bump();
     }

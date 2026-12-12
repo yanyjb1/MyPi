@@ -61,31 +61,46 @@ impl InputZone {
 
     // One command line: run it, then take the box away unless it asks to stay.
     fn run(&mut self, meta: &'static CommandMeta, args: &str) {
-        let call = Call {
+        // A draft command writes the row directly, so remember what it touched to follow up on it.
+        let (was_model, was_cwd) = (self.data.address.clone(), self.data.cwd.clone());
+        let mut call = Call {
             args,
             session: self.session,
-            cwd: &self.data.cwd,
-            efforts: &self.data.efforts,
-            draft: &self.draft,
-            home: &self.data.home,
+            data: &mut self.data,
         };
-        match (meta.run)(&call) {
+        let done = (meta.run)(&mut call);
+        // A submit already took the box as it left; every other answer is taken here.
+        let opens = matches!(done, Done::Submit { .. });
+        match done {
             Done::Write(write) => self.wrote(write),
             Done::Submit {
                 prefix,
                 skill,
                 text,
-            } => {
-                self.leave(prefix, skill, text);
-                return;
-            }
+            } => self.leave(prefix, skill, text),
             Done::Exit(exit) => self.pending_exits.push(exit),
             Done::Hire(who) => self.pending_hire = Some(who),
             Done::Notice(notice) => self.say(&notice),
             Done::Hold => return,
         }
-        self.settle_draft();
-        self.take_line();
+        // A draft has no server to answer: fetch the switched model's facts and tell the desk the directory moved.
+        if self.session.is_none() {
+            if self.data.address != was_model
+                && let Some(address) = self.data.address.clone()
+            {
+                self.model(&address);
+            }
+            if self.data.cwd != was_cwd {
+                let path = self.data.cwd.clone();
+                self.shouts.push(Shout::new(
+                    name::CWD,
+                    json!({"path": path, "temporary": false}),
+                ));
+            }
+        }
+        if !opens {
+            self.take_line();
+        }
     }
 
     // Take the line out of the box: it is history now, and the box is idle.
@@ -119,7 +134,6 @@ impl InputZone {
             }),
             None => self.say(&write.notice),
         }
-        self.settle_draft();
         self.bump();
     }
 
@@ -187,8 +201,7 @@ impl InputZone {
         let Some(session) = self.session else {
             // The row does not exist yet: it is opened with this text, which follows it, the rung included.
             self.pending_open = Some((prefix, skill, text, effort));
-            self.opening_sent = true;
-            let letter = self.draft.opening();
+            let letter = self.data.opening();
             self.shared.mail.send(letter);
             return;
         };
@@ -275,29 +288,8 @@ impl InputZone {
         if let Some(msg) = taken {
             self.shouts.push(Shout::new(
                 name::ECHO,
-                json!({"text": msg.text, "prefix": msg.prefix, "suffix": msg.suffix}),
+                json!({"text": msg.text, "prefix": msg.prefix}),
             ));
-        }
-    }
-
-    // A draft's command wrote its own memo, so the row a session would open with is what this front end shows: the name, the model and the directory follow it.
-    fn settle_draft(&mut self) {
-        if self.session.is_some() {
-            return;
-        }
-        self.data.name = self.draft.name();
-        if let Some(address) = self.draft.model()
-            && self.data.address.as_deref() != Some(address.as_str())
-        {
-            self.model(&address);
-        }
-        if let Some(effort) = self.draft.effort() {
-            self.data.effort = effort;
-        }
-        let cwd = self.draft.cwd();
-        if !cwd.as_os_str().is_empty() {
-            let cwd = cwd.to_string_lossy().into_owned();
-            self.moved(&cwd);
         }
     }
 }

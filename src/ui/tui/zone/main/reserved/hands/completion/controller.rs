@@ -1,4 +1,4 @@
-//! The completion surface: the popup, and the memo of the word it was computed for.
+// The completion surface: the popup, and the memo of the word it was computed for.
 
 use std::path::PathBuf;
 
@@ -13,25 +13,25 @@ use crate::ui::tui::zone::main::reserved::hand::{Hand, Report};
 use crate::ui::tui::zone::main::reserved::pools::Pools;
 use serde_json::Value;
 
-/// What the controller reads to compute candidates.
+// What the controller reads to compute candidates.
 pub struct InputCtx<'a> {
     pub text: &'a str,
     pub cursor: usize,
     pub cwd: &'a std::path::Path,
     pub home: &'a std::path::Path,
     pub pools: Option<&'a Pools>,
-    /// The rungs the current model declares.
+    // The rungs the current model declares.
     pub efforts: &'a [String],
     pub lang: Lang,
 }
 
 pub struct CompletionController {
     popup: CompletionPopup,
-    /// The word the current candidates were computed for.
+    // The word the current candidates were computed for.
     last_word: Option<(usize, String)>,
-    /// The spot the user dismissed (Esc): the same word stays closed.
+    // The spot the user dismissed (Esc): the same word stays closed.
     dismissed: Option<(usize, String)>,
-    /// The current word's candidates come from the name pools.
+    // The current word's candidates come from the name pools.
     names: bool,
 }
 
@@ -53,17 +53,17 @@ impl CompletionController {
         self.popup.is_open()
     }
 
-    /// The current word's candidates are names: the pools must land before a height is frozen.
+    // The current word's candidates are names: the pools must land before a height is frozen.
     pub fn wants_names(&self) -> bool {
         self.names
     }
 
-    /// The height this completion locked, from its first level's whole list.
+    // The height this completion locked, from its first level's whole list.
     pub fn reserved_height(&self) -> Option<usize> {
         self.popup.locked_height()
     }
 
-    /// Recompute candidates for the word the cursor is in.
+    // Recompute candidates for the word the cursor is in.
     pub fn refresh(&mut self, cx: &InputCtx, scan: &mut Scan) {
         let look = Look {
             cwd: cx.cwd,
@@ -96,7 +96,7 @@ impl CompletionController {
         }
     }
 
-    /// Tab: open, extend to the candidates' common prefix, or confirm.
+    // Tab: open, extend to the candidates' common prefix, or confirm.
     pub fn on_tab(&mut self, cx: &InputCtx, scan: &mut Scan) -> Option<engine::CompletionAction> {
         if !self.popup.is_open() {
             self.refresh(cx, scan);
@@ -123,7 +123,7 @@ impl CompletionController {
         self.popup.move_selection(delta);
     }
 
-    /// Esc: close, and remember this word so it does not reopen while the word stands.
+    // Esc: close, and remember this word so it does not reopen while the word stands.
     pub fn dismiss(&mut self) {
         if self.popup.is_open() {
             self.dismissed = self.last_word.clone();
@@ -131,7 +131,7 @@ impl CompletionController {
         self.close();
     }
 
-    /// Close and drop the memo.
+    // Close and drop the memo.
     pub fn close(&mut self) {
         self.popup.close();
         self.last_word = None;
@@ -144,8 +144,7 @@ impl Default for CompletionController {
     }
 }
 
-/// A completion that is done: one candidate already spells the word, or the word names a
-/// command that takes no argument. A directory's `/` is decoration: losing it ends the word.
+// A completion that is done: one candidate already spells the word, or the word names a command that takes no argument; a directory's trailing `/` is decoration, losing it ends the word.
 fn leaf(items: &[Completion], word: &str, at_line_start: bool) -> bool {
     if items.iter().any(|c| c.insert.trim_end_matches('/') == word) {
         return true;
@@ -153,31 +152,30 @@ fn leaf(items: &[Completion], word: &str, at_line_start: bool) -> bool {
     at_line_start && command::lookup(word).is_some_and(|meta| meta.args.is_empty())
 }
 
-/// The completion hand: the reserved zone hires it, it borrows the popup's keys.
+// The completion hand: the reserved zone hires it, and it borrows the popup's keys.
 pub struct CompletionService {
     controller: CompletionController,
-    /// The workspace the paths complete against, taken from the view.
+    // The workspace the paths complete against, taken from the view.
     cwd: PathBuf,
-    /// `~` resolves to it, for lookups only.
+    // `~` resolves to it, for lookups only.
     home: PathBuf,
-    /// The model and profile names; asked again on every arrival, kept for the popup.
+    // The model and profile names; asked again on every arrival, kept for the popup.
     pools: Option<Pools>,
-    /// This arrival has no pools yet: the desk must not freeze a height before they land.
+    // This arrival has no pools yet: the desk must not freeze a height before they land.
     awaiting: bool,
-    /// The cursor's column, pushed by the input zone each frame.
+    // The cursor's column, pushed by the input zone each frame.
     anchor_col: usize,
-    /// The editor's text and cursor, as last fed.
+    // The editor's text and cursor, as last fed.
     last: (String, usize),
     scan: Scan,
-    /// The language the command details read in.
+    // The language the command details read in.
     lang: Lang,
-    /// The rungs the current model declares; empty means the popup offers `auto` alone.
+    // The rungs the current model declares; empty means the popup offers `auto` alone.
     efforts: Vec<String>,
 }
 
 impl CompletionService {
-    /// The hand builds itself: the workspace and the name pools come from the view,
-    /// `~` resolves against the home the input zone hands it from the config.
+    // The hand builds itself: the workspace and the name pools come from the view, `~` resolving against the configured home.
     pub fn new() -> Self {
         Self {
             controller: CompletionController::new(),
@@ -193,7 +191,7 @@ impl CompletionService {
         }
     }
 
-    /// The home `~` stands for, as the input zone heard it from the config.
+    // The home `~` stands for, as the input zone heard it from the config.
     pub fn set_home(&mut self, home: &str) {
         let seen = PathBuf::from(home);
         if self.home != seen {
@@ -203,12 +201,12 @@ impl CompletionService {
         }
     }
 
-    /// The display language the panel and details read; the next edit reads it.
+    // The display language the panel and details read; the next edit reads it.
     pub fn set_lang(&mut self, lang: Lang) {
         self.lang = lang;
     }
 
-    /// The model entry as the input zone heard it: its declared rungs narrow the popup.
+    // The model entry as the input zone heard it: its declared rungs narrow the popup.
     pub fn set_model_entry(&mut self, entry: &Value) {
         self.efforts = entry
             .get("reasoningEfforts")
@@ -225,7 +223,7 @@ impl CompletionService {
         self.refresh(&text, cursor);
     }
 
-    /// Recompute candidates after an input change.
+    // Recompute candidates after an input change.
     fn refresh(&mut self, text: &str, cursor: usize) {
         let cx = InputCtx {
             text,
@@ -240,7 +238,7 @@ impl CompletionService {
         self.awaiting = self.pools.is_none() && self.controller.wants_names();
     }
 
-    /// Tab semantics for the editor's completion key.
+    // Tab semantics for the editor's completion key.
     fn on_tab(&mut self) -> engine::CompletionAction {
         let cx = InputCtx {
             text: &self.last.0,
@@ -347,7 +345,7 @@ impl Hand for CompletionService {
     }
 }
 
-/// Keys the popup borrows: pick a row, confirm, dismiss.
+// Keys the popup borrows: pick a row, confirm, dismiss.
 const COMPLETION_KEYS: &[Claim] = &[
     Claim::Key(Key {
         code: KeyCode::Esc,

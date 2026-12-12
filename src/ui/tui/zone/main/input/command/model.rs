@@ -1,4 +1,4 @@
-//! `/model` — the model a new session opens with; the config file is the record.
+// `/model` — the model a new session opens with; the config file is the record.
 
 use super::meta::{Arg, CommandMeta};
 use crate::ui::tui::zone::Frame;
@@ -15,12 +15,12 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let Some((provider, model)) = pair(call.args) else {
         return Done::Hold;
     };
     let address = format!("{provider}:{model}");
-    call.draft.set_model(address.clone());
+    call.data.address = Some(address.clone());
     let letter = Frame::new(
         "post",
         "default_model",

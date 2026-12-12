@@ -133,7 +133,6 @@ impl InputZone {
                     .filter(|address| !address.is_empty())
             {
                 self.model(address);
-                self.draft.set_model(address.to_string());
             }
             return;
         }

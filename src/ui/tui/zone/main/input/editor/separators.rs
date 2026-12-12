@@ -1,27 +1,24 @@
-//! The block boundary set: the one definition of where a word ends.
-//!
-//! Word motion and word delete stop at a hard character, or where the script changes; the
-//! completion trigger looks at whole non-space runs instead.
+// The block boundary set, the one definition of where a word ends; word motion stops at a hard character or a script change, while completion looks at whole non-space runs.
 
 use std::collections::HashSet;
 
-/// The block boundary set, for word delete and word motion.
+// The block boundary set, for word delete and word motion.
 #[derive(Debug, Clone)]
 pub struct SeparatorTable {
     hard: HashSet<char>,
 }
 
-/// One character's script family: a boundary sits between two families.
+// One character's script family: a boundary sits between two families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
-    /// ASCII letters, digits and the Latin blocks.
+    // ASCII letters, digits and the Latin blocks.
     Latin,
     Han,
     Kana,
     Hangul,
     Greek,
     Cyrillic,
-    /// Anything else that is not hard: connectors, emoji, stray symbols.
+    // Anything else that is not hard: connectors, emoji, stray symbols.
     Other,
 }
 
@@ -41,18 +38,17 @@ impl Default for SeparatorTable {
 }
 
 impl SeparatorTable {
-    /// Whether this character ends a block.
+    // Whether this character ends a block.
     pub fn is_hard(&self, c: char) -> bool {
         self.hard.contains(&c)
     }
 
-    /// Whether this character stays in a run of `class`: the same family, or a connector
-    /// that joins whatever sits beside it.
+    // Whether this character stays in a run of `class`: the same family, or a connector that joins whatever sits beside it.
     pub fn joins(&self, class: Class, c: char) -> bool {
         matches!(c, '.' | '_' | '-') || self.class(c) == class
     }
 
-    /// One character's script family.
+    // One character's script family.
     pub fn class(&self, c: char) -> Class {
         match u32::from(c) {
             0x30..=0x39 | 0x41..=0x5A | 0x61..=0x7A | 0xC0..=0x24F => Class::Latin,

@@ -1,16 +1,4 @@
-//! Input zone rendering: the statusline is the top edge, body rows wear `| .. |`,
-//! the last visible row runs into the bottom edge.
-//!
-//! ```text
-//! +--pi > [auto] model > [D] path ... --+     <- statusline, 1 row
-//! | first body line                     |     <- only when the body is longer
-//! | second body line                    |
-//! +-last body line----------------------+     <- bottom edge, `+-` / `-+`
-//! ```
-//!
-//! Rules: the statusline is exactly the container's width; the bottom edge holds
-//! content only; wrapping is by display width. Geometry lives in
-//! [`crate::ui::tui::zone::main::geometry`].
+// Input zone rendering: the statusline is the top edge, body rows wear `| .. |`, and the last visible row runs into the bottom edge.
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -19,40 +7,39 @@ use crate::ui::tui::text;
 use crate::ui::tui::theme::Accent;
 use crate::ui::tui::zone::main::geometry;
 
-/// What the renderer produced: the rows, and where the cursor sits in them.
+// What the renderer produced: the rows, and where the cursor sits in them.
 #[derive(Debug, Clone)]
 pub struct InputView {
-    /// Every container row; row 0 is the statusline.
+    // Every container row; row 0 is the statusline.
     pub lines: Vec<Line<'static>>,
-    /// Cursor row, 0 = the statusline row.
+    // Cursor row, 0 = the statusline row.
     pub cursor_row: usize,
-    /// Cursor column in terminal cells.
+    // Cursor column in terminal cells.
     pub cursor_col: usize,
 }
 
-/// Everything the renderer reads.
+// Everything the renderer reads.
 pub struct Spec<'a> {
-    /// The statusline row, used as the top edge.
+    // The statusline row, used as the top edge.
     pub status_line: Line<'static>,
-    /// The input text, wrapped to `inner_width`.
+    // The input text, wrapped to `inner_width`.
     pub wrapped: &'a text::Wrapped,
-    /// First visible wrapped row.
+    // First visible wrapped row.
     pub starts: usize,
-    /// Container rows, statusline and bottom edge included.
+    // Container rows, statusline and bottom edge included.
     pub container_rows: usize,
-    /// The cursor's wrapped row, absolute.
+    // The cursor's wrapped row, absolute.
     pub cursor_row: usize,
-    /// The cursor's cell offset inside that wrapped row.
+    // The cursor's cell offset inside that wrapped row.
     pub cursor_col: usize,
-    /// Terminal width.
+    // Terminal width.
     pub term_w: u16,
 }
 
-/// Draw the input zone.
+// Draw the input zone.
 pub fn render(spec: &Spec<'_>, accent: &Accent) -> InputView {
     let w = spec.term_w as usize;
-    // The statusline is exactly the container's width; one cell off tears the
-    // rows below, so both sides are held to it here.
+    // The statusline must be exactly the container's width; one cell off tears the rows below.
     debug_assert_eq!(
         spec.status_line
             .spans
@@ -82,8 +69,7 @@ pub fn render(spec: &Spec<'_>, accent: &Accent) -> InputView {
         };
     }
 
-    // The viewport covers `body_rows + 1` rows: the first `body_rows` wear
-    // `| .. |`, the last one runs into the bottom edge.
+    // The viewport covers `body_rows + 1` rows: the first `body_rows` wear `| .. |`, the last runs into the bottom edge.
     let visible = body_rows + 1;
     let bottom_row = (starts + visible - 1).min(n - 1);
     for i in starts..bottom_row {
@@ -91,8 +77,7 @@ pub fn render(spec: &Spec<'_>, accent: &Accent) -> InputView {
     }
     lines.push(bottom_line(&wrapped.lines[bottom_row], w, accent));
 
-    // The statusline takes the first row, scrolled rows come off the top, and both
-    // body rows and the bottom edge carry a two-cell prefix.
+    // The statusline takes the first row, scrolled rows come off the top, and both body rows and the bottom edge carry a two-cell prefix.
     let row = 1 + spec.cursor_row.saturating_sub(starts);
     let col = 2 + spec.cursor_col;
     InputView {
@@ -102,7 +87,7 @@ pub fn render(spec: &Spec<'_>, accent: &Accent) -> InputView {
     }
 }
 
-/// A body row: `| content |`, left aligned, padded to the full width.
+// A body row: `| content |`, left aligned, padded to the full width.
 fn bar_line(content: &str, w: usize, accent: &Accent) -> Line<'static> {
     let inner = geometry::inner_width(w as u16);
     let (seg, seg_w) = text::take_width(content, inner);
@@ -116,8 +101,7 @@ fn bar_line(content: &str, w: usize, accent: &Accent) -> Line<'static> {
     ])
 }
 
-/// The bottom edge: `+-{content}`, padding, `-+`. Both ends are one dash shorter
-/// than the statusline.
+// The bottom edge: `+-{content}`, padding, `-+`; both ends are one dash shorter than the statusline.
 fn bottom_line(content: &str, w: usize, accent: &Accent) -> Line<'static> {
     let inner = geometry::inner_width(w as u16);
     // Too wide is truncated by display width; the border never breaks.

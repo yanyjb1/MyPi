@@ -1,4 +1,4 @@
-//! `/switch` — this session's model.
+// `/switch` — this session's model.
 
 use super::meta::{Arg, CommandMeta};
 use crate::ui::tui::zone::Frame;
@@ -16,14 +16,14 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let Some((provider, model)) = pair(call.args) else {
         return Done::Hold;
     };
     let address = format!("{provider}:{model}");
     let note = Notice::Switched(address.clone());
     let Some(session) = call.session else {
-        call.draft.set_model(address);
+        call.data.address = Some(address);
         return Done::Notice(note);
     };
     let letter = Frame::new(

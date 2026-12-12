@@ -1,5 +1,4 @@
-//! One row of exactly `width` cells: groups, connectors, and whole-deco dropping.
-//! The frame and the connectors belong to the engine, never to a deco.
+// One row of exactly `width` cells: groups, connectors, and whole-deco dropping; the frame and connectors belong to the engine.
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -10,21 +9,21 @@ use unicode_width::UnicodeWidthStr;
 use super::theme::{Slot, StatusTheme};
 use super::{Deco, Entry, PRIORITY_BASE, Side};
 
-/// The row: table entries paired with what they built.
+// The row: table entries paired with what they built.
 pub(super) type Rows = [(&'static Entry, Box<dyn Deco>)];
 
-/// How much room the flexible decos get during one assembly pass.
+// How much room the flexible decos get during one assembly pass.
 #[derive(Debug, Clone, Copy)]
 enum Flex {
-    /// Measurement: flexible decos contribute their narrowest form.
+    // Measurement: flexible decos contribute their narrowest form.
     Min,
-    /// Measurement of everything but the flexible bodies.
+    // Measurement of everything but the flexible bodies.
     Omit,
-    /// Final assembly: this many cells are available to the flexible group.
+    // Final assembly: this many cells are available to the flexible group.
     Exact(usize),
 }
 
-/// Render the whole row.
+// Render the whole row.
 pub(super) fn render_line(rows: &Rows, t: &StatusTheme, width: u16, ctx: &Ctx) -> Line<'static> {
     let w = width as usize;
     let mut kept = vec![true; rows.len()];
@@ -45,8 +44,7 @@ pub(super) fn render_line(rows: &Rows, t: &StatusTheme, width: u16, ctx: &Ctx) -
     Line::from(fit_width(spans, w))
 }
 
-/// The lowest-priority kept deco that may disappear. Base-tier decos never are;
-/// ties keep the earlier one.
+// The lowest-priority kept deco that may disappear; base-tier decos never are, and ties keep the earlier one.
 fn victim(rows: &Rows, kept: &[bool]) -> Option<usize> {
     let mut best: Option<(u8, usize)> = None;
     for (i, (entry, _)) in rows.iter().enumerate() {
@@ -61,7 +59,7 @@ fn victim(rows: &Rows, kept: &[bool]) -> Option<usize> {
     best.map(|(_, i)| i)
 }
 
-/// Lay the row out. Decos are visited in `(side, order)` order.
+// Lay the row out; decos are visited in `(side, order)` order.
 fn assemble(
     rows: &Rows,
     kept: &[bool],
@@ -150,12 +148,12 @@ fn assemble(
     out
 }
 
-/// Display width of a span run.
+// Display width of a span run.
 fn width_of(spans: &[Span<'static>]) -> usize {
     spans.iter().map(|s| s.content.width()).sum()
 }
 
-/// Truncate by display width, pad with plain spaces: the row is `w` cells.
+// Truncate by display width, pad with plain spaces: the row is `w` cells.
 fn fit_width(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
     let used = width_of(&spans);
     if used <= w {

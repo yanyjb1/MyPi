@@ -12,7 +12,7 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let rest = call.args.trim();
     if rest.is_empty() {
         return Done::Hold;

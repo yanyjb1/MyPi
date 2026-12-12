@@ -1,4 +1,4 @@
-//! `/cdp` — the directory later turns run in.
+// `/cdp` — the directory later turns run in.
 
 use std::path::{Path, PathBuf};
 
@@ -17,16 +17,17 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     if call.args.is_empty() {
         return Done::Hold;
     }
-    let Some(target) = resolve(&call.draft.cwd(), call.home, call.args) else {
+    let Some(target) = resolve(Path::new(&call.data.cwd), &call.data.home, call.args) else {
         return Done::Notice(Notice::NoDir(call.args.to_string()));
     };
     let note = Notice::Cwd(crate::ui::tui::text::short(&target.to_string_lossy()));
     let Some(session) = call.session else {
-        call.draft.land(target);
+        call.data.cwd = target.to_string_lossy().into_owned();
+        call.data.picked = true;
         return Done::Notice(note);
     };
     let letter = Frame::new(

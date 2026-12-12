@@ -1,4 +1,4 @@
-//! The working directory — `[D] <path>`, `[T] <path>` when it moved for one call.
+// The working directory — `[D] <path>`, `[T] <path>` when it moved for one call.
 
 use ratatui::text::Span;
 

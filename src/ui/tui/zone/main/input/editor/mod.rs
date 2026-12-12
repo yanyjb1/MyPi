@@ -1,4 +1,4 @@
-//! The editor: text as `Vec<char>`, an insertion-point cursor, undo, paste markers.
+// The editor: text as `Vec<char>`, an insertion-point cursor, undo, paste markers.
 
 use std::time::Instant;
 

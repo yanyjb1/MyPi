@@ -1,4 +1,4 @@
-//! `/memo` — the notes panel: list, one name's versions, writes, and a delete.
+// `/memo` — the notes panel: list, one name's versions, writes, and a delete.
 
 use super::meta::{Arg, CommandMeta};
 use crate::ui::tui::zone::main::desk::Hire;
@@ -15,7 +15,7 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     let rest = call.args.trim();
     if rest.is_empty() {
         return panel(MemoAsk::List);
@@ -74,7 +74,7 @@ fn panel(ask: MemoAsk) -> Done {
     Done::Hire(Hire::Memo(ask))
 }
 
-/// One word and the rest of the line, left trimmed.
+// One word and the rest of the line, left trimmed.
 fn split(text: &str) -> (&str, &str) {
     match text.split_once(char::is_whitespace) {
         Some((word, rest)) => (word, rest.trim_start()),
@@ -82,7 +82,7 @@ fn split(text: &str) -> (&str, &str) {
     }
 }
 
-/// A leading `global` or `current`; anything else leaves the text and picks global.
+// A leading `global` or `current`; anything else leaves the text and picks global.
 fn take_scope(text: &str) -> (MemoScope, &str) {
     let (word, rest) = split(text);
     match word {

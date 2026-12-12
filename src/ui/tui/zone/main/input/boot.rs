@@ -38,20 +38,4 @@ impl InputZone {
             self.want(key);
         }
     }
-
-    // Drop the draft and every transient interaction. Submission history stays.
-    pub fn clear(&mut self) {
-        self.editor.clear();
-        self.history.exit();
-        self.finished = true;
-        self.scroll = 0;
-        self.pending_hire = None;
-        self.hang = false;
-        self.esc_armed = None;
-        self.enter_armed = None;
-        self.pending_exits.clear();
-        self.queue.clear();
-        self.in_flight = None;
-        self.pending_notice.clear();
-    }
 }

@@ -14,7 +14,6 @@ pub struct Outgoing {
     // The skill whose body the server puts in front, by its scoped name.
     pub skill: Option<String>,
     pub text: String,
-    pub suffix: Option<String>,
 }
 
 impl Outgoing {
@@ -23,7 +22,6 @@ impl Outgoing {
             prefix,
             skill,
             text,
-            suffix: None,
         }
     }
 
@@ -45,7 +43,6 @@ impl Outgoing {
                 "prefix": self.prefix,
                 "skill": self.skill,
                 "text": self.text,
-                "suffix": self.suffix,
             }),
         )
     }

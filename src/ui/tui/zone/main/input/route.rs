@@ -1,15 +1,13 @@
-//! Where one line of input goes: a message, or a command with its owner.
-//!
-//! The command table is the input zone's own; this file only reads it.
+// Where one line of input goes: a message, or a command with its owner; the command table is the input zone's own, read here.
 
 use super::command;
 use super::command::CommandMeta;
 
-/// One input line, classified.
+// One input line, classified.
 pub enum Route<'a> {
-    /// Not a command: it leaves as a message.
+    // Not a command: it leaves as a message.
     Message,
-    /// A command the table knows, with its argument text.
+    // A command the table knows, with its argument text.
     Command(&'static CommandMeta, &'a str),
 }
 

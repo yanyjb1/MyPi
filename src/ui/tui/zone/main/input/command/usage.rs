@@ -1,4 +1,4 @@
-//! `/usage` — the session's bill, as a panel the desk draws.
+// `/usage` — the session's bill, as a panel the desk draws.
 
 use super::meta::CommandMeta;
 use crate::ui::tui::zone::main::desk::Hire;
@@ -14,7 +14,7 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     if call.session.is_none() {
         return Done::Notice(Notice::NoSession);
     }

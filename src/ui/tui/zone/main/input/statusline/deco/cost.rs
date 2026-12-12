@@ -1,4 +1,4 @@
-//! The session price: the model's own currency, two decimals.
+// The session price: the model's own currency, two decimals.
 
 use ratatui::text::Span;
 

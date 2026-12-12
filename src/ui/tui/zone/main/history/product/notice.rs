@@ -57,7 +57,9 @@ pub(crate) fn rows(text: &str, level: Level, width: usize) -> Vec<Row> {
             let mut row = Row::new(Lead::None);
             row.push(Run::with(GUTTER, Some(s.accent), Default::default()));
             if first_row {
-                row.push(Run::with(format!("{} ", s.badge), Some(s.accent), Default::default()).bold());
+                row.push(
+                    Run::with(format!("{} ", s.badge), Some(s.accent), Default::default()).bold(),
+                );
                 first_row = false;
             } else {
                 row.push(Run::plain(indent.clone()));

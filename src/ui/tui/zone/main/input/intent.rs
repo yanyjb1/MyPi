@@ -125,9 +125,6 @@ impl InputZone {
                             "content": {"session": session, "effort": next},
                         });
                         self.shared.mail.send(Frame::new("post", "meta", content));
-                    } else {
-                        // No row to write to yet: the rung waits in the draft that opens one.
-                        self.draft.set_effort(next);
                     }
                 }
                 Effect::Nothing

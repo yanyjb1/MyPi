@@ -23,7 +23,9 @@ pub(crate) fn rows(text: &str, width: usize) -> Vec<Row> {
 
     let mut out = vec![notice::gutter(edge, bg, width)];
 
-    let head_avail = width.saturating_sub(notice::GUTTER_COLS + head_prefix_cols).max(1);
+    let head_avail = width
+        .saturating_sub(notice::GUTTER_COLS + head_prefix_cols)
+        .max(1);
     let head_base = [Run::fixed(head, fixed::MUTED).fill(bg)];
     let mut first_head = true;
     for chunk in split(&head_base, &fold::breaks(head, head_avail), Lead::None) {
@@ -44,7 +46,9 @@ pub(crate) fn rows(text: &str, width: usize) -> Vec<Row> {
         out.push(row);
     }
 
-    let body_avail = width.saturating_sub(notice::GUTTER_COLS + badge_cols).max(1);
+    let body_avail = width
+        .saturating_sub(notice::GUTTER_COLS + badge_cols)
+        .max(1);
     for line in lines {
         let base = [Run::fixed(line, fixed::MUTED).fill(bg)];
         for chunk in split(&base, &fold::breaks(line, body_avail), Lead::None) {

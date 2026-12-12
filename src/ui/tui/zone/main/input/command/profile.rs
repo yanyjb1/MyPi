@@ -1,4 +1,4 @@
-//! `/profile` — the prompt a session will run with, chosen before its first message.
+// `/profile` — the prompt a session will run with, chosen before its first message.
 
 use super::meta::{Arg, CommandMeta};
 
@@ -13,7 +13,7 @@ pub const META: CommandMeta = CommandMeta {
     run,
 };
 
-pub fn run(call: &Call<'_>) -> Done {
+pub fn run(call: &mut Call<'_>) -> Done {
     if call.session.is_some() {
         return Done::Notice(Notice::ProfileAfterStart);
     }
@@ -21,6 +21,6 @@ pub fn run(call: &Call<'_>) -> Done {
         "" => None,
         text => Some(text.to_string()),
     };
-    call.draft.set_profile(name.clone());
+    call.data.profile = name.clone();
     Done::Notice(Notice::Profile(name))
 }

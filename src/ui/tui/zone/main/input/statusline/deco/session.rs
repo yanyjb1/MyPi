@@ -1,4 +1,4 @@
-//! The session name — `< name`, at the right end of the row.
+// The session name — `< name`, at the right end of the row.
 
 use ratatui::text::Span;
 
@@ -6,7 +6,7 @@ use super::super::Deco;
 use super::super::theme::{Slot, StatusTheme};
 use crate::ui::tui::zone::main::input::Ctx;
 
-/// What the pill says before a session has a name.
+// What the pill says before a session has a name.
 const NAMELESS: &str = "MyPi";
 
 #[derive(Debug)]

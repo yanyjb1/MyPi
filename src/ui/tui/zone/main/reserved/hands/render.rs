@@ -55,7 +55,7 @@ pub(super) struct Grid<'a> {
 }
 
 impl Grid<'_> {
-    // The head row, MUTED.
+    // The head row, muted.
     pub(super) fn head(&self, cells: &[String]) -> Line<'static> {
         Line::from(Span::styled(
             self.line(cells),
