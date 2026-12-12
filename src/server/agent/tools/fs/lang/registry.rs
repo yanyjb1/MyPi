@@ -220,6 +220,7 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::xml::LANGUAGE,
     &super::guages::yaml::LANGUAGE,
     &super::guages::sql::LANGUAGE,
+    &super::guages::lua::LANGUAGE,
     &super::guages::typst::LANGUAGE,
 ];
 

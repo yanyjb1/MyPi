@@ -3,6 +3,7 @@
 pub(crate) mod cp;
 pub(crate) mod go;
 pub(crate) mod json;
+pub(crate) mod lua;
 pub(crate) mod markdown;
 pub(crate) mod notebook;
 pub(crate) mod pwsh;
