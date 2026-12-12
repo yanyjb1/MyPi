@@ -117,7 +117,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          path: assets
+          path: dist
           merge-multiple: true
 
       - name: Overwrite the nightly prerelease
@@ -129,4 +129,4 @@ jobs:
             gh release create nightly --prerelease --target "$GITHUB_SHA" \
               --title "nightly" --notes "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."
           fi
-          gh release upload nightly assets/* --clobber
+          gh release upload nightly dist/* --clobber
