@@ -67,6 +67,13 @@ impl InputZone {
                     self.in_flight = None;
                 }
             }
+            ("local", "focus") => {
+                self.focused = frame
+                    .payload
+                    .get("gained")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+            }
             _ => {}
         }
     }

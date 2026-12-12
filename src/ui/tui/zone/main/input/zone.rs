@@ -12,6 +12,7 @@ use super::boot::DEFAULT_MODEL_KEY;
 use super::ctx::{Ctx, Data};
 use super::editor::{Editor, History};
 use super::exit::ExitRequest;
+use super::hook::Hook;
 use super::notice::Notice;
 use super::queue::Queue;
 use super::render;
@@ -97,6 +98,12 @@ pub struct InputZone {
     // The figures of the id this zone follows, one row for a draft and one per session.
     pub(super) data: Data,
 
+    // The terminal window holds focus, the stable half of the pair a hook watches.
+    pub(super) focused: bool,
+
+    // The busy/focus hook: a turn in the pair runs one configured command.
+    pub(super) hook: Hook,
+
     // Events this zone puts out.
     pub(super) shouts: Vec<Shout>,
 
@@ -141,6 +148,8 @@ impl Default for InputZone {
             term: TermSize { cols: 80, rows: 24 },
             // The zone opens on a draft: its row belongs to the id no session holds yet.
             data: Data::default(),
+            focused: true,
+            hook: Hook::new(),
             shouts: Vec::new(),
             rev: 0,
             view: crate::ui::tui::text::Wrapped::default(),
@@ -221,6 +230,8 @@ impl InputZone {
 
     pub(super) fn bump(&mut self) {
         self.rev = self.rev.wrapping_add(1);
+        self.hook
+            .observe(self.data.busy, self.focused, self.data.name.as_deref());
     }
 
     // One key press read through the intent table.
@@ -284,8 +295,7 @@ impl InputZone {
         self.statusline.on_event(event, content, &ctx);
     }
 
-    // The draft's directory moved: this zone shows it and tells the bus, so the completion popup and
-    // the transcript complete and relativize against the same directory.
+    // The draft's directory moved: this zone shows it and tells the bus so completion and the transcript relativize against the same directory.
     pub(super) fn moved(&mut self, cwd: &str) {
         let shown = self.data.cwd == cwd && !self.data.temporary;
         self.data.cwd.clear();
