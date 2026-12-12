@@ -10,6 +10,7 @@ pub(crate) mod python;
 pub(crate) mod r;
 pub(crate) mod rust;
 pub(crate) mod sh;
+pub(crate) mod sql;
 pub(crate) mod toml;
 pub(crate) mod ts;
 pub(crate) mod typst;
