@@ -12,6 +12,7 @@ pub(crate) mod rust;
 pub(crate) mod sh;
 pub(crate) mod toml;
 pub(crate) mod ts;
+pub(crate) mod typst;
 pub(crate) mod web;
 pub(crate) mod xml;
 pub(crate) mod yaml;
