@@ -22,10 +22,10 @@ impl Store {
         Self { conn }
     }
 
-    // Merge the log back into the database and shut: the only exit that takes the sidecar files with it.
+    // Reclaim freed pages, merge the log back, and shut: the one exit that returns the file to its real size and takes the sidecar files with it.
     pub(crate) fn shut(self) -> Result<()> {
         self.conn
-            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
         self.conn.close().map_err(|(_, e)| anyhow::Error::from(e))
     }
 }
