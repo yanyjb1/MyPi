@@ -16,7 +16,7 @@ pub(crate) fn answer(api: &Api, under: Option<&str>) -> Result<Value, Refuse> {
         None => None,
     };
     let mut rows = Vec::new();
-    for row in reader.sessions()? {
+    for row in reader.sessions_with_stats()? {
         if row["anchor"].is_i64() {
             continue;
         }
@@ -30,7 +30,7 @@ pub(crate) fn answer(api: &Api, under: Option<&str>) -> Result<Value, Refuse> {
                 continue;
             }
         }
-        rows.push(extras(&reader, row)?);
+        rows.push(row);
     }
     rows.reverse();
     crate::platform::mem::reclaim();
@@ -50,46 +50,21 @@ fn dirs(reader: &Reader, dir: &str) -> Result<HashSet<i64>> {
         .collect())
 }
 
-// The figures a list row draws: the first user message, the transcript's size, the time of the last block, how many rounds it holds, and how many memos.
+// The figures a list row draws: the first user message, the transcript's size, the time of the last block, and how many rounds it holds.
 pub(crate) struct Stats {
     pub(crate) first_user: Option<String>,
     pub(crate) bytes: i64,
     pub(crate) last_ts: Option<String>,
     pub(crate) rounds: i64,
-    pub(crate) memos: i64,
 }
 
-// Besides the session's own columns, a row carries what a list draws.
-fn extras(reader: &Reader, row: Value) -> Result<Value, Refuse> {
-    let Some(session) = row.get("id").and_then(Value::as_i64) else {
-        return Ok(row);
-    };
-    let stats = stats(reader, session)?;
-    match row {
-        Value::Object(mut map) => {
-            map.insert("first_user".to_string(), json!(stats.first_user));
-            map.insert("bytes".to_string(), json!(stats.bytes));
-            map.insert("last_ts".to_string(), json!(stats.last_ts));
-            map.insert("rounds".to_string(), json!(stats.rounds));
-            map.insert("memos".to_string(), json!(stats.memos));
-            Ok(Value::Object(map))
-        }
-        other => Ok(other),
-    }
-}
-
-// How much of the first user message a list row carries: enough for a title, no more.
-const PREVIEW: usize = 20;
-
-// One session's figures, read from its own listed rounds.
+// One session's figures, read from the stats cache.
 pub(crate) fn stats(reader: &Reader, session: i64) -> Result<Stats, Refuse> {
-    let ranges = reader.ranges(session)?;
-    let (first_user, bytes, last_ts, rounds, memos) = reader.session_stats(session, &ranges)?;
+    let (first_user, bytes, last_ts, rounds, _memos) = reader.session_stats(session)?;
     Ok(Stats {
-        first_user: first_user.map(|text| text.chars().take(PREVIEW).collect()),
+        first_user,
         bytes,
         last_ts,
         rounds,
-        memos,
     })
 }

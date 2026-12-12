@@ -1,10 +1,12 @@
 //! One submission is one transaction: the rows run in order, either all or none.
 
+use std::collections::HashSet;
+
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 use super::super::shape::{Landed, Ref, Row, Structure, Submit};
-use super::{aliases, artifacts, blocks, memos, sessions, shared, turns};
+use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
 
 /// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
 /// the closed turns produced.
@@ -15,8 +17,49 @@ pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
     for (at, row) in submit.rows.iter().enumerate() {
         ids[at] = one(&tx, row, &ids, &mut pieces)?;
     }
+    rebuild_dirty(&tx, &submit.rows, &ids)?;
     tx.commit()?;
     Ok(Landed { ids, pieces })
+}
+
+/// Rebuild the stats cache for every session this submission left stale. A block reaches its
+/// session only through the list rows that link turns to it, so this runs after every row landed.
+fn rebuild_dirty(tx: &rusqlite::Transaction<'_>, rows: &[Row], ids: &[i64]) -> Result<()> {
+    let mut turns: HashSet<i64> = HashSet::new();
+    let mut sessions: HashSet<i64> = HashSet::new();
+    for (at, row) in rows.iter().enumerate() {
+        match row {
+            Row::Block { turn, .. } => {
+                turns.insert(id_of(ids, turn)?);
+            }
+            Row::List { session, .. } => {
+                sessions.insert(*session);
+            }
+            Row::Session { .. } => {
+                sessions.insert(ids[at]);
+            }
+            Row::Memo {
+                anchor: Some(anchor),
+                ..
+            } => {
+                if let Some(session) = shared::session_of_block(tx, id_of(ids, anchor)?)? {
+                    sessions.insert(session);
+                }
+            }
+            _ => {}
+        }
+    }
+    for turn in turns {
+        if let Some(session) = shared::session_of_turn(tx, turn)? {
+            sessions.insert(session);
+        }
+    }
+    for session in sessions {
+        if session > 0 {
+            stats::rebuild(tx, session)?;
+        }
+    }
+    Ok(())
 }
 
 /// Carry one row out, returning the id it produced (`0` when it produced none).

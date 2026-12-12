@@ -92,5 +92,9 @@ pub(crate) fn run(tx: &rusqlite::Transaction<'_>) -> Result<()> {
           WHERE request_id NOT IN (SELECT meta FROM sessions WHERE meta IS NOT NULL)",
         [],
     )?;
+    tx.execute(
+        "DELETE FROM session_stats WHERE session_id NOT IN (SELECT id FROM sessions)",
+        [],
+    )?;
     Ok(())
 }

@@ -30,12 +30,24 @@ impl Reader {
         self.conn.as_ref().expect("a reader holds its connection")
     }
 
-    // Every session row.
-    pub fn sessions(&self) -> Result<Vec<Value>> {
+    // Every session row, each carrying its cached list figures.
+    pub fn sessions_with_stats(&self) -> Result<Vec<Value>> {
         self.rows(
-            &format!("SELECT {SESSION_COLS} FROM sessions ORDER BY id"),
+            &format!(
+                "SELECT {SESSION_COLS}, s.first_user, s.bytes, s.last_ts, s.rounds, s.memos\n                   FROM sessions LEFT JOIN session_stats s ON s.session_id = sessions.id\n                  ORDER BY sessions.id"
+            ),
             rusqlite::params![],
-            |r| Ok(session_json(session_meta(r)?)),
+            |r| {
+                let mut value = session_json(session_meta(r)?);
+                if let Value::Object(map) = &mut value {
+                    map.insert("first_user".to_string(), json!(r.get::<_, Option<String>>(8)?));
+                    map.insert("bytes".to_string(), json!(r.get::<_, Option<i64>>(9)?.unwrap_or(0)));
+                    map.insert("last_ts".to_string(), json!(r.get::<_, Option<String>>(10)?));
+                    map.insert("rounds".to_string(), json!(r.get::<_, Option<i64>>(11)?.unwrap_or(0)));
+                    map.insert("memos".to_string(), json!(r.get::<_, Option<i64>>(12)?.unwrap_or(0)));
+                }
+                Ok(value)
+            },
         )
     }
 
@@ -101,72 +113,37 @@ impl Reader {
         Ok(out)
     }
 
-    // One session's list figures as SQL aggregates: first user text, byte volume, last ts, round and memo counts.
+    // One session's list figures, from the cache: first user text, byte volume, last ts, round and memo counts.
     pub fn session_stats(
         &self,
         session: i64,
-        ranges: &[[i64; 2]],
     ) -> Result<(Option<String>, i64, Option<String>, i64, i64)> {
-        let mut stmt = self
+        let cached = self
             .conn()
-            .prepare_cached("SELECT COUNT(*) FROM session_turns WHERE session_id = ?1")?;
-        let rounds: i64 = stmt.query_row([session], |r| r.get(0))?;
-        if ranges.is_empty() {
-            return Ok((None, 0, None, rounds, 0));
-        }
-        // Each interval binds two ids; the balanced OR keeps deep sessions under SQLite's expression cap.
-        let block_terms: Vec<String> = ranges
-            .iter()
-            .map(|_| "block_id BETWEEN ? AND ?".to_string())
-            .collect();
-        let any_block = any_of(&block_terms);
-        let memo_terms: Vec<String> = ranges
-            .iter()
-            .map(|_| "anchor BETWEEN ? AND ?".to_string())
-            .collect();
-        let any_memo = any_of(&memo_terms);
-        let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(ranges.len() * 2);
-        for [lo, hi] in ranges {
-            params.push(rusqlite::types::Value::Integer(*lo));
-            params.push(rusqlite::types::Value::Integer(*hi));
-        }
-        let bytes: i64 = self.conn().query_row(
-            &format!(
-                "SELECT COALESCE(SUM(COALESCE(LENGTH(CAST(content AS BLOB)),0)+COALESCE(LENGTH(CAST(text AS BLOB)),0)+COALESCE(LENGTH(CAST(result AS BLOB)),0)),0) FROM blocks WHERE {any_block}"
-            ),
-            rusqlite::params_from_iter(params.iter()),
-            |r| r.get(0),
-        )?;
-        let mut stmt = self.conn().prepare(&format!(
-            "SELECT ts FROM blocks WHERE ({any_block}) AND ts IS NOT NULL ORDER BY block_id DESC LIMIT 1"
-        ))?;
-        let last_ts: Option<String> = stmt
-            .query_row(rusqlite::params_from_iter(params.iter()), |r| r.get(0))
+            .query_row(
+                "SELECT first_user, bytes, last_ts, rounds, memos FROM session_stats WHERE session_id = ?1",
+                [session],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )
             .optional()?;
-        let mut stmt = self.conn().prepare(&format!(
-            "SELECT content, text FROM blocks WHERE ({any_block}) AND type = 'user' ORDER BY block_id ASC"
-        ))?;
-        let found = stmt.query_map(rusqlite::params_from_iter(params.iter()), |r| {
-            Ok((
-                r.get::<_, Option<String>>(0)?,
-                r.get::<_, Option<String>>(1)?,
-            ))
-        })?;
-        let mut first_user = None;
-        for row in found {
-            let (content, text) = row?;
-            let body = content.or(text).filter(|said| !said.trim().is_empty());
-            if let Some(body) = body {
-                first_user = Some(body);
-                break;
-            }
+        if let Some(stats) = cached {
+            return Ok(stats);
         }
-        let memos: i64 = self.conn().query_row(
-            &format!("SELECT COUNT(DISTINCT name) FROM memos WHERE {any_memo}"),
-            rusqlite::params_from_iter(params.iter()),
+        // A session with no cache row yet draws zeros; its round count still reads from its list.
+        let rounds: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM session_turns WHERE session_id = ?1",
+            [session],
             |r| r.get(0),
         )?;
-        Ok((first_user, bytes, last_ts, rounds, memos))
+        Ok((None, 0, None, rounds, 0))
     }
 
     // One round's block intervals, in order.

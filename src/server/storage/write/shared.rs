@@ -54,6 +54,20 @@ pub(crate) fn session_of_turn(conn: &Connection, turn_id: i64) -> Result<Option<
         .optional()?)
 }
 
+/// The session whose list intervals cover this block (`None` = no session holds it).
+pub(crate) fn session_of_block(conn: &Connection, block: i64) -> Result<Option<i64>> {
+    let mut stmt = conn.prepare("SELECT id FROM sessions")?;
+    let ids: Vec<i64> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for session in ids {
+        if in_ranges(&session_blocks(conn, session)?, block) {
+            return Ok(Some(session));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether this round's list place carries the compaction mark.
 pub(crate) fn is_compaction(
     tx: &rusqlite::Transaction<'_>,

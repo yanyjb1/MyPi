@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 /// Layout version. A mismatch wipes the database and rebuilds it.
-pub const SCHEMA_VERSION: i64 = 19;
+pub const SCHEMA_VERSION: i64 = 20;
 
 /// Open (or create) the database and make sure its layout is current.
 pub fn prepare(path: &std::path::Path) -> Result<Connection> {
@@ -31,6 +31,7 @@ pub fn prepare(path: &std::path::Path) -> Result<Connection> {
              DROP TABLE IF EXISTS turns;
              DROP TABLE IF EXISTS request_meta;
              DROP TABLE IF EXISTS blocks;
+             DROP TABLE IF EXISTS session_stats;
              DROP TABLE IF EXISTS sessions;",
         )?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -45,7 +46,16 @@ pub fn prepare(path: &std::path::Path) -> Result<Connection> {
             provider       TEXT,
             model          TEXT,
             anchor         INTEGER,
-            meta           INTEGER
+            meta           INTEGER,
+            parent         INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS session_stats (
+            session_id INTEGER PRIMARY KEY,
+            first_user TEXT,
+            bytes      INTEGER NOT NULL DEFAULT 0,
+            last_ts    TEXT,
+            rounds     INTEGER NOT NULL DEFAULT 0,
+            memos      INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS session_turns (
             session_id    INTEGER NOT NULL REFERENCES sessions(id),

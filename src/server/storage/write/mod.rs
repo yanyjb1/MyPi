@@ -8,4 +8,5 @@ pub(crate) mod blocks;
 pub(crate) mod memos;
 pub(crate) mod sessions;
 pub(crate) mod shared;
+pub(crate) mod stats;
 pub(crate) mod turns;

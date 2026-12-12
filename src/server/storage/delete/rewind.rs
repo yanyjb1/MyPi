@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 
 use super::super::write::shared::{self, read_turn};
-use super::super::write::turns;
+use super::super::write::{stats, turns};
 use super::super::writer::Store;
 use super::sweep;
 
@@ -46,6 +46,7 @@ impl Store {
         }
         shared::delete_list_after(&tx, t.session, idx)?;
         sweep::run(&tx)?;
+        stats::rebuild(&tx, t.session)?;
         tx.commit()?;
         Ok(())
     }

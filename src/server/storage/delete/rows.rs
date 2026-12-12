@@ -3,6 +3,7 @@
 use anyhow::Result;
 
 use super::super::shape::Table;
+use super::super::write::stats;
 use super::super::writer::Store;
 use super::sweep;
 
@@ -15,6 +16,7 @@ impl Store {
             removed += remove(&tx, table, *id)?;
         }
         sweep::run(&tx)?;
+        stats::rebuild_all(&tx)?;
         tx.commit()?;
         Ok(removed)
     }
