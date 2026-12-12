@@ -61,8 +61,20 @@ const TYPES: &[&str] = &[
 
 // Words after which a `/` opens a regular expression rather than dividing.
 const BEFORE: &[&str] = &[
-    "await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return", "throw",
-    "typeof", "void", "yield",
+    "await",
+    "case",
+    "delete",
+    "do",
+    "else",
+    "in",
+    "instanceof",
+    "new",
+    "of",
+    "return",
+    "throw",
+    "typeof",
+    "void",
+    "yield",
 ];
 
 pub(super) fn scan(text: &str) -> Vec<Stained> {
@@ -232,7 +244,8 @@ fn regex_here(p: &Painter) -> bool {
     match before.chars().next_back() {
         None => true,
         Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
-            let word = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
+            let word =
+                before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$');
             let tail = &before[word.len()..];
             BEFORE.contains(&tail)
         }

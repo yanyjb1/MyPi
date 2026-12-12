@@ -44,7 +44,8 @@ impl super::dispatch::Source for Met {
             let Ok(object) = http::get_json(&format!("{OBJECT}/{id}"), ctx.stop()) else {
                 continue;
             };
-            let picture = field(&object, "primaryImageSmall").or_else(|| field(&object, "primaryImage"));
+            let picture =
+                field(&object, "primaryImageSmall").or_else(|| field(&object, "primaryImage"));
             let Some(image_url) = picture else {
                 continue;
             };

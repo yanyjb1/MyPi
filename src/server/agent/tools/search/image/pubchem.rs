@@ -65,7 +65,9 @@ fn caption(row: &Value) -> String {
             .map(str::trim)
             .filter(|s| !s.is_empty())
     };
-    let title = field("Title").or_else(|| field("IUPACName")).unwrap_or_default();
+    let title = field("Title")
+        .or_else(|| field("IUPACName"))
+        .unwrap_or_default();
     match field("MolecularFormula") {
         Some(formula) => format!("{title} ({formula})"),
         None => title.to_string(),

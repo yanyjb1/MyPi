@@ -151,7 +151,6 @@ impl SyncMcpBridge {
         args: Value,
         stop: &Arc<Stop>,
     ) -> Result<McpResult> {
-
         let server = self.server_for(name, stop)?;
         let _hook = kill_on_stop(&server, stop);
         let value = {

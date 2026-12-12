@@ -136,7 +136,15 @@ fn level(dir: &Path, skip: Option<&Path>, docs: &[String], loader: &Loader) -> V
         .all(dir)
         .iter()
         .filter(|entry| skip.is_none_or(|skip| skip != entry.path.as_path()))
-        .map(|entry| row(entry.name.clone(), entry.path.clone(), entry.dir, docs, loader))
+        .map(|entry| {
+            row(
+                entry.name.clone(),
+                entry.path.clone(),
+                entry.dir,
+                docs,
+                loader,
+            )
+        })
         .collect();
     let current = current_docs(&rows);
     for row in &mut rows {
@@ -290,7 +298,11 @@ fn facts(path: &Path, loader: &Loader) -> (Option<SystemTime>, String) {
     if seen == 0 {
         return (at, "0 lines".to_string());
     }
-    let lines = if last == b'\n' { newlines } else { newlines + 1 };
+    let lines = if last == b'\n' {
+        newlines
+    } else {
+        newlines + 1
+    };
     (at, format!("{lines} lines"))
 }
 

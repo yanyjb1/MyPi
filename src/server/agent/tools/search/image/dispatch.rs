@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
+#[cfg(feature = "browser")]
+use super::bing;
 use super::hit::ImageHit;
 use super::{
     europe_pmc, gbif, inaturalist, met, nasa, openi, openverse, output, pubchem, sciencebase,
     wikimedia, zenodo,
 };
-#[cfg(feature = "browser")]
-use super::bing;
 use crate::server::agent::tools::contract::env::Env;
 
 // The open HTTP sources, read here without a browser.

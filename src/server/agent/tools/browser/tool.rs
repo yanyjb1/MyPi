@@ -109,7 +109,11 @@ fn translate(
         main: false,
     };
     // A read takes "operable" as its target to list every control on the current page in full.
-    if op == "read" && target.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("operable")) {
+    if op == "read"
+        && target
+            .as_deref()
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("operable"))
+    {
         args.operable = true;
     }
     // A read asks for the DOM file with "dom" (or "raw"); any other value is not part of a read.

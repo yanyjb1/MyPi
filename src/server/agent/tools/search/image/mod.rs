@@ -18,6 +18,6 @@ mod sciencebase;
 mod wikimedia;
 mod zenodo;
 
-pub(super) use dispatch::{NAMES, run};
 #[cfg(feature = "browser")]
 pub(super) use dispatch::BING;
+pub(super) use dispatch::{NAMES, run};

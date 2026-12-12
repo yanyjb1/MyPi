@@ -45,7 +45,10 @@ impl super::dispatch::Source for ScienceBase {
                     .and_then(|v| v.as_str())
                     .unwrap_or_default(),
                 image_url,
-                format!("{ITEM}/{}", item.get("id").and_then(|v| v.as_str()).unwrap_or_default()),
+                format!(
+                    "{ITEM}/{}",
+                    item.get("id").and_then(|v| v.as_str()).unwrap_or_default()
+                ),
                 "sciencebase",
             ));
         }
@@ -61,7 +64,10 @@ fn picture(item: &Value) -> Option<&str> {
             .get("contentType")
             .and_then(|v| v.as_str())
             .unwrap_or_default();
-        if !matches!(kind, "image/jpeg" | "image/png" | "image/gif" | "image/webp") {
+        if !matches!(
+            kind,
+            "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+        ) {
             return None;
         }
         file.get("url").and_then(|v| v.as_str())
