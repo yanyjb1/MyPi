@@ -259,11 +259,6 @@ function gap(held, round) {
   return node;
 }
 
-function saying(held, round) {
-  // The round still being said is drawn by the live tail itself; identity is the turn number, never the words.
-  return held.liveNode != null && held.liveTurn != null && String(round.turn) === String(held.liveTurn);
-}
-
 // One page: the rounds of the span from the node cache, the live tail under them, the one refusal, and where a rewind
 // left the conversation.
 export function draw() {
@@ -276,7 +271,7 @@ export function draw() {
   const sheet = at("sheet");
   // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
   const here = new Set();
-  const rounds = slice(held).filter((round) => !saying(held, round));
+  const rounds = slice(held);
   for (const round of rounds) {
     // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
     if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;

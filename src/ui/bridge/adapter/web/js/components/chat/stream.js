@@ -207,16 +207,38 @@ function newest(said) {
   return "";
 }
 
-// One batch of a running round landed: its rows are storage's now, so the live pieces go and the rows are read back. The shape they were drawn in stands as this round's node until the rows are in hand, so nothing the reader was reading is taken off the page.
+// One batch of a running round landed: hand the live node over as provisional so landed blocks render with rewind right away.
+function handover(held, payload) {
+  held.live = [];
+  const node = held.liveNode;
+  held.liveNode = null;
+  calls.clear();
+  const round = {
+    turn: payload.turn,
+    ranges: payload.ranges || [],
+    compact: !!payload.compact,
+  };
+  const existing = held.view.get(round.turn);
+  if (existing) {
+    if (node) existing.append(...node.childNodes);
+    existing.dataset.provisional = "1";
+  } else if (node) {
+    node.classList.remove("live");
+    node.dataset.provisional = "1";
+    held.view.set(round.turn, node);
+  }
+  const at = held.structure.findIndex((one) => one.turn === round.turn);
+  if (at >= 0) held.structure[at] = round;
+  else held.structure.push(round);
+  return round;
+}
+
+// One lap of a running round landed: its rows are storage's now, so hand over the live pieces and fetch the missing blocks.
 function stored(held, payload) {
   if (dropShortNotices(held)) announce("tail");
   const ranges = payload.ranges || [];
   if (!ranges.length) return;
-  const round = { turn: payload.turn, ranges, compact: !!payload.compact };
-  const at = held.structure.findIndex((one) => one.turn === round.turn);
-  if (at >= 0) held.structure[at] = round;
-  else held.structure.push(round);
-  // 这一回合仍在继续：活尾巴与活节点原样保留，直到整回合收尾才一起落地，中途落盘绝不闪一下。
+  handover(held, payload);
   const missing = ranges.filter((r) => !loaded(held, { ranges: [r] }));
   if (missing.length) blocks(held.id, missing);
 }
@@ -226,26 +248,8 @@ function closed(held, payload) {
   const comp = held.compacting;
   held.busy = false;
   held.liveTurn = null;
-  held.live = [];
   held.compacting = null;
-  const round = {
-    turn: payload.turn,
-    ranges: payload.ranges,
-    compact: !!payload.compact,
-  };
-  // 收尾时把正在流的节点原样收进缓存，重画按 turn 号认领它，绝不先删后补，于是这一回合的内容原地不动。
-  const node = held.liveNode;
-  if (node) {
-    node.classList.remove("live");
-    // 流式节点按流片段画，块 id 当时未定，所以没有 rewind；打上待重建，块到齐就换成正式节点。
-    node.dataset.provisional = "1";
-    held.view.set(round.turn, node);
-  }
-  held.liveNode = null;
-  calls.clear();
-  const at = held.structure.findIndex((one) => one.turn === round.turn);
-  if (at >= 0) held.structure[at] = round;
-  else held.structure.push(round);
+  const round = handover(held, payload);
   // A compaction keeps the figures this page measured: the context before, and the estimate it leaves once billed.
   if (payload.compact) {
     const mark = { before: comp && comp.turn === payload.turn ? comp.before : null, after: null };
