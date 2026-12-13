@@ -10,6 +10,7 @@ use parking_lot::RwLock;
 use super::super::registry;
 use super::super::table::Table;
 use crate::platform::stop::Stop;
+use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
 pub(crate) const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -106,8 +107,8 @@ impl Held {
     }
 }
 
-// The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
-pub(crate) struct Loader {
+// The batch-wide cache every loader clone shares: the disk's answers, held once and reached through an `Arc`.
+struct SharedCache {
     // The turn's stop, shared with the batch: once raised, every door below answers nothing rather than walking the disk.
     stop: Arc<Stop>,
     // Every text and line table this batch holds.
@@ -124,6 +125,15 @@ pub(crate) struct Loader {
     kinds: RwLock<HashMap<PathBuf, Entry>>,
 }
 
+// The only door to the disk the machine and the languages share, shared by every reader of one batch and safe across the threads `grep` reads on. It never writes.
+#[derive(Clone)]
+pub(crate) struct Loader {
+    // The batch's cache, shared by every clone of this loader.
+    cache: Arc<SharedCache>,
+    // One path whose text is pinned to a slice: a read of it answers this text, not the disk.
+    pinned: Option<(PathBuf, Arc<String>)>,
+}
+
 impl Loader {
     // A loader no turn will ever stop: the language helpers that read a file of their own have no batch behind them.
     pub(crate) fn new() -> Self {
@@ -133,32 +143,48 @@ impl Loader {
     // One batch's loader under the session's stop: a raised stop ends a walk of a large tree where it stands.
     pub(crate) fn with_stop(stop: Arc<Stop>) -> Self {
         Loader {
-            stop,
-            held: RwLock::new(Held::default()),
-            dirs: RwLock::new(HashMap::new()),
-            all: RwLock::new(HashMap::new()),
-            names: RwLock::new(HashMap::new()),
-            files: RwLock::new(HashMap::new()),
-            kinds: RwLock::new(HashMap::new()),
+            cache: Arc::new(SharedCache {
+                stop,
+                held: RwLock::new(Held::default()),
+                dirs: RwLock::new(HashMap::new()),
+                all: RwLock::new(HashMap::new()),
+                names: RwLock::new(HashMap::new()),
+                files: RwLock::new(HashMap::new()),
+                kinds: RwLock::new(HashMap::new()),
+            }),
+            pinned: None,
+        }
+    }
+
+    // A view of this loader that answers `text` for `path` alone, over the very same cache.
+    pub(crate) fn pin(&self, path: &Path, text: Arc<String>) -> Loader {
+        Loader {
+            cache: Arc::clone(&self.cache),
+            pinned: Some((canonicalize_lenient(path), text)),
         }
     }
 
     // Whether the turn's stop has been raised.
     pub(crate) fn stopped(&self) -> bool {
-        self.stop.is_stopped()
+        self.cache.stop.is_stopped()
     }
 
-    // One file's text, held once and answered again only while the file still stands as it was.
+    // One file's text: a pinned slice answers at once; anything else is held once and answered again only while the file still stands as it was.
     pub(crate) fn read(&self, path: &Path) -> Option<Arc<String>> {
+        if let Some((pinned, text)) = &self.pinned
+            && canonicalize_lenient(path) == *pinned
+        {
+            return Some(Arc::clone(text));
+        }
         if self.stopped() {
             return None;
         }
         let now = stamp(path);
-        if let Some(held) = self.held.write().text(path, now) {
+        if let Some(held) = self.cache.held.write().text(path, now) {
             return held;
         }
         let text = text(path).map(Arc::new);
-        self.held.write().put(path, now, text.clone());
+        self.cache.held.write().put(path, now, text.clone());
         text
     }
 
@@ -168,13 +194,14 @@ impl Loader {
             return Arc::from(Vec::new());
         }
         let now = written_at(dir);
-        if let Some((held, listed)) = self.dirs.read().get(dir)
+        if let Some((held, listed)) = self.cache.dirs.read().get(dir)
             && *held == now
         {
             return Arc::clone(listed);
         }
         let listed: Arc<[Entry]> = Arc::from(entries(dir));
-        self.dirs
+        self.cache
+            .dirs
             .write()
             .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
         listed
@@ -182,13 +209,14 @@ impl Loader {
 
     // The files under `root` by stem, walked once for this batch.
     pub(crate) fn named(&self, root: &Path) -> Arc<Names> {
-        if let Some(held) = self.names.read().get(root).cloned() {
+        if let Some(held) = self.cache.names.read().get(root).cloned() {
             return held;
         }
         let mut by_stem: HashMap<String, Vec<PathBuf>> = HashMap::new();
         self.gather(root, &mut by_stem);
         let built = Arc::new(Names { by_stem });
-        self.names
+        self.cache
+            .names
             .write()
             .insert(root.to_path_buf(), Arc::clone(&built));
         built
@@ -214,13 +242,14 @@ impl Loader {
             return Arc::from(Vec::new());
         }
         let now = written_at(dir);
-        if let Some((held, listed)) = self.all.read().get(dir)
+        if let Some((held, listed)) = self.cache.all.read().get(dir)
             && *held == now
         {
             return Arc::clone(listed);
         }
         let listed: Arc<[Entry]> = Arc::from(entries_all(dir));
-        self.all
+        self.cache
+            .all
             .write()
             .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
         listed
@@ -231,11 +260,12 @@ impl Loader {
         if self.stopped() {
             return Arc::from(Vec::new());
         }
-        if let Some(held) = self.files.read().get(dir).cloned() {
+        if let Some(held) = self.cache.files.read().get(dir).cloned() {
             return held;
         }
         let found: Arc<[PathBuf]> = Arc::from(registry::files(dir, self));
-        self.files
+        self.cache
+            .files
             .write()
             .insert(dir.to_path_buf(), Arc::clone(&found));
         found
@@ -246,12 +276,15 @@ impl Loader {
         if self.stopped() {
             return None;
         }
-        if let Some(held) = self.kinds.read().get(path) {
+        if let Some(held) = self.cache.kinds.read().get(path) {
             return Some(held.clone());
         }
         let found = scan_entry(path);
         if let Some(entry) = &found {
-            self.kinds.write().insert(path.to_path_buf(), entry.clone());
+            self.cache
+                .kinds
+                .write()
+                .insert(path.to_path_buf(), entry.clone());
         }
         found
     }
@@ -268,34 +301,40 @@ impl Loader {
 
     // One file's line table, built once from the very text it is asked about; a different text at the same path is a different table.
     pub(crate) fn table(&self, path: &Path, text: &Arc<String>) -> Arc<Table> {
-        if let Some(held) = self.held.write().table(path, text) {
+        if let Some(held) = self.cache.held.write().table(path, text) {
             return held;
         }
         let built = Arc::new(registry::table(path, text));
-        self.held.write().hold(path, text, Arc::clone(&built));
+        self.cache.held.write().hold(path, text, Arc::clone(&built));
         built
     }
 
     // A path this batch put on disk: what was read of it before the write no longer speaks for it, nor does anything a walk of the tree above it answered. The stamps catch a write from outside the tools; this catches the one a stamp can miss, a file of the same size rewritten inside the same tick.
     pub(crate) fn forget(&self, path: &Path) {
-        self.held.write().forget(path);
-        self.kinds.write().remove(path);
+        self.cache.held.write().forget(path);
+        self.cache.kinds.write().remove(path);
         if let Some(dir) = path.parent() {
-            self.dirs.write().remove(dir);
-            self.all.write().remove(dir);
+            self.cache.dirs.write().remove(dir);
+            self.cache.all.write().remove(dir);
         }
-        self.files.write().retain(|dir, _| !path.starts_with(dir));
-        self.names.write().retain(|root, _| !path.starts_with(root));
+        self.cache
+            .files
+            .write()
+            .retain(|dir, _| !path.starts_with(dir));
+        self.cache
+            .names
+            .write()
+            .retain(|root, _| !path.starts_with(root));
     }
 
     // A shell may have changed the tree anywhere: everything read is let go, and the next reader takes the disk as it then stands.
     pub(crate) fn clear(&self) {
-        *self.held.write() = Held::default();
-        *self.dirs.write() = HashMap::new();
-        *self.all.write() = HashMap::new();
-        *self.names.write() = HashMap::new();
-        *self.files.write() = HashMap::new();
-        *self.kinds.write() = HashMap::new();
+        *self.cache.held.write() = Held::default();
+        *self.cache.dirs.write() = HashMap::new();
+        *self.cache.all.write() = HashMap::new();
+        *self.cache.names.write() = HashMap::new();
+        *self.cache.files.write() = HashMap::new();
+        *self.cache.kinds.write() = HashMap::new();
         // The recursive walks filled every map here with whole directories and file texts; now that all of it is gone, hand the freed pages back so a large tree does not sit in the heap until some later, unrelated trim.
         crate::platform::mem::reclaim();
     }

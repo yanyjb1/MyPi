@@ -14,6 +14,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: None,
+    admits: None,
 };
 
 // Whether this path is one of this language's files, by the suffix its name ends in.

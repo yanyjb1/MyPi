@@ -19,6 +19,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: Some(view),
+    admits: None,
 };
 
 // Where a path belongs in its crate, as a unit. Directories answer too, so a parent can be found.

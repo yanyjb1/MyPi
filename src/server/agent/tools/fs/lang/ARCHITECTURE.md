@@ -12,7 +12,7 @@
 - The registry: the language contract, the lookup by suffix and by name, the source-tree rules, the stains, and the one constructor a memo of coordinates comes from.
 - The line table: one file's stamps, paired lines, labels, the pieces a skeleton draws and the ones only a hit closes on, and the queries over them.
 - The verdict: what a parser, a checker and a test run answer.
-- The module graph: units, edges, the upward importer walk, the builder that assembles a neighbourhood, and the view that prints it.
+- The module graph: units, edges, the upward importer walk, the builder that assembles a neighbourhood, and the view that prints it; a language alone decides whether an edge naming a part of a unit admits it.
 - The language folders: one per language, each supplying its own facts and toolchain.
 
 ## Invariants

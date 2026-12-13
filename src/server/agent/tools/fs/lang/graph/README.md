@@ -1,6 +1,6 @@
 # graph — design
 
-One file's neighbourhood, built from a language's facts and printed by that language or by a default.
+The neighbourhood of a file, or of a piece of it, built from a language's facts and printed by that language or by a default: it answers for a text and the scope that text speaks for, not only for a whole file on disk.
 
 ## 1. Design intent
 
@@ -13,4 +13,5 @@ One file's neighbourhood, built from a language's facts and printed by that lang
 ## 2. Known limits
 
 - A walk stops at a deadline and drops an overrunning level whole, so a deep tree may report fewer importers than exist.
+- A scoped neighbourhood shows only the importers a language admits by part, so a fragment can report fewer importers than the whole file would.
 - The view carries no budget: it is printed whole.

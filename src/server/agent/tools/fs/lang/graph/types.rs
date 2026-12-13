@@ -1,6 +1,8 @@
 // The graph's shared shapes: units, declarations, edges, children and one neighbourhood.
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 // One unit of a language: a file, a directory, or a named thing with no entry file at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,4 +115,23 @@ pub(crate) struct Around {
     pub(crate) outgoing: Vec<Edge>,
     pub(crate) incoming: Vec<Edge>,
     pub(crate) boundary: Boundary,
+}
+
+// What part of a unit a subject speaks for, which decides what may point at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Scope {
+    // The whole unit: every incoming edge lands.
+    Whole,
+    // A named part of it: only edges that name one of these anchors land; an empty set lands none.
+    Parts(BTreeSet<String>),
+}
+
+// The one input the machine builds from: a text at a path, and the part of it that is spoken for.
+pub(crate) struct Subject<'a> {
+    // Where the text sits, which locates the root and names the target of a scan.
+    pub(crate) file: &'a Path,
+    // The text to read, whole file or a slice of one; the machine never tells them apart.
+    pub(crate) text: Arc<String>,
+    // What part of the unit this text speaks for.
+    pub(crate) scope: Scope,
 }

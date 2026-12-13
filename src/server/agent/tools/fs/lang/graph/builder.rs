@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::importers;
 use super::view;
-use super::{Around, Boundary, Child, Decl, Edge, Loader, RawEdge, Size, Unit};
+use super::{Around, Boundary, Child, Decl, Edge, Loader, RawEdge, Scope, Size, Subject, Unit};
 use crate::server::agent::tools::fs::lang::ModuleGraph;
 
 // The unit a file belongs to, without building anything else near it.
@@ -207,6 +207,7 @@ fn incoming(
     graph: &ModuleGraph,
     loader: &Loader,
     unit: &Unit,
+    scope: &Scope,
     found: Vec<(PathBuf, Vec<RawEdge>)>,
 ) -> Vec<Edge> {
     let mut out: Vec<Edge> = Vec::new();
@@ -219,6 +220,15 @@ fn incoming(
                 continue;
             };
             if !view::within(&unit.place, &to.place) {
+                continue;
+            }
+            let keep = match scope {
+                Scope::Whole => true,
+                Scope::Parts(names) => {
+                    !names.is_empty() && graph.admits.is_some_and(|admits| admits(&raw, names))
+                }
+            };
+            if !keep {
                 continue;
             }
             if let Some(old) = out.iter_mut().find(|edge| edge.at == at) {
@@ -248,13 +258,16 @@ fn incoming(
 }
 
 // Build one unit's neighbourhood from a language's facts.
-pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Around {
-    let unit = resolve_unit(graph, loader, file);
-    let domain = graph.domain.and_then(|domain| domain(file, loader));
+pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, subject: &Subject<'_>) -> Around {
+    let file = subject.file;
+    // The subject's own text speaks for the unit; only the walk beyond it reads the disk.
+    let self_loader = loader.pin(file, subject.text.clone());
+    let unit = resolve_unit(graph, &self_loader, file);
+    let domain = graph.domain.and_then(|domain| domain(file, &self_loader));
     let base = domain
         .as_ref()
         .map_or_else(|| unit.place.clone(), |domain| domain.root.clone());
-    let outgoing = edges_of(graph, &unit, loader);
+    let outgoing = edges_of(graph, &unit, &self_loader);
     let (incoming, boundary) = match &domain {
         Some(domain) => {
             let (found, mut boundary) = importers::scan(graph, loader, &unit, domain);
@@ -262,7 +275,7 @@ pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Around
                 (Some(unit_of), Some(parent)) => unit_of(parent, loader).is_none(),
                 _ => false,
             };
-            (incoming(graph, loader, &unit, found), boundary)
+            (incoming(graph, loader, &unit, &subject.scope, found), boundary)
         }
         None => (
             Vec::new(),
@@ -276,9 +289,9 @@ pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, file: &Path) -> Around
         ),
     };
     Around {
-        interface: unit_interface(graph, &unit, loader),
-        children: children(graph, loader, &unit),
-        declared_by: declared_by(graph, loader, &unit),
+        interface: unit_interface(graph, &unit, &self_loader),
+        children: children(graph, &self_loader, &unit),
+        declared_by: declared_by(graph, &self_loader, &unit),
         outgoing,
         incoming,
         boundary,

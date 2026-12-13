@@ -17,6 +17,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: None,
+    admits: None,
 };
 
 // The files that name a project of this language.

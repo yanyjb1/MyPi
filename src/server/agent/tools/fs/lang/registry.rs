@@ -34,6 +34,9 @@ pub(crate) struct ModuleGraph {
 
     // How to print one neighbourhood; the machine has a default.
     pub(crate) view: Option<View>,
+
+    // Whether an edge naming a part of this unit admits it; `None` admits nothing when scoped.
+    pub(crate) admits: Option<fn(&RawEdge, &BTreeSet<String>) -> bool>,
 }
 
 // One text's turn through the parser a language names: whether it parses, and what the parser said when it does not. The text is never rewritten.

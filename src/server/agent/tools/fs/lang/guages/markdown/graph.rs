@@ -19,6 +19,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: Some(view),
+    admits: Some(admits),
 };
 
 // The suffixes of this language.
@@ -159,6 +160,21 @@ fn anchored(loader: &Loader, targets: &[PathBuf], anchor: &str) -> String {
         }
     }
     anchor.to_string()
+}
+
+// Whether a reference naming a part of this note admits it: only an explicit heading that is one of the parts.
+fn admits(raw: &RawEdge, names: &BTreeSet<String>) -> bool {
+    raw.symbols
+        .iter()
+        .any(|symbol| names.contains(anchor_of(symbol)))
+}
+
+// A symbol without the line `anchored` appends: `x (line 420)` reads `x`; anything else stands as written.
+fn anchor_of(symbol: &str) -> &str {
+    match symbol.rsplit_once(" (line ") {
+        Some((name, tail)) if tail.ends_with(')') => name,
+        _ => symbol,
+    }
 }
 
 // How a reference was written: it decides what a name that lands nowhere means.

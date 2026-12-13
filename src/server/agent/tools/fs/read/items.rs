@@ -1,14 +1,15 @@
 // The `:!item` mode: a header the model remembers, answered by every piece whose own text says it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
 
-use super::tool::header;
+use super::tool::{header, sketch};
 
 use crate::server::agent::tools::contract::env::Env;
-use crate::server::agent::tools::fs::lang::graph::Loader;
+use crate::server::agent::tools::fs::lang::graph::{Loader, Scope, Subject};
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::{self, Line, Table};
 use crate::server::agent::tools::fs::mask;
@@ -20,9 +21,14 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 type Stains = (PathBuf, Vec<lang::Stained>);
 
 // Every piece under `path` whose own text says `wanted`, whole, every line numbered.
-pub(crate) fn answer(env: &mut Env, path: &Path, wanted: &str) -> Result<(String, Vec<Stains>)> {
+pub(crate) fn answer(
+    env: &mut Env,
+    path: &Path,
+    wanted: &str,
+    batch: &BTreeSet<PathBuf>,
+) -> Result<(String, Vec<Stains>)> {
     let cwd = canonicalize_lenient(&env.workspace.cwd());
-    let drawn = render(path, &cwd, wanted, &env.lang)?;
+    let drawn = render(path, &cwd, wanted, &env.lang, batch)?;
     for (file, body) in &drawn.seen {
         env.seen.stamp(file.clone(), body);
     }
@@ -36,7 +42,13 @@ struct Rendered {
     stains: Vec<Stains>,
 }
 
-fn render(path: &Path, cwd: &Path, wanted: &str, loader: &Loader) -> Result<Rendered> {
+fn render(
+    path: &Path,
+    cwd: &Path,
+    wanted: &str,
+    loader: &Loader,
+    batch: &BTreeSet<PathBuf>,
+) -> Result<Rendered> {
     let needle = summary::flat(wanted);
     anyhow::ensure!(!needle.is_empty(), "`:!item` names no block header");
 
@@ -71,6 +83,27 @@ fn render(path: &Path, cwd: &Path, wanted: &str, loader: &Loader) -> Result<Rend
         for at in &hits {
             out.push_str(&block(&raw, &drawn, &table, *at, width));
         }
+        // A scoped language shows the hits' own neighbourhood once, from a text that keeps every hit line.
+        if let Some(graph) = lang::module_graph(&file)
+            && graph.admits.is_some()
+        {
+            let names: BTreeSet<String> = table
+                .pieces()
+                .into_iter()
+                .filter(|(at, line)| {
+                    hits.iter()
+                        .any(|hit| *at >= *hit && *at <= table.end(*hit).unwrap_or(*hit))
+                        && lang::shape(&table, line) == Some("heading")
+                })
+                .filter_map(|(_, line)| line.exact.as_deref().map(heading_name))
+                .collect();
+            let subject = Subject {
+                file: &file,
+                text: Arc::new(masked_text(&raw, &table, &hits)),
+                scope: Scope::Parts(names),
+            };
+            out.push_str(&sketch(graph, loader, &subject, batch));
+        }
         let spans: Vec<lang::Stained> = lang::stains(&file, &text)
             .into_iter()
             .filter(|one| {
@@ -95,6 +128,26 @@ fn render(path: &Path, cwd: &Path, wanted: &str, loader: &Loader) -> Result<Rend
         seen,
         stains,
     })
+}
+
+// A heading's own text without its leading marks: `## 第X条` reads `第X条`.
+fn heading_name(exact: &str) -> String {
+    exact.trim_start_matches('#').trim().to_string()
+}
+
+// A file's text with every line outside the hits blanked, its line count and line numbers intact.
+fn masked_text(raw: &[&str], table: &Table, hits: &[usize]) -> String {
+    let mut text = String::new();
+    for (index, line) in raw.iter().enumerate() {
+        let hit = hits
+            .iter()
+            .any(|at| index >= *at && index <= table.end(*at).unwrap_or(*at));
+        if hit {
+            text.push_str(line);
+        }
+        text.push('\n');
+    }
+    text
 }
 
 // The files the call looks through: the one it named, or every sorted file under the directory.

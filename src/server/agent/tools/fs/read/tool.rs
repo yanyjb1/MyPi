@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -15,7 +16,7 @@ use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::halt::INTERRUPTED;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
-use crate::server::agent::tools::fs::lang::graph::{self, Loader};
+use crate::server::agent::tools::fs::lang::graph::{self, Loader, Scope, Subject};
 use crate::server::agent::tools::fs::lang::{self, Table};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;
@@ -109,7 +110,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         }
         let result = match target {
             Ok(held) => match &held.mode {
-                Mode::Item(wanted) => named(env, &held.path, &held.shown, wanted, &mut stained),
+                Mode::Item(wanted) => named(env, &batch, &held.path, &held.shown, wanted, &mut stained),
                 Mode::Window => block(env, &batch, item, &held, false, &mut stained),
                 Mode::Skeleton => block(env, &batch, item, &held, true, &mut stained),
             },
@@ -213,13 +214,14 @@ fn start(item: &Item) -> Result<usize> {
 
 fn named(
     env: &mut Env,
+    batch: &BTreeSet<PathBuf>,
     path: &Path,
     shown: &str,
     wanted: &str,
     stained: &mut Vec<Value>,
 ) -> Result<(String, Vec<ImagePart>)> {
     let mut text = header(shown);
-    let (answer, spans) = items::answer(env, path, wanted)?;
+    let (answer, spans) = items::answer(env, path, wanted, batch)?;
     for (file, spans) in spans {
         stained.push(json!({ "path": file.display().to_string(), "spans": lang::spans(&spans) }));
     }
@@ -366,14 +368,20 @@ fn block(
     // A skeleton stands alone: its numbers already say where every piece closes.
     if !key_only
         && let Some(graph) = lang::module_graph(path)
+        && let Some(whole) = &whole
         && let Some(unit) = graph::unit(graph, &env.lang, path)
     {
+        let subject = Subject {
+            file: path,
+            text: Arc::clone(whole),
+            scope: Scope::Whole,
+        };
         let is_entry = unit.entry.as_deref() == Some(path);
         if is_entry {
-            text.push_str(&sketch(graph, &env.lang, path, batch));
+            text.push_str(&sketch(graph, &env.lang, &subject, batch));
             env.seen.dirs.insert(unit.place);
         } else if env.seen.dirs.insert(unit.place) {
-            text.push_str(&sketch(graph, &env.lang, path, batch));
+            text.push_str(&sketch(graph, &env.lang, &subject, batch));
         }
     }
 
@@ -401,13 +409,13 @@ fn stained_window(path: &Path, text: &str, first: usize, last: usize) -> Option<
 }
 
 // One file's neighbourhood, printed and bounded on its own.
-fn sketch(
+pub(super) fn sketch(
     graph: &lang::ModuleGraph,
     loader: &Loader,
-    path: &Path,
+    subject: &Subject<'_>,
     batch: &BTreeSet<PathBuf>,
 ) -> String {
-    let around = graph::build(graph, loader, path);
+    let around = graph::build(graph, loader, subject);
     let mut text = String::new();
     for row in graph::render(graph, &around, loader, batch) {
         if let Some(heading) = row.heading {

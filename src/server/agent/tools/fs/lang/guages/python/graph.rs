@@ -19,6 +19,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: Some(view),
+    admits: None,
 };
 
 // How many `__init__.py` files one forwarded name is followed through.

@@ -18,6 +18,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: Some(narrate),
+    admits: None,
 };
 
 // The manifest files that mark a TypeScript project in one directory.

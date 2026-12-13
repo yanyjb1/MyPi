@@ -18,6 +18,7 @@ pub(crate) static HUB: ModuleGraph = ModuleGraph {
     interface: Some(interface),
     domain: Some(domain),
     view: Some(view),
+    admits: None,
 };
 
 // The page a directory serves, in the order a server would try them.

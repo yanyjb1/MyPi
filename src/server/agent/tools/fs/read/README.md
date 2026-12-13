@@ -1,10 +1,10 @@
 # read
 
-The tool answers one item per path: a file as a windowed slice of its lines, a directory as its own entries with every directory among them opened one level further, or a file with its module's neighbourhood. It bounds its own answer, so the front door never has to measure a whole file. It does not search, edit, or write.
+The tool answers one item per path: a file as a windowed slice of its lines, a directory as its own entries with every directory among them opened one level further, or one of a file's pieces whole and numbered. A file, or a piece, may carry the neighbourhood that points at it — the whole file's, or only the parts a fragment shows. It bounds its own answer, so the front door never has to measure a whole file. It does not search, edit, or write.
 
 ## 1. Design intent
 
-1. Effective output over complete output: an answer carries only what a change needs — the block edges an edit can name, the neighbours a module is edited against, the documents a level already vouches for.
+1. Effective output over complete output: an answer carries only what a change needs — the block edges an edit can name, the neighbours a module is edited against, the documents a level already vouches for; and a fragment shows only the neighbours that name the parts it showed.
 2. One shape for every answer: a header names the path, a body shows what was read, and a footer states what was left out, so a truncated answer is never mistaken for a whole one.
 3. The entry file is the hinge: a module's neighbourhood is found from the source tree outward, never by asking a compiler.
 4. A directory answer runs two levels deep: the first level says what is here, the second says where a module's files are.
