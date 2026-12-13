@@ -42,7 +42,7 @@ export function parsed(raw) {
 }
 
 // The one line the head says after the tool's name: the model's own word for the call, else the family's.
-export function headline(c) {
+function headline(c) {
   if (c.intent.trim()) return oneLine(c.intent);
   const family = familyOf(c.name);
   return oneLine(family.note ? family.note(c) : genericNote(c));
@@ -158,7 +158,7 @@ export function painted(said, spans, first) {
 }
 
 // A part of a card: its label, the body that says it, and the copy that takes it whole.
-export function part(label, body, copy) {
+function part(label, body, copy) {
   const node = build("tpl-tool-part");
   text(node, "label", label);
   ref(node, "out").append(body);

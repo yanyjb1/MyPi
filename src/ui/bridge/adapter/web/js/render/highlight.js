@@ -31,7 +31,7 @@ function only(node) {
 }
 
 // Everything this node put in, taken back out.
-export function take(node) {
+function take(node) {
   waiting.delete(node);
   const was = woven.get(node);
   if (!was) return;

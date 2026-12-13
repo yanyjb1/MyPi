@@ -3,7 +3,7 @@
 import { state } from "./store.js";
 
 // Line every tool card and every compaction summary up to the tools target.
-export function applyTools() {
+function applyTools() {
   const open = state.fold.tools;
   for (const card of document.querySelectorAll("details.tool-card")) card.open = open;
   for (const fold of document.querySelectorAll(".compact-fold")) fold.dataset.open = open ? "1" : "0";
@@ -12,7 +12,7 @@ export function applyTools() {
 }
 
 // Line every thought up to the think target.
-export function applyThink() {
+function applyThink() {
   const open = state.fold.think;
   for (const think of document.querySelectorAll("details.think")) think.open = open;
   const btn = document.getElementById("fold-think-btn");

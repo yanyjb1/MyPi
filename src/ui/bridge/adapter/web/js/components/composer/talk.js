@@ -35,7 +35,7 @@ function returnWords(sessionId, text) {
 }
 
 // Keep the server's single mailbox slot aligned with the queue's head.
-export function syncSlot(held) {
+function syncSlot(held) {
   if (!held) return;
   if (held.queued.length > 0 && !held.inSlot) {
     const head = held.queued[0];

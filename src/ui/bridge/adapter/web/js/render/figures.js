@@ -154,7 +154,6 @@ function draw(g) {
 }
 
 // The block arrives with its own fence lines; the body is what lies between them.
-// The block arrives with its own fence lines; the body is what lies between them.
 function unfence(raw) {
   const rows = String(raw ?? "").split(/\r?\n/);
   if (rows.length && /^\s*(```|~~~)/.test(rows[0])) rows.shift();
@@ -383,12 +382,8 @@ const galleryObserver =
       })
     : null;
 
-let wired = false;
-
 // One listener for the whole page: the hover buttons, the card actions, and the click on a picture that opens the lightbox.
 function wire() {
-  if (wired) return;
-  wired = true;
   document.addEventListener("click", (event) => {
     const mini = event.target.closest(".fig-mini-btn");
     if (mini) {
@@ -424,9 +419,11 @@ function wire() {
   });
 }
 
+// Bound once as the module loads: these page-wide listeners belong to the page, not to each render that draws a figure.
+wire();
+
 // Turn every empty slot under a root into a real figure, then settle each gallery whose pictures are now in place. Safe to call again: a slot binds once.
 export function mount(root) {
-  wire();
   if (!root) return;
   // A stream frame re-mounts every frame it grows; an ordinary body carries no host and no gallery, so it stops here before any scan.
   if (!root.querySelector("[data-fig-host],[data-fig-gallery]")) return;

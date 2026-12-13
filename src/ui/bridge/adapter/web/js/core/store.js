@@ -37,7 +37,7 @@ export function announce(reason = "all") {
 }
 
 // One conversation's own memory: the round list is whole, the bodies and their nodes are a page.
-export function blank(id) {
+function blank(id) {
   return {
     id,
     meta: null,

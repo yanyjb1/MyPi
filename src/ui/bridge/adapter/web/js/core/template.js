@@ -31,7 +31,7 @@ function content(id) {
 }
 
 // One clone of a template, as a fragment: a shape with more than one root is laid whole.
-export function clone(id) {
+function clone(id) {
   return content(id).cloneNode(true);
 }
 
@@ -73,12 +73,6 @@ export function text(node, name, said) {
   const value = said == null ? "" : String(said);
   target.textContent = value;
   target.hidden = !value;
-}
-
-// Whether a named node stands at all, without touching what it holds.
-export function show(node, name, on) {
-  const target = ref(node, name);
-  if (target) target.hidden = !on;
 }
 
 // A sheet a panel carries: the head holds one link per address, however many times a panel is opened.

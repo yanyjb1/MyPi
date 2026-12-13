@@ -8,7 +8,7 @@ import { before, word } from "./say.js";
 import { argOf, table } from "./summon.js";
 
 // How many candidates one level shows at most.
-export const MAX = 8;
+const MAX = 8;
 
 // A word shaped like a path: anything holding a slash except the bare root.
 function shaped(said) {

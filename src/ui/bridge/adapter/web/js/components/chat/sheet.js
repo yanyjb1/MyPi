@@ -137,7 +137,7 @@ export function said(held, round) {
 }
 
 // One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
-export function turnNode(held, round) {
+function turnNode(held, round) {
   if (round.compact) return compactNode(held, round);
   const turn = build("tpl-turn");
   turn.dataset.turn = String(round.turn);

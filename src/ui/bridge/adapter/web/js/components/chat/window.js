@@ -17,18 +17,6 @@ function weigh(round) {
   return count || 1;
 }
 
-// The turns the reader has put on screen, newest last, and when each was last there.
-const touched = new Map();
-
-function touch(turn) {
-  touched.set(turn, Date.now());
-}
-
-// When a turn was last on screen; a turn nobody has seen ranks as the oldest.
-function seen(turn) {
-  return touched.get(turn) || 0;
-}
-
 // The window of rounds on screen, computed from where the reader stands: pinned to the tail, or around the round at the top of the view. It is never stored, so no copy can fall out of step with the structure.
 export function bounds(held) {
   const last = held.structure.length - 1;
@@ -54,7 +42,7 @@ export function bounds(held) {
 export function slice(held) {
   const [lo, hi] = bounds(held);
   const rounds = held.structure.slice(lo, hi + 1);
-  for (const round of rounds) touch(round.turn);
+  for (const round of rounds) round.seenAt = Date.now();
   return rounds;
 }
 
@@ -143,7 +131,7 @@ export function trim(held) {
   const centre = first[0] || 0;
   const drop = [];
   for (const round of held.structure) {
-    const time = seen(round.turn);
+    const time = round.seenAt || 0;
     for (const b of ids(round.ranges)) {
       if (kept.has(b) || !held.blocks.has(b)) continue;
       drop.push({ id: b, time, dist: Math.abs(b - centre), turn: round.turn });

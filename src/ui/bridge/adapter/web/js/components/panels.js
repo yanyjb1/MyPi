@@ -48,7 +48,7 @@ export function refresh(id) {
 }
 
 // Nobody's owner stands: the drawer keeps an empty body and forgets the one it had.
-export function vacate() {
+function vacate() {
   // A laying panel's mark goes with it: a drawer shut while its markup was on its way left the mark set, and a panel whose mark is set is never laid again.
   laying = null;
   if (standing) {
