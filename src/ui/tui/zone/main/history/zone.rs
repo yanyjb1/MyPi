@@ -215,7 +215,6 @@ impl HistoryZone {
         term_w: u16,
         accent: Accent,
     ) -> Vec<ratatui::text::Line<'static>> {
-        self.retire_short();
         let width = usize::from(term_w.max(1));
         let height = usize::from(self.height).max(1);
         let pin = self.pin_rows(width);
@@ -355,10 +354,15 @@ impl HistoryZone {
         self.mark(idx);
     }
 
-    // Every short line leaves the finished section once new content lands.
+    // Every short line leaves once new content lands.
     pub(super) fn retire_short(&mut self) {
-        for num in self.local.kill_short() {
+        let (fixed_gone, running_gone) = self.local.kill_short();
+        for num in fixed_gone {
             self.forget(num);
+        }
+        if running_gone {
+            self.run.clear();
+            self.bump();
         }
     }
 
@@ -403,6 +407,7 @@ impl HistoryZone {
             ));
             return;
         }
+        self.retire_short();
         let at = self.local.running_mut().echo(text, prefix, suffix);
         self.mark(Idx::Turn(at as u32));
         self.shouts

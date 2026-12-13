@@ -21,8 +21,8 @@ impl Local {
         if ids.len() != blocks {
             return false;
         }
-        let entries = self.running_mut().take();
         let _ = self.kill_short();
+        let entries = self.running_mut().take();
         let mut ids = ids.into_iter();
         for entry in entries {
             match entry {

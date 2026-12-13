@@ -123,8 +123,8 @@ impl Local {
         Idx::Fixed(self.fixed.append(SlotKind::Notice { text, level, life }))
     }
 
-    pub fn kill_short(&mut self) -> Vec<i64> {
-        self.fixed.kill_short()
+    pub fn kill_short(&mut self) -> (Vec<i64>, bool) {
+        (self.fixed.kill_short(), self.running.kill_short())
     }
 
     // Whether a lasting line with this text already holds a finished position.

@@ -150,6 +150,18 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
             zone.shouts.push(Shout::new(name::USAGE, json!({})));
         }
     }
+    if matches!(
+        kind,
+        "text"
+            | "thinking"
+            | "arguments"
+            | "tool_start"
+            | "tool_progress"
+            | "wake"
+            | "tool_end"
+    ) {
+        zone.retire_short();
+    }
     let touched = match kind {
         // A text piece grows its block in place: the product keeps its closed segments.
         "text" => {

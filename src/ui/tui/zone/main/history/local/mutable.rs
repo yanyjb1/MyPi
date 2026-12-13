@@ -156,6 +156,39 @@ impl Mutable {
         self.entries.len() - 1
     }
 
+    // Drop short notices directly; positions after them shift, so cached products clear.
+    pub fn kill_short(&mut self) -> bool {
+        let mut removed = false;
+        let mut before_open = 0usize;
+        let mut idx = 0usize;
+        self.entries.retain(|entry| {
+            let dead = matches!(
+                entry,
+                Entry::Notice {
+                    life: Life::Short,
+                    ..
+                }
+            );
+            if dead {
+                removed = true;
+                if self.open.is_some_and(|open| idx < open) {
+                    before_open += 1;
+                }
+            }
+            idx += 1;
+            !dead
+        });
+        if !removed {
+            return false;
+        }
+        self.products.clear();
+        self.grown.clear();
+        if let Some(open) = self.open.as_mut() {
+            *open = open.saturating_sub(before_open);
+        }
+        true
+    }
+
     pub fn arguments(&mut self, call_id: &str, name: &str, piece: &str) -> usize {
         let at = self.request(call_id);
         let Some(Entry::Block(block)) = self.entries.get_mut(at) else {
