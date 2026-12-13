@@ -81,8 +81,5 @@
     --brand-h: 2.25rem;
     --head-h: calc(var(--brand-h) + 1.25rem);
     --reading: 47rem;
-    /* The ring's own radius, and the gutter it needs awake: one and a half of it, half again for width. */
-    --dial-base: clamp(5rem, 26vh, 10rem);
-    --dial-gutter: calc(var(--dial-base) * 0.75);
   }
 }

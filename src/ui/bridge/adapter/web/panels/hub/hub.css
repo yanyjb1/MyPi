@@ -147,7 +147,6 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 0.35rem 0.45rem;
-    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -185,6 +184,12 @@
     .hub-card .line[data-open="1"] {
       background: rgb(var(--hover-2));
     }
+
+    /* Written at a size a finger can read it at, which leaves it more room for the same reason. */
+    .hub-card .whole {
+      max-height: 14rem;
+      font-size: 12.5px;
+    }
   }
 
   .hub-card .line .role {
@@ -213,7 +218,6 @@
     min-height: 2.5rem;
     max-height: 9rem;
     overflow-y: auto;
-    scrollbar-width: thin;
     margin: 0.15rem 0.35rem 0.3rem 1.15rem;
     padding: 0.4rem 0.5rem;
     border: 1px solid rgb(var(--line-2));
@@ -229,14 +233,6 @@
 
   .hub-card .whole[hidden] {
     display: none;
-  }
-
-  /* Written at a size a finger can read it at, which leaves it more room for the same reason. */
-  @media (hover: none), (pointer: coarse) {
-    .hub-card .whole {
-      max-height: 14rem;
-      font-size: 12.5px;
-    }
   }
 
   .hub-card .foot {

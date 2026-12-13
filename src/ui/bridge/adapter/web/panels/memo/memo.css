@@ -590,10 +590,6 @@
       scrollbar-width: none;
     }
 
-    .memo-versions::-webkit-scrollbar {
-      display: none;
-    }
-
     .memo-ver,
     .memo-append {
       flex: 0 0 100%;
@@ -610,7 +606,6 @@
       flex: 1;
       overflow-y: auto;
       overscroll-behavior-y: contain;
-      scrollbar-width: thin;
     }
 
     .memo-ver-wrap[data-folded="1"] .memo-ver-body {

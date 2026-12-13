@@ -4,6 +4,7 @@
   /* The composer holds the box and the queue, and the box's width is the transcript's own reading column: it is
      centred in the same width `#chat` gives its rounds, so the two always stand one over the other. */
   #composer {
+    min-width: 0;
     border-top: 1px solid rgb(var(--line) / 0.4);
     /* The transcript's own 1rem, plus the strip the dial stands in where it stands: the box and the rounds below
        it keep one right edge, so the compose box is never wider than the text it sits under. */
@@ -36,11 +37,7 @@
   }
 
   .readonly-acts .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     height: var(--mod-h);
-    box-sizing: border-box;
   }
 
   .readonly-acts .back {
@@ -53,12 +50,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.22rem;
+    min-width: 0;
     max-width: var(--reading);
     width: 100%;
     margin: 0 auto 0.45rem;
     max-height: 6.5rem;
     overflow-y: auto;
-    scrollbar-width: thin;
     padding: 0.25rem 0.32rem;
     border: 1px solid rgb(var(--warn) / 0.28);
     border-radius: 3px;
@@ -108,7 +105,10 @@
     background: transparent;
     color: rgb(var(--ink-3));
     cursor: pointer;
-    transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+    transition:
+      color 120ms ease,
+      border-color 120ms ease,
+      background 120ms ease;
   }
 
   .queue .q-take:hover {
@@ -123,6 +123,7 @@
 
   .deck {
     position: relative;
+    min-width: 0;
     max-width: var(--reading);
     width: 100%;
     margin: 0 auto;
@@ -169,6 +170,7 @@
   .deck-mods {
     --mod-h: 1.75rem;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
     padding: 0.3rem 0.45rem;
@@ -535,14 +537,10 @@
 
   .deck-acts .btn,
   .readonly-acts .stop {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     width: var(--mod-h);
     height: var(--mod-h);
     padding: 0;
     border-radius: 2px;
-    box-sizing: border-box;
     transition:
       background 120ms ease,
       border-color 120ms ease,
@@ -595,17 +593,12 @@
     margin-bottom: 0.4rem;
   }
 
-  @media (max-width: 767px) {
+  @media (max-width: 48rem) {
     /* The composer keeps the padding above, gutter and all: a narrow window is exactly when the dial stands at
        this edge, and a smaller padding here would set the box's right edge beside the rounds' own. Only the room
        under it shrinks. */
     #composer {
       padding-bottom: calc(0.4rem + env(safe-area-inset-bottom));
-    }
-
-    .deck-mods {
-      flex-wrap: wrap;
-      row-gap: 0.3rem;
     }
 
     .mod-cwd {

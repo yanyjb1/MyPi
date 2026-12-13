@@ -89,7 +89,6 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 0.25rem 0.45rem;
-    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -264,7 +263,6 @@
     border-left: 1px dashed rgb(var(--line-2));
     max-height: 11.2rem;
     overflow-y: auto;
-    scrollbar-width: thin;
     display: flex;
     flex-direction: column;
     gap: 1px;

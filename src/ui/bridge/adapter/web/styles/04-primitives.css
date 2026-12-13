@@ -14,10 +14,17 @@
   }
 
   .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 1px solid rgb(var(--line-2));
     background: rgb(var(--raise));
     color: rgb(var(--ink-2));
     padding: 0.25rem 0.7rem;
+  }
+
+  .btn[hidden] {
+    display: none;
   }
 
   .btn.primary {
@@ -98,7 +105,6 @@
     background: rgb(var(--layer-1) / 0.92);
     backdrop-filter: blur(12px);
     box-shadow: var(--shadow);
-    scrollbar-width: thin;
   }
 
   .popover[hidden] {

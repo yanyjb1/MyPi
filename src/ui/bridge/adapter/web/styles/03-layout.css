@@ -17,6 +17,7 @@
   #main {
     grid-area: main;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     min-width: 0;
     height: 100dvh;
@@ -37,7 +38,10 @@
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     min-height: 0;
+    overflow: hidden;
+    container-type: size;
   }
 
   #chat {
@@ -92,6 +96,8 @@
     }
 
     #main::before {
+      --arc-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 260 A420 420 0 0 1 14 0' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 260 A350 350 0 0 1 26 0' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 260 A290 290 0 0 1 38 0' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 260 A240 240 0 0 1 50 0' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 65 A360 360 0 0 0 80 135' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
+      --arc-bot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 0 A420 420 0 0 0 14 260' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 0 A350 350 0 0 0 26 260' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 0 A290 290 0 0 0 38 260' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 0 A240 240 0 0 0 50 260' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 195 A360 360 0 0 1 80 125' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
       content: "";
       position: absolute;
       top: var(--head-h);
@@ -99,12 +105,8 @@
       bottom: 0;
       width: var(--gutter);
       background-color: rgb(var(--ink-4) / 0.52);
-      -webkit-mask-image:
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 260 A420 420 0 0 1 14 0' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 260 A350 350 0 0 1 26 0' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 260 A290 290 0 0 1 38 0' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 260 A240 240 0 0 1 50 0' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 65 A360 360 0 0 0 80 135' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E"),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 0 A420 420 0 0 0 14 260' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 0 A350 350 0 0 0 26 260' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 0 A290 290 0 0 0 38 260' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 0 A240 240 0 0 0 50 260' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 195 A360 360 0 0 1 80 125' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
-      mask-image:
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 260 A420 420 0 0 1 14 0' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 260 A350 350 0 0 1 26 0' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 260 A290 290 0 0 1 38 0' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 260 A240 240 0 0 1 50 0' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 65 A360 360 0 0 0 80 135' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E"),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 260' fill='none'%3E%3Cpath d='M80 0 A420 420 0 0 0 14 260' stroke='black' stroke-width='1.25'/%3E%3Cpath d='M80 0 A350 350 0 0 0 26 260' stroke='black' stroke-width='1.1' stroke-opacity='0.82'/%3E%3Cpath d='M80 0 A290 290 0 0 0 38 260' stroke='black' stroke-width='1' stroke-opacity='0.65'/%3E%3Cpath d='M80 0 A240 240 0 0 0 50 260' stroke='black' stroke-width='0.95' stroke-dasharray='2.5 4.5' stroke-opacity='0.6'/%3E%3Cpath d='M0 195 A360 360 0 0 1 80 125' stroke='black' stroke-width='1.05' stroke-opacity='0.75'/%3E%3C/svg%3E");
+      -webkit-mask-image: var(--arc-top), var(--arc-bot);
+      mask-image: var(--arc-top), var(--arc-bot);
       -webkit-mask-position:
         right top,
         right bottom;

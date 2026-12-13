@@ -401,7 +401,7 @@
     }
   }
 
-  @media (max-width: 860px) {
+  @media (max-width: 53.75rem) {
     .fig-pair,
     .fig-pair.reverse,
     .fig-bento,
@@ -459,7 +459,7 @@
     }
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 40rem) {
     .fig-head {
       flex-wrap: wrap;
       padding: 0.45rem 0.7rem;

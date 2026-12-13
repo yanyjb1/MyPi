@@ -63,7 +63,6 @@
     overflow-y: auto;
     overflow-x: hidden;
     padding: 0.6rem 0.75rem 1.5rem;
-    scrollbar-width: thin;
     font-size: 13px;
     line-height: 20px;
   }

@@ -254,7 +254,6 @@
     color: rgb(var(--ink-2));
     white-space: pre-wrap;
     word-break: break-word;
-    scrollbar-width: thin;
   }
 
   .wrap-tip[hidden] {
@@ -467,7 +466,6 @@
     border-top: 1px dashed rgb(var(--line-2));
     margin: 0.2rem 0;
   }
-
 
   /* A thought: one line while it is folded, the whole of it when it is opened, on a dashed rail of its own. */
   details.think {

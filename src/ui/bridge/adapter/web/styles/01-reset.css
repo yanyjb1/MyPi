@@ -4,6 +4,7 @@
 @layer reset {
   * {
     box-sizing: border-box;
+    scrollbar-width: thin;
   }
 
   html,
@@ -56,9 +57,5 @@
 
   #chat {
     scrollbar-width: none;
-  }
-
-  #chat::-webkit-scrollbar {
-    display: none;
   }
 }
