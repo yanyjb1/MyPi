@@ -2,6 +2,7 @@
 // from a template the shell carries; a stream frame only ever re-reads what it already has.
 
 import { build, ref } from "../../core/template.js";
+import { state } from "../../core/store.js";
 import { Text, body, numberPills, paint } from "../../render/markdown.js";
 import { mount as mountFigures } from "../../render/figures.js";
 import { restate, view } from "../../render/tools.js";
@@ -24,8 +25,8 @@ function viewOf(item) {
     }
     case "thinking": {
       const inner = build("tpl-think");
-      // A running thought shows as it grows; the reader may fold it, and no arriving piece reopens it.
-      inner.open = true;
+      // Follow the global think fold on creation; the reader may toggle it afterwards and no arriving piece reopens it.
+      inner.open = state.fold.think;
       return {
         node: unit(inner, { copy: "" }),
         host: ref(inner, "body"),

@@ -48,9 +48,7 @@ function prose(block) {
 // A thinking block, rendered in muted prose and folded to one line.
 function thinking(block) {
   const said = block.content || block.text || "";
-  const node = unit(thinkBox(said, block), { copy: said, turn: block.turn, block: block.id });
-  if (state.streaming) node.querySelector("details").open = true;
-  return node;
+  return unit(thinkBox(said, block), { copy: said, turn: block.turn, block: block.id });
 }
 
 // One tool call, as the shape its own name takes, and the result that answered it when the call has landed. The card is
@@ -265,10 +263,19 @@ export function draw() {
   const chat = at("chat");
   const held = state.session;
   if (!held) return;
-  const kept = chat.scrollHeight;
-  const top = chat.scrollTop;
   const pinned = state.pinned;
   const sheet = at("sheet");
+  let anchor = null;
+  if (!pinned) {
+    const topEdge = chat.getBoundingClientRect().top;
+    for (const row of held.heads || []) {
+      const node = row.node;
+      if (node && node.parentNode === sheet && node.getBoundingClientRect().bottom > topEdge) {
+        anchor = { turn: row.turn, top: node.getBoundingClientRect().top };
+        break;
+      }
+    }
+  }
   // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
   const here = new Set();
   const rounds = slice(held);
@@ -363,8 +370,12 @@ export function draw() {
   }
   scheduleTrim(held);
   if (pinned) settle(chat, chat.scrollHeight);
-  else if (chat.scrollHeight > kept) {
-    settle(chat, top + (chat.scrollHeight - kept));
+  else if (anchor) {
+    const node = held.view.get(anchor.turn);
+    if (node && node.parentNode === sheet) {
+      const delta = node.getBoundingClientRect().top - anchor.top;
+      if (delta) settle(chat, chat.scrollTop + delta);
+    }
   }
 }
 

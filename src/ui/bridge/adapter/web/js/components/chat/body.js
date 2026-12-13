@@ -178,6 +178,7 @@ export function thinkBox(source, block) {
   node.addEventListener("toggle", () => {
     if (node.open) requestAnimationFrame(() => materialize(node));
   });
+  node.open = state.fold.think;
   if (state.fold.think) materialize(node);
   return node;
 }
