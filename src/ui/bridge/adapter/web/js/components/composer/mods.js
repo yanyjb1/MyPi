@@ -2,7 +2,7 @@
 
 import { at, build, clear, ref, text } from "../../core/template.js";
 import { compact, contextWindow, gitStatus, interrupt, rungs, setRung, switchModel } from "../../core/api.js";
-import { address, announce, slot, state } from "../../core/store.js";
+import { address, announce, cwd, slot, state } from "../../core/store.js";
 import { back } from "../chat/list.js";
 import { takeBack } from "./talk.js";
 import { money } from "../../core/format.js";
@@ -130,7 +130,7 @@ function openModelMenu() {
   btn.setAttribute("aria-expanded", "true");
   const rows = menu.querySelectorAll(".item");
   const current = Array.from(rows).findIndex((row) => row.dataset.on === "1");
-  modelHover = current >= 0 ? current : 0;
+  modelHover = Math.max(current, 0);
   if (rows[modelHover]) rows[modelHover].scrollIntoView({ block: "nearest" });
 }
 
@@ -248,14 +248,14 @@ export function draw() {
   const held = state.session;
   const field = at("cwd");
   if (field.readOnly) {
-    const path = where();
+    const path = cwd();
     if (field.value !== path) field.value = path;
     field.scrollLeft = field.scrollWidth;
     field.title = path || "double click to change the directory";
   }
   models(address());
   updateEffort(held);
-  updateGit(where());
+  updateGit(cwd());
   const usage = held && held.usage;
   at("spend").textContent = usage && usage.cny ? money(usage.cny) : "";
   updateRing(usage && usage.context, contextWindow());
@@ -284,11 +284,7 @@ export function draw() {
   }
 }
 
-// Where the session stands, as a path: the row's own, the draft's while it has no row, and nothing before that.
-export function where() {
-  const meta = state.session && state.session.meta;
-  return (meta && meta.cwd) || (state.draft && state.draft.cwd) || "";
-}
+export const where = cwd;
 
 export function wire() {
   at("model").addEventListener("click", (e) => {
@@ -297,6 +293,17 @@ export function wire() {
     if (menu && menu.hidden) openModelMenu();
     else closeModelMenu();
   });
+
+  const KEY_HANDLERS = {
+    ArrowDown: () => highlightModel(modelHover + 1),
+    ArrowUp: () => highlightModel(modelHover - 1),
+    Enter: () => {
+      const menu = at("model-menu");
+      const chosen = menu && menu.querySelectorAll(".item")[modelHover];
+      if (chosen) chooseModel(chosen.dataset.value);
+    },
+    Escape: closeModelMenu,
+  };
 
   at("model").addEventListener("keydown", (e) => {
     const menu = at("model-menu");
@@ -307,21 +314,10 @@ export function wire() {
       }
       return;
     }
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      highlightModel(modelHover + 1);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      highlightModel(modelHover - 1);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const rows = menu.querySelectorAll(".item");
-      const chosen = rows[modelHover];
-      if (chosen) chooseModel(chosen.dataset.value);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      closeModelMenu();
-    }
+    const fn = KEY_HANDLERS[e.key];
+    if (!fn) return;
+    e.preventDefault();
+    fn();
   });
 
   document.addEventListener("click", (e) => {

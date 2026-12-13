@@ -4,7 +4,20 @@
 import { mailbox, opening } from "../../core/api.js";
 import { announce, draftKey, failed, loadDraft, saveDraft, state } from "../../core/store.js";
 import { at } from "../../core/template.js";
-import { empty, prependText, setText, value } from "./say.js";
+import { prependText, setText, value } from "./say.js";
+
+function drainQueue(held) {
+  if (!held || !held.queued.length) return "";
+  const words = held.queued.map((one) => one.text).join("\n");
+  held.queued = [];
+  return words;
+}
+
+function releaseSlot(held) {
+  if (!held || !held.inSlot) return;
+  held.inSlot = false;
+  mailbox({ session: held.id }).catch(() => {});
+}
 
 function returnWords(sessionId, text) {
   if (!text) return;
@@ -33,9 +46,7 @@ export function syncSlot(held) {
       if (held.queued[0] !== head) return;
       held.inSlot = false;
       if (e && e.code === "writer_required") {
-        const words = held.queued.map((one) => one.text).join("\n");
-        held.queued = [];
-        returnWords(held.id, words);
+        returnWords(held.id, drainQueue(held));
       } else {
         held.queued.shift();
         returnWords(held.id, head.text);
@@ -105,9 +116,8 @@ export function takeBack() {
 
 // Another writer took over or the round ended unexpectedly: return unsent queued lines to the box.
 export function yieldQueue(held) {
-  if (!held || !held.queued.length) return;
-  const words = held.queued.map((one) => one.text).join("\n");
-  held.queued = [];
+  const words = drainQueue(held);
+  if (!words) return;
   held.inSlot = false;
   returnWords(held.id, words);
 }
@@ -130,13 +140,9 @@ export function restoreBoxDraft(sessionId) {
 export function leaveSession(held) {
   saveBoxDraft();
   if (!held) return;
-  if (held.inSlot) {
-    held.inSlot = false;
-    mailbox({ session: held.id }).catch(() => {});
-  }
-  if (held.queued.length) {
-    const words = held.queued.map((one) => one.text).join("\n");
-    held.queued = [];
+  releaseSlot(held);
+  const words = drainQueue(held);
+  if (words) {
     const key = draftKey(held.id);
     const existing = loadDraft(key);
     saveDraft(key, existing ? existing + "\n" + words : words);
@@ -148,11 +154,8 @@ export function flushOnUnload() {
   const held = state.session;
   const box = at("say");
   const cur = box ? value(box) : "";
-  const queued = held && held.queued.length ? held.queued.map((one) => one.text).join("\n") : "";
+  const queued = drainQueue(held);
   const merged = cur && queued ? cur + "\n" + queued : cur || queued;
   saveDraft(draftKey(state.active), merged);
-  if (held && held.inSlot) {
-    held.inSlot = false;
-    mailbox({ session: held.id }).catch(() => {});
-  }
+  releaseSlot(held);
 }
