@@ -1,12 +1,24 @@
 // The numbers and the one-line cuts the page prints: what a bill says, how long a call took, and how much of a word
 // a row has room for. Nothing here knows a region or builds a node.
 
-export function short(text, limit) {
-  const said = String(text ?? "")
+export const oneLine = (text) =>
+  String(text ?? "")
     .replace(/\s+/g, " ")
     .trim();
+
+export function short(text, limit) {
+  const said = oneLine(text);
   if (said.length <= limit) return said;
   return said.slice(0, limit - 1) + "…";
+}
+
+export const isHttpUrl = (url) => /^https?:\/\//i.test(url || "");
+export const stripProto = (url) => String(url || "").replace(/^https?:\/\//i, "");
+
+export function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function tokens(count) {

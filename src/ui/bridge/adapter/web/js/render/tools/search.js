@@ -1,5 +1,6 @@
 // search: the query beside the name, and the numbered hits below it — text rows, or image rows that link the caption to its page and offer the file.
 
+import { isHttpUrl, stripProto } from "../../core/format.js";
 import { pre } from "../tools.js";
 
 export const label = () => "Search";
@@ -48,8 +49,10 @@ export function tail(c) {
   return box;
 }
 
-// A text hit: the title above, the single-line truncated URL below (full URL on hover).
-function renderText(hit) {
+const renderText = (hit) => renderHit(hit, hit.url, "");
+const renderImage = (hit) => renderHit(hit, hit.sourceUrl, hit.imageUrl);
+
+function renderHit(hit, linkUrl, imageUrl) {
   const item = document.createElement("div");
   item.className = "search-item";
 
@@ -60,7 +63,7 @@ function renderText(hit) {
   const main = document.createElement("div");
   main.className = "search-main";
 
-  const safeHref = isHttpUrl(hit.url) ? hit.url : "";
+  const safeHref = isHttpUrl(linkUrl) ? linkUrl : "";
   const title = document.createElement(safeHref ? "a" : "span");
   title.className = "search-title";
   title.textContent = hit.title;
@@ -72,70 +75,32 @@ function renderText(hit) {
 
   const url = document.createElement("span");
   url.className = "search-url";
-  url.textContent = displayUrl(hit.url);
-  url.title = hit.url;
+  url.textContent = stripProto(linkUrl);
+  url.title = linkUrl;
 
-  main.append(title, url);
-  item.append(num, main);
-  return item;
-}
-
-// An image hit: the caption opens its page, then the page address and a button that opens the file itself.
-function renderImage(hit) {
-  const item = document.createElement("div");
-  item.className = "search-item";
-
-  const num = document.createElement("span");
-  num.className = "search-num";
-  num.textContent = hit.num;
-
-  const main = document.createElement("div");
-  main.className = "search-main";
-
-  const page = isHttpUrl(hit.sourceUrl) ? hit.sourceUrl : "";
-  const caption = document.createElement(page ? "a" : "span");
-  caption.className = "search-title";
-  caption.textContent = hit.title;
-  if (page) {
-    caption.href = page;
-    caption.target = "_blank";
-    caption.rel = "noopener noreferrer";
-  }
-
-  const meta = document.createElement("div");
-  meta.className = "search-meta";
-
-  const domain = document.createElement("span");
-  domain.className = "search-url";
-  domain.textContent = displayUrl(hit.sourceUrl);
-  domain.title = hit.sourceUrl;
-  meta.append(domain);
-
-  if (isHttpUrl(hit.imageUrl)) {
+  if (imageUrl && isHttpUrl(imageUrl)) {
+    const meta = document.createElement("div");
+    meta.className = "search-meta";
     const open = document.createElement("a");
     open.className = "img-open";
-    open.href = hit.imageUrl;
+    open.href = imageUrl;
     open.target = "_blank";
     open.rel = "noopener noreferrer";
     open.textContent = "open image";
-    meta.append(open);
+    meta.append(url, open);
+    main.append(title, meta);
+  } else {
+    main.append(title, url);
   }
 
-  main.append(caption, meta);
   item.append(num, main);
   return item;
 }
 
-function isHttpUrl(url) {
-  return /^https?:\/\//i.test(url);
-}
-
-function displayUrl(url) {
-  return String(url || "").replace(/^https?:\/\//i, "");
-}
-
 function parseHeader(text) {
-  const first = String(text || "").split("\n", 1)[0].trim();
+  const first = String(text || "")
+    .split("\n", 1)[0]
+    .trim();
   if (!first) return null;
   const images = first.match(/^(.+?):\s*(?:no images|(\d+)\s+images)\s*$/i);
   if (images) {

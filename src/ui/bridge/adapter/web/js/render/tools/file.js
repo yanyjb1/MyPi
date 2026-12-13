@@ -1,8 +1,6 @@
 // read, cd and write: one quiet line per path, and the numbered preview of a text a write carries.
 
-import { build, ref, text } from "../../core/template.js";
-import { elapsed } from "../../core/format.js";
-import { lines, painted } from "../tools.js";
+import { lineRow, lines, painted } from "../tools.js";
 import { memo as readMemo, plain as spansOf } from "../spans.js";
 
 // The one line the family takes: a read names every path it read, a cd names where it landed.
@@ -24,35 +22,9 @@ export function line(c) {
 
 // One row of a line form: the state's dot, the tool's name, and what the row says.
 function row(name, c, said, why) {
-  const node = build("tpl-tool-line");
-  node.dataset.state = why ? "failed" : c.status;
-  text(node, "name", name);
-  const took = c.took ? elapsed(c.took) : "";
-  text(node, "took", took);
-  const intent = ref(node, "intent");
-  if (typeof said === "string") {
-    intent.textContent = why ? `${said} (${why})` : said;
-    return node;
-  }
-  const path = document.createElement("span");
-  path.className = "t-path";
-  path.textContent = said.path;
-  path.title = said.path;
-  intent.append(path);
-  if (said.badge) {
-    const badge = document.createElement("span");
-    badge.className = "t-badge";
-    badge.textContent = said.badge;
-    badge.title = said.badge;
-    intent.append(badge);
-  }
-  if (why) {
-    const err = document.createElement("span");
-    err.className = "t-err";
-    err.textContent = `(${why})`;
-    intent.append(err);
-  }
-  return node;
+  const status = why ? "failed" : c.status;
+  if (typeof said === "string") return lineRow(name, status, c.took, { text: said, error: why });
+  return lineRow(name, status, c.took, { badge: said.badge, path: said.path, error: why });
 }
 
 // Where a cd landed: the result's own memo carries the directory it moved to.

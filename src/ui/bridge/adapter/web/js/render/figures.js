@@ -1,24 +1,10 @@
 // The figures view: a fenced `figures` block's pictures and prose laid as a flat-cornered editorial card, with per-image copy and zoom and a whole-card PNG export.
 
+import { esc, inline as mdInline } from "./markdown.js";
+
 const IMG = /^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/;
 
-// Every picture is laid as an empty host first: the string the block becomes carries no DOM and no listeners, so a settled run never re-parses and a streaming one lays only its open tail.
-function esc(text) {
-  return String(text ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-// The little the figures block reads of inline markdown: bold, italic, code. A caption is plain text elsewhere.
-function inline(text) {
-  return esc(text)
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-    .replace(/\n/g, "<br>");
-}
+const inline = (text) => mdInline(text).replace(/\n/g, "<br>");
 
 // The block cut into tokens in source order: an image line stands alone, the lines between images gather into a heading, a callout, a list, or a paragraph.
 function tokenize(raw) {

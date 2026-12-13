@@ -79,27 +79,30 @@ function fileOf(line, table) {
   return fileSpans(table, head);
 }
 
-// One row, colored by what it holds.
+const ROW_RULES = [
+  { test: (line) => ["[type] ", "[module] ", "[x-ray] ", "[hits] "].some((p) => line.startsWith(p)), cls: "title" },
+  {
+    test: (line, trimmed) => trimmed.startsWith("[scope]") || line.startsWith("[+") || line.startsWith("DOWNSHIFTED"),
+    cls: "warn",
+  },
+  { test: (_, trimmed) => trimmed.startsWith("["), cls: "dim" },
+  { test: (line) => line.startsWith("==> ") || line.startsWith("src/"), cls: "path" },
+  { test: (_, trimmed) => trimmed.startsWith("in: "), cls: "dim" },
+];
+
 // One row, colored by what it holds.
 function row(line, parts, spans, at) {
   const trimmed = line.trimStart();
-  if (trimmed.startsWith("[")) return notice(line, trimmed.slice(1));
-  if (line.startsWith("DOWNSHIFTED")) return { cls: "warn", text: line };
-  if (line.startsWith("==> ")) return { cls: "path", text: line };
+  const hit = ROW_RULES.find((rule) => rule.test(line, trimmed));
+  if (hit && !trimmed.startsWith("in: ") && !(line.startsWith("src/") && (parts || split(line)))) {
+    return { cls: hit.cls, text: line };
+  }
   if (trimmed.startsWith("in: ")) return { cls: "dim", text: line };
   if (parts) return columns(parts.head + "|" + GAP, parts.body, spans, at);
   const spaced = split(line);
   if (spaced) return columns(spaced.head + GAP, spaced.body, spans, at, namesFile(spaced.head) ? "path" : "dim");
-  if (line.startsWith("src/")) return { cls: "path", text: line };
+  if (hit) return { cls: hit.cls, text: line };
   return { text: line };
-}
-
-// A bracketed row: a section's own title, a scope warning, or what a cap left out.
-function notice(line, rest) {
-  const titled = ["[type] ", "[module] ", "[x-ray] ", "[hits] "].some((title) => line.startsWith(title));
-  if (titled) return { cls: "title", text: line };
-  const capped = rest.startsWith("scope]") || line.startsWith("[+") || line.startsWith("DOWNSHIFTED");
-  return { cls: capped ? "warn" : "dim", text: line };
 }
 
 // A source row: the gutter of line numbers before its bar, and the line itself after it.

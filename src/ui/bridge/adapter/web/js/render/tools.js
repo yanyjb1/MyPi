@@ -1,8 +1,8 @@
 // One tool call as the page shows it: the family table the terminal reads, one line or one framed card.
 
 import { build, ref, text } from "../core/template.js";
-import { elapsed } from "../core/format.js";
-import { state } from "../core/store.js";
+import { elapsed, oneLine } from "../core/format.js";
+import { cwd, state } from "../core/store.js";
 import { block as paintBlock, paint as paintRow } from "./highlight.js";
 import { memo as readMemo } from "./spans.js";
 import * as file from "./tools/file.js";
@@ -26,7 +26,7 @@ function call(name, args, intent, status, result, took, progress, memo, items) {
     progress: String(progress || ""),
     memo: readMemo(memo),
     items: Array.isArray(items) ? items : [],
-    cwd: cwdOf(),
+    cwd: cwd(),
   };
 }
 
@@ -39,11 +39,6 @@ export function parsed(raw) {
   } catch {
     return { raw: String(raw) };
   }
-}
-
-function cwdOf() {
-  const held = state.session;
-  return (held && held.meta && held.meta.cwd) || "";
 }
 
 // The one line the head says after the tool's name: the model's own word for the call, else the family's.
@@ -65,12 +60,6 @@ function genericNote(c) {
     if (typeof said === "string" && said.trim()) return said;
   }
   return "";
-}
-
-function oneLine(said) {
-  return String(said ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 // Every name this page draws in its own shape; every other name takes the fallback.
@@ -177,11 +166,44 @@ export function part(label, body, copy) {
   return node;
 }
 
+// Shared one-line tool row (`tpl-tool-line`) with optional badge, path, and error spans.
+export function lineRow(name, status, tookMs, { badge, path, title, error, text: plain } = {}) {
+  const node = build("tpl-tool-line");
+  node.dataset.state = status;
+  text(node, "name", name);
+  text(node, "took", tookMs ? elapsed(tookMs) : "");
+  const intent = ref(node, "intent");
+  if (plain != null) {
+    intent.textContent = error ? `${plain} (${error})` : plain;
+    return node;
+  }
+  if (badge) intent.append(tagSpan("t-badge", badge, badge));
+  if (path) intent.append(tagSpan("t-path", path, title || path));
+  if (error) intent.append(tagSpan("t-err", `(${error})`));
+  return node;
+}
+
+function tagSpan(cls, label, title) {
+  const el = document.createElement("span");
+  el.className = cls;
+  el.textContent = label;
+  if (title) el.title = title;
+  return el;
+}
+
 // The head every card carries: the state, the tool's name, the one line it says, and the numbers beside it.
 function head(node, c) {
   node.dataset.state = c.status;
   text(node, "name", labelOf(c));
-  text(node, "intent", headline(c) || c.progress);
+  const intentNode = ref(node, "intent");
+  const family = familyOf(c.name);
+  const badge = family.badge ? family.badge(c) : "";
+  if (badge) {
+    intentNode.classList.add("has-badge");
+    intentNode.replaceChildren(tagSpan("t-badge", badge, badge), tagSpan("t-path", headline(c) || c.progress));
+  } else {
+    intentNode.textContent = headline(c) || c.progress;
+  }
   const meta = ref(node, "meta");
   for (const child of [...meta.children]) {
     if (!child.classList.contains("caret")) child.remove();
@@ -193,7 +215,6 @@ function head(node, c) {
     span.textContent = took;
     meta.insertBefore(span, meta.firstChild);
   }
-  const family = familyOf(c.name);
   const more = family.meta ? family.meta(c) : [];
   for (const word of more) {
     const span = document.createElement("span");
@@ -204,7 +225,7 @@ function head(node, c) {
 }
 
 // One call as a card: the request above, the answer below, each part with its own copy.
-function card(c) {
+export function card(c) {
   const family = familyOf(c.name);
   const node = build("tpl-tool");
   node.dataset.state = c.status;
