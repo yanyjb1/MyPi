@@ -6,6 +6,7 @@ import { body, paintCodes } from "../../render/markdown.js";
 import { mount as mountFigures } from "../../render/figures.js";
 import { memo as readMemo, plain as spansOf } from "../../render/spans.js";
 import { state } from "../../core/store.js";
+import { hold } from "../../core/view.js";
 
 // One block's fenced code painted by the block's own memo; a block with no memo stays plain.
 function codes(root, block) {
@@ -176,7 +177,7 @@ export function thinkBox(source, block) {
   thoughts.set(node, { source: source || "", block, done: false });
   // A closed thought holds its source and nothing else: opening it mounts the DOM next frame, so a click answers before the parse does.
   node.addEventListener("toggle", () => {
-    if (node.open) requestAnimationFrame(() => materialize(node));
+    if (node.open) hold(() => materialize(node));
   });
   node.open = state.fold.think;
   if (state.fold.think) materialize(node);

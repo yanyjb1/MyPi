@@ -5,7 +5,8 @@ import { at } from "../../core/template.js";
 import { state } from "../../core/store.js";
 import { blocks } from "../../core/api.js";
 import { bounds, jumpRanges, loaded, prefetchNeeded } from "./window.js";
-import { draw, moved, settle } from "./sheet.js";
+import { draw } from "./sheet.js";
+import { moved, settle } from "../../core/view.js";
 
 // The round at the top of the reading column: the turns last laid down, in order, so a scroll never asks the
 // transcript what it holds.

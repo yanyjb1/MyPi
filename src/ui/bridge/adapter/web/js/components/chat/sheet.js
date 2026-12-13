@@ -3,6 +3,7 @@
 
 import { at, build } from "../../core/template.js";
 import { announce, dismiss, state } from "../../core/store.js";
+import { hold, settle } from "../../core/view.js";
 import { blocks } from "../../core/api.js";
 import { numberPills, body } from "../../render/markdown.js";
 import { mount as mountFigures } from "../../render/figures.js";
@@ -16,17 +17,16 @@ import { liveTurn } from "./live.js";
 
 let trimTimer = 0;
 
-// Set while the page moves itself, so its own scroll write is never read back as the reader scrolling.
-let moving = false;
-
-export const moved = () => moving;
-
-export function settle(chat, where) {
-  moving = true;
-  chat.scrollTop = where;
-  requestAnimationFrame(() => {
-    moving = false;
-  });
+// A closable notice line: a stream error, the one refusal, or where a rewind left the conversation.
+function note(sheet, level, kind, text, close) {
+  const line = noteLine(level, kind, text);
+  const x = document.createElement("button");
+  x.className = "icon";
+  x.textContent = "×";
+  x.addEventListener("click", close);
+  line.append(x);
+  sheet.append(line);
+  return line;
 }
 
 // The reader's own line: the words as markdown in their own box, the context around them, and the action row under it.
@@ -260,123 +260,82 @@ function gap(held, round) {
 // One page: the rounds of the span from the node cache, the live tail under them, the one refusal, and where a rewind
 // left the conversation.
 export function draw() {
-  const chat = at("chat");
   const held = state.session;
   if (!held) return;
-  const pinned = state.pinned;
   const sheet = at("sheet");
-  let anchor = null;
-  if (!pinned) {
-    const topEdge = chat.getBoundingClientRect().top;
-    for (const row of held.heads || []) {
-      const node = row.node;
-      if (node && node.parentNode === sheet && node.getBoundingClientRect().bottom > topEdge) {
-        anchor = { turn: row.turn, top: node.getBoundingClientRect().top };
-        break;
-      }
-    }
-  }
-  // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
-  const here = new Set();
-  const rounds = slice(held);
-  for (const round of rounds) {
-    // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
-    if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;
-    let node = held.view.get(round.turn);
-    if (node && node.dataset.provisional) {
-      // A provisional node came from the live stream: once its blocks are in hand it gives way to the real one, rewind and all.
-      if (loaded(held, round)) {
-        node = turnNode(held, round);
+  hold(() => {
+    // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
+    const here = new Set();
+    const rounds = slice(held);
+    for (const round of rounds) {
+      // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
+      if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;
+      let node = held.view.get(round.turn);
+      if (node && node.dataset.provisional) {
+        // A provisional node came from the live stream: once its blocks are in hand it gives way to the real one, rewind and all.
+        if (loaded(held, round)) {
+          node = turnNode(held, round);
+          held.view.set(round.turn, node);
+        }
+      } else if (!node) {
+        node = loaded(held, round) ? turnNode(held, round) : gap(held, round);
         held.view.set(round.turn, node);
       }
-    } else if (!node) {
-      node = loaded(held, round) ? turnNode(held, round) : gap(held, round);
-      held.view.set(round.turn, node);
+      // 已经挂着的原地不动；新节点先挂上，落位交给下面的核对。
+      if (node.parentNode !== sheet) sheet.append(node);
+      here.add(node);
     }
-    // 已经挂着的原地不动；新节点先挂上，落位交给下面的核对。
-    if (node.parentNode !== sheet) sheet.append(node);
-    here.add(node);
-  }
-  // What the reading column holds, for the next scroll to read without asking the page.
-  held.heads = rounds.map((round) => ({
-    turn: round.turn,
-    node: held.view.get(round.turn),
-  }));
-  if (!held.structure.length && !held.live.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "this session is empty — say something";
-    sheet.append(empty);
-    here.add(empty);
-  }
-  if (held.live.length) {
-    // A compaction writes no ordinary stream: its running round is a banner around the summary as it stands.
-    const node = held.compacting ? liveCompact(held) : liveTurn(held);
-    if (node.parentNode !== sheet) sheet.append(node);
-    here.add(node);
-  }
-  // Persistent error notices from the stream, each closable by the user.
-  for (const item of held.notices || []) {
-    const line = noteLine("error", "notice", item.text);
-    const close = document.createElement("button");
-    close.className = "icon";
-    close.textContent = "×";
-    close.addEventListener("click", () => {
-      held.notices = held.notices.filter((one) => one !== item);
-      announce("sheet");
-    });
-    line.append(close);
-    sheet.append(line);
-    here.add(line);
-  }
-  held.refusalNode = null;
-  if (state.refusal) {
-    const line = noteLine("error", "refused", state.refusal);
-    const close = document.createElement("button");
-    close.className = "icon";
-    close.textContent = "×";
-    close.addEventListener("click", dismiss);
-    line.append(close);
-    sheet.append(line);
-    held.refusalNode = line;
-    here.add(line);
-  }
-  // Where the cut left the conversation: one line under the transcript, closable like a refusal.
-  if (held.rewound) {
-    const line = noteLine("notice", "rewind", held.rewound);
-    const close = document.createElement("button");
-    close.className = "icon";
-    close.textContent = "×";
-    close.addEventListener("click", () => {
-      held.rewound = null;
-      announce("sheet");
-    });
-    line.append(close);
-    sheet.append(line);
-    here.add(line);
-  }
-  for (const child of [...sheet.children]) {
-    if (!here.has(child)) child.remove();
-  }
-  // 头部按 turn 顺序排在活尾巴之前，只在错位时搬动，绝不重排没变的节点。
-  const headSet = new Set(held.heads.map((row) => row.node));
-  const trail = [...sheet.children].filter((child) => !headSet.has(child));
-  let after = trail[0] || null;
-  for (let i = held.heads.length - 1; i >= 0; i -= 1) {
-    const node = held.heads[i].node;
-    if (!node || node.parentNode !== sheet) continue;
-    if (node.nextSibling !== after) sheet.insertBefore(node, after);
-    after = node;
-  }
+    // What the reading column holds, for the next scroll to read without asking the page.
+    held.heads = rounds.map((round) => ({
+      turn: round.turn,
+      node: held.view.get(round.turn),
+    }));
+    if (!held.structure.length && !held.live.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "this session is empty — say something";
+      sheet.append(empty);
+      here.add(empty);
+    }
+    if (held.live.length) {
+      // A compaction writes no ordinary stream: its running round is a banner around the summary as it stands.
+      const node = held.compacting ? liveCompact(held) : liveTurn(held);
+      if (node.parentNode !== sheet) sheet.append(node);
+      here.add(node);
+    }
+    // Persistent notices: stream errors kept until the user dismisses them, the one refusal, and where a rewind left the conversation.
+    for (const item of held.notices || []) {
+      here.add(note(sheet, "error", "notice", item.text, () => {
+        held.notices = held.notices.filter((one) => one !== item);
+        announce("sheet");
+      }));
+    }
+    held.refusalNode = null;
+    if (state.refusal) {
+      held.refusalNode = note(sheet, "error", "refused", state.refusal, dismiss);
+      here.add(held.refusalNode);
+    }
+    if (held.rewound) {
+      here.add(note(sheet, "notice", "rewind", held.rewound, () => {
+        held.rewound = null;
+        announce("sheet");
+      }));
+    }
+    for (const child of [...sheet.children]) {
+      if (!here.has(child)) child.remove();
+    }
+    // 头部按 turn 顺序排在活尾巴之前，只在错位时搬动，绝不重排没变的节点。
+    const headSet = new Set(held.heads.map((row) => row.node));
+    const trail = [...sheet.children].filter((child) => !headSet.has(child));
+    let after = trail[0] || null;
+    for (let i = held.heads.length - 1; i >= 0; i -= 1) {
+      const node = held.heads[i].node;
+      if (!node || node.parentNode !== sheet) continue;
+      if (node.nextSibling !== after) sheet.insertBefore(node, after);
+      after = node;
+    }
+  });
   scheduleTrim(held);
-  if (pinned) settle(chat, chat.scrollHeight);
-  else if (anchor) {
-    const node = held.view.get(anchor.turn);
-    if (node && node.parentNode === sheet) {
-      const delta = node.getBoundingClientRect().top - anchor.top;
-      if (delta) settle(chat, chat.scrollTop + delta);
-    }
-  }
 }
 
 function scheduleTrim(held) {

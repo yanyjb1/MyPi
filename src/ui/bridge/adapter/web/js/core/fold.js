@@ -1,5 +1,6 @@
 // The two global folds: every tool card and compaction summary on one target, every thought on its own; a block built after a broadcast reads the target here.
 
+import { hold } from "./view.js";
 import { state } from "./store.js";
 
 // Line every tool card and every compaction summary up to the tools target.
@@ -19,14 +20,14 @@ function applyThink() {
   if (btn) btn.dataset.open = open ? "1" : "0";
 }
 
-// Flip the tools target and align what stands now.
+// Flip the tools target and align what stands now, holding the reader's place.
 export function toggleTools() {
   state.fold.tools = !state.fold.tools;
-  applyTools();
+  hold(applyTools);
 }
 
-// Flip the think target and align what stands now.
+// Flip the think target and align what stands now, holding the reader's place.
 export function toggleThink() {
   state.fold.think = !state.fold.think;
-  applyThink();
+  hold(applyThink);
 }
