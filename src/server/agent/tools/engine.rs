@@ -32,6 +32,8 @@ impl Batch for Engine {
         env.batch = calls.to_vec();
         env.handed.clear();
         env.shells.clear();
+        // One plan for the whole batch: every file a write or splice names is snapshotted once, before anything lands.
+        env.plan = super::fs::transaction::prepare(env);
         let child = env.source.child(env.session);
         let mut halted = false;
         let mut results = Vec::with_capacity(calls.len());
@@ -62,6 +64,7 @@ impl Batch for Engine {
         fault::settle(env, &mut results);
         // The batch is over: everything it read is let go, and the loader hands its freed pages back, so nothing of it outlives the batch.
         env.lang.clear();
+        env.plan = crate::server::agent::tools::fs::transaction::Plan::default();
         Ok(results)
     }
 }

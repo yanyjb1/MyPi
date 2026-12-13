@@ -9,6 +9,7 @@
 pub(crate) mod change;
 pub(crate) mod commit;
 pub(crate) mod edit;
+pub(crate) mod expand;
 pub(crate) mod eol;
 pub(crate) mod fault;
 pub(crate) mod gate;
@@ -19,4 +20,5 @@ pub(crate) mod read;
 pub(crate) mod skeleton;
 pub(crate) mod sniff;
 pub(crate) mod splice;
+pub(crate) mod transaction;
 pub(crate) mod write;

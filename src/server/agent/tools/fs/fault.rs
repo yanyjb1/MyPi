@@ -117,7 +117,12 @@ fn gather(shells: &[Shell], stop: &Arc<Stop>) -> Vec<(PathBuf, Check, &'static C
             continue;
         };
         match units.iter_mut().find(|(root, ..)| *root == shell.root) {
-            Some((_, _, files)) => files.push(shell.file.clone()),
+            Some((_, _, files)) => {
+                // One file written by two calls of the batch is checked once, and only once.
+                if !files.contains(&shell.file) {
+                    files.push(shell.file.clone());
+                }
+            }
             None => units.push((shell.root.clone(), checker, vec![shell.file.clone()])),
         }
     }
@@ -163,7 +168,10 @@ fn gather_tests(
         }
         match units.iter_mut().find(|(held, ..)| *held == root) {
             Some((_, _, files, names)) => {
-                files.push(shell.file.clone());
+                // One file written by two calls of the batch runs its tests once.
+                if !files.contains(&shell.file) {
+                    files.push(shell.file.clone());
+                }
                 for name in found {
                     if !names.contains(&name) {
                         names.push(name);

@@ -2,25 +2,23 @@
 
 ## Dependency boundaries
 
-1. This tool may reach the file it edits only through the workspace's licensed zones and its per-path write lock; it never writes outside them and never writes without holding the lock across the whole of one merged batch.
-2. It may ask the language layer what a piece is, whether a text parses, and what the checker said; it may not re-derive a syntax or a piece boundary of its own.
-3. It may hand its written lines to the batch's audit and receive the diagnostics that hit them; the audit's placement rule is not its own.
+1. The tool owns a call's face alone: it declares the parameters and hands the call to the batch's file transaction, which takes the snapshot, lands the file and draws the answer; no range is written here.
+2. The range role may ask the language layer what a piece is and whether a text parses, and it may not re-derive a syntax or a piece boundary of its own.
+3. The batch transaction asks the range role how one range reads, which ranges collide, how a merged text is spliced and where a landed range now stands; the collision rule is the range's, not the transaction's.
 4. It may not open the database, read a configuration file, or write a session row. The authorisation it keeps is a stamp the read side left, and a file it was not shown in this conversation is unauthorized.
 
 ## Internal roles
 
-1. **The tool's face** owns the call: it resolves the path, gathers every call of the batch that names the same file, takes the snapshot once, writes once, and answers each call from the one merged result.
-2. **The range** owns one edit: its snapshot coordinates, the anchor it lands on, the macros it fills, the ranges it cuts, and the overlap rule that decides which of two ranges loses.
+1. **The call's face** owns the parameters and nothing else: it names the tool, its arguments and its summary, and delegates the whole landing.
+2. **The reading** owns one item: its snapshot coordinates, the anchors it lands on, the macros it fills, the lines it cuts out of its own file and the ones it takes from another.
 3. **The parser** is a judge and never a layout: it reads the merged text once, and when it refuses, it names the blocks it blames so only those are left out.
 4. **The receipt** owns the answer: the verdict line, one block per range, the word a refused range carries, and the segment memo the front end draws.
-5. **The authorisation** is granted only by a clean verdict, so a call that left anything out revokes it and the model's way back is one read.
 
 ## Flow
 
-1. A call arrives, the file is resolved and the batch's other calls on it are gathered; the licence is read before the write lock is taken.
-2. Inside the lock the snapshot is read, every range is judged against the ranges already accepted, the macros are filled once, and the parser sees the merged text.
-3. What survived is written atomically and the snapshot is dropped; a stopped turn writes nothing and leaves the file exactly as it stood.
-4. Every call of the batch is answered from that one result, in call order, and the licence is stamped again only when the whole landing was clean.
+1. A call arrives, and the batch transaction has already read every item of it against its file's snapshot, with every macro filled.
+2. The transaction judges the ranges against the ranges already accepted, splices the survivors, and the parser sees the merged text once.
+3. What survived is written atomically, and every call of the batch naming that file is answered from the one result; the licence is stamped again only when the whole landing was clean.
 
 ## Must stay in step
 

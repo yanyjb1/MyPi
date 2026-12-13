@@ -1,8 +1,8 @@
 // splice: replace whole lines by number, many ranges at once.
 
-mod edit;
-mod fmt;
-mod receipt;
+pub(crate) mod edit;
+pub(crate) mod fmt;
+pub(crate) mod receipt;
 mod tool;
 
 pub(crate) use edit::{mass_text, parse_range};

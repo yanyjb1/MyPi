@@ -3,8 +3,9 @@
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
-use crate::server::agent::tools::fs::change;
-use crate::server::agent::tools::fs::lang::Table;
+use super::super::change;
+use super::super::expand::{self, Library};
+use super::super::lang::Table;
 use crate::server::agent::tools::spec::Item;
 use crate::server::agent::tools::summary;
 
@@ -33,78 +34,104 @@ pub(crate) struct Edit {
     pub expect_end: String,
 }
 
-impl Edit {
-    // One `edits[k]` of one call, read against a snapshot of `base` lines. A copy macro in `new` becomes the snapshot's own lines; a cut macro does the same and adds the change that takes those lines away.
-    pub(crate) fn read(item: &Item, index: usize, base: &[&str]) -> Result<Vec<Self>> {
-        let total = base.len();
-        let (start, expect_start) = item.axis("start")?;
-        let (end, expect_end) = item.axis("end")?;
-        anyhow::ensure!(
-            start <= total,
-            "`{}.start` is {start}, past the last line: the file has {total} lines",
-            item.label()
-        );
-        anyhow::ensure!(
-            end <= total,
-            "`{}.end` is {end}, past the last line: the file has {total} lines",
-            item.label()
-        );
-        // A range replaces whole lines, so it always takes at least one: there is no position between two lines.
-        anyhow::ensure!(
-            start <= end,
-            "`{}.end` is {end}, above its own `start` ({start}): a range names the lines it replaces",
-            item.label()
-        );
-        let (text, cuts) = rewritten(&item.text("new")?, base);
-        let mut out = vec![Self {
-            index,
-            start: start - 1,
-            end,
-            block: change::lines_of(&text),
-            cut: false,
-            expect_start,
-            expect_end,
-        }];
-        for (first, last) in cuts {
-            anyhow::ensure!(
-                !(first <= end && start <= last),
-                "`{}.new` cuts {first}..{last}, which its own range already takes; a cut belongs \
-                 to another edit",
-                item.label()
-            );
-            out.push(Self {
-                index,
-                start: first,
-                end: last,
-                block: Vec::new(),
-                cut: true,
-                expect_start: String::new(),
-                expect_end: String::new(),
-            });
-        }
-        Ok(out)
-    }
+// One `edits[k]` read: its own change, the cuts that take lines out of this same file, and the cuts that take them out of another.
+pub(crate) struct Reading {
+    pub(crate) edit: Edit,
+    pub(crate) own_cuts: Vec<Edit>,
+    pub(crate) foreign: Vec<(usize, Edit)>,
+}
 
+impl Edit {
     // The lines it takes, as the snapshot holds them.
     pub(crate) fn taken<'a>(&self, lines: &'a [String]) -> &'a [String] {
         &lines[self.start.min(lines.len())..self.end.min(lines.len())]
     }
 }
 
-// Whether `line` opens with the words `expect`, compared as a flat prefix: the model walks the line from its front and everything it sent must match there, in order; it may stop short of the whole line, so `pub fn myfunc` confirms `pub fn myfunc() -> Result<()> {`.
-pub(crate) fn opens(line: &str, expect: &str) -> bool {
-    summary::flat(line).starts_with(&summary::flat(expect))
+// One `edits[k]` of one call, read against its file's snapshot. Every macro is filled from the batch's snapshots: a copy becomes those lines, a cut does the same and asks for them to be taken away, and a cut naming another file lands as a change there.
+pub(crate) fn read(
+    item: &Item,
+    index: usize,
+    base: &[&str],
+    own: usize,
+    library: &dyn Library,
+) -> Result<Reading> {
+    let total = base.len();
+    let (start, expect_start) = item.axis("start")?;
+    let (end, expect_end) = item.axis("end")?;
+    anyhow::ensure!(
+        start <= total,
+        "`{}.start` is {start}, past the last line: the file has {total} lines",
+        item.label()
+    );
+    anyhow::ensure!(
+        end <= total,
+        "`{}.end` is {end}, past the last line: the file has {total} lines",
+        item.label()
+    );
+    // A range replaces whole lines, so it always takes at least one: there is no position between two lines.
+    anyhow::ensure!(
+        start <= end,
+        "`{}.end` is {end}, above its own `start` ({start}): a range names the lines it replaces",
+        item.label()
+    );
+    let piece = expand::expand(&item.text("new")?, Some(own), library);
+    if let Some(said) = piece.error {
+        anyhow::bail!("`{}.new`: {said}", item.label());
+    }
+    let mut reading = Reading {
+        edit: Edit {
+            index,
+            start: start - 1,
+            end,
+            block: change::lines_of(&piece.text),
+            cut: false,
+            expect_start,
+            expect_end,
+        },
+        own_cuts: Vec::new(),
+        foreign: Vec::new(),
+    };
+    for cut in piece.cuts {
+        let taken = Edit {
+            index,
+            start: cut.first - 1,
+            end: cut.last,
+            block: Vec::new(),
+            cut: true,
+            expect_start: String::new(),
+            expect_end: String::new(),
+        };
+        if cut.file == own {
+            anyhow::ensure!(
+                !(taken.start < reading.edit.end && reading.edit.start < taken.end),
+                "`{}.new` cuts {first}..{last} of this file, which its own range already takes; a cut belongs to another edit",
+                item.label(),
+                first = cut.first,
+                last = cut.last
+            );
+            reading.own_cuts.push(taken);
+        } else {
+            reading.foreign.push((cut.file, taken));
+        }
+    }
+    Ok(reading)
 }
 
-// One call's items read against the snapshot: each item's ranges, or why that item alone was left out. A range may be cut once per call: two macros cutting into one another is the model contradicting itself.
-pub(crate) fn call_edits(items: &[Item], base: &[&str]) -> Vec<Result<Vec<Edit>>> {
+// One call's items read against the snapshot: each item's ranges, or why that item alone was left out. Lines of this file may be cut once per call: two macros cutting into one another is the model contradicting itself.
+pub(crate) fn call_edits(
+    items: &[Item],
+    base: &[&str],
+    own: usize,
+    library: &dyn Library,
+) -> Vec<Result<Reading>> {
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     items
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let list = Edit::read(item, index + 1, base)?;
-            let clash = list.iter().filter(|edit| edit.cut).any(|edit| {
+            let reading = read(item, index + 1, base, own, library)?;
+            let clash = reading.own_cuts.iter().any(|edit| {
                 cuts.iter()
                     .any(|(first, last)| edit.start < *last && *first < edit.end)
             });
@@ -112,70 +139,24 @@ pub(crate) fn call_edits(items: &[Item], base: &[&str]) -> Vec<Result<Vec<Edit>>
                 !clash,
                 "two `CUT` macros of this call cut overlapping lines; a range may be cut once"
             );
-            cuts.extend(
-                list.iter()
-                    .filter(|edit| edit.cut)
-                    .map(|edit| (edit.start, edit.end)),
-            );
-            Ok(list)
+            cuts.extend(reading.own_cuts.iter().map(|edit| (edit.start, edit.end)));
+            Ok(reading)
         })
         .collect()
 }
 
-// A `new` string with its macros filled in, and the 0-based ranges it wants cut away. A copy macro stands for lines a..b of the snapshot, 1-based inclusive; a cut macro stands for the same lines and asks for them to be removed from where they were. The marks around a range are two `@`; marks that carry no range of this file are text, kept as written. Filling is one pass, so a macro inside the copied lines is copied, never followed.
-fn rewritten(new: &str, base: &[&str]) -> (String, Vec<(usize, usize)>) {
-    let mut text = String::with_capacity(new.len());
-    let mut cuts: Vec<(usize, usize)> = Vec::new();
-    let mut at = 0usize;
-    while let Some(found) = new[at..].find(MARKS) {
-        let from = at + found;
-        let Some((cut, first, last, width)) = token(&new[from..], base) else {
-            // No range behind the marks: the text stands as it was written, and the scan reads past them.
-            text.push_str(&new[at..from + MARKS.len()]);
-            at = from + MARKS.len();
-            continue;
-        };
-        text.push_str(&new[at..from]);
-        text.push_str(&base[first - 1..last].join("\n"));
-        if cut {
-            cuts.push((first - 1, last));
-        }
-        at = from + width;
-    }
-    text.push_str(&new[at..]);
-    (text, cuts)
+// Whether `line` opens with the words `expect`, compared as a flat prefix: the model walks the line from its front and everything it sent must match there, in order; it may stop short of the whole line, so `pub fn myfunc` confirms `pub fn myfunc() -> Result<()> {`.
+pub(crate) fn opens(line: &str, expect: &str) -> bool {
+    summary::flat(line).starts_with(&summary::flat(expect))
 }
 
-// The two marks that open and close a macro.
-const MARKS: &str = concat!("@", "@");
-
-// One macro at the head of `rest`: which kind, the 1-based lines it names, and how many bytes it takes. `None` when the marks name no range of this file, which makes them text.
-fn token(rest: &str, base: &[&str]) -> Option<(bool, usize, usize, usize)> {
-    let (cut, head, body) = match rest.strip_prefix(COPY) {
-        Some(body) => (false, COPY, body),
-        None => (true, CUT, rest.strip_prefix(CUT)?),
-    };
-    let closing = body.find(END)?;
-    let (first, last) = body[..closing].split_once("..")?;
-    let first = first.trim().parse::<usize>().ok()?;
-    let last = last.trim().parse::<usize>().ok()?;
-    if first < 1 || last < first || last > base.len() {
-        return None;
-    }
-    Some((cut, first, last, head.len() + closing + END.len()))
-}
-
-// A macro's own words, each mark written apart so no source line reads as one.
-const COPY: &str = concat!("@", "@COPY(");
-const CUT: &str = concat!("@", "@CUT(");
-const END: &str = concat!(")", "@", "@");
-
-// Why one edit was left out: it lost to an accepted edit, its own anchor reads otherwise, or its block does not parse.
+// Why one edit was left out: it lost to an accepted edit, its own anchor reads otherwise, its block does not parse, or the file it stands on was refused whole.
 #[derive(Clone)]
 pub(crate) enum Why {
     Overlap,
     Mismatch(String),
     Unparsed(String),
+    Shadowed(String),
 }
 
 // Whether two changes fight over the same lines. A range owns every line it names, so two ranges fight when their spans overlap at all.
@@ -255,7 +236,6 @@ fn miss_at(idx: usize, expect: &str, base: &[impl AsRef<str>]) -> Option<String>
         ));
     };
     let shown: String = actual.trim().chars().take(120).collect();
-
     if expect.is_empty() {
         // A blank line has no words to give, so a bare number may name it and nothing else.
         if shown.is_empty() {

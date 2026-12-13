@@ -2,4 +2,4 @@
 
 mod tool;
 
-pub(crate) use tool::TOOL;
+pub(crate) use tool::{TOOL, commit_message, content_words, delete, is_commit_message};

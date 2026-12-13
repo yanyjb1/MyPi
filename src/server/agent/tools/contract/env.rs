@@ -61,6 +61,9 @@ pub struct Env {
 
     // Everything this batch has read of the tree, shared by `read` and `grep`: let go when the batch ends, and at once when a shell runs or a directory moves.
     pub(crate) lang: crate::server::agent::tools::fs::lang::graph::Loader,
+
+    // This batch's file transaction: every write and splice gathered per file, its snapshots taken before anything lands.
+    pub(crate) plan: crate::server::agent::tools::fs::transaction::Plan,
 }
 
 // Where the batch's audit hangs one written call's check lines.
@@ -397,6 +400,7 @@ impl Defaults {
             ledger: Ledger::default(),
             pending: None,
             lang: crate::server::agent::tools::fs::lang::graph::Loader::with_stop(stop),
+            plan: crate::server::agent::tools::fs::transaction::Plan::default(),
         })
     }
 }

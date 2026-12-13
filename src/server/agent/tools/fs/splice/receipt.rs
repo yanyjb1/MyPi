@@ -80,6 +80,12 @@ pub(crate) enum State {
         why: String,
     },
 
+    // The file itself was refused, so nothing of this range landed: the words that refused it.
+    Refused {
+        sent: (usize, usize),
+        why: String,
+    },
+
     // The item could not be read at all: no range to name.
     Broken,
 }
@@ -149,6 +155,10 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
                 ));
                 out.push(format!("!ERROR: {why}"));
             }
+            State::Refused { sent, why } => {
+                out.push(format!("{}; nothing of this file landed", span(sent.0, sent.1)));
+                out.push(format!("!ERROR: {why}"));
+            }
             State::Broken => {
                 if let Some(error) = &row.error {
                     out.push(format!("!ERROR: {error}"));
@@ -160,15 +170,6 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
     (out.join("\n"), memo(rows, sheet), marks)
 }
 
-// A call that never reached its edits: the verdict, then the one reason.
-pub(crate) fn refused(path: &str, why: &str) -> String {
-    format!("splice {path}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}")
-}
-
-// A call the user stopped before anything was written: the verdict alone, since the reason rides the result's last line.
-pub(crate) fn interrupted(path: &str) -> String {
-    head(path, 0, 0)
-}
 
 // The verdict line: the file, and what became of it.
 fn head(path: &str, landed: usize, total: usize) -> String {
@@ -389,6 +390,13 @@ pub(crate) fn row(
         Why::Mismatch(why) => (State::Mismatch { sent, now: fate.at }, why.clone()),
         Why::Unparsed(why) => (
             State::Unparsed {
+                sent,
+                why: why.clone(),
+            },
+            why.clone(),
+        ),
+        Why::Shadowed(why) => (
+            State::Refused {
                 sent,
                 why: why.clone(),
             },
