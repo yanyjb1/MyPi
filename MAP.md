@@ -48,17 +48,3 @@ write/splice写入后，只要有成功写入，就会被fmt，因此，不满�
 在对局部代码进行优化时用户会将已有目标代码交给另一个AI（氢基米）审核，并由其指控，此时，你的主要任务是：核验相关代码，结合已知的设计原则等，核验指控，区分有价值的和无价值的，并对有价值的指控进行针对性修复。
 
 这是本项目特有的一种工作模式。
-
-# pigeon协作
-
-通过adapters/pigeon/app.py的脚本与agy通信，获取来自agy的方向指导。
-agy整体而言是一个知识库比较落后、但是经验非常丰富的聪明模型，用户会与它完成具体的决策（它说人话），但最后的machen信号仍然由用户给出。
-具体什么时候写信，取信，由用户通知。
-
-用法：
-投信：python adapters/pigeon/app.py post --from mypi --to agy --body <text>
-取信：python adapters/pigeon/app.py fetch mypi
-
-取信时不允许使用head参数，信件看一次就没，不允许head，必须完整阅读。
-
-这是本项目特有的一种工作模式。
