@@ -5,8 +5,9 @@ use anyhow::{Result, bail};
 use super::{guard, segment};
 use crate::platform::log;
 use crate::platform::shell::Shell;
-use crate::server::agent::tools::contract::env::{Aliases, Env};
+use crate::server::agent::tools::contract::env::{Aliases, AuditDecision, Env};
 use crate::server::agent::tools::contract::view::Export;
+use crate::server::agent::tools::workspace::unverbatim;
 
 // A command that passed the gate, plus the rule ids the guard warned about.
 pub(crate) struct Admitted {
@@ -23,18 +24,37 @@ pub(crate) fn admit(env: &Env, raw: &str) -> Result<Admitted> {
         return Ok(Admitted { cmd, warn: None });
     }
     let cwd = env.workspace.cwd();
-    let zone = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
+    let zone = cwd
+        .canonicalize()
+        .map(unverbatim)
+        .unwrap_or_else(|_| cwd.clone());
     match guard::classify(&cmd, &zone) {
         guard::Verdict::Block(hits) => {
             let ids: Vec<&str> = hits.iter().map(|h| h.rule_id).collect();
             bail!("denied: {}", ids.join("+"))
         }
         guard::Verdict::Warn(hits) => {
-            let ids: Vec<&str> = hits.iter().map(|h| h.rule_id).collect();
-            Ok(Admitted {
-                cmd,
-                warn: Some(ids.join("+")),
-            })
+            let ids = hits
+                .iter()
+                .map(|h| h.rule_id)
+                .collect::<Vec<_>>()
+                .join("+");
+            if !env.audit_yourself {
+                return Ok(Admitted {
+                    cmd,
+                    warn: Some(ids),
+                });
+            }
+            let Some(auditor) = env.auditor.as_ref() else {
+                bail!("audit required ({ids}), but no approval handler is attached");
+            };
+            match auditor.audit(env.session, "shell", &ids, &cmd)? {
+                AuditDecision::Allow => Ok(Admitted { cmd, warn: None }),
+                AuditDecision::Deny(Some(reason)) if !reason.trim().is_empty() => {
+                    bail!("denied by user ({ids}): {}", reason.trim())
+                }
+                AuditDecision::Deny(_) => bail!("denied by user ({ids})"),
+            }
         }
         guard::Verdict::Allow => Ok(Admitted { cmd, warn: None }),
     }

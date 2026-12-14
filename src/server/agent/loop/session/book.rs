@@ -134,6 +134,8 @@ impl Loop {
             default_budget: cfg.subagent_budget(),
             persistent_docs: cfg.persistent_docs().into(),
             lang_support: cfg.fs_lang_support(),
+            audit_yourself: cfg.audit_yourself(),
+            auditor: None,
             export,
             paths: crate::server::agent::tools::contract::env::Paths {
                 global_agents: global_root.join("agents"),

@@ -22,7 +22,8 @@ use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_LOOP_TOOLS_MEMO_FOLDER,
     KEY_CONFIG_SERVER_AGENT_LOOP_TOOLS_TASK_TIMEOUT_SECS,
     KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION, KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT,
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX, KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES,
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
@@ -117,6 +118,15 @@ impl Config {
             .unwrap_or(600)
             .max(1);
         std::time::Duration::from_secs(seconds as u64)
+    }
+
+    // Whether warn-tier tool actions require single-shot user approval instead of running with a warning.
+    pub fn audit_yourself(&self) -> bool {
+        self.effective(None)
+            .values
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 
     // The user's aliases from config, fixed for every session.

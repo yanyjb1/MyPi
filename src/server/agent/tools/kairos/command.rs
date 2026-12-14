@@ -20,6 +20,10 @@ pub(crate) struct Command {
 
 impl Command {
     pub(crate) fn prepare(env: &Env, content: &str) -> Result<Self> {
+        anyhow::ensure!(
+            env.allows("shell"),
+            "`command` tasks need the `shell` tool, which is not enabled in this session"
+        );
         let text = content.trim();
         anyhow::ensure!(!text.is_empty(), "empty command");
         let admitted = admit::admit(env, text)?;

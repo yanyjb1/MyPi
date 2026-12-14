@@ -19,6 +19,7 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_RETRY_TIMEOUT = "config", "server.agent.loop.request", "retryTimeout", Int, DefaultValue::Int(120), "Seconds one attempt waits for the response head.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL = "config", "server.agent.tools", "shell", Text, DefaultValue::Null, "Shell that runs one command line: bash, zsh, pwsh or niu; detected once at first start and written here.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT = "config", "server.agent.tools", "shellTimeout", Int, DefaultValue::Int(600), "Cap on one shell command, in seconds.", true;
+    KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF = "config", "server.agent.tools", "auditYourself", Bool, DefaultValue::Bool(false), "Ask the user to approve warn-tier tool actions once instead of running them with a warning.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES = "config", "server.agent.tools", "outputMaxLines", Int, DefaultValue::Int(120), "Lines of one tool result kept inline.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES = "config", "server.agent.tools", "outputMaxBytes", Int, DefaultValue::Int(32768), "Bytes of one tool result kept inline.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES = "config", "server.agent.tools", "aliases", List, DefaultValue::List(NO_ARGS), "User aliases as `name=command`; fixed for every session.", true;

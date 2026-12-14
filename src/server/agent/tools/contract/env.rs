@@ -34,6 +34,10 @@ pub struct Env {
     pub persistent_docs: Arc<[String]>,
     // Whether FS writes run external language tools (parse gates, static checks, targeted tests, commit-time formatting).
     pub lang_support: bool,
+    // Whether warn-tier tool actions require single-shot user approval instead of running with a warning.
+    pub audit_yourself: bool,
+    // Single-shot user approval hook used when `audit_yourself` is enabled.
+    pub auditor: Option<Arc<dyn Auditor>>,
     // Whether the session's model takes image parts on the wire.
     pub vision: bool,
     pub export: Arc<dyn Export>,
@@ -364,6 +368,8 @@ pub struct Defaults {
     pub default_budget: u32,
     pub persistent_docs: Arc<[String]>,
     pub lang_support: bool,
+    pub audit_yourself: bool,
+    pub auditor: Option<Arc<dyn Auditor>>,
     pub export: Arc<dyn Export>,
     pub paths: Paths,
     pub source: Arc<dyn Source>,
@@ -398,6 +404,8 @@ impl Defaults {
             default_budget: self.default_budget,
             persistent_docs: Arc::clone(&self.persistent_docs),
             lang_support: self.lang_support,
+            audit_yourself: self.audit_yourself,
+            auditor: self.auditor.clone(),
             vision,
             export: self.export.clone(),
             paths: self.paths.clone(),
@@ -424,6 +432,24 @@ impl Defaults {
 pub struct ShellEnv {
     pub timeout: Duration,
     pub backend: crate::platform::shell::Shell,
+}
+
+// One single-shot user approval decision for a warn-tier tool action.
+#[derive(Debug, Clone)]
+pub enum AuditDecision {
+    Allow,
+    Deny(Option<String>),
+}
+
+// Approval hook for warn-tier actions when `auditYourself` is enabled.
+pub trait Auditor: Send + Sync {
+    fn audit(
+        &self,
+        session: i64,
+        tool: &str,
+        reasons: &str,
+        detail: &str,
+    ) -> anyhow::Result<AuditDecision>;
 }
 
 // The one folder a sub-session reads from that is not the project's own: the user's templates. The project's `.mypi` is taken from the live working directory at call time.
