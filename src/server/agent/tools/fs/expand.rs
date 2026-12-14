@@ -93,11 +93,7 @@ pub(crate) fn expand(new: &str, own: Option<usize>, library: &dyn Library) -> Pi
         at = from + mark.width;
     }
     text.push_str(&new[at..]);
-    Piece {
-        text,
-        cuts,
-        error,
-    }
+    Piece { text, cuts, error }
 }
 
 // Every path a text's macros name, so the batch can take their snapshots before it expands anything.

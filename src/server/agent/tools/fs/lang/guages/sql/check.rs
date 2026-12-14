@@ -90,7 +90,11 @@ fn report(root: &Path, file: &Path, ran: &gate::Ran) -> Result<Vec<Fault>, Strin
         };
     };
     let mut out = Vec::new();
-    for item in found.as_object().into_iter().flat_map(|object| object.values()) {
+    for item in found
+        .as_object()
+        .into_iter()
+        .flat_map(|object| object.values())
+    {
         for one in item.as_array().into_iter().flatten() {
             if let Some(fault) = fault(root, file, one) {
                 out.push(fault);
@@ -120,7 +124,11 @@ fn failure(ran: &gate::Ran) -> String {
 
 // One sqruff finding as a fault: its line, what it said and the rule it named.
 fn fault(root: &Path, file: &Path, one: &serde_json::Value) -> Option<Fault> {
-    let message = one.get("message").and_then(|m| m.as_str())?.trim().to_string();
+    let message = one
+        .get("message")
+        .and_then(|m| m.as_str())?
+        .trim()
+        .to_string();
     let line = one
         .get("range")
         .and_then(|range| range.get("start"))

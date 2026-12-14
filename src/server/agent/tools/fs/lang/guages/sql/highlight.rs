@@ -9,15 +9,88 @@ pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
 // The bare words SQL reserves, compared case-insensitively.
 const KEYS: &[&str] = &[
-    "add", "all", "alter", "and", "any", "as", "asc", "begin", "between", "by", "case", "cast",
-    "check", "column", "commit", "constraint", "create", "cross", "default", "delete", "desc",
-    "distinct", "domain", "drop", "else", "end", "except", "exists", "foreign", "from", "full",
-    "function", "grant", "group", "having", "if", "in", "index", "inner", "insert", "intersect",
-    "into", "is", "join", "key", "left", "like", "limit", "materialized", "natural", "not", "null",
-    "offset", "on", "or", "order", "outer", "primary", "procedure", "references", "replace",
-    "returning", "revoke", "right", "rollback", "schema", "select", "set", "table", "temporary",
-    "then", "transaction", "trigger", "type", "union", "unique", "update", "values", "view", "when",
-    "where", "with",
+    "add",
+    "all",
+    "alter",
+    "and",
+    "any",
+    "as",
+    "asc",
+    "begin",
+    "between",
+    "by",
+    "case",
+    "cast",
+    "check",
+    "column",
+    "commit",
+    "constraint",
+    "create",
+    "cross",
+    "default",
+    "delete",
+    "desc",
+    "distinct",
+    "domain",
+    "drop",
+    "else",
+    "end",
+    "except",
+    "exists",
+    "foreign",
+    "from",
+    "full",
+    "function",
+    "grant",
+    "group",
+    "having",
+    "if",
+    "in",
+    "index",
+    "inner",
+    "insert",
+    "intersect",
+    "into",
+    "is",
+    "join",
+    "key",
+    "left",
+    "like",
+    "limit",
+    "materialized",
+    "natural",
+    "not",
+    "null",
+    "offset",
+    "on",
+    "or",
+    "order",
+    "outer",
+    "primary",
+    "procedure",
+    "references",
+    "replace",
+    "returning",
+    "revoke",
+    "right",
+    "rollback",
+    "schema",
+    "select",
+    "set",
+    "table",
+    "temporary",
+    "then",
+    "transaction",
+    "trigger",
+    "type",
+    "union",
+    "unique",
+    "update",
+    "values",
+    "view",
+    "when",
+    "where",
+    "with",
 ];
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
@@ -135,7 +208,10 @@ impl<'a> Painter<'a> {
         self.eat(1);
         while self.at < self.text.len() {
             if self.cur().is_ascii() && self.cur() as u8 == quote {
-                if self.peek(1).is_some_and(|c| c.is_ascii() && c as u8 == quote) {
+                if self
+                    .peek(1)
+                    .is_some_and(|c| c.is_ascii() && c as u8 == quote)
+                {
                     self.eat(2);
                     continue;
                 }
@@ -180,9 +256,15 @@ impl<'a> Painter<'a> {
         if bytes.get(j) == Some(&b'$') {
             return Some(2);
         }
-        if bytes.get(j).is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_') {
+        if bytes
+            .get(j)
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        {
             j += 1;
-            while bytes.get(j).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_') {
+            while bytes
+                .get(j)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            {
                 j += 1;
             }
             if bytes.get(j) == Some(&b'$') {

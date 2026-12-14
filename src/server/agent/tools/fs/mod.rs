@@ -9,8 +9,8 @@
 pub(crate) mod change;
 pub(crate) mod commit;
 pub(crate) mod edit;
-pub(crate) mod expand;
 pub(crate) mod eol;
+pub(crate) mod expand;
 pub(crate) mod fault;
 pub(crate) mod gate;
 pub(crate) mod grep;

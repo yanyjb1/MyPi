@@ -10,9 +10,9 @@ use super::super::eol::Eol;
 use super::super::lang;
 use super::super::splice::edit::{Edit, Why, settle_overlaps, shifted, spliced};
 use super::super::splice::fmt;
-use crate::server::agent::tools::workspace::write_atomic;
 use super::{Change, Landed};
 use crate::platform::stop::Stop;
+use crate::server::agent::tools::workspace::write_atomic;
 
 // What one landing reads: the snapshot, the ending its write puts back, and everything asked of it.
 pub(crate) struct Draft<'a> {

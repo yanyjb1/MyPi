@@ -148,13 +148,7 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
     }
     if matches!(
         kind,
-        "text"
-            | "thinking"
-            | "arguments"
-            | "tool_start"
-            | "tool_progress"
-            | "wake"
-            | "tool_end"
+        "text" | "thinking" | "arguments" | "tool_start" | "tool_progress" | "wake" | "tool_end"
     ) {
         zone.retire_short();
     }
@@ -223,7 +217,10 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
             if let Some(memo) = memo {
                 take_todo_memo(zone, call, memo);
             }
-            Some(zone.local.tool_end(call, items, result, memo, took, truncated))
+            Some(
+                zone.local
+                    .tool_end(call, items, result, memo, took, truncated),
+            )
         }
         _ => None,
     };

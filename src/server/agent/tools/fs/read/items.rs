@@ -9,8 +9,8 @@ use anyhow::Result;
 use super::tool::{header, sketch};
 
 use crate::server::agent::tools::contract::env::Env;
-use crate::server::agent::tools::fs::lang::graph::{Loader, Scope, Subject};
 use crate::server::agent::tools::fs::lang::graph::view;
+use crate::server::agent::tools::fs::lang::graph::{Loader, Scope, Subject};
 use crate::server::agent::tools::fs::lang::{self, Line, Table};
 use crate::server::agent::tools::fs::mask;
 use crate::server::agent::tools::fs::skeleton;

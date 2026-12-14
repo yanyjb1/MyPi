@@ -25,9 +25,7 @@ pub(crate) fn settle(
 ) -> Option<Settled> {
     let drafted = raw(base, edits);
     match parser(&drafted, path, stop) {
-        Outcome::Parsed | Outcome::Skipped(_) => Some(Settled {
-            blamed: Vec::new(),
-        }),
+        Outcome::Parsed | Outcome::Skipped(_) => Some(Settled { blamed: Vec::new() }),
         Outcome::Stopped => None,
         Outcome::Unparsed(why) => {
             let blamed = match edits.len() {

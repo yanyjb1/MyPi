@@ -110,7 +110,9 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         }
         let result = match target {
             Ok(held) => match &held.mode {
-                Mode::Item(wanted) => named(env, &batch, &held.path, &held.shown, wanted, &mut stained),
+                Mode::Item(wanted) => {
+                    named(env, &batch, &held.path, &held.shown, wanted, &mut stained)
+                }
                 Mode::Window => block(env, &batch, item, &held, false, &mut stained),
                 Mode::Skeleton => block(env, &batch, item, &held, true, &mut stained),
             },

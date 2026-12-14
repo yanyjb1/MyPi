@@ -91,7 +91,11 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
 fn fault(root: &Path, found: &serde_json::Value) -> Option<Fault> {
     let label = found.get("primary_label")?;
     let file = label.get("filename").and_then(|f| f.as_str())?;
-    let said = found.get("message").and_then(|m| m.as_str())?.trim().to_string();
+    let said = found
+        .get("message")
+        .and_then(|m| m.as_str())?
+        .trim()
+        .to_string();
     let message = match found.get("code").and_then(|c| c.as_str()) {
         Some(code) => format!("{code} {said}"),
         None => said,

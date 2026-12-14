@@ -65,8 +65,7 @@ impl Seq {
         let mut gone = Vec::new();
         for slot in &mut self.slots {
             if let SlotKind::Notice {
-                life: Life::Short,
-                ..
+                life: Life::Short, ..
             } = slot.kind
             {
                 slot.kind = SlotKind::Next;
@@ -126,7 +125,6 @@ impl Seq {
     pub fn newest(&self) -> Option<i64> {
         self.slots.last().map(|slot| slot.num)
     }
-
 
     pub fn num_of(&self, block: i64) -> Option<i64> {
         self.index.get(&block).copied()
@@ -398,7 +396,10 @@ impl Seq {
             if !name.is_empty() && held.block.name.as_deref().is_none_or(str::is_empty) {
                 held.block.name = Some(name.to_string());
             }
-            held.block.args.get_or_insert_with(String::new).push_str(piece);
+            held.block
+                .args
+                .get_or_insert_with(String::new)
+                .push_str(piece);
         }
         num
     }
@@ -422,7 +423,10 @@ impl Seq {
             held: Some(held), ..
         }) = self.at_mut(num).map(|slot| &mut slot.kind)
         {
-            held.block.result.get_or_insert_with(String::new).push_str(piece);
+            held.block
+                .result
+                .get_or_insert_with(String::new)
+                .push_str(piece);
         }
         num
     }
@@ -521,7 +525,9 @@ impl Seq {
 
     fn block_kind_at(&self, num: i64) -> Option<BlockKind> {
         match self.at(num).map(|slot| &slot.kind) {
-            Some(SlotKind::Block { held: Some(held), .. }) => Some(held.block.kind),
+            Some(SlotKind::Block {
+                held: Some(held), ..
+            }) => Some(held.block.kind),
             _ => None,
         }
     }

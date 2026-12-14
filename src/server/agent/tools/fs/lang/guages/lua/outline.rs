@@ -350,7 +350,12 @@ fn pieces(blocks: &[Block], table: &mut Table) {
         } else {
             block.name.clone()
         };
-        table.span(block.open, block.close, Some("function".to_string()), Some(exact));
+        table.span(
+            block.open,
+            block.close,
+            Some("function".to_string()),
+            Some(exact),
+        );
     }
 }
 
@@ -370,7 +375,8 @@ fn control(blocks: &[Block], table: &mut Table) {
             continue;
         }
         for block in blocks {
-            if block.function || block.open <= head || block.open >= close || table.key(block.open) {
+            if block.function || block.open <= head || block.open >= close || table.key(block.open)
+            {
                 continue;
             }
             table.span(block.open, block.close.min(close), None, None);

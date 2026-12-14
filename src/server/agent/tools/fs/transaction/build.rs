@@ -6,11 +6,11 @@ use anyhow::Result;
 
 use super::super::expand;
 use super::super::splice::edit;
-use crate::server::agent::tools::workspace::Workspace;
 use super::{Asked, Change, Kind, Plan, Slice, snapshot};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::registry;
 use crate::server::agent::tools::spec::Args;
+use crate::server::agent::tools::workspace::Workspace;
 
 // The whole batch's plan over the files its write and splice calls touch.
 pub(crate) fn prepare(env: &Env) -> Plan {
@@ -170,7 +170,9 @@ fn write_items(
         return (Vec::new(), Some(said));
     }
     let from = plan.files[file].changes.len();
-    plan.files[file].changes.push(Change::Write { text: piece.text });
+    plan.files[file]
+        .changes
+        .push(Change::Write { text: piece.text });
     for cut in piece.cuts {
         cut_into(plan, cut.file, call_id, cut.first, cut.last);
     }

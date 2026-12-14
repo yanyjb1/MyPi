@@ -24,7 +24,6 @@ const DASH: char = '─';
 // Truncation marker.
 const ELLIPSIS: char = '…';
 
-
 pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
     let Some(size) = z.size() else {
         return Vec::new();

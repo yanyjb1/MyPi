@@ -12,7 +12,6 @@ use crate::ui::tui::text::{bytes as byte_size, short};
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::page::{Filter, Hint, Panel, fg, text};
 
-
 // A bold span in one fixed color.
 fn bold(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
     Span::styled(

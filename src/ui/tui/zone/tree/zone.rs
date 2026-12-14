@@ -190,7 +190,6 @@ impl TreeZone {
         ));
     }
 
-
     // The block and the round just before this one, oldest round first.
     fn before(&self, id: i64) -> Option<(i64, i64)> {
         let mut previous = None;

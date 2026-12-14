@@ -19,7 +19,6 @@ const FLOOR: usize = 3;
 // The seam between the list and the preview: a blank, a rule, a blank.
 const SEAM: usize = 3;
 
-
 pub(super) fn lines(z: &mut HubZone) -> Vec<Line<'static>> {
     let Some(size) = z.size() else {
         return Vec::new();

@@ -92,8 +92,9 @@ pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
     let tracked = root.as_ref().is_some_and(|root| {
         crate::git::relative(root, path).is_some_and(|name| crate::git::tracked(root, &name))
     });
-    env.workspace
-        .with_write(path, || std::fs::remove_file(path).context("failed to delete it"))?;
+    env.workspace.with_write(path, || {
+        std::fs::remove_file(path).context("failed to delete it")
+    })?;
     env.lang.forget(path);
     env.seen.files.remove(path);
     env.ledger.gone(path.to_path_buf(), tracked);

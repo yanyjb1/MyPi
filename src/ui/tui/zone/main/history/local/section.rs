@@ -64,17 +64,18 @@ impl Local {
         self.marks.get(&block).copied()
     }
 
-
     // One block of the restored history: its content comes later.
     pub fn append_older(&mut self, id: i64) -> i64 {
-        self.seq.append(SlotKind::Block { id: Some(id), held: None })
+        self.seq.append(SlotKind::Block {
+            id: Some(id),
+            held: None,
+        })
     }
 
     // A line only this front end has to say: it enters the sequence like everything else.
     pub fn notice(&mut self, text: String, level: Level, life: Life) -> i64 {
         self.seq.notice(text, level, life)
     }
-
 
     pub fn kill_short(&mut self) -> Vec<i64> {
         self.seq.kill_short()
@@ -95,7 +96,6 @@ impl Local {
     pub fn slot(&self, num: i64) -> Option<&Slot> {
         self.seq.at(num)
     }
-
 
     // The number after this one, if it holds anything.
     pub fn newer(&self, num: i64) -> Option<i64> {
@@ -176,7 +176,10 @@ impl Local {
         for [lo, hi] in ranges {
             for id in *lo..=*hi {
                 if self.num_of(id).is_none() {
-                    self.seq.append(SlotKind::Block { id: Some(id), held: None });
+                    self.seq.append(SlotKind::Block {
+                        id: Some(id),
+                        held: None,
+                    });
                 }
             }
         }
@@ -224,7 +227,6 @@ impl Local {
         self.seq.newest()
     }
 
-
     // Whether this session's own blocks have been numbered already.
     pub fn has_now(&self) -> bool {
         self.seq.has_now()
@@ -238,7 +240,15 @@ impl Local {
     pub fn run_floor(&self) -> i64 {
         self.seq
             .iter()
-            .position(|slot| matches!(&slot.kind, SlotKind::Block { id: None, held: Some(_) }))
+            .position(|slot| {
+                matches!(
+                    &slot.kind,
+                    SlotKind::Block {
+                        id: None,
+                        held: Some(_)
+                    }
+                )
+            })
             .map(|at| at as i64)
             .unwrap_or_else(|| self.seq.len())
     }

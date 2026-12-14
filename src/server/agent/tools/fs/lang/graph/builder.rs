@@ -275,7 +275,10 @@ pub(crate) fn build(graph: &ModuleGraph, loader: &Loader, subject: &Subject<'_>)
                 (Some(unit_of), Some(parent)) => unit_of(parent, loader).is_none(),
                 _ => false,
             };
-            (incoming(graph, loader, &unit, &subject.scope, found), boundary)
+            (
+                incoming(graph, loader, &unit, &subject.scope, found),
+                boundary,
+            )
         }
         None => (
             Vec::new(),

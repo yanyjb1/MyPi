@@ -4,8 +4,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::tui::text::card::{card_edge, card_edge_labeled, card_row, clip_spans, dashes};
 use crate::ui::tui::lang::Lang;
+use crate::ui::tui::text::card::{card_edge, card_edge_labeled, card_row, clip_spans, dashes};
 use crate::ui::tui::theme::{Accent, fixed};
 use crate::ui::tui::zone::TermSize;
 

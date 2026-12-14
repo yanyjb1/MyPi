@@ -29,7 +29,9 @@ pub(crate) enum Kind {
 #[derive(Debug, Clone)]
 pub(crate) enum Change {
     // The file's whole text, as the call sent it after its macros were filled in.
-    Write { text: String },
+    Write {
+        text: String,
+    },
 
     // One range of the snapshot, replaced by a block, or taken away by a cut.
     Line {
@@ -134,7 +136,6 @@ pub(crate) struct Plan {
 
     // The deletions each call took from other files, gathered as those files land.
     pub(crate) foreign: BTreeMap<String, Vec<Foreign>>,
-
 }
 
 impl Plan {
@@ -150,7 +151,10 @@ impl Plan {
 
     // The batch's snapshots, as a macro reads them.
     pub(crate) fn library<'a>(&'a self, cwd: &'a Path) -> Snapshots<'a> {
-        Snapshots { files: &self.files, cwd }
+        Snapshots {
+            files: &self.files,
+            cwd,
+        }
     }
 }
 

@@ -163,7 +163,14 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                         at: landed.spots[at].unwrap_or((0, 0)),
                         why: landed.why[at].clone(),
                     };
-                    rows.push(receipt::row(edit, &fate, &lines, &base, &table, &base_table));
+                    rows.push(receipt::row(
+                        edit,
+                        &fate,
+                        &lines,
+                        &base,
+                        &table,
+                        &base_table,
+                    ));
                     slots.push(Slot {
                         landing: if landed.why[at].is_none() {
                             landed.spots[at]
@@ -355,4 +362,3 @@ fn home(file: &super::File) -> Option<(std::path::PathBuf, String)> {
     let shown = crate::server::agent::tools::fs::lang::graph::view::rel(&root, &file.path);
     Some((root, shown))
 }
-

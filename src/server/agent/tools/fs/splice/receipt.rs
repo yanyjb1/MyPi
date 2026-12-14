@@ -156,7 +156,10 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
                 out.push(format!("!ERROR: {why}"));
             }
             State::Refused { sent, why } => {
-                out.push(format!("{}; nothing of this file landed", span(sent.0, sent.1)));
+                out.push(format!(
+                    "{}; nothing of this file landed",
+                    span(sent.0, sent.1)
+                ));
                 out.push(format!("!ERROR: {why}"));
             }
             State::Broken => {
@@ -169,7 +172,6 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
     }
     (out.join("\n"), memo(rows, sheet), marks)
 }
-
 
 // The verdict line: the file, and what became of it.
 fn head(path: &str, landed: usize, total: usize) -> String {

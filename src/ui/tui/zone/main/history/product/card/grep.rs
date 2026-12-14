@@ -4,7 +4,9 @@ use serde_json::Value;
 
 use super::super::super::row::{Lead, Row, Run};
 use super::super::super::spans::Spans;
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line, partial, spans_by_path};
+use super::{
+    Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line, partial, spans_by_path,
+};
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 

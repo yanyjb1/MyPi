@@ -367,7 +367,10 @@ fn object_name(text: &str, masked: &[u8], toks: &[(usize, usize)], keyword: usiz
     let mut j = keyword + 1;
     while j < toks.len() {
         let word = lower(masked, toks[j]);
-        if matches!(word.as_str(), "if" | "not" | "exists" | "concurrently" | "on") {
+        if matches!(
+            word.as_str(),
+            "if" | "not" | "exists" | "concurrently" | "on"
+        ) {
             j += 1;
             continue;
         }

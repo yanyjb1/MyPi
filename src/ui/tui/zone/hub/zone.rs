@@ -323,7 +323,6 @@ impl HubZone {
         ));
     }
 
-
     fn bump(&mut self) {
         self.rev = self.rev.wrapping_add(1);
     }

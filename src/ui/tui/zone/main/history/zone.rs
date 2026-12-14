@@ -225,7 +225,11 @@ impl HistoryZone {
     }
 
     // The screen: the transcript, the checklist and the running label, in one run.
-    pub fn render_rows(&mut self, term_w: u16, accent: Accent) -> Vec<ratatui::text::Line<'static>> {
+    pub fn render_rows(
+        &mut self,
+        term_w: u16,
+        accent: Accent,
+    ) -> Vec<ratatui::text::Line<'static>> {
         let width = usize::from(term_w.max(1));
         let height = usize::from(self.height).max(1);
         let pin = self.pin_rows(width);
