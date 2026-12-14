@@ -10,7 +10,7 @@ mod keys;
 mod num;
 mod pane;
 mod reserved;
-mod val;
 mod zone;
 
+pub(crate) use super::val;
 pub use zone::MainZone;

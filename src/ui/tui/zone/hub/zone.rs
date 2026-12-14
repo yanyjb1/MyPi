@@ -7,17 +7,9 @@ use serde_json::{Value, json};
 
 use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
 use crate::ui::tui::lang::Lang;
-use crate::ui::tui::theme::Accent;
-use crate::ui::tui::zone::page::{Picker, merge_ranges, short_kind};
+use crate::ui::tui::zone::page::{Picker, back, block_summary, list_keys, merge_ranges, read_lang};
 use crate::ui::tui::zone::{
-    Claim, Frame, Kind, Local, Memo, Outcome, Shared, Structure, TermSize, Zone, ZoneId,
-};
-
-// No modifiers held.
-const PLAIN: Mods = Mods {
-    ctrl: false,
-    alt: false,
-    shift: false,
+    Claim, Frame, Kind, Local, Memo, Outcome, Shared, Structure, TermSize, Val, Zone,
 };
 
 // Ctrl+X: stop what the selected child is running. Rare enough not to be pressed by accident.
@@ -27,15 +19,10 @@ const BREAK: Mods = Mods {
     shift: false,
 };
 
-// The display language the page is written in.
-const LANG_KEY: &str = crate::ui::tui::lang::Lang::KEY;
-
 // How often a page following a running child reads its list and preview again.
 const REFRESH: Duration = Duration::from_secs(2);
-
 // Blocks one page key moves in the preview.
-const PAGE: usize = 10;
-
+const PAGE: i64 = 10;
 // Blocks the preview keeps in hand on either side of the cursor.
 const SPAN: usize = 40;
 
@@ -55,22 +42,13 @@ pub struct Row {
 impl Row {
     fn of(value: &Value) -> Option<Row> {
         Some(Row {
-            id: value.get("id")?.as_i64()?,
-            name: value
-                .get("name")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            first_user: value
-                .get("first_user")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            rounds: value.get("rounds").and_then(Value::as_i64).unwrap_or(0),
-            bytes: value.get("bytes").and_then(Value::as_i64).unwrap_or(0),
-            cwd: value.get("cwd").and_then(Value::as_str).map(str::to_string),
-            running: value
-                .get("running")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            id: value.i64("id")?,
+            name: value.opt_str("name").map(str::to_string),
+            first_user: value.opt_str("first_user").map(str::to_string),
+            rounds: value.i64("rounds").unwrap_or(0),
+            bytes: value.i64("bytes").unwrap_or(0),
+            cwd: value.opt_str("cwd").map(str::to_string),
+            running: value.bool("running"),
         })
     }
 }
@@ -85,92 +63,43 @@ pub struct Block {
 
 impl Block {
     fn of(value: &Value) -> Option<Block> {
-        let id = value.get("id")?.as_i64()?;
-        let kind = short_kind(value.get("kind")?.as_str()?);
-        let lead = ["content", "text", "name", "args", "result"]
-            .iter()
-            .filter_map(|key| value.get(*key).and_then(Value::as_str))
-            .find(|text| !text.trim().is_empty())
-            .unwrap_or("");
-        let first = lead.lines().next().unwrap_or("").trim();
-        let text = if first.is_empty() {
-            format!("{kind}: #{id}")
-        } else {
-            format!("{kind}: {first}")
-        };
-        Some(Block {
-            id,
-            kind: kind.to_string(),
-            text,
-        })
+        let (id, kind, text) = block_summary(value)?;
+        Some(Block { id, kind, text })
     }
 }
 
+#[derive(Default)]
 pub struct HubZone {
-    shared: Shared,
-    size: Option<TermSize>,
+    pub(super) shared: Shared,
+    pub(super) size: Option<TermSize>,
     // The conversation whose children this page lists; `None` = nothing to look at.
     session: Option<i64>,
-    picker: Picker<Row>,
+    pub(super) picker: Picker<Row>,
     // The child the preview belongs to.
     peeked: Option<i64>,
     // That child's structural window: which block ids the conversation holds.
     structure: Structure,
     // That child's blocks, by id, in the order they landed.
-    blocks: BTreeMap<i64, Block>,
+    pub(super) blocks: BTreeMap<i64, Block>,
     // The id ranges asked for and not answered yet.
     asking: HashSet<[i64; 2]>,
     // Whether the keys move the child list or the preview.
-    peek: bool,
+    pub(super) peek: bool,
     // The preview cursor, as a block id.
     cursor: Option<i64>,
     // Whether a list ever arrived: tells "empty" from "not yet".
-    loaded: bool,
+    pub(super) loaded: bool,
     // The list itself was refused: the page says why instead of "no subagent".
-    error: Option<String>,
+    pub(super) error: Option<String>,
     // The language the page is written in; `en` until the config answers.
-    lang: Lang,
+    pub(super) lang: Lang,
     // When the list was last asked for.
     asked: Option<Instant>,
     // Bumped whenever this zone's rows would differ.
     rev: u64,
 }
 
-impl Default for HubZone {
-    fn default() -> Self {
-        Self {
-            shared: Shared::default(),
-            size: None,
-            session: None,
-            picker: Picker::default(),
-            peeked: None,
-            structure: Structure::default(),
-            blocks: BTreeMap::new(),
-            asking: HashSet::new(),
-            peek: false,
-            cursor: None,
-            loaded: false,
-            error: None,
-            lang: Lang::default(),
-            asked: None,
-            rev: 0,
-        }
-    }
-}
-
 impl HubZone {
-    // Enter the page: forget the last visit, then ask for the list.
-    fn begin(&mut self) {
-        self.picker.clear();
-        self.forget_preview();
-        self.loaded = false;
-        self.error = None;
-        self.list();
-        self.shared
-            .mail
-            .send(Frame::new("call", "config", json!({"key": LANG_KEY})));
-    }
-
     fn forget_preview(&mut self) {
         self.peeked = None;
         self.structure.clear();
@@ -184,12 +113,11 @@ impl HubZone {
     fn list(&mut self) {
         // The clock turns even with nothing to ask, so an idle page is not asked again every tick.
         self.asked = Some(Instant::now());
-        let Some(session) = self.session else {
-            return;
-        };
-        self.shared
-            .mail
-            .send(Frame::new("call", "children", json!({"session": session})));
+        if let Some(session) = self.session {
+            self.shared
+                .mail
+                .send(Frame::new("call", "children", json!({"session": session})));
+        }
     }
 
     // One child's whole structure plus its newest blocks.
@@ -201,21 +129,10 @@ impl HubZone {
 
     fn load(&mut self, content: &Value) {
         self.error = None;
-        let rows = content
-            .get("rows")
-            .and_then(Value::as_array)
-            .map(|rows| rows.iter().filter_map(Row::of).collect())
-            .unwrap_or_default();
+        let rows = content.arr("rows").iter().filter_map(Row::of).collect();
         self.picker.replace(rows, |row| title(row).to_lowercase());
         self.loaded = true;
         self.followed();
-    }
-
-    // The list did not arrive: the page says why rather than draw the failure as "no children".
-    fn refused(&mut self, message: String) {
-        self.error = Some(message);
-        self.picker.clear_rows();
-        self.loaded = true;
     }
 
     // The preview belongs to the row under the cursor; moving the cursor moves it.
@@ -234,12 +151,11 @@ impl HubZone {
     }
 
     // The whole conversation's block ids, oldest first.
-    fn ids_of(&self) -> Vec<i64> {
+    pub(super) fn ids_of(&self) -> Vec<i64> {
         let mut ids: Vec<i64> = self
             .structure
             .turns()
-            .flat_map(|turn| turn.ranges.iter())
-            .flat_map(|[lo, hi]| *lo..=*hi)
+            .flat_map(|turn| turn.blocks())
             .collect();
         ids.sort_unstable();
         ids.dedup();
@@ -258,12 +174,19 @@ impl HubZone {
     }
 
     // The block the preview's cursor stands on, clamped inside the conversation.
-    fn cursor_at(&self) -> Option<i64> {
+    pub(super) fn cursor_at(&self) -> Option<i64> {
         let ids = self.ids_of();
         match self.cursor {
             Some(cursor) if ids.contains(&cursor) => Some(cursor),
             _ => ids.last().copied(),
         }
+    }
+
+    // How many of the listed children are still on the loop's table.
+    pub(super) fn running(&self) -> usize {
+        (0..self.picker.visible_len())
+            .filter(|i| self.picker.row_at(*i).is_some_and(|row| row.running))
+            .count()
     }
 
     // Move the preview's cursor by `delta` blocks.
@@ -327,75 +250,6 @@ impl HubZone {
         self.rev = self.rev.wrapping_add(1);
     }
 
-    fn enter(&mut self, size: TermSize, _memo: &Memo) {
-        self.size = Some(size);
-        self.begin();
-    }
-
-    fn follow(&mut self, id: Option<i64>) {
-        self.session = id;
-        if id.is_none() {
-            self.picker.clear();
-            self.forget_preview();
-            self.loaded = false;
-        }
-    }
-
-    fn read(&mut self, frame: &Frame) {
-        match (frame.kind.as_str(), frame.name.as_str()) {
-            ("call", "children") => {
-                // Only this page's own answer: another conversation's is not its business.
-                if !mine(&frame.payload, self.session) {
-                    return;
-                }
-                match crate::ui::tui::lang::refused(self.lang, &frame.payload) {
-                    Some(message) => self.refused(message),
-                    None => self.load(&frame.payload),
-                }
-            }
-            // The preview belongs to the child the cursor chose, whatever this page follows.
-            ("call", "init") => {
-                if frame.payload.get("session").and_then(Value::as_i64) != self.peeked {
-                    return;
-                }
-                if let Some(snapshot) = frame.payload.get("structure") {
-                    self.structure = Structure::of(snapshot);
-                    self.asking.clear();
-                }
-                if let Some(rows) = frame.payload.get("blocks") {
-                    self.merge(rows);
-                }
-            }
-            ("call", "blocks") => {
-                if frame.payload.get("session").and_then(Value::as_i64) != self.peeked {
-                    return;
-                }
-                if let Some(rows) = frame.payload.get("blocks") {
-                    self.merge(rows);
-                }
-                self.asking
-                    .retain(|[lo, hi]| !(*lo..=*hi).all(|id| self.blocks.contains_key(&id)));
-            }
-            ("call", "config") => {
-                if frame.payload.get("key").and_then(Value::as_str) == Some(LANG_KEY)
-                    && let Some(lang) = frame
-                        .payload
-                        .get("value")
-                        .and_then(Value::as_str)
-                        .and_then(Lang::parse)
-                {
-                    self.lang = lang;
-                }
-            }
-            ("local", "resized") => {
-                if let Some(size) = TermSize::of(&frame.payload) {
-                    self.size = Some(size);
-                }
-            }
-            _ => {}
-        }
-    }
-
     // Stop what the selected child is running. The child stays; only its turn ends.
     fn interrupt(&mut self) {
         let Some(row) = self.picker.row() else {
@@ -408,13 +262,6 @@ impl HubZone {
             .mail
             .send(Frame::new("post", "interrupt", json!({"session": row.id})));
         self.list();
-    }
-
-    fn back(&mut self) -> Outcome {
-        Outcome::Show {
-            to: ZoneId::Main,
-            memo: Vec::new(),
-        }
     }
 
     fn act(&mut self, action: &Action) -> (Outcome, Vec<Local>) {
@@ -433,9 +280,9 @@ impl HubZone {
                         self.peek = false;
                         return (Outcome::Stay, Vec::new());
                     }
-                    return (self.back(), Vec::new());
+                    return (back(), Vec::new());
                 }
-                if key.mods != PLAIN {
+                if key.mods != Mods::default() {
                     return (Outcome::Stay, Vec::new());
                 }
                 match key.code {
@@ -446,8 +293,8 @@ impl HubZone {
                     }
                     KeyCode::Up => self.vertical(-1),
                     KeyCode::Down => self.vertical(1),
-                    KeyCode::PageUp => self.vertical(-(PAGE as i64)),
-                    KeyCode::PageDown => self.vertical(PAGE as i64),
+                    KeyCode::PageUp => self.vertical(-PAGE),
+                    KeyCode::PageDown => self.vertical(PAGE),
                     KeyCode::Home => self.edge(false),
                     KeyCode::End => self.edge(true),
                     _ => {}
@@ -485,7 +332,7 @@ impl HubZone {
 
 // Whether a list answer belongs to the conversation this page follows.
 fn mine(content: &Value, session: Option<i64>) -> bool {
-    match (content.get("session").and_then(Value::as_i64), session) {
+    match (content.i64("session"), session) {
         (Some(said), Some(ours)) => said == ours,
         (None, _) => true,
         (Some(_), None) => false,
@@ -512,20 +359,13 @@ impl Zone for HubZone {
     }
 
     fn keys(&self) -> Vec<Claim> {
-        let key = |mods, code| Claim::Key(Key { code, mods });
-        vec![
-            key(PLAIN, KeyCode::Esc),
-            key(PLAIN, KeyCode::Enter),
-            key(PLAIN, KeyCode::Up),
-            key(PLAIN, KeyCode::Down),
-            key(PLAIN, KeyCode::PageUp),
-            key(PLAIN, KeyCode::PageDown),
-            key(PLAIN, KeyCode::Home),
-            key(PLAIN, KeyCode::End),
-            key(BREAK, KeyCode::Char('x')),
-            Claim::Wheel,
-            Claim::Paste,
-        ]
+        list_keys(
+            false,
+            &[Claim::Key(Key {
+                code: KeyCode::Char('x'),
+                mods: BREAK,
+            })],
+        )
     }
 
     fn kinds(&self) -> &'static [Kind] {
@@ -541,21 +381,33 @@ impl Zone for HubZone {
         (self.peek || self.running() > 0).then_some(REFRESH)
     }
 
-    fn start(&mut self, size: TermSize, memo: &Memo) -> Vec<Local> {
-        self.enter(size, memo);
+    fn start(&mut self, size: TermSize, _memo: &Memo) -> Vec<Local> {
+        self.size = Some(size);
+        self.picker.clear();
+        self.forget_preview();
+        self.loaded = false;
+        self.error = None;
+        self.list();
+        self.shared
+            .mail
+            .send(Frame::new("call", "config", json!({"key": Lang::KEY})));
         self.bump();
         Vec::new()
     }
 
     fn session(&mut self, id: Option<i64>) -> Vec<Local> {
-        self.follow(id);
+        self.session = id;
+        if id.is_none() {
+            self.picker.clear();
+            self.forget_preview();
+            self.loaded = false;
+        }
         self.bump();
         Vec::new()
     }
 
     fn tick(&mut self) -> Vec<Local> {
-        let due = self.asked.is_none_or(|at| at.elapsed() >= REFRESH);
-        if !due {
+        if !self.asked.is_none_or(|at| at.elapsed() >= REFRESH) {
             return Vec::new();
         }
         if !self.peek && self.running() == 0 && self.loaded {
@@ -571,7 +423,43 @@ impl Zone for HubZone {
     }
 
     fn event(&mut self, frame: &Frame) -> Vec<Local> {
-        self.read(frame);
+        match (frame.kind.as_str(), frame.name.as_str()) {
+            ("call", "children") if mine(&frame.payload, self.session) => {
+                match crate::ui::tui::lang::refused(self.lang, &frame.payload) {
+                    Some(message) => {
+                        self.error = Some(message);
+                        self.picker.clear_rows();
+                        self.loaded = true;
+                    }
+                    None => self.load(&frame.payload),
+                }
+            }
+            ("call", "init") if frame.payload.i64("session") == self.peeked => {
+                if let Some(snapshot) = frame.payload.get("structure") {
+                    self.structure = Structure::of(snapshot);
+                    self.asking.clear();
+                }
+                if let Some(rows) = frame.payload.get("blocks") {
+                    self.merge(rows);
+                }
+            }
+            ("call", "blocks") if frame.payload.i64("session") == self.peeked => {
+                if let Some(rows) = frame.payload.get("blocks") {
+                    self.merge(rows);
+                }
+                self.asking
+                    .retain(|[lo, hi]| !(*lo..=*hi).all(|id| self.blocks.contains_key(&id)));
+            }
+            ("call", "config") => {
+                read_lang(frame, &mut self.lang);
+            }
+            ("local", "resized") => {
+                if let Some(size) = TermSize::of(&frame.payload) {
+                    self.size = Some(size);
+                }
+            }
+            _ => {}
+        }
         self.wanted();
         self.bump();
         Vec::new()
@@ -585,59 +473,5 @@ impl Zone for HubZone {
 
     fn render(&mut self) -> Vec<ratatui::text::Line<'static>> {
         super::render::lines(self)
-    }
-}
-
-impl HubZone {
-    pub(crate) fn lang(&self) -> Lang {
-        self.lang
-    }
-
-    pub(crate) fn size(&self) -> Option<TermSize> {
-        self.size
-    }
-
-    pub(crate) fn accent(&self) -> Accent {
-        self.shared.palette.get()
-    }
-
-    pub(crate) fn picker(&self) -> &Picker<Row> {
-        &self.picker
-    }
-
-    pub(crate) fn picker_mut(&mut self) -> &mut Picker<Row> {
-        &mut self.picker
-    }
-
-    pub(crate) fn loaded(&self) -> bool {
-        self.loaded
-    }
-
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub(crate) fn peek(&self) -> bool {
-        self.peek
-    }
-
-    // The whole conversation's block ids, oldest first.
-    pub(crate) fn order(&self) -> Vec<i64> {
-        self.ids_of()
-    }
-
-    pub(crate) fn block(&self, id: i64) -> Option<&Block> {
-        self.blocks.get(&id)
-    }
-
-    pub(crate) fn cursor(&self) -> Option<i64> {
-        self.cursor_at()
-    }
-
-    // How many of the listed children are still on the loop's table.
-    pub(crate) fn running(&self) -> usize {
-        (0..self.picker.visible_len())
-            .filter(|i| self.picker.row_at(*i).is_some_and(|row| row.running))
-            .count()
     }
 }

@@ -1,4 +1,4 @@
-//! The session picker: a full-screen list of stored sessions.
+// The session picker: a full-screen list of stored sessions.
 
 mod render;
 mod zone;

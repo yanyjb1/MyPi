@@ -4,10 +4,11 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
+use crate::ui::tui::action::{Key, KeyCode, Mods};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::card::{card_edge, card_edge_labeled, card_row, clip_spans, dashes};
 use crate::ui::tui::theme::{Accent, fixed};
-use crate::ui::tui::zone::TermSize;
+use crate::ui::tui::zone::{Claim, Frame, Outcome, TermSize, Val, ZoneId};
 
 // Rows the frame itself takes: the two edges.
 const FRAME: usize = 2;
@@ -89,6 +90,16 @@ impl Panel {
         content(self.size)
     }
 
+    fn air(&self) -> Air {
+        air(
+            self.size,
+            self.filter.is_some(),
+            self.note.is_some(),
+            self.extra.len(),
+            &self.hints,
+        )
+    }
+
     // The rows the body may take, everything else deducted.
     pub fn body_rows(&self) -> usize {
         body_rows(
@@ -103,13 +114,7 @@ impl Panel {
     // The cells the body occupies: a page that paints a picture needs the rectangle, not just the row count.
     #[cfg(feature = "figures_in_tui")]
     pub fn body_area(&self) -> ratatui::layout::Rect {
-        let air = air(
-            self.size,
-            self.filter.is_some(),
-            self.note.is_some(),
-            self.extra.len(),
-            &self.hints,
-        );
+        let air = self.air();
         let mut above = 1usize;
         let mut owed = false;
         if self.note.is_some() {
@@ -135,14 +140,8 @@ impl Panel {
         let content = self.content();
         let edge = Style::new().fg(fixed::DIM);
         let clear = Style::new();
-        let air = air(
-            self.size,
-            self.filter.is_some(),
-            self.note.is_some(),
-            self.extra.len(),
-            &self.hints,
-        );
-        let room = air.room();
+        let air = self.air();
+        let room = air.room;
         let blank = || card_row(Line::default(), edge, clear, width);
         let mut out = Vec::with_capacity(self.size.rows as usize);
 
@@ -254,18 +253,12 @@ impl Panel {
     }
 }
 
-// on the keys before the caption and the note. The box takes none: it belongs against the data.
+// Air granted from the bottom up: on the keys before the caption and the note. The box takes none: it belongs against the data.
 struct Air {
     keys: bool,
     caption: bool,
     note: bool,
     room: usize,
-}
-
-impl Air {
-    fn room(&self) -> usize {
-        self.room
-    }
 }
 
 // Rows the body may take, for a caller that needs the figure before it composes a page.
@@ -276,7 +269,7 @@ pub fn body_rows(
     extra: usize,
     hints: &[Hint],
 ) -> usize {
-    let room = air(size, with_filter, with_note, extra, hints).room();
+    let room = air(size, with_filter, with_note, extra, hints).room;
     // One row is always the body's, however short the terminal is.
     room.saturating_sub(pack(hints, content(size), hint_rows(room)).len())
         .max(1)
@@ -455,4 +448,73 @@ pub fn text(lang: Lang, key: &str, args: serde_json::Value) -> String {
 // A span in one fixed color.
 pub fn fg(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
     Span::styled(text.into(), Style::new().fg(color))
+}
+
+// A bold span in one fixed color.
+pub fn bold(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
+    Span::styled(
+        text.into(),
+        Style::new().fg(color).add_modifier(Modifier::BOLD),
+    )
+}
+
+// Build a page's key hints from `(keys, i18n_key)` pairs.
+pub fn hints(lang: Lang, pairs: &[(&'static str, &str)]) -> Vec<Hint> {
+    pairs
+        .iter()
+        .map(|(keys, key)| Hint::new(keys, text(lang, key, serde_json::json!({}))))
+        .collect()
+}
+
+// Return to the main zone with an empty memo.
+pub fn back() -> Outcome {
+    Outcome::Show {
+        to: ZoneId::Main,
+        memo: Vec::new(),
+    }
+}
+
+// A single unmodified key claim.
+pub fn plain_key(code: KeyCode) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods::default(),
+    })
+}
+
+// Standard key claims for list pages, plus optional filter keys and page-specific extras.
+pub fn list_keys(filtered: bool, extra: &[Claim]) -> Vec<Claim> {
+    let mut claims = vec![
+        plain_key(KeyCode::Esc),
+        plain_key(KeyCode::Enter),
+        plain_key(KeyCode::Up),
+        plain_key(KeyCode::Down),
+        plain_key(KeyCode::PageUp),
+        plain_key(KeyCode::PageDown),
+        plain_key(KeyCode::Home),
+        plain_key(KeyCode::End),
+        Claim::Wheel,
+        Claim::Paste,
+    ];
+    if filtered {
+        claims.extend([
+            plain_key(KeyCode::Tab),
+            plain_key(KeyCode::Backspace),
+            Claim::AnyChar,
+            Claim::WheelShift,
+        ]);
+    }
+    claims.extend_from_slice(extra);
+    claims
+}
+
+// Apply a `call / config` frame when it carries the UI language; returns whether it matched.
+pub fn read_lang(frame: &Frame, lang: &mut Lang) -> bool {
+    if frame.payload.opt_str("key") != Some(Lang::KEY) {
+        return false;
+    }
+    if let Some(parsed) = frame.payload.opt_str("value").and_then(Lang::parse) {
+        *lang = parsed;
+    }
+    true
 }

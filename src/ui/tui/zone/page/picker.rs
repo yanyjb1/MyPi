@@ -1,5 +1,7 @@
 // The list skeleton: one column of rows the reader can filter, move over and scroll.
 
+use crate::ui::tui::action::{Action, KeyCode};
+
 // The invariant: `visible` always holds the indices of `rows` the filter words keep.
 pub struct Picker<Row> {
     rows: Vec<Row>,
@@ -125,6 +127,47 @@ impl<Row> Picker<Row> {
 
     pub fn set_scroll(&mut self, top: usize) {
         self.scroll = top;
+    }
+
+    // Handle standard vertical navigation keys and wheel actions; returns whether handled.
+    pub fn handle_nav(&mut self, action: &Action, page: i64, wheel_shift: i64) -> bool {
+        match action {
+            Action::ScrollUp { shift } => self.move_by(if *shift { -wheel_shift } else { -1 }),
+            Action::ScrollDown { shift } => self.move_by(if *shift { wheel_shift } else { 1 }),
+            Action::Key(key) => match key.code {
+                KeyCode::Up => self.move_by(-1),
+                KeyCode::Down => self.move_by(1),
+                KeyCode::PageUp => self.move_by(-page),
+                KeyCode::PageDown => self.move_by(page),
+                KeyCode::Home => self.first(),
+                KeyCode::End => self.last(),
+                _ => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    // Handle standard filter-editing keys and paste; returns whether handled.
+    pub fn handle_filter(&mut self, action: &Action, haystack: impl Fn(&Row) -> String) -> bool {
+        match action {
+            Action::Paste(text) => {
+                self.edit_filter(|f| f.push_str(&text.replace('\n', " ")), haystack);
+            }
+            Action::Key(key) => match key.code {
+                KeyCode::Backspace => self.edit_filter(
+                    |f| {
+                        f.pop();
+                    },
+                    haystack,
+                ),
+                KeyCode::Char('u') if key.mods.ctrl => self.edit_filter(String::clear, haystack),
+                KeyCode::Char(c) if !key.mods.ctrl => self.edit_filter(|f| f.push(c), haystack),
+                _ => return false,
+            },
+            _ => return false,
+        }
+        true
     }
 
     // Recompute the visible set; the cursor is clamped, the window is left where it is.

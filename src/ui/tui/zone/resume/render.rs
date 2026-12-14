@@ -2,7 +2,6 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::json;
 
@@ -10,15 +9,7 @@ use super::zone::{ResumeZone, Row, Scope};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::{bytes as byte_size, short};
 use crate::ui::tui::theme::fixed;
-use crate::ui::tui::zone::page::{Filter, Hint, Panel, fg, text};
-
-// A bold span in one fixed color.
-fn bold(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
-    Span::styled(
-        text.into(),
-        Style::new().fg(color).add_modifier(Modifier::BOLD),
-    )
-}
+use crate::ui::tui::zone::page::{Filter, Panel, bold, fg, hints, text};
 
 // Screen rows one session block takes: title + preview + meta + a gap after it.
 fn block_height(has_preview: bool) -> usize {
@@ -26,75 +17,90 @@ fn block_height(has_preview: bool) -> usize {
 }
 
 pub(super) fn lines(z: &mut ResumeZone) -> Vec<Line<'static>> {
-    let Some(size) = z.size() else {
+    let Some(size) = z.size else {
         return Vec::new();
     };
-    let lang = z.lang();
-    let scope = match z.scope() {
-        Scope::Current => text(lang, "resume_scope_current", json!({})),
-        Scope::All => text(lang, "resume_scope_all", json!({})),
-    };
-    let header = text(
+    let lang = z.lang;
+    let scope = text(
+        lang,
+        match z.scope {
+            Scope::Current => "resume_scope_current",
+            Scope::All => "resume_scope_all",
+        },
+        json!({}),
+    );
+    let title = text(
         lang,
         "resume_title",
-        json!({"count": z.picker().visible_len(), "scope": scope}),
+        json!({"count": z.picker.visible_len(), "scope": scope}),
     );
-
-    let mut extra = Vec::new();
-    for word in z.opening() {
-        extra.push(Line::from(fg(word.clone(), fixed::WARN)));
-    }
+    let extra = z
+        .opening
+        .iter()
+        .map(|word| Line::from(fg(word.clone(), fixed::WARN)))
+        .collect();
 
     let panel = Panel {
         size,
-        title: header,
+        title,
         filter: Some(Filter {
-            text: z.picker().filter().to_string(),
+            text: z.picker.filter().to_string(),
             placeholder: text(lang, "resume_filter_hint", json!({})),
             caption: text(lang, "resume_filter_caption", json!({})),
         }),
         note: None,
         extra,
         empty: empty(z, lang),
-        hints: hints(lang),
-        accent: z.accent(),
+        hints: hints(
+            lang,
+            &[
+                ("↑↓", "hint_select"),
+                ("Enter", "hint_attach"),
+                ("Esc", "hint_back"),
+                ("PgUp/PgDn", "hint_page"),
+                ("Home/End", "hint_ends"),
+                ("Delete", "hint_delete"),
+                ("Tab", "hint_scope"),
+                ("Ctrl+U", "hint_clear"),
+            ],
+        ),
+        accent: z.shared.palette.get(),
     };
 
     let rows = panel.body_rows();
     let (blocks, top) = window(z, rows);
-    z.picker_mut().set_scroll(top);
+    z.picker.set_scroll(top);
 
-    let count = z.picker().visible_len();
+    let end = (top + blocks).min(z.picker.visible_len());
     let mut body = Vec::new();
-    for i in top..(top + blocks).min(count) {
-        let Some(row) = z.picker().row_at(i) else {
+    for i in top..end {
+        let Some(row) = z.picker.row_at(i) else {
             continue;
         };
-        let selected = i == z.picker().selected();
-        let confirming = z.pending_delete() == Some(row.id);
-        body.extend(row_lines(&row, selected, confirming, z.failed(), lang));
+        let selected = i == z.picker.selected();
+        let confirming = z.pending_delete == Some(row.id);
+        body.extend(row_lines(row, selected, confirming, z.failed, lang));
         // Blank line between blocks; the last one is covered by the body padding.
-        if i + 1 < (top + blocks).min(count) {
+        if i + 1 < end {
             body.push(Line::default());
         }
     }
     panel.draw(body)
 }
 
-// What the list says when it has nothing to show.
 fn empty(z: &ResumeZone, lang: Lang) -> Option<Line<'static>> {
-    if let Some(error) = z.error() {
+    if let Some(error) = z.error.as_deref() {
         let word = text(lang, "resume_read_failed", json!({"detail": error}));
         return Some(Line::from(fg(word, fixed::ERR)));
     }
-    if z.picker().visible_len() > 0 {
+    if z.picker.visible_len() > 0 {
         return None;
     }
-    let key = if !z.loaded() {
+    let key = if !z.loaded {
         "resume_empty_loading"
-    } else if z.scope() == Scope::Current {
+    } else if z.scope == Scope::Current {
         "resume_empty_current"
-    } else if z.picker().filter().is_empty() {
+    } else if z.picker.filter().is_empty() {
         "resume_empty_all"
     } else {
         "resume_empty_filtered"
@@ -111,8 +117,6 @@ fn row_lines(
     lang: Lang,
 ) -> Vec<Line<'static>> {
     let mut out = Vec::new();
-
-    // The cursor is the only position indicator, and its blank placeholder keeps every title aligned.
     let cursor = if selected { "> " } else { "  " };
     let cursor_color = if selected {
         fixed::MD_HEADING
@@ -124,16 +128,17 @@ fn row_lines(
     } else {
         fixed::BODY
     };
-    let mut spans = vec![fg(cursor, cursor_color)];
-    spans.push(bold(super::zone::title(row), title_color));
+    let mut spans = vec![
+        fg(cursor, cursor_color),
+        bold(super::zone::title(row), title_color),
+    ];
     // Second step of the two-step delete: Delete raises the prompt, Enter commits.
     if confirming {
-        let key = if refused {
-            "resume_confirm_failed"
+        let (key, color) = if refused {
+            ("resume_confirm_failed", fixed::WARN)
         } else {
-            "resume_confirm_delete"
+            ("resume_confirm_delete", fixed::ERR)
         };
-        let color = if refused { fixed::WARN } else { fixed::ERR };
         spans.push(bold(text(lang, key, json!({})), color));
     }
     out.push(Line::from(spans));
@@ -164,58 +169,37 @@ fn row_lines(
     out
 }
 
-// Every key the picker answers to. The order is what survives a short frame: the three a reader
-// needs at any width lead, so a narrow terminal drops the tail instead.
-fn hints(lang: Lang) -> Vec<Hint> {
-    let hint = |keys: &'static str, key: &str| Hint::new(keys, text(lang, key, json!({})));
-    vec![
-        hint("↑↓", "hint_select"),
-        hint("Enter", "hint_attach"),
-        hint("Esc", "hint_back"),
-        hint("PgUp/PgDn", "hint_page"),
-        hint("Home/End", "hint_ends"),
-        hint("Delete", "hint_delete"),
-        hint("Tab", "hint_scope"),
-        hint("Ctrl+U", "hint_clear"),
-    ]
-}
-
 // List window: the start index `top` and how many blocks to draw.
-// The budget is in physical rows; the last block may be drawn part-way, so the tail of the body is
-// never given up just because a block would not fit whole. The draw cuts the rest.
 fn window(z: &ResumeZone, budget: usize) -> (usize, usize) {
-    let count = z.picker().visible_len();
+    let count = z.picker.visible_len();
     if count == 0 || budget == 0 {
         return (0, 0);
     }
-    let mut top = z.picker().scroll().min(count - 1);
-    if z.picker().selected() < top {
-        top = z.picker().selected();
+    let mut top = z.picker.scroll().min(count - 1);
+    if z.picker.selected() < top {
+        top = z.picker.selected();
     }
     loop {
         let mut used = 0usize;
         let mut seen = 0usize;
         for i in top..count {
-            used += block_height(has_preview(z, i)) + usize::from(i + 1 < count);
+            let has_preview = z
+                .picker
+                .row_at(i)
+                .is_some_and(|r| super::zone::preview(r).is_some());
+            used += block_height(has_preview) + usize::from(i + 1 < count);
             seen += 1;
             if used >= budget {
                 break;
             }
         }
         // The selected block fell outside the window: move it down one and retry.
-        if z.picker().selected() >= top + seen && seen > 0 {
+        if z.picker.selected() >= top + seen && seen > 0 {
             top += 1;
             continue;
         }
         return (seen.max(1), top);
     }
-}
-
-fn has_preview(z: &ResumeZone, i: usize) -> bool {
-    z.picker()
-        .row_at(i)
-        .map(|r| super::zone::preview(r).is_some())
-        .unwrap_or(false)
 }
 
 fn age_text(stamp: &str, lang: Lang) -> String {

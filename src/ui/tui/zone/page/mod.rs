@@ -6,6 +6,9 @@ mod kind;
 mod picker;
 
 pub use blocks::merge_ranges;
-pub use chassis::{Filter, Hint, Panel, body_rows, divider, fg, text};
-pub use kind::short_kind;
+pub use chassis::{
+    Filter, Hint, Panel, back, body_rows, bold, divider, fg, hints, list_keys, plain_key,
+    read_lang, text,
+};
+pub use kind::{block_summary, role_color, role_label, split_role};
 pub use picker::Picker;

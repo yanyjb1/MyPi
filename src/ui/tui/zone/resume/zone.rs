@@ -1,32 +1,26 @@
 // The session picker: a full-screen list of stored sessions.
 
+use std::path::PathBuf;
+
 use serde_json::{Value, json};
 
-use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
-use crate::ui::tui::zone::page::Picker;
-use crate::ui::tui::zone::{Claim, Frame, Kind, Local, Outcome, Shared, TermSize, Zone, ZoneId};
-
 use super::render;
+use crate::ui::tui::action::{Action, KeyCode};
+use crate::ui::tui::lang::Lang;
+use crate::ui::tui::zone::page::{Picker, back, list_keys, plain_key, read_lang};
+use crate::ui::tui::zone::{Claim, Frame, Kind, Local, Memo, Outcome, Shared, TermSize, Val, Zone};
 
 // The one configuration key this zone reads: a fixed offset like `UTC+8`.
 const TZ_KEY: &str = "config.server.platform.timezone";
-
-// The display language a refused answer is read in.
-const LANG_KEY: &str = crate::ui::tui::lang::Lang::KEY;
-
-// No modifiers held.
-const PLAIN: Mods = Mods {
-    ctrl: false,
-    alt: false,
-    shift: false,
-};
+// Rows per page.
+const PAGE: i64 = 8;
 
 // Which sessions the list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Scope {
     // Only sessions that ran under the current directory.
+    #[default]
     Current,
-
     // Every session on this machine.
     All,
 }
@@ -47,16 +41,12 @@ pub struct Row {
     pub name: Option<String>,
     pub started_at: String,
     pub cwd: Option<String>,
-
     // The first user message, when the answer carries it.
     pub preview: Option<String>,
-
     // The session's size, when the answer carries it.
     pub bytes: Option<i64>,
-
     // The time of the session's last block; the age counts from it.
     pub last_ts: Option<String>,
-
     // How many memos the session holds.
     pub memos: i64,
 }
@@ -64,270 +54,110 @@ pub struct Row {
 impl Row {
     fn of(value: &Value) -> Option<Row> {
         Some(Row {
-            id: value.get("id")?.as_i64()?,
+            id: value.i64("id")?,
             name: value.get("name")?.as_str().map(str::to_string),
-            started_at: value.get("started_at")?.as_str()?.to_string(),
+            started_at: value.opt_str("started_at")?.to_string(),
             cwd: value.get("cwd")?.as_str().map(str::to_string),
-            preview: value
-                .get("first_user")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            bytes: value.get("bytes").and_then(Value::as_i64),
-            last_ts: value
-                .get("last_ts")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            memos: value.get("memos").and_then(Value::as_i64).unwrap_or(0),
+            preview: value.opt_str("first_user").map(str::to_string),
+            bytes: value.i64("bytes"),
+            last_ts: value.opt_str("last_ts").map(str::to_string),
+            memos: value.i64("memos").unwrap_or(0),
         })
     }
 }
 
+#[derive(Default)]
 pub struct ResumeZone {
-    shared: Shared,
-    size: Option<TermSize>,
-    picker: Picker<Row>,
-    scope: Scope,
-    cwd: std::path::PathBuf,
-
+    pub(super) shared: Shared,
+    pub(super) size: Option<TermSize>,
+    pub(super) picker: Picker<Row>,
+    pub(super) scope: Scope,
+    cwd: Option<PathBuf>,
     // Whether a list ever arrived: tells "empty" from "not yet".
-    loaded: bool,
-
+    pub(super) loaded: bool,
     // The row a Delete armed; Enter confirms, anything else cancels.
-    pending_delete: Option<i64>,
-
+    pub(super) pending_delete: Option<i64>,
     // The last answer refused something; the render shows it.
-    failed: bool,
-
+    pub(super) failed: bool,
     // The list itself was refused: the render says why instead of "no sessions".
-    error: Option<String>,
-
+    pub(super) error: Option<String>,
     // The server's opening word: what the configuration had to say, drawn above the list.
-    opening: Vec<String>,
-
+    pub(super) opening: Vec<String>,
     // The language a refusal is said in; `en` until the config answers.
-    lang: crate::ui::tui::lang::Lang,
-
+    pub(super) lang: Lang,
     // Bumped whenever this zone's rows would differ.
     rev: u64,
 }
 
-impl Default for ResumeZone {
-    fn default() -> Self {
-        Self {
-            shared: Shared::default(),
-            size: None,
-            picker: Picker::default(),
-            scope: Scope::Current,
-            cwd: std::path::PathBuf::from("."),
-            loaded: false,
-            pending_delete: None,
-            failed: false,
-            error: None,
-            opening: Vec::new(),
-            lang: crate::ui::tui::lang::Lang::default(),
-            rev: 0,
-        }
-    }
-}
-
 impl ResumeZone {
-    // Enter the page: reset, then ask for the list.
-    fn begin(&mut self) {
-        self.loaded = false;
-        self.pending_delete = None;
-        self.failed = false;
-        self.error = None;
-        self.picker.clear();
-        self.list();
-    }
-
     // The list is refetched every time: it is a fact about the outside.
     fn list(&self) {
-        let under = self.under();
+        let under = match self.scope {
+            Scope::Current => Some(
+                self.cwd
+                    .as_deref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| ".".to_string()),
+            ),
+            Scope::All => None,
+        };
         self.shared
             .mail
             .send(Frame::new("call", "sessions", json!({"under": under})));
     }
 
-    fn under(&self) -> Option<String> {
-        match self.scope {
-            Scope::Current => Some(self.cwd.to_string_lossy().to_string()),
-            Scope::All => None,
-        }
-    }
-
     fn load(&mut self, content: &Value) {
         self.error = None;
-        let rows = content
-            .get("rows")
-            .and_then(Value::as_array)
-            .map(|rows| rows.iter().filter_map(Row::of).collect())
-            .unwrap_or_default();
+        let rows = content.arr("rows").iter().filter_map(Row::of).collect();
         self.picker.replace(rows, haystack);
         self.picker.set_scroll(0);
         self.loaded = true;
     }
 
-    // The list did not arrive: the render says why rather than draw the failure as an empty directory.
-    fn refused(&mut self, message: String) {
-        self.error = Some(message);
-        self.picker.clear_rows();
-        self.loaded = true;
-    }
-
-    // The server's opening word: the configuration's warnings, kept until the page is left.
-    fn arrived(&mut self, content: &Value) {
-        let Some(notices) = content.get("notices").and_then(Value::as_array) else {
-            return;
-        };
-        self.opening = notices
-            .iter()
-            .filter_map(|notice| notice.get("text").and_then(Value::as_str))
-            .map(str::to_string)
-            .collect();
-    }
-
-    fn row(&self) -> Option<&Row> {
-        self.picker.row()
-    }
-
     fn selected_id(&self) -> Option<i64> {
-        self.row().map(|row| row.id)
+        self.picker.row().map(|row| row.id)
     }
 
     fn bump(&mut self) {
         self.rev = self.rev.wrapping_add(1);
     }
 
-    fn enter(&mut self, size: TermSize, memo: &crate::ui::tui::zone::Memo) {
-        self.size = Some(size);
-        if let Some(cwd) = memo.read("cwd") {
-            self.cwd = cwd.into();
-        }
-        self.begin();
-        for key in [TZ_KEY, LANG_KEY] {
-            self.shared
-                .mail
-                .send(Frame::new("call", "config", json!({"key": key})));
-        }
-    }
-
-    fn follow(&mut self, id: Option<i64>) {
-        if id.is_none() {
-            self.picker.clear();
-            self.loaded = false;
-            self.pending_delete = None;
-        }
-    }
-
-    fn read(&mut self, frame: &Frame) {
-        match (frame.kind.as_str(), frame.name.as_str()) {
-            ("call", "sessions") => match self.error_of(&frame.payload) {
-                Some(message) => self.refused(message),
-                None => self.load(&frame.payload),
-            },
-            ("post", "delete") => self.failed = frame.payload.get("error").is_some(),
-            ("call", "config") => {
-                let value = frame.payload.get("value").and_then(Value::as_str);
-                match frame.payload.get("key").and_then(Value::as_str) {
-                    Some(LANG_KEY) => {
-                        if let Some(lang) = value.and_then(crate::ui::tui::lang::Lang::parse) {
-                            self.lang = lang;
-                        }
-                    }
-                    _ => {
-                        if let Some(value) = value {
-                            render::set_local_offset(value);
-                        }
-                    }
-                }
-            }
-            ("local", "opened") => self.arrived(&frame.payload),
-            _ => {}
-        }
-    }
-
     fn act(&mut self, action: &Action) -> (Outcome, Vec<Local>) {
-        let stay = (Outcome::Stay, Vec::new());
-        let back = (
-            Outcome::Show {
-                to: ZoneId::Main,
-                memo: Vec::new(),
-            },
-            Vec::new(),
-        );
-        match action {
-            Action::ScrollUp { .. } => self.picker.move_by(-1),
-            Action::ScrollDown { .. } => self.picker.move_by(1),
-            Action::Paste(text) => {
-                // A paste is a filter word here: a picker is not worth multi-line semantics.
-                self.picker
-                    .edit_filter(|filter| filter.push_str(&text.replace('\n', " ")), haystack);
+        if let Action::Key(key) = action {
+            if !matches!(key.code, KeyCode::Enter | KeyCode::Delete | KeyCode::Esc) {
+                self.pending_delete = None;
             }
-            Action::Key(key) => {
-                let ctrl = key.mods.ctrl;
-                if !matches!(key.code, KeyCode::Enter | KeyCode::Delete | KeyCode::Esc) {
-                    self.pending_delete = None;
+            match key.code {
+                KeyCode::Delete => {
+                    self.pending_delete = self.selected_id();
+                    return (Outcome::Stay, Vec::new());
                 }
-                match key.code {
-                    KeyCode::Delete => {
-                        self.pending_delete = self.selected_id();
-                        return stay;
-                    }
-                    KeyCode::Esc => return back,
-                    KeyCode::Enter => {
-                        let Some(id) = self.selected_id() else {
-                            return stay;
-                        };
-                        if self.pending_delete == Some(id) {
-                            self.failed = false;
-                            self.shared.mail.send(Frame::new(
-                                "post",
-                                "delete",
-                                json!({"session": id}),
-                            ));
-                            self.list();
-                            return stay;
-                        }
-                        return (
-                            Outcome::Show {
-                                to: ZoneId::Main,
-                                memo: Vec::new(),
-                            },
-                            vec![Local::Attach(id)],
-                        );
-                    }
-                    KeyCode::Up => self.picker.move_by(-1),
-                    KeyCode::Down => self.picker.move_by(1),
-                    KeyCode::PageUp => self.picker.move_by(-PAGE),
-                    KeyCode::PageDown => self.picker.move_by(PAGE),
-                    KeyCode::Home => self.picker.first(),
-                    KeyCode::End => self.picker.last(),
-                    KeyCode::Tab => {
-                        self.scope = self.scope.toggled();
+                KeyCode::Esc => return (back(), Vec::new()),
+                KeyCode::Enter => {
+                    let Some(id) = self.selected_id() else {
+                        return (Outcome::Stay, Vec::new());
+                    };
+                    if self.pending_delete == Some(id) {
+                        self.failed = false;
+                        self.shared
+                            .mail
+                            .send(Frame::new("post", "delete", json!({"session": id})));
                         self.list();
-                        return stay;
+                        return (Outcome::Stay, Vec::new());
                     }
-                    KeyCode::Backspace => self.picker.edit_filter(
-                        |f| {
-                            f.pop();
-                        },
-                        haystack,
-                    ),
-                    KeyCode::Char('u') if ctrl => self.picker.edit_filter(String::clear, haystack),
-                    KeyCode::Char(c) if !ctrl => self.picker.edit_filter(|f| f.push(c), haystack),
-                    _ => {}
+                    return (back(), vec![Local::Attach(id)]);
                 }
+                KeyCode::Tab => {
+                    self.scope = self.scope.toggled();
+                    self.list();
+                    return (Outcome::Stay, Vec::new());
+                }
+                _ => {}
             }
         }
-        stay
-    }
-}
-
-// The error a refused answer carries, in the language this zone reads.
-impl ResumeZone {
-    fn error_of(&self, answer: &Value) -> Option<String> {
-        crate::ui::tui::lang::refused(self.lang, answer)
+        let _ =
+            self.picker.handle_nav(action, PAGE, 1) || self.picker.handle_filter(action, haystack);
+        (Outcome::Stay, Vec::new())
     }
 }
 
@@ -361,8 +191,7 @@ pub(crate) fn preview(row: &Row) -> Option<String> {
 }
 
 fn preview_text(row: &Row) -> Option<String> {
-    let text = row.preview.as_deref()?;
-    let first = text.lines().next().unwrap_or("").trim();
+    let first = row.preview.as_deref()?.lines().next().unwrap_or("").trim();
     (!first.is_empty()).then(|| first.to_string())
 }
 
@@ -390,33 +219,13 @@ fn display_name(row: &Row) -> String {
     }
 }
 
-// Rows per page.
-const PAGE: i64 = 8;
-
 impl Zone for ResumeZone {
     fn bind(&mut self, shared: Shared) {
         self.shared = shared;
     }
 
     fn keys(&self) -> Vec<Claim> {
-        let key = |code| Claim::Key(Key { code, mods: PLAIN });
-        vec![
-            key(KeyCode::Esc),
-            key(KeyCode::Enter),
-            key(KeyCode::Delete),
-            key(KeyCode::Up),
-            key(KeyCode::Down),
-            key(KeyCode::PageUp),
-            key(KeyCode::PageDown),
-            key(KeyCode::Home),
-            key(KeyCode::End),
-            key(KeyCode::Tab),
-            key(KeyCode::Backspace),
-            Claim::AnyChar,
-            Claim::Paste,
-            Claim::Wheel,
-            Claim::WheelShift,
-        ]
+        list_keys(true, &[plain_key(KeyCode::Delete)])
     }
 
     fn kinds(&self) -> &'static [Kind] {
@@ -427,20 +236,67 @@ impl Zone for ResumeZone {
         self.rev
     }
 
-    fn start(&mut self, size: TermSize, memo: &crate::ui::tui::zone::Memo) -> Vec<Local> {
-        self.enter(size, memo);
+    fn start(&mut self, size: TermSize, memo: &Memo) -> Vec<Local> {
+        self.size = Some(size);
+        if let Some(cwd) = memo.read("cwd") {
+            self.cwd = Some(cwd.into());
+        }
+        self.loaded = false;
+        self.pending_delete = None;
+        self.failed = false;
+        self.error = None;
+        self.picker.clear();
+        self.list();
+        for key in [TZ_KEY, Lang::KEY] {
+            self.shared
+                .mail
+                .send(Frame::new("call", "config", json!({"key": key})));
+        }
         self.bump();
         Vec::new()
     }
 
     fn session(&mut self, id: Option<i64>) -> Vec<Local> {
-        self.follow(id);
+        if id.is_none() {
+            self.picker.clear();
+            self.loaded = false;
+            self.pending_delete = None;
+        }
         self.bump();
         Vec::new()
     }
 
     fn event(&mut self, frame: &Frame) -> Vec<Local> {
-        self.read(frame);
+        match (frame.kind.as_str(), frame.name.as_str()) {
+            ("call", "sessions") => {
+                match crate::ui::tui::lang::refused(self.lang, &frame.payload) {
+                    Some(message) => {
+                        self.error = Some(message);
+                        self.picker.clear_rows();
+                        self.loaded = true;
+                    }
+                    None => self.load(&frame.payload),
+                }
+            }
+            ("post", "delete") => self.failed = frame.payload.get("error").is_some(),
+            ("call", "config") => {
+                if !read_lang(frame, &mut self.lang)
+                    && let Some(value) = frame.payload.opt_str("value")
+                {
+                    render::set_local_offset(value);
+                }
+            }
+            ("local", "opened") => {
+                if let Some(notices) = frame.payload.opt_arr("notices") {
+                    self.opening = notices
+                        .iter()
+                        .filter_map(|notice| notice.opt_str("text"))
+                        .map(str::to_string)
+                        .collect();
+                }
+            }
+            _ => {}
+        }
         self.bump();
         Vec::new()
     }
@@ -452,54 +308,6 @@ impl Zone for ResumeZone {
     }
 
     fn render(&mut self) -> Vec<ratatui::text::Line<'static>> {
-        super::render::lines(self)
-    }
-}
-
-impl ResumeZone {
-    pub(crate) fn scope(&self) -> Scope {
-        self.scope
-    }
-
-    // Every string the page shows: the header's three parts, the filter's placeholder and empty states.
-    pub(crate) fn lang(&self) -> crate::ui::tui::lang::Lang {
-        self.lang
-    }
-
-    // The live theme color the page paints its title, its prompt and its keys with.
-    pub(crate) fn accent(&self) -> crate::ui::tui::theme::Accent {
-        self.shared.palette.get()
-    }
-
-    pub(crate) fn pending_delete(&self) -> Option<i64> {
-        self.pending_delete
-    }
-
-    pub(crate) fn loaded(&self) -> bool {
-        self.loaded
-    }
-
-    pub(crate) fn failed(&self) -> bool {
-        self.failed
-    }
-
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub(crate) fn opening(&self) -> &[String] {
-        &self.opening
-    }
-
-    pub(crate) fn picker(&self) -> &Picker<Row> {
-        &self.picker
-    }
-
-    pub(crate) fn picker_mut(&mut self) -> &mut Picker<Row> {
-        &mut self.picker
-    }
-
-    pub(crate) fn size(&self) -> Option<TermSize> {
-        self.size
+        render::lines(self)
     }
 }

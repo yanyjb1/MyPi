@@ -2,10 +2,22 @@
 
 use std::collections::BTreeMap;
 
-use super::layout::{self, ForkRef, NodeRef};
-use super::rows::Row;
+use super::layout::{self, ForkRef, NodeRef, RowGeom};
 use super::zone::Node;
 use crate::ui::tui::zone::Structure;
+
+// One line of the tree. A block is a line.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub geom: RowGeom,
+    pub block_id: i64,
+    // Display text: `user: the first few words…`.
+    pub text: String,
+    // The block's own text when it is a user message.
+    pub body: Option<String>,
+    // Role class for colouring.
+    pub kind: String,
+}
 
 // Rows in tree order. `only_user` keeps user messages.
 pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool) -> Vec<Row> {
@@ -13,10 +25,8 @@ pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool
     let mut held: BTreeMap<i64, (bool, Option<&Node>)> = BTreeMap::new();
     for turn in structure.turns() {
         let first = turn.ranges.first().map(|[lo, _]| *lo);
-        for [lo, hi] in &turn.ranges {
-            for id in *lo..=*hi {
-                held.entry(id).or_insert((Some(id) == first, None));
-            }
+        for id in turn.blocks() {
+            held.entry(id).or_insert((Some(id) == first, None));
         }
     }
     for (id, node) in blocks {
@@ -36,7 +46,6 @@ pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool
                     block_id: id,
                     text: node.text.clone(),
                     body: node.body.clone(),
-                    fork: 0,
                     kind: node.kind.clone(),
                 },
                 None => Row {
@@ -44,12 +53,7 @@ pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool
                     block_id: id,
                     text: format!("block: #{id}"),
                     body: None,
-                    fork: 0,
-                    kind: if first {
-                        "user".to_string()
-                    } else {
-                        "block".to_string()
-                    },
+                    kind: if first { "user" } else { "block" }.to_string(),
                 },
             };
             (id, row)
@@ -68,8 +72,7 @@ pub fn rows(structure: &Structure, blocks: &BTreeMap<i64, Node>, only_user: bool
         parent: None,
         fork_block: None,
     }];
-    let placed = layout::rows(&forks, &refs);
-    placed
+    layout::rows(&forks, &refs)
         .into_iter()
         .filter_map(|p| {
             let mut row = selected.get(p.src)?.1.clone();
