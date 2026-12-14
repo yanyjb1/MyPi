@@ -14,7 +14,7 @@ use super::{dir, items};
 use crate::platform::stop::Stop;
 use crate::server::agent::request::contract::ItemOk;
 use crate::server::agent::request::message::ImagePart;
-use crate::server::agent::tools::contract::env::Env;
+use crate::server::agent::tools::contract::env::{Env, License};
 use crate::server::agent::tools::contract::halt::INTERRUPTED;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
@@ -294,6 +294,7 @@ fn block(
         None
     };
 
+    let mut streamed_license = None;
     let body = match &whole {
         Some(text) => {
             let lines: Vec<&str> = text.lines().collect();
@@ -328,6 +329,7 @@ fn block(
                 "`:!skeleton` requires a supported structured file; this file type has no structural outline"
             );
             let streamed = streamed(path, offset, limit, max_bytes, &env.stop)?;
+            streamed_license = streamed.license;
             let numbers = if splice { Numbers::All } else { Numbers::None };
             let lines = streamed.lines.iter().map(|line| Some(line.as_str()));
             assemble(offset, streamed.total, limit, lines, &numbers, max_bytes)
@@ -336,6 +338,8 @@ fn block(
 
     if let Some(text) = &whole {
         env.seen.stamp(path.to_path_buf(), text);
+    } else if let Some(license) = streamed_license {
+        env.seen.stamp_license(path.to_path_buf(), license);
     }
 
     let mut text = body.text;
@@ -479,6 +483,7 @@ fn assemble<'a>(
 struct Streamed {
     total: usize,
     lines: Vec<String>,
+    license: Option<License>,
 }
 
 fn streamed(
@@ -488,6 +493,8 @@ fn streamed(
     max_bytes: usize,
     stop: &Stop,
 ) -> Result<Streamed> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher as _;
     use std::io::BufRead as _;
 
     let meta = std::fs::metadata(path).context("failed to read file size")?;
@@ -501,26 +508,34 @@ fn streamed(
     let mut reader = std::io::BufReader::new(file);
     let mut buf: Vec<u8> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
+    let mut hasher = DefaultHasher::new();
     let mut kept = 0usize;
     let mut total = 0usize;
+    let mut stopped = false;
     loop {
         buf.clear();
         if stop.is_stopped() {
+            stopped = true;
             break;
         }
         if reader.read_until(b'\n', &mut buf)? == 0 {
             break;
         }
+        let line = std::str::from_utf8(&buf).map_err(|_| anyhow!("not a valid UTF-8 text file"))?;
+        hasher.write(&buf);
         total += 1;
         if total < offset || lines.len() >= limit || kept >= max_bytes {
             continue;
         }
-        let line = std::str::from_utf8(&buf).map_err(|_| anyhow!("not a valid UTF-8 text file"))?;
         let line = line.trim_end_matches(['\n', '\r']);
         kept += line.len() + 1;
         lines.push(line.to_string());
     }
-    Ok(Streamed { total, lines })
+    Ok(Streamed {
+        total,
+        lines,
+        license: (!stopped).then(|| License::from_hash(hasher.finish())),
+    })
 }
 
 fn floor_boundary(line: &str, bytes: usize) -> usize {

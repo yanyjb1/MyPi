@@ -2,7 +2,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -176,6 +176,11 @@ impl Seen {
         self.files.insert(path, License::of(text));
     }
 
+    // Record a pre-hashed licence (e.g. from streaming a plain-text file).
+    pub(crate) fn stamp_license(&mut self, path: PathBuf, license: License) {
+        self.files.insert(path, license);
+    }
+
     // Take away one file's licence to be written until it is read again.
     pub(crate) fn revoke(&mut self, path: &Path) {
         if let Some(license) = self.files.get_mut(path) {
@@ -197,10 +202,15 @@ impl License {
     // A licence over one text's UTF-8 bytes, granted now.
     pub fn of(text: &str) -> Self {
         let mut hasher = DefaultHasher::new();
-        text.as_bytes().hash(&mut hasher);
+        hasher.write(text.as_bytes());
+        Self::from_hash(hasher.finish())
+    }
+
+    // A licence from a streaming byte hash over the full file.
+    pub fn from_hash(hash: u64) -> Self {
         Self {
             approval: true,
-            hash: format!("{:016x}", hasher.finish()),
+            hash: format!("{hash:016x}"),
         }
     }
 
