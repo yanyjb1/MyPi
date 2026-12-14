@@ -2,9 +2,12 @@
 
 use serde_json::Value;
 
+use super::super::Val;
+
 // What a block is. The wire's `kind` field, in this front end's words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Kind {
+    #[default]
     User,
     Wake,
     Assistant,
@@ -38,11 +41,8 @@ impl ItemOk {
     // One entry; a missing flag reads as failed, which is the safe direction.
     fn of(value: &Value) -> ItemOk {
         ItemOk {
-            ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
-            error: value
-                .get("error")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            ok: value.bool("ok"),
+            error: value.opt_str("error").map(str::to_string),
         }
     }
 }
@@ -54,7 +54,7 @@ pub fn items_of(value: &Value) -> Option<Vec<ItemOk>> {
 }
 
 // One block row, every column this front end draws from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Block {
     pub id: i64,
     pub kind: Kind,
@@ -84,39 +84,61 @@ pub struct Truncation {
 impl Truncation {
     // The relay's `{lines, bytes}` object, when this frame carries one.
     pub fn of(value: Option<&Value>) -> Option<Truncation> {
-        let value = value?.as_object()?;
+        let value = value?;
         Some(Truncation {
-            lines: value.get("lines")?.as_u64()?,
-            bytes: value.get("bytes")?.as_u64()?,
+            lines: value.u64("lines")?,
+            bytes: value.u64("bytes")?,
         })
     }
 }
 
 impl Block {
+    pub fn body(&self) -> &str {
+        self.content
+            .as_deref()
+            .or(self.text.as_deref())
+            .unwrap_or_default()
+    }
+
+    // A one-line block of this kind: its text arrives whole.
+    pub fn line(kind: Kind, text: &str) -> Block {
+        let mut block = Block::blank(kind, None);
+        block.text = Some(text.to_string());
+        block
+    }
+
+    // A block whose text grows by appends.
+    pub fn stream(kind: Kind) -> Block {
+        Block::line(kind, "")
+    }
+
+    // A block the stream is still building: no slot yet, no upstream id yet.
+    pub fn blank(kind: Kind, call_id: Option<&str>) -> Block {
+        Block {
+            kind,
+            call_id: call_id.map(str::to_string),
+            ..Block::default()
+        }
+    }
     // Decode one row. An unknown `type` is a row this front end cannot draw.
     pub fn of(row: &Value) -> Option<Block> {
-        let id = row.get("id")?.as_i64()?;
-        let kind = Kind::of(row.get("kind")?.as_str()?)?;
+        let s = |key: &str| row.opt_str(key).map(str::to_string);
         Some(Block {
-            id,
-            kind,
-            content: text_of(row, "content"),
-            text: text_of(row, "text"),
-            prefix: text_of(row, "prefix"),
-            suffix: text_of(row, "suffix"),
-            name: text_of(row, "name"),
-            args: text_of(row, "args"),
-            intent: text_of(row, "intent"),
-            call_id: text_of(row, "call_id"),
+            id: row.i64("id")?,
+            kind: Kind::of(row.opt_str("kind")?)?,
+            content: s("content"),
+            text: s("text"),
+            prefix: s("prefix"),
+            suffix: s("suffix"),
+            name: s("name"),
+            args: s("args"),
+            intent: s("intent"),
+            call_id: s("call_id"),
             ok: row.get("ok").and_then(items_of),
-            result: text_of(row, "result"),
-            memo: text_of(row, "memo"),
-            duration_ms: row.get("duration_ms").and_then(Value::as_i64).unwrap_or(0),
+            result: s("result"),
+            memo: s("memo"),
+            duration_ms: row.i64("duration_ms").unwrap_or(0),
             truncated: None,
         })
     }
-}
-
-fn text_of(row: &Value, key: &str) -> Option<String> {
-    row.get(key).and_then(Value::as_str).map(str::to_string)
 }

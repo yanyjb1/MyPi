@@ -25,6 +25,11 @@ impl Turn {
             .iter()
             .any(|[lo, hi]| *lo <= block && block <= *hi)
     }
+
+    // Every block this round names, in range order.
+    pub fn blocks(&self) -> impl Iterator<Item = i64> + '_ {
+        self.ranges.iter().flat_map(|[lo, hi]| *lo..=*hi)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,6 +74,17 @@ impl Structure {
         self.turns.values().any(|turn| turn.owns(block))
     }
 
+    pub fn round(&self, id: i64) -> Option<&Turn> {
+        self.turns.get(&id)
+    }
+
+    // Every block one round names.
+    pub fn blocks(&self, id: i64) -> Vec<i64> {
+        self.round(id)
+            .map(|turn| turn.blocks().collect())
+            .unwrap_or_default()
+    }
+
     // Newest first.
     pub fn turns(&self) -> impl DoubleEndedIterator<Item = &Turn> {
         self.turns.values().rev()
@@ -77,9 +93,7 @@ impl Structure {
     pub fn compact_blocks(&self) -> Vec<i64> {
         let mut out = Vec::new();
         for turn in self.turns.values().rev().filter(|turn| turn.compact) {
-            for [lo, hi] in &turn.ranges {
-                out.extend(*lo..=*hi);
-            }
+            out.extend(turn.blocks());
         }
         out
     }
@@ -116,7 +130,7 @@ fn head(ranges: &[[i64; 2]], upto: i64) -> Vec<[i64; 2]> {
 }
 
 // A frame's ranges: `[[lo, hi], …]`.
-pub(super) fn ranges_of(value: &Value) -> Option<Vec<[i64; 2]>> {
+pub fn ranges_of(value: &Value) -> Option<Vec<[i64; 2]>> {
     let mut out = Vec::new();
     for item in value.as_array()? {
         let pair = item.as_array()?;

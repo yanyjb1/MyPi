@@ -2,6 +2,5 @@
 
 pub(crate) mod content;
 pub(crate) mod fetch;
-pub(crate) mod section;
 pub(crate) mod sequence;
 pub(crate) mod slot;

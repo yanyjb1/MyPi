@@ -1,6 +1,6 @@
 // Where the reader stands: one slot, one round, or the first block of a round.
 
-use super::focus::Focus;
+use super::focus::{Focus, Target};
 use super::local::slot::SlotKind;
 use super::prefetch::Start;
 use super::zone::HistoryZone;
@@ -11,40 +11,32 @@ impl HistoryZone {
         let Some(from) = self.anchor_slot() else {
             return;
         };
-        let mut cursor = if older {
-            self.local.older(from)
-        } else {
-            self.local.newer(from)
-        };
+        let mut cursor = self.seq.step(from, older);
         while let Some(num) = cursor {
-            if self.local.holds_block(num) {
-                self.focus_at(num, older);
+            if matches!(self.seq.at(num), Some(SlotKind::Block { .. })) {
+                self.aim_at(Target::Position { num, newer: !older });
                 return;
             }
-            cursor = if older {
-                self.local.older(num)
-            } else {
-                self.local.newer(num)
-            };
+            cursor = self.seq.step(num, older);
         }
         if !older {
-            self.range.follow();
+            self.start = Start::Latest;
         }
     }
 
     // Point at the newest finished round's head.
     fn focus_newest_round(&mut self) {
-        let newest = self.structure.turns().next().map(|round| round.id);
-        if let Some(turn) = newest {
+        let turn = self.structure.turns().next().map(|round| round.id);
+        if let Some(turn) = turn {
             self.focus(Focus::Round(turn));
         }
     }
 
     // One whole round older or newer: its head under the sight line.
     pub(super) fn turn_step(&mut self, older: bool) {
-        if matches!(self.range.start(), Start::Latest) {
+        if matches!(self.start, Start::Latest) {
             if !older {
-                self.range.follow();
+                self.start = Start::Latest;
                 return;
             }
             if self.running_head().is_some() {
@@ -57,18 +49,13 @@ impl HistoryZone {
         let Some(num) = self.anchor_slot() else {
             return;
         };
+        let kind = self.seq.at(num);
         // A slot with no id is still the running round: its head is where the reader already stands.
-        let running = matches!(
-            self.local.slot(num).map(|slot| &slot.kind),
-            Some(SlotKind::Block { id: None, .. })
-        );
-        let direct = matches!(
-            self.local.slot(num).map(|slot| &slot.kind),
-            Some(SlotKind::Block { .. })
-        );
+        let running = kind.is_some_and(SlotKind::running);
+        let direct = matches!(kind, Some(SlotKind::Block { .. }));
         if running {
             if !older {
-                self.range.follow();
+                self.start = Start::Latest;
                 return;
             }
             if self.running_head().is_some_and(|head| head != num) {
@@ -81,57 +68,40 @@ impl HistoryZone {
         let Some(block) = self.block_near(num, older) else {
             return;
         };
-        let Some(turn) = self.turn_of(block) else {
+        let Some((rounds, at)) = self.round_index_of(block) else {
             return;
         };
-        let next = {
-            let rounds: Vec<_> = self.structure.turns().collect();
-            let Some(at) = rounds.iter().position(|round| round.id == turn) else {
-                return;
-            };
-            if direct {
-                if older {
-                    rounds.get(at + 1).map(|round| round.id)
-                } else {
-                    at.checked_sub(1)
-                        .and_then(|index| rounds.get(index))
-                        .map(|round| round.id)
-                }
+        let next = if direct {
+            if older {
+                rounds.get(at + 1).copied()
             } else {
-                Some(turn)
+                at.checked_sub(1)
+                    .and_then(|index| rounds.get(index))
+                    .copied()
             }
+        } else {
+            Some(rounds[at])
         };
         match next {
             Some(turn) => self.focus(Focus::Round(turn)),
-            None if !older => self.range.follow(),
+            None if !older => self.start = Start::Latest,
             None => {}
         }
     }
 
     // Put the sight line on the first or last block of the anchor's round.
     pub(super) fn align(&mut self, last: bool) {
-        let Some(num) = self.anchor_slot() else {
-            return;
-        };
-        let Some(block) = self.block_near(num, true) else {
-            return;
-        };
-        let Some(turn) = self.turn_of(block) else {
+        let Some(turn) = self
+            .anchor_slot()
+            .and_then(|num| self.block_near(num, true))
+            .and_then(|block| self.turn_of(block))
+        else {
             return;
         };
         if !last {
             self.focus(Focus::Round(turn));
-            return;
-        }
-        let id = {
-            let rounds: Vec<_> = self.structure.turns().collect();
-            let Some(round) = rounds.iter().find(|round| round.id == turn) else {
-                return;
-            };
-            round.ranges.iter().flat_map(|[lo, hi]| *lo..=*hi).max()
-        };
-        if let Some(id) = id {
-            self.focus_block(id, false);
+        } else if let Some(id) = self.structure.blocks(turn).into_iter().max() {
+            self.aim_at(Target::Block { id, newer: false });
         }
     }
 
@@ -145,12 +115,9 @@ impl HistoryZone {
     // One scroll by rows: the screen moves, and the direction it moved stays stocked.
     pub(super) fn scroll(&mut self, older: bool, rows: usize) {
         let height = usize::from(self.height).max(1);
-        let missing = self.with_draw(|local, run, range, opts| {
-            let missing = range.scroll(run, local, opts, height, older, rows);
-            // The run's reach moved with the screen; the walk reads it now, not next draw.
-            let reach = run.reach();
-            local.set_reach(reach);
-            missing
+        let missing = self.with_draw(|draw| {
+            draw.scroll(height, older, rows);
+            std::mem::take(&mut draw.missing)
         });
         self.look_ahead(older, missing);
     }

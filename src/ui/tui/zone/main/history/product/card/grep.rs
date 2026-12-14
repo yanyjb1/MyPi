@@ -2,11 +2,9 @@
 
 use serde_json::Value;
 
-use super::super::super::row::{Lead, Row, Run};
+use super::super::super::row::{Row, Run};
 use super::super::super::spans::Spans;
-use super::{
-    Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line, partial, spans_by_path,
-};
+use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line};
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
@@ -22,7 +20,7 @@ impl ToolRenderer for Grep {
 
     fn meta(&self, b: &ToolBlock<'_>) -> Vec<String> {
         let mut out = Vec::new();
-        if let Some(query) = partial::text(b.args, "query").filter(|q| !q.trim().is_empty()) {
+        if let Some(query) = b.args.text("query").filter(|q| !q.trim().is_empty()) {
             out.push(format!("{:?}", one_line(&query)));
         }
         if let Some(o) = b.result {
@@ -42,16 +40,12 @@ impl ToolRenderer for Grep {
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
         if let Some(failed) = failed_section(&o) {
-            return vec![failed];
+            return failed;
         }
-        vec![Section {
-            label: None,
-            lines: rows(o.text, o.details, b.syntax),
-        }]
+        Section::one(rows(o.text, o.details, b.syntax))
     }
 }
 
-// is. Read by field name, so the tool's own order costs nothing here.
 fn counts(text: &str) -> Vec<String> {
     let Some(stats) = text.lines().next().and_then(head_stats) else {
         return Vec::new();
@@ -72,7 +66,7 @@ fn head_stats(line: &str) -> Option<&str> {
 
 // Every row of the answer but its head, each painted from the coordinates of the file it sits in.
 fn rows(text: &str, details: Option<&Value>, syntax: &Syntax) -> Vec<Row> {
-    let table = spans_by_path(details, syntax);
+    let table = Spans::by_path(details, syntax);
     let mut current: Option<&Spans> = None;
     let mut next: Option<usize> = None;
     let mut head = true;
@@ -123,34 +117,26 @@ fn row(line: &str, spans: Option<&Spans>, at: Option<usize>) -> Row {
         return notice(line, rest);
     }
     if line.starts_with("DOWNSHIFTED") {
-        return Row::of(Lead::None, vec![Run::fixed(line.to_string(), fixed::WARN)]);
+        return Row::line(vec![Run::fixed(line, fixed::WARN)]);
     }
-    if line.starts_with("==> ") {
-        return Row::of(
-            Lead::None,
-            vec![Run::fixed(line.to_string(), fixed::TOOL_PATH)],
-        );
+    if line.starts_with("==> ") || line.starts_with("src/") {
+        return Row::line(vec![Run::fixed(line, fixed::TOOL_PATH)]);
     }
     if line.trim_start().starts_with("in: ") {
-        return Row::of(Lead::None, vec![Run::fixed(line.to_string(), fixed::DIM)]);
+        return Row::line(vec![Run::fixed(line, fixed::DIM)]);
     }
     if let Some((head, body)) = barred(line) {
         return columns(Run::fixed(head, fixed::DIM), body, spans.zip(at));
     }
     if let Some((head, body)) = spaced(line) {
-        let ink = match names_file(head) {
-            true => fixed::TOOL_PATH,
-            false => fixed::DIM,
+        let ink = if names_file(head) {
+            fixed::TOOL_PATH
+        } else {
+            fixed::DIM
         };
-        return columns(Run::fixed(head.to_string(), ink), body, None);
+        return columns(Run::fixed(head, ink), body, None);
     }
-    if line.starts_with("src/") {
-        return Row::of(
-            Lead::None,
-            vec![Run::fixed(line.to_string(), fixed::TOOL_PATH)],
-        );
-    }
-    Row::of(Lead::None, vec![Run::plain(line.to_string())])
+    Row::line(vec![Run::plain(line)])
 }
 
 // A bracketed row: a section's own title, a scope warning, or what a cap left out.
@@ -159,21 +145,17 @@ fn notice(line: &str, rest: &str) -> Row {
         .iter()
         .any(|title| line.starts_with(title));
     if titled {
-        return Row::of(
-            Lead::None,
-            vec![Run::fixed(line.to_string(), fixed::TOOL_TITLE).bold()],
-        );
+        return Row::line(vec![Run::fixed(line, fixed::TOOL_TITLE).bold()]);
     }
     let capped =
         rest.starts_with("scope]") || line.starts_with("[+") || line.starts_with("DOWNSHIFTED");
-    let ink = match capped {
-        true => fixed::WARN,
-        false => fixed::DIM,
-    };
-    Row::of(Lead::None, vec![Run::fixed(line.to_string(), ink)])
+    Row::line(vec![Run::fixed(
+        line,
+        if capped { fixed::WARN } else { fixed::DIM },
+    )])
 }
 
-// A source row: the gutter of line numbers before its bar, and the line itself after it; a skeleton row puts a space on each side of its bar and a hit's own line puts none, so the source keeps its indentation.
+// A source row: the gutter of line numbers before its bar, and the line itself after it.
 fn barred(line: &str) -> Option<(String, &str)> {
     let (head, tail) = line.split_at(line.find('|')?);
     if !head
@@ -201,14 +183,14 @@ fn names_file(head: &str) -> bool {
 
 // The file line a hit row's gutter names, taken from the last run of digits it holds.
 fn line_number(head: &str) -> Option<usize> {
-    let digits = head
-        .rsplit(|ch: char| !ch.is_ascii_digit())
+    head.rsplit(|ch: char| !ch.is_ascii_digit())
         .next()
-        .filter(|digits| !digits.is_empty())?;
-    digits.parse().ok()
+        .filter(|digits| !digits.is_empty())?
+        .parse()
+        .ok()
 }
 
-// An indented row in two columns: a path and its signature, a span and its signature, a file and its count; the left column is what says so.
+// An indented row in two columns: a path and its signature, a span and its signature, a file and its count.
 fn spaced(line: &str) -> Option<(&str, &str)> {
     let indent = line.len() - line.trim_start().len();
     if indent == 0 {
@@ -226,12 +208,12 @@ fn spaced(line: &str) -> Option<(&str, &str)> {
 // The columns before a row's text, then the text in its own colors.
 fn columns(head: Run, body: &str, at: Option<(&Spans, usize)>) -> Row {
     if body.is_empty() {
-        return Row::of(Lead::None, vec![head]);
+        return Row::line(vec![head]);
     }
     let mut runs = vec![head, Run::fixed(GAP, fixed::DIM)];
     match at {
         Some((spans, line)) => runs.extend(spans.paint(body, line)),
-        None => runs.push(Run::plain(body.to_string())),
+        None => runs.push(Run::plain(body)),
     }
-    Row::of(Lead::None, runs)
+    Row::line(runs)
 }

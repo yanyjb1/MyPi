@@ -1,37 +1,36 @@
-//! task: the templates, their budgets, and the variables they were handed.
+// task: the templates, their budgets, and the variables they were handed.
 
 use serde_json::Value;
 
-use super::super::super::row::{Lead, Row, Run};
+use super::super::super::Val;
+use super::super::super::row::{Row, Run};
 use super::tree;
-use super::{State, ToolOutcome, head, item_error, loose, partial, relativize};
+use super::{Args, State, ToolOutcome, head, item_error, loose, relativize};
 use crate::ui::tui::theme::fixed;
 
-/// The whole exchange: one line per child, each with its cwd and variables.
-pub(crate) fn block(args: &str, result: Option<ToolOutcome<'_>>, cwd: &str) -> Vec<Row> {
-    let state = State::of(result);
-    let tasks = partial::items(args, "tasks");
-    let mut out = Vec::new();
+// The whole exchange: one line per child, each with its cwd and variables.
+pub(crate) fn block(args: &Args<'_>, result: Option<ToolOutcome<'_>>, cwd: &str) -> Vec<Row> {
+    let tasks = args.items("tasks");
     if tasks.is_empty() {
-        out.push(Row::of(Lead::None, head(state, "task")));
+        return vec![Row::line(head(State::of(result), "task"))];
     }
+    let mut out = Vec::new();
     for (index, item) in tasks.iter().enumerate() {
-        let template = partial::field(item, "template").unwrap_or_default();
-        let template = if template.contains('/') {
-            relativize(cwd, &template)
+        let raw = item.str("template");
+        let template = if raw.contains('/') {
+            relativize(cwd, raw)
         } else {
-            template
+            raw.to_string()
         };
         let mut text = format!(": template -> {template}");
-        if let Some(model) = scalar(item, "model") {
-            text.push_str(&format!(", model {model}"));
-        }
-        if let Some(budget) = scalar(item, "maxToolCalls") {
-            text.push_str(&format!(", toolbudget {budget}"));
+        for (key, label) in [("model", "model"), ("maxToolCalls", "toolbudget")] {
+            if let Some(value) = item.scalar(key) {
+                text.push_str(&format!(", {label} {value}"));
+            }
         }
         let mut runs = head(State::of_item(result, index), "task");
         runs.push(Run::fixed(text, fixed::MUTED));
-        out.push(Row::of(Lead::None, runs));
+        out.push(Row::line(runs));
         out.extend(children(item, cwd));
         out.extend(item_error(result, index));
     }
@@ -39,14 +38,19 @@ pub(crate) fn block(args: &str, result: Option<ToolOutcome<'_>>, cwd: &str) -> V
 }
 
 fn children(item: &Value, cwd: &str) -> Vec<Row> {
-    let landed = partial::field(item, "cwd").filter(|path| !path.trim().is_empty());
-    let vars = variables(item);
+    let landed = item.opt_str("cwd").filter(|path| !path.trim().is_empty());
+    let vars: Vec<(String, String)> = match item.get("vars").map(loose) {
+        Some(Value::Object(map)) => map
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_scalar().unwrap_or_default()))
+            .collect(),
+        _ => Vec::new(),
+    };
     let mut out = Vec::new();
-    let last_branch = vars.is_empty();
     if let Some(path) = landed {
         out.push(tree::entry(
-            last_branch,
-            vec![Run::plain("cwd "), tree::value(relativize(cwd, &path))],
+            vars.is_empty(),
+            vec![Run::plain("cwd "), tree::value(relativize(cwd, path))],
         ));
     }
     if !vars.is_empty() {
@@ -59,31 +63,4 @@ fn children(item: &Value, cwd: &str) -> Vec<Row> {
         }
     }
     out
-}
-
-fn variables(item: &Value) -> Vec<(String, String)> {
-    let Some(object) = item.get("vars").and_then(|vars| match loose(vars) {
-        Value::Object(map) => Some(map),
-        _ => None,
-    }) else {
-        return Vec::new();
-    };
-    object
-        .iter()
-        .map(|(key, value)| {
-            let text = match value {
-                Value::String(text) => text.clone(),
-                other => other.to_string(),
-            };
-            (key.clone(), text)
-        })
-        .collect()
-}
-
-fn scalar(item: &Value, key: &str) -> Option<String> {
-    Some(match item.get(key)? {
-        Value::Null => return None,
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    })
 }

@@ -2,15 +2,12 @@
 
 use std::time::Instant;
 
-use super::product::{compact, esc_row, pin_rows};
+use super::local::content::Kind;
+use super::product::{compact, esc_row};
 use super::row::Row;
+use super::wire;
 use super::zone::HistoryZone;
 use crate::ui::tui::text::glyphs as g;
-
-// Every block id these ranges name, in order.
-fn blocks_of(ranges: &[[i64; 2]]) -> Vec<i64> {
-    ranges.iter().flat_map(|[lo, hi]| *lo..=*hi).collect()
-}
 
 // One running label: a call or a thought, and when it started.
 pub(super) struct Pin {
@@ -45,16 +42,16 @@ impl HistoryZone {
             tick,
             ..
         } = self;
-        let checklist = todo_panel.rows(todo, *todo_fold, width).to_vec();
-        let esc = pin.first().map(|running| {
-            esc_row(
+        let mut rows = todo_panel.rows(todo, *todo_fold, width).to_vec();
+        if let Some(running) = pin.first() {
+            rows.push(esc_row(
                 g::STAR[*tick % g::STAR.len()],
                 running.since.elapsed(),
                 &running.label,
                 running.call.is_none() || running.compact,
-            )
-        });
-        pin_rows(checklist, esc)
+            ));
+        }
+        rows
     }
 
     // A thought started: its label leads until the thought ends.
@@ -93,33 +90,33 @@ impl HistoryZone {
             compact: true,
         });
         // The summary has not arrived yet: the round needs a position for its banners.
-        let num = self.local.text("");
-        self.local.set_compacting(true);
+        let num = wire::open_block(&mut self.seq, Kind::Assistant);
+        self.seq.compacting = true;
         self.mark(num);
         self.ask = Some(Ask::Before);
-        self.bill();
+        self.ask("usage", serde_json::json!({}));
     }
 
     // The compaction round is over; its banner keeps the figures this process measured, a round it never watched start keeps only the snapshot's.
     pub(super) fn compact_closed(&mut self, compact: bool, ranges: &[[i64; 2]]) {
         let opened = self.compacting.take();
-        self.local.set_compacting(false);
+        self.seq.compacting = false;
         if !compact {
             return;
         }
-        let blocks = blocks_of(ranges);
+        let blocks = wire::ids_of(ranges);
         let mark = compact::Mark {
             opened: opened.is_some(),
             before: self.before.take(),
             after: self.after,
         };
-        self.local.mark_compact(&blocks, mark);
-        self.local.drop_products();
+        self.seq.mark_round(&blocks, mark);
+        self.seq.drop_products();
         self.run.clear();
         if opened.is_some() {
             self.awaiting = blocks;
             self.ask = Some(Ask::After);
-            self.bill();
+            self.ask("usage", serde_json::json!({}));
         }
     }
 
@@ -129,7 +126,7 @@ impl HistoryZone {
         if blocks.is_empty() {
             return;
         }
-        self.local.mark_compact(
+        self.seq.mark_round(
             &blocks,
             compact::Mark {
                 opened: false,
@@ -137,7 +134,7 @@ impl HistoryZone {
                 after: self.after,
             },
         );
-        self.local.set_after(&blocks, self.after);
+        self.seq.mark_after(&blocks, self.after);
     }
 
     // One call started; a running thought ends with it.

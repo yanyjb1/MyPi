@@ -19,13 +19,7 @@ pub(crate) fn rows(tasks: &[Task], fold: TodoFold, width: usize) -> Vec<Row> {
     if tasks.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![clip(
-        Row::of(
-            Lead::None,
-            vec![Run::fixed("TODO", fixed::TOOL_TITLE).bold()],
-        ),
-        width,
-    )];
+    let mut out = vec![Row::line(vec![Run::fixed("TODO", fixed::TOOL_TITLE).bold()]).clip(width)];
     let window = window(tasks);
     let shown = window.len().min(fold.cap());
     let pad = window
@@ -52,22 +46,22 @@ pub(crate) fn rows(tasks: &[Task], fold: TodoFold, width: usize) -> Vec<Row> {
         } else {
             Run::plain(task.text.clone())
         });
-        out.push(clip(Row::of(Lead::None, runs), width));
+        out.push(Row::line(runs).clip(width));
     }
     if window.len() > shown {
-        out.push(clip(
+        out.push(
             Row::text(
                 Lead::None,
                 format!("… {} more", window.len() - shown),
                 Some(Ink::Fixed(fixed::DIM)),
-            ),
-            width,
-        ));
+            )
+            .clip(width),
+        );
     }
     out
 }
 
-/// The window: the last finished item for context, then every open one in order.
+// The window: the last finished item for context, then every open one in order.
 fn window(tasks: &[Task]) -> Vec<(usize, &Task)> {
     let mut out: Vec<(usize, &Task)> = Vec::new();
     if let Some(at) = tasks.iter().rposition(|task| task.done) {
@@ -75,35 +69,4 @@ fn window(tasks: &[Task]) -> Vec<(usize, &Task)> {
     }
     out.extend(tasks.iter().enumerate().filter(|(_, task)| !task.done));
     out
-}
-
-/// Trim a row to the width the terminal gave us.
-fn clip(mut row: Row, width: usize) -> Row {
-    let mut used = 0usize;
-    let mut keep = 0usize;
-    for run in &row.runs {
-        if used >= width {
-            break;
-        }
-        keep += 1;
-        used += run.width();
-    }
-    row.runs.truncate(keep);
-    if used <= width {
-        return row;
-    }
-    let mut left = width;
-    for run in &mut row.runs {
-        let mut text = String::new();
-        for ch in run.text.chars() {
-            let w = crate::ui::tui::text::char_width(ch);
-            if w > left {
-                break;
-            }
-            left -= w;
-            text.push(ch);
-        }
-        run.text = text;
-    }
-    row
 }

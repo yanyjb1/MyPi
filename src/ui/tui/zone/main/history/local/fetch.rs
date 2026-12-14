@@ -1,61 +1,73 @@
-//! Blocks on demand: one round at a time, and the anchor's neighbours.
+// Blocks on demand: one round at a time, and the anchor's neighbours.
 
 use super::super::zone::HistoryZone;
 
 impl HistoryZone {
-    /// Stock the direction the reader just moved: the blocks past the screen's edge that hold no
-    /// content go out as one ask, together with what the move itself landed on. A direction that
-    /// is already stocked asks nothing.
+    // The blocks past the prefetch layer's reach in one direction that hold no content.
+    fn gaps(&self, older: bool, count: usize) -> Vec<i64> {
+        let Some((far, near)) = self.run.reach() else {
+            return Vec::new();
+        };
+        let step = if older { -1 } else { 1 };
+        let mut num = if older { far } else { near };
+        let mut out = Vec::new();
+        let mut seen = 0usize;
+        while seen < count {
+            num += step;
+            let Some(slot) = self.seq.at(num) else {
+                break;
+            };
+            if let Some(id) = slot.id() {
+                seen += 1;
+                if self.seq.block(num).is_none() {
+                    out.push(id);
+                }
+            }
+        }
+        out
+    }
+
+    // Stock the direction the reader just moved: the blocks past the screen's edge that hold no content go out as one ask, together with what the move itself landed on. A direction that is already stocked asks nothing.
     pub(crate) fn look_ahead(&mut self, older: bool, landed: Vec<i64>) {
-        let mut gaps = self.local.dry(older, self.overscan);
+        let mut gaps = self.gaps(older, self.overscan);
         for block in &landed {
             if !gaps.contains(block) {
                 gaps.push(*block);
             }
         }
         let mut ranges: Vec<[i64; 2]> = Vec::new();
-        for block in gaps.iter() {
-            let wanted = match self.turn_of(*block) {
-                Some(turn) => self.round_ranges(turn),
-                None => vec![[*block, *block]],
-            };
+        for block in &gaps {
+            let wanted = self
+                .turn_of(*block)
+                .and_then(|turn| self.structure.round(turn))
+                .map_or_else(|| vec![[*block, *block]], |round| round.ranges.clone());
             for range in wanted {
                 if !ranges.contains(&range) {
                     ranges.push(range);
                 }
             }
         }
-        ranges.retain(|range| {
-            !self.asking.contains(range) && !(range[0]..=range[1]).all(|id| self.local.has(id))
-        });
-        if ranges.is_empty() {
-            return;
+        ranges.retain(|range| !self.asking.contains(range) && !self.seq.has_range(*range));
+        if !ranges.is_empty() {
+            self.asking.extend(ranges.iter().copied());
+            self.ask("blocks", serde_json::json!({"ranges": ranges}));
         }
-        for range in &ranges {
-            self.asking.insert(*range);
-        }
-        self.want_blocks(&ranges);
     }
 
-    /// Ask for one round's blocks, unless they are here or already asked for.
+    // Ask for one round's blocks, unless they are here or already asked for.
     pub(crate) fn ask_turn(&mut self, turn: i64) {
-        let ranges: Vec<[i64; 2]> = match self.structure.turns().find(|round| round.id == turn) {
-            Some(round) => round.ranges.clone(),
-            None => return,
+        let Some(round) = self.structure.round(turn) else {
+            return;
         };
-        for [lo, hi] in ranges {
-            if self.asking.contains(&[lo, hi]) {
-                continue;
+        for range in round.ranges.clone() {
+            if !self.asking.contains(&range) && !self.seq.has_range(range) {
+                self.asking.insert(range);
+                self.ask("blocks", serde_json::json!({"ranges": [range]}));
             }
-            if (lo..=hi).all(|id| self.local.has(id)) {
-                continue;
-            }
-            self.asking.insert([lo, hi]);
-            self.want_blocks(&[[lo, hi]]);
         }
     }
 
-    /// The round a block belongs to.
+    // The round a block belongs to.
     pub(crate) fn turn_of(&self, block: i64) -> Option<i64> {
         self.structure
             .turns()
@@ -63,39 +75,26 @@ impl HistoryZone {
             .map(|round| round.id)
     }
 
-    /// One round's block ranges, as the structure names them.
-    fn round_ranges(&self, turn: i64) -> Vec<[i64; 2]> {
-        self.structure
-            .turns()
-            .find(|round| round.id == turn)
-            .map(|round| round.ranges.clone())
-            .unwrap_or_default()
+    // All round ids and the index of the round owning `block`.
+    pub(crate) fn round_index_of(&self, block: i64) -> Option<(Vec<i64>, usize)> {
+        let turn = self.turn_of(block)?;
+        let rounds: Vec<i64> = self.structure.turns().map(|round| round.id).collect();
+        let at = rounds.iter().position(|id| *id == turn)?;
+        Some((rounds, at))
     }
 
-    /// Keep the anchor's own round and its neighbours in hand.
+    // Keep the anchor's own round and its neighbours in hand.
     pub(crate) fn ensure_around(&mut self) {
-        let Some(block) = self.anchor_block() else {
+        let Some((rounds, at)) = self
+            .anchor_block()
+            .and_then(|block| self.round_index_of(block))
+        else {
             return;
         };
-        let Some(turn) = self.turn_of(block) else {
-            return;
-        };
-        let wanted: Vec<i64> = {
-            let rounds: Vec<_> = self.structure.turns().collect();
-            let Some(at) = rounds.iter().position(|round| round.id == turn) else {
-                return;
-            };
-            [-1i64, 0, 1]
-                .iter()
-                .filter_map(|offset| {
-                    let index = at as i64 + offset;
-                    (index >= 0 && (index as usize) < rounds.len())
-                        .then(|| rounds[index as usize].id)
-                })
-                .collect()
-        };
-        for turn in wanted {
-            self.ask_turn(turn);
+        for index in [at.wrapping_sub(1), at, at + 1] {
+            if let Some(near) = rounds.get(index) {
+                self.ask_turn(*near);
+            }
         }
     }
 }

@@ -1,50 +1,44 @@
-//! A user message: a bar on the left, the body on a filled band.
+// A user message: a bar on the left, the body on a filled band.
 
 use ratatui::style::Color;
 
+use super::notice;
 use crate::ui::tui::text::{display_width, take_width};
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::local::content::Block;
 use crate::ui::tui::zone::main::history::markdown;
-use crate::ui::tui::zone::main::history::product::fold;
-use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run, split};
+use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run};
 
-const GUTTER: &str = "▌ ";
-const GUTTER_COLS: usize = 2;
-
-/// One message's rows: a top bar, the body, a bottom bar.
+// One message's rows: a top bar, the body, a bottom bar.
 pub(crate) fn rows(block: &Block, width: usize) -> Vec<Row> {
-    let text = block
-        .content
-        .as_deref()
-        .or(block.text.as_deref())
-        .unwrap_or("");
+    let text = block.body();
     // A prepared message may have no words of its own: its context rode in the prefix.
     if text.trim().is_empty() {
         return Vec::new();
     }
     let fill = Ink::Fixed(fixed::USER_BG);
-    let avail = width.saturating_sub(GUTTER_COLS);
-    let mut out = vec![gutter(fill, width)];
+    let avail = width.saturating_sub(notice::GUTTER_COLS);
+    let body_ink = if fixed::USER_TEXT == Color::Reset {
+        Color::White
+    } else {
+        fixed::USER_TEXT
+    };
+    let mut out = vec![notice::gutter(Ink::Accent, fill, width)];
     if let Some(prefix) = first_line_preview(block.prefix.as_deref(), avail) {
-        out.push(wrap_row(prefix, fill, width));
+        out.push(band_row(prefix, fixed::DIM, fill, width));
     }
-    for row in body(text, avail) {
-        let mut line = Row::new(Lead::None);
-        line.push(Run::accent(GUTTER).fill(fill));
+    for row in markdown::body(text, avail) {
         let joined: String = row.runs.iter().map(|run| run.text.as_str()).collect();
-        line.push(Run::fixed(joined, body_ink()).fill(fill));
-        pad(&mut line, width, fill);
-        out.push(line);
+        out.push(band_row(joined, body_ink, fill, width));
     }
     if let Some(suffix) = first_line_preview(block.suffix.as_deref(), avail) {
-        out.push(wrap_row(suffix, fill, width));
+        out.push(band_row(suffix, fixed::DIM, fill, width));
     }
-    out.push(gutter(fill, width));
+    out.push(notice::gutter(Ink::Accent, fill, width));
     out
 }
 
-/// First non-empty line of a prefix/suffix, clipped to `max_cols` with an ellipsis when truncated or multi-line.
+// First non-empty line of a prefix/suffix, clipped to `max_cols` with an ellipsis when truncated or multi-line.
 fn first_line_preview(raw: Option<&str>, max_cols: usize) -> Option<String> {
     let mut non_empty = raw?.lines().map(str::trim).filter(|l| !l.is_empty());
     let first = non_empty.next()?;
@@ -59,44 +53,14 @@ fn first_line_preview(raw: Option<&str>, max_cols: usize) -> Option<String> {
     Some(format!("{kept}…"))
 }
 
-fn wrap_row(text: String, fill: Ink, width: usize) -> Row {
-    let mut row = Row::new(Lead::None);
-    row.push(Run::accent(GUTTER).fill(fill));
-    row.push(Run::fixed(text, fixed::DIM).fill(fill));
-    pad(&mut row, width, fill);
+fn band_row(text: String, ink: Color, fill: Ink, width: usize) -> Row {
+    let mut row = Row::of(
+        Lead::None,
+        vec![
+            Run::accent(notice::GUTTER).fill(fill),
+            Run::fixed(text, ink).fill(fill),
+        ],
+    );
+    row.pad_to(width, fill);
     row
-}
-
-/// The body at this width: markdown spans, then the row breaks.
-fn body(text: &str, width: usize) -> Vec<Row> {
-    let mut out: Vec<Row> = Vec::new();
-    for line in text.lines() {
-        let mut laid = markdown::rows(line);
-        let runs = laid.pop().map(|row| row.runs).unwrap_or_default();
-        out.extend(split(&runs, &fold::breaks(line, width), Lead::None));
-    }
-    out
-}
-
-/// The band is dark, so a terminal-default foreground is raised to white.
-fn body_ink() -> Color {
-    if fixed::USER_TEXT == Color::Reset {
-        Color::White
-    } else {
-        fixed::USER_TEXT
-    }
-}
-
-fn gutter(fill: Ink, width: usize) -> Row {
-    let mut row = Row::new(Lead::None);
-    row.push(Run::accent(GUTTER).fill(fill));
-    pad(&mut row, width, fill);
-    row
-}
-
-fn pad(row: &mut Row, width: usize, fill: Ink) {
-    let used: usize = row.runs.iter().map(Run::width).sum();
-    if used < width {
-        row.push(Run::plain(" ".repeat(width - used)).fill(fill));
-    }
 }

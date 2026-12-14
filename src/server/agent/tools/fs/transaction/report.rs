@@ -136,7 +136,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
     let mut text;
     let mut memo;
     let mut slots: Vec<Slot> = Vec::new();
-    let mut failed = false;
+    let mut failure: Option<String> = None;
 
     match asked.kind {
         Kind::Splice => {
@@ -152,7 +152,9 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                         landing: None,
                         insert_at: 0,
                     });
-                    failed = true;
+                    failure = Some(
+                        "some ranges were refused; the file is only partly written".to_string(),
+                    );
                     continue;
                 }
                 for at in slice.from..slice.to {
@@ -203,7 +205,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 }
             }
             // This call's own failed ranges, plus any cut it took from another file that did not land.
-            failed |= asked
+            if asked
                 .items
                 .iter()
                 .any(|slice| (slice.from..slice.to).any(|at| landed.why[at].is_some()))
@@ -211,7 +213,11 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                     .plan
                     .foreign
                     .get(call_id)
-                    .is_some_and(|cuts| cuts.iter().any(|cut| cut.why.is_some()));
+                    .is_some_and(|cuts| cuts.iter().any(|cut| cut.why.is_some()))
+            {
+                failure =
+                    Some("some ranges were refused; the file is only partly written".to_string());
+            }
         }
         Kind::Write => {
             // The text this call itself sent, not an earlier call's: the file's last write may belong to a later one.
@@ -230,9 +236,10 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 match parse(written, &held.path, &env.stop) {
                     Outcome::Parsed => {}
                     Outcome::Unparsed(why) => {
+                        let said = fault::unparsed(&why);
                         text.push('\n');
-                        text.push_str(&fault::unparsed(&why));
-                        failed = true;
+                        text.push_str(&said);
+                        failure = Some(said);
                     }
                     Outcome::Skipped(why) => {
                         text.push('\n');
@@ -246,13 +253,13 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 .and_then(|painted| serde_json::from_str(&painted).ok());
             // This call's own write may have lost to a later one, or to the whole file being refused: then nothing of it landed.
             if let Some(why) = landed.why[at].as_ref() {
+                let reason = super::reason(why);
                 text = format!(
-                    "{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: {}",
+                    "{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: {reason}",
                     word(asked.kind),
-                    super::reason(why)
                 );
                 memo = None;
-                failed = true;
+                failure = Some(reason);
             } else {
                 slots.push(Slot {
                     landing: None,
@@ -276,18 +283,15 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
         );
         memo = None;
         slots.clear();
-        failed = true;
+        failure = Some(why.clone());
     }
     (
         Answer {
             text,
             memo,
-            items: vec![if failed {
-                crate::server::agent::request::contract::ItemOk::failed(
-                    "some ranges were refused; the file is only partly written",
-                )
-            } else {
-                crate::server::agent::request::contract::ItemOk::ok()
+            items: vec![match failure {
+                Some(reason) => crate::server::agent::request::contract::ItemOk::failed(reason),
+                None => crate::server::agent::request::contract::ItemOk::ok(),
             }],
             refusal: asked.why.clone(),
         },

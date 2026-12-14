@@ -11,6 +11,17 @@ pub enum Level {
     Error,
 }
 
+impl Level {
+    // The wire's word for a level; both spellings the relay uses read the same.
+    pub fn of(raw: &str) -> Level {
+        match raw {
+            "error" => Level::Error,
+            "warn" | "warning" => Level::Warn,
+            _ => Level::Info,
+        }
+    }
+}
+
 // How long a line of this front end's own stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Life {
@@ -45,8 +56,42 @@ pub enum SlotKind {
     Next,
 }
 
-// One slot: a number, and what sits on it.
-pub struct Slot {
-    pub num: i64,
-    pub kind: SlotKind,
+impl SlotKind {
+    // The content this slot holds, when it holds any.
+    pub fn held(&self) -> Option<&Held> {
+        match self {
+            SlotKind::Block {
+                held: Some(held), ..
+            } => Some(held),
+            _ => None,
+        }
+    }
+
+    pub fn held_mut(&mut self) -> Option<&mut Held> {
+        match self {
+            SlotKind::Block {
+                held: Some(held), ..
+            } => Some(held),
+            _ => None,
+        }
+    }
+
+    // An id-less block with content: the round still streaming.
+    pub fn running(&self) -> bool {
+        matches!(
+            self,
+            SlotKind::Block {
+                id: None,
+                held: Some(_)
+            }
+        )
+    }
+
+    // The upstream id this slot's block carries, once it has one.
+    pub fn id(&self) -> Option<i64> {
+        match self {
+            SlotKind::Block { id, .. } => *id,
+            _ => None,
+        }
+    }
 }

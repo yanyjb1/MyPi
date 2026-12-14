@@ -155,12 +155,16 @@ pub(crate) fn rows(text: &str) -> Vec<Row> {
     out
 }
 
-trait BoldIf {
-    fn bold_if(self, on: bool) -> Self;
-}
-
-impl BoldIf for Run {
-    fn bold_if(self, on: bool) -> Run {
-        if on { self.bold() } else { self }
+// One block's markdown lines, wrapped at `width` with no lead marker.
+pub(crate) fn body(text: &str, width: usize) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for line in text.lines() {
+        let runs = rows(line).pop().map(|row| row.runs).unwrap_or_default();
+        out.extend(super::row::split(
+            &runs,
+            &super::product::fold::breaks(line, width),
+            Lead::None,
+        ));
     }
+    out
 }

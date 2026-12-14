@@ -1,89 +1,126 @@
-//! Reading tool arguments while they are still arriving.
+// Reading a call's arguments: one object, answered once, whole or still arriving.
 
 use serde_json::Value;
 
-/// The first string value of this key, complete or cut short by the stream.
-pub(crate) fn text(args: &str, key: &str) -> Option<String> {
+use super::super::super::Val;
+
+// One call's arguments as every renderer reads them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Args<'a> {
+    raw: &'a str,
+}
+
+impl<'a> Args<'a> {
+    pub(crate) fn new(raw: &'a str) -> Args<'a> {
+        Args { raw }
+    }
+
+    // The arguments as they arrived, still to be read.
+    pub(crate) fn raw(&self) -> &'a str {
+        self.raw
+    }
+
+    // The operation a call names; every family dispatches on it.
+    pub(crate) fn op(&self) -> String {
+        self.text("type").unwrap_or_default()
+    }
+
+    // The first string value of this key, complete or cut short by the stream.
+    pub(crate) fn text(&self, key: &str) -> Option<String> {
+        let value = value_at(self.raw, key)?;
+        (self.raw.as_bytes().get(value) == Some(&b'"'))
+            .then(|| string_at(self.raw, value).map(|(body, _, _)| body))
+            .flatten()
+    }
+
+    // The elements of the array under this key that have arrived whole: objects and strings both.
+    pub(crate) fn items(&self, key: &str) -> Vec<Value> {
+        let Some(bracket) =
+            value_at(self.raw, key).filter(|&at| self.raw.as_bytes().get(at) == Some(&b'['))
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut at = bracket + 1;
+        loop {
+            let Some(offset) = self.raw[at..].find(|c: char| !c.is_whitespace() && c != ',') else {
+                break;
+            };
+            let start = at + offset;
+            match self.raw.as_bytes()[start] {
+                b'{' => {
+                    let Some(end) = balanced(self.raw, start) else {
+                        break;
+                    };
+                    if let Ok(value) = serde_json::from_str::<Value>(&self.raw[start..end]) {
+                        out.push(value);
+                    }
+                    at = end;
+                }
+                b'"' => {
+                    let Some((body, end, closed)) = string_at(self.raw, start) else {
+                        break;
+                    };
+                    if !closed {
+                        break;
+                    }
+                    out.push(Value::String(body));
+                    at = end;
+                }
+                _ => break,
+            }
+        }
+        out
+    }
+
+    // The whole object, once every byte of it has landed.
+    pub(crate) fn value(&self) -> Option<Value> {
+        serde_json::from_str(self.raw).ok()
+    }
+
+    // One argument as text: strings bare, numbers and flags spelled out.
+    pub(crate) fn scalar(&self, key: &str) -> Option<String> {
+        self.value()?.scalar(key)
+    }
+
+    // One argument as a flag.
+    pub(crate) fn flag(&self, key: &str) -> Option<bool> {
+        self.value()?.get(key)?.as_bool()
+    }
+}
+
+// A value that may have arrived as a string holding JSON; the server reads that shape too.
+pub(crate) fn loose(value: &Value) -> Value {
+    match value {
+        Value::String(text) => serde_json::from_str(text).unwrap_or_else(|_| value.clone()),
+        other => other.clone(),
+    }
+}
+
+// The byte where the value of a top-level key starts.
+fn value_at(args: &str, key: &str) -> Option<usize> {
     let mut at = args.find('{')? + 1;
     while let Some((name, value)) = next_pair(args, at) {
         if name == key {
-            return match args.as_bytes().get(value) {
-                Some(b'"') => string_at(args, value).map(|(body, _, _)| body),
-                _ => None,
-            };
+            return Some(value);
         }
-        // An earlier value that is still arriving hides what follows it.
         at = skip_value(args, value)?;
     }
     None
 }
 
-/// The elements of the array under this key that have arrived whole: objects and strings both.
-pub(crate) fn items(args: &str, key: &str) -> Vec<Value> {
-    let Some(bracket) = array_of(args, key) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut at = bracket + 1;
-    loop {
-        let Some(offset) = args[at..].find(|c: char| !c.is_whitespace() && c != ',') else {
-            break;
-        };
-        let start = at + offset;
-        match args.as_bytes()[start] {
-            b'{' => {
-                let Some(end) = balanced(args, start) else {
-                    break;
-                };
-                if let Ok(value) = serde_json::from_str::<Value>(&args[start..end]) {
-                    out.push(value);
-                }
-                at = end;
-            }
-            b'"' => {
-                let Some((body, end, closed)) = string_at(args, start) else {
-                    break;
-                };
-                if !closed {
-                    break;
-                }
-                out.push(Value::String(body));
-                at = end;
-            }
-            _ => break,
-        }
-    }
-    out
-}
-
-/// The byte just past the `[` of the array under this key.
-fn array_of(args: &str, key: &str) -> Option<usize> {
-    let mut at = args.find('{')? + 1;
-    loop {
-        let (name, value) = next_pair(args, at)?;
-        if name == key {
-            return (args.as_bytes().get(value) == Some(&b'[')).then_some(value);
-        }
-        at = skip_value(args, value)?;
-    }
-}
-
-/// The byte just past one whole value; `None` while any of it is still arriving.
+// The byte just past one whole value; `None` while any of it is still arriving.
 fn skip_value(args: &str, at: usize) -> Option<usize> {
     match args.as_bytes().get(at)? {
         b'"' => string_at(args, at)
             .filter(|(_, _, closed)| *closed)
             .map(|(_, end, _)| end),
         b'{' | b'[' => balanced(args, at),
-        _ => {
-            let rest = &args[at..];
-            let end = rest.find([',', '}', ']'])?;
-            Some(at + end)
-        }
+        _ => Some(at + args[at..].find([',', '}', ']'])?),
     }
 }
 
-/// The byte just past the bracket that closes the one at `at`; `None` while it is still arriving.
+// The byte just past the bracket that closes the one at `at`; `None` while it is still arriving.
 fn balanced(args: &str, at: usize) -> Option<usize> {
     let bytes = args.as_bytes();
     if !matches!(bytes.get(at), Some(b'{' | b'[')) {
@@ -117,12 +154,7 @@ fn balanced(args: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// One string field of an item that has already arrived.
-pub(crate) fn field(item: &Value, key: &str) -> Option<String> {
-    item.get(key)?.as_str().map(str::to_string)
-}
-
-/// The next key and the byte its value starts at, at or after `from`.
+// The next key and the byte its value starts at, at or after `from`.
 fn next_pair(args: &str, from: usize) -> Option<(String, usize)> {
     let bytes = args.as_bytes();
     let mut at = from;
@@ -145,7 +177,7 @@ fn next_pair(args: &str, from: usize) -> Option<(String, usize)> {
     None
 }
 
-/// The decoded string that starts at this quote, and where it ends; `closed` is false at input end.
+// The decoded string that starts at this quote, and where it ends; `closed` is false at input end.
 fn string_at(text: &str, quote: usize) -> Option<(String, usize, bool)> {
     let bytes = text.as_bytes();
     let mut out = String::new();
@@ -172,7 +204,7 @@ fn string_at(text: &str, quote: usize) -> Option<(String, usize, bool)> {
                     at += width;
                     continue;
                 }
-                let simple = match next {
+                out.push(match next {
                     b'"' => '"',
                     b'\\' => '\\',
                     b'/' => '/',
@@ -182,8 +214,7 @@ fn string_at(text: &str, quote: usize) -> Option<(String, usize, bool)> {
                     b'r' => '\r',
                     b't' => '\t',
                     _ => return None,
-                };
-                out.push(simple);
+                });
                 at += 2;
             }
             _ => {
@@ -196,7 +227,7 @@ fn string_at(text: &str, quote: usize) -> Option<(String, usize, bool)> {
     Some((out, at, false))
 }
 
-/// The four hex digits of one escape, when they are all there.
+// The four hex digits of one escape, when they are all there.
 fn hex4(text: &str, from: usize) -> Option<u32> {
     u32::from_str_radix(text.get(from..from + 4)?, 16).ok()
 }

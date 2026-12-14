@@ -1,18 +1,20 @@
 // The history zone: what it holds, and the pane contract it answers.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use ratatui::text::Line;
 use serde_json::Value;
 
+use super::Val;
 use super::focus::Target;
 use super::live::{Ask, Pin};
-use super::local::section::Local;
+use super::local::content::{Block, Kind as BlockKind};
+use super::local::sequence::Seq;
 use super::local::slot::{Level, Life};
-use super::prefetch::{Range, Run, Spend, Start};
+use super::prefetch::{Draw, Run, Start};
 use super::product::{Opts, Task, TodoPanel};
-use super::{banner, display, keys, wire};
+use super::{banner, keys, wire};
 use crate::ui::tui::lang::Lang;
 
 use super::super::pane::Pane;
@@ -54,23 +56,20 @@ pub(super) const CONFIG_KEYS: &[&str] = &[
 
 // The chat history: what the reader sees of the conversation.
 pub struct HistoryZone {
-    // The local section: render order and the content behind it.
-    pub(super) local: Local,
+    // The one numbered sequence: render order and the content behind it.
+    pub(super) seq: Seq,
 
     // The laid segments around the screen.
     pub(super) run: Run,
 
     // Where the screen starts.
-    pub(super) range: Range,
+    pub(super) start: Start,
 
     // How many blocks may keep their content and product.
     pub(super) margin: usize,
 
-    // Positions whose content changed since the last draw.
-    pub(super) dirty: BTreeSet<i64>,
-
-    // Positions whose text grew in place: the piece the run lays again, and everything after it.
-    pub(super) grown: BTreeMap<i64, usize>,
+    // Positions whose rows the next draw lays again; `None` = the whole slot, `Some(from)` = its tail.
+    pub(super) changed: BTreeMap<i64, Option<usize>>,
 
     // Blocks the last draw lacked; the next tick asks for their rounds.
     pub(super) missing: Vec<i64>,
@@ -86,9 +85,6 @@ pub struct HistoryZone {
     // The phase the spinner reads.
     pub(super) tick: usize,
 
-    // The last width the layout was built at.
-    pub(super) width: usize,
-
     // The rows the host granted.
     pub(super) height: u16,
     pub(super) focus_line: usize,
@@ -96,6 +92,7 @@ pub struct HistoryZone {
     pub(super) tool: bool,
     pub(super) fold: usize,
     pub(super) scroll_height: usize,
+
     // Blocks kept in hand past the screen's edge in the direction the reader moves.
     pub(super) overscan: usize,
     pub(super) placeholder: String,
@@ -150,19 +147,17 @@ pub struct HistoryZone {
 impl Default for HistoryZone {
     fn default() -> Self {
         HistoryZone {
-            local: Local::default(),
+            seq: Seq::default(),
             run: Run::default(),
-            range: Range::default(),
+            start: Start::Latest,
             margin: DEFAULT_MARGIN,
-            dirty: BTreeSet::new(),
-            grown: BTreeMap::new(),
+            changed: BTreeMap::new(),
             missing: Vec::new(),
             todo_panel: TodoPanel::default(),
             todo: Vec::new(),
             todo_fold: TodoFold::default(),
             pin: Vec::new(),
             tick: 0,
-            width: 1,
             height: 0,
             focus_line: usize::from(DEFAULT_FOCUS_LINE),
             thinking: false,
@@ -194,15 +189,12 @@ impl Default for HistoryZone {
 }
 
 impl HistoryZone {
-    // Run one operation that needs the local section, the run and the range at once.
-    pub(super) fn with_draw<R>(
-        &mut self,
-        f: impl FnOnce(&mut Local, &mut Run, &mut Range, &Opts<'_>) -> R,
-    ) -> R {
+    // Run one operation that needs the sequence, the run, the range and the options at once.
+    pub(super) fn with_draw<'a, R>(&'a mut self, f: impl FnOnce(&mut Draw<'a>) -> R) -> R {
         let HistoryZone {
-            local,
+            seq,
             run,
-            range,
+            start,
             thinking,
             tool,
             placeholder,
@@ -221,54 +213,26 @@ impl HistoryZone {
             lang: *lang,
             syntax,
         };
-        f(local, run, range, &opts)
+        let mut draw = Draw {
+            seq,
+            run,
+            start,
+            opts,
+            missing: Vec::new(),
+        };
+        f(&mut draw)
     }
 
     // The screen: the transcript, the checklist and the running label, in one run.
-    pub fn render_rows(
-        &mut self,
-        term_w: u16,
-        accent: Accent,
-    ) -> Vec<ratatui::text::Line<'static>> {
+    pub fn render_rows(&mut self, term_w: u16, accent: Accent) -> Vec<Line<'static>> {
         let width = usize::from(term_w.max(1));
         let height = usize::from(self.height).max(1);
         let pin = self.pin_rows(width);
-        let spend = self.with_draw(|local, run, range, opts| {
-            run.set_pin(pin);
-            range.rows(run, local, opts, height)
+        let (missing, lines) = self.with_draw(|draw| {
+            draw.run.set_pin(pin);
+            let lines = draw.render(height, accent);
+            (std::mem::take(&mut draw.missing), lines)
         });
-        let (missing, rows) = match spend {
-            Spend::Contiguous {
-                top,
-                shown,
-                missing,
-            } => {
-                let rows = self.with_draw(|local, run, _, _| {
-                    // Read the rows while the run still carries their indices: trim renumbers it from zero, so painting after it reads the wrong rows.
-                    let mut lines: Vec<Line<'static>> = run
-                        .rows(top, shown)
-                        .into_iter()
-                        .map(|row| row.paint(accent))
-                        .collect();
-                    run.trim(top, top + height);
-                    let reach = run.reach();
-                    local.set_reach(reach);
-                    while lines.len() < height {
-                        lines.push(Line::default());
-                    }
-                    lines
-                });
-                (missing, rows)
-            }
-            Spend::Built { rows, missing, top } => {
-                self.with_draw(|local, run, _, _| {
-                    run.trim(top, top + height);
-                    let reach = run.reach();
-                    local.set_reach(reach);
-                });
-                (missing, display::lines(&rows, accent))
-            }
-        };
         self.missing = missing;
         // A draft draws the wordmark instead of the rows it does not have.
         if self.banner
@@ -276,35 +240,31 @@ impl HistoryZone {
         {
             return mark;
         }
-        rows
+        lines
     }
 
-    // One round's side effects, before the draw: the dirty set settles, and what the last draw lacked leaves as a request.
+    // One round's side effects, before the draw: the changed set settles, and what the last draw lacked leaves as a request.
     pub(in crate::ui::tui::zone::main) fn tick(&mut self) {
         self.settle_dirty();
         let missing = std::mem::take(&mut self.missing);
-        for block in missing {
-            if let Some(turn) = self.turn_of(block) {
-                self.ask_turn(turn);
-            }
-        }
+        self.ask_turns_of(&missing);
     }
 
     // Positions whose content changed lose their rows once; content past the budget leaves.
     pub(super) fn settle_dirty(&mut self) {
-        let dirty = std::mem::take(&mut self.dirty);
-        for num in dirty {
-            self.run.forget(num);
-            self.local.drop_product(num);
-        }
-        let grown = std::mem::take(&mut self.grown);
-        for (num, from) in grown {
-            self.run.forget_pieces(num, from);
+        for (num, grown) in std::mem::take(&mut self.changed) {
+            match grown {
+                Some(from) => self.run.forget_pieces(num, from),
+                None => {
+                    self.run.forget(num);
+                    self.seq.set_product(num, None);
+                }
+            }
         }
         // The reader's window: the places the run laid, the place the range starts, and one overscan on either side; without it a fetch is dropped before the draw can lay it.
         let window = {
             let mut span = self.run.reach();
-            if let Start::At(id, _) = self.range.start() {
+            if let Start::At(id, _) = self.start {
                 let num = id.num;
                 span = Some(match span {
                     Some((lo, hi)) => (lo.min(num), hi.max(num)),
@@ -315,14 +275,14 @@ impl HistoryZone {
             span.map(|(lo, hi)| (lo - pad, hi + pad))
         };
         let HistoryZone {
-            local,
+            seq,
             run,
             margin,
             asking,
             missing,
             ..
         } = self;
-        let evicted = local.evict(*margin, |id, num| {
+        let evicted = seq.evict(*margin, |id, num| {
             run.holds(num)
                 || missing.contains(&id)
                 || window.is_some_and(|(lo, hi)| (lo..=hi).contains(&num))
@@ -333,58 +293,57 @@ impl HistoryZone {
         }
     }
 
+    // Every laid row and built product goes: options, width, or the language moved.
+    pub(super) fn reflow(&mut self) {
+        self.seq.drop_products();
+        self.run.clear();
+    }
+
     // One position's text grew in place: the run lays its tail again, the product stays.
     pub(super) fn grow(&mut self, num: i64, from: usize) {
-        self.grown
+        self.changed
             .entry(num)
-            .and_modify(|at| *at = (*at).min(from))
-            .or_insert(from);
+            .and_modify(|at| {
+                if let Some(old) = at {
+                    *old = (*old).min(from);
+                }
+            })
+            .or_insert(Some(from));
     }
 
-    // One position's content changed: its rows are laid again at the next draw.
+    // One position's content changed: its rows and its card's rows are laid again.
     pub(super) fn mark(&mut self, num: i64) {
-        self.dirty.insert(num);
-        if let Some(card) = self.local.card_at(num) {
-            self.dirty.insert(card);
+        self.changed.insert(num, None);
+        if let Some(card) = self.seq.card_at(num) {
+            self.changed.insert(card, None);
         }
-    }
-
-    // One position's content changed: its rows go, and its card's rows with them.
-    pub(super) fn forget(&mut self, num: i64) {
-        self.mark(num);
     }
 
     // A line this front end has to say: content moved, so a lasting line retires first.
     pub fn notice(&mut self, text: String, level: Level, life: Life) {
         self.retire_short();
-        if life == Life::Long && self.local.has_notice(&text) {
+        if life == Life::Long && self.seq.has_notice(&text) {
             return;
         }
-        let num = self.local.notice(text, level, life);
+        let num = self.seq.notice(text, level, life);
         self.mark(num);
     }
 
     // Every short line leaves once new content lands.
     pub(super) fn retire_short(&mut self) {
-        let gone = self.local.kill_short();
+        let gone = self.seq.kill_short();
         for num in gone {
-            self.forget(num);
+            self.mark(num);
         }
     }
 
-    // `/new`: drop this conversation's section; the next attach asks for the new one.
-    pub fn reset(&mut self) {
-        self.destroy();
-    }
-
-    // The local section goes, and the run, the checklist and the range with it.
-    pub(super) fn destroy(&mut self) {
-        self.local.clear();
+    // The sequence goes, and the run, the checklist and the range with it.
+    pub(in crate::ui::tui::zone::main) fn destroy(&mut self) {
+        self.seq.clear();
         self.run.clear();
-        self.dirty.clear();
-        self.grown.clear();
+        self.changed.clear();
         self.missing.clear();
-        self.range.follow();
+        self.start = Start::Latest;
         self.structure.clear();
         self.asking.clear();
         self.todo.clear();
@@ -404,7 +363,10 @@ impl HistoryZone {
     // One user line this front end or another wrote: it takes its place at the newest end.
     pub(super) fn echo(&mut self, text: &str, prefix: Option<&str>, suffix: Option<&str>) {
         self.retire_short();
-        let num = self.local.echo(text, prefix, suffix);
+        let mut block = Block::line(BlockKind::User, text);
+        block.prefix = prefix.map(str::to_string);
+        block.suffix = suffix.map(str::to_string);
+        let num = self.seq.append_running(block);
         self.mark(num);
         self.shouts
             .push(Shout::new(name::TICK, serde_json::json!({})));
@@ -415,18 +377,16 @@ impl HistoryZone {
         self.shared = shared;
     }
 
-    // The session's own row.
-    pub(in crate::ui::tui::zone::main) fn ask_meta(&self) {
-        if let Some(session) = self.session {
-            self.shared.mail.send(Frame::new(
-                "call",
-                "meta",
-                serde_json::json!({"session": session}),
-            ));
-        }
+    // One frame out: every ask this zone makes carries the session it reads.
+    pub(super) fn ask(&self, name: &str, mut payload: serde_json::Value) {
+        let Some(session) = self.session else {
+            return;
+        };
+        payload["session"] = serde_json::json!(session);
+        self.shared.mail.send(Frame::new("call", name, payload));
     }
 
-    // One configuration key.
+    // One configuration key; it reads no session.
     pub(in crate::ui::tui::zone::main) fn want(&self, key: &str) {
         self.shared.mail.send(Frame::new(
             "call",
@@ -434,42 +394,6 @@ impl HistoryZone {
             serde_json::json!({"key": key}),
         ));
     }
-
-    // The session's bill, after a round moved it.
-    pub(in crate::ui::tui::zone::main) fn bill(&self) {
-        if let Some(session) = self.session {
-            self.shared.mail.send(Frame::new(
-                "call",
-                "usage",
-                serde_json::json!({"session": session}),
-            ));
-        }
-    }
-
-    // The conversation as it stands: every round, the newest blocks and the checklist.
-    pub(in crate::ui::tui::zone::main) fn ask_init(&self) {
-        if let Some(session) = self.session {
-            self.shared.mail.send(Frame::new(
-                "call",
-                "init",
-                serde_json::json!({"session": session}),
-            ));
-        }
-    }
-
-    // One receipt's rows.
-    pub(in crate::ui::tui::zone::main) fn want_blocks(&self, ranges: &[[i64; 2]]) {
-        if let Some(session) = self.session {
-            self.shared.mail.send(Frame::new(
-                "call",
-                "blocks",
-                serde_json::json!({"session": session, "ranges": ranges}),
-            ));
-        }
-    }
-}
-
-impl HistoryZone {
     fn bump(&mut self) {
         self.rev = self.rev.wrapping_add(1);
     }
@@ -478,9 +402,7 @@ impl HistoryZone {
     pub(crate) fn anim(&self) -> Option<Duration> {
         (!self.pin.is_empty()).then(|| Duration::from_millis(1000 / 30))
     }
-}
 
-impl HistoryZone {
     pub(in crate::ui::tui::zone::main) fn claims(&self) -> &'static [Claim] {
         keys::CLAIMS
     }
@@ -502,20 +424,13 @@ impl HistoryZone {
         // Keys read the layout: whatever the stream changed is laid before they run.
         self.settle_dirty();
         let handled = match action {
-            Action::ScrollUp { shift: false } => {
-                self.scroll(true, self.scroll_height.max(1));
-                true
-            }
-            Action::ScrollDown { shift: false } => {
-                self.scroll(false, self.scroll_height.max(1));
-                true
-            }
-            Action::ScrollUp { shift: true } => {
-                self.turn_step(true);
-                true
-            }
-            Action::ScrollDown { shift: true } => {
-                self.turn_step(false);
+            Action::ScrollUp { shift } | Action::ScrollDown { shift } => {
+                let older = matches!(action, Action::ScrollUp { .. });
+                if *shift {
+                    self.turn_step(older);
+                } else {
+                    self.scroll(older, self.scroll_height.max(1));
+                }
                 true
             }
             Action::Paste(_) => false,
@@ -533,15 +448,15 @@ impl HistoryZone {
         self.banner = false;
         self.destroy();
         self.needs_layout = true;
-        self.range.follow();
+        self.start = Start::Latest;
         for key in CONFIG_KEYS {
             self.want(key);
         }
         // A restored session shows the newest compaction's aftermath, if that is still where the gauge stands.
         self.ask = Some(Ask::Attach);
-        self.ask_init();
-        self.ask_meta();
-        self.bill();
+        self.ask("init", serde_json::json!({}));
+        self.ask("meta", serde_json::json!({}));
+        self.ask("usage", serde_json::json!({}));
         self.bump();
     }
 
@@ -560,47 +475,34 @@ impl HistoryZone {
         match event {
             name::COMPACT_START => self.compact_started(),
             name::CWD => {
-                if let Some(path) = content.get("path").and_then(Value::as_str)
+                if let Some(path) = content.opt_str("path")
                     && self.cwd != path
                 {
                     self.cwd.clear();
                     self.cwd.push_str(path);
                     // Cards name directories: the paths they drew are stale now.
-                    self.local.drop_products();
-                    self.run.clear();
+                    self.reflow();
                 }
             }
             name::ECHO => {
                 // The draft is over the moment this front end puts a message out.
                 self.banner = false;
-                if let Some(text) = content.get("text").and_then(Value::as_str) {
-                    let prefix = content.get("prefix").and_then(Value::as_str);
-                    let suffix = content.get("suffix").and_then(Value::as_str);
-                    self.echo(text, prefix, suffix);
+                if let Some(text) = content.opt_str("text") {
+                    self.echo(text, content.opt_str("prefix"), content.opt_str("suffix"));
                 }
             }
             name::RETRACT => {
-                if let Some(num) = self.local.retract() {
+                if let Some(num) = self.seq.retract() {
                     self.mark(num);
                 }
                 let reason = content
-                    .get("reason")
-                    .and_then(Value::as_str)
+                    .opt_str("reason")
                     .unwrap_or("the message never opened a round");
                 self.notice(reason.to_string(), Level::Warn, Life::Short);
             }
             name::NOTICE => {
-                let level = match content.get("level").and_then(Value::as_str) {
-                    Some("error") => Level::Error,
-                    Some("warn") => Level::Warn,
-                    _ => Level::Info,
-                };
-                let text = content
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                self.notice(text, level, Life::Short);
+                let level = content.opt_str("level").map_or(Level::Info, Level::of);
+                self.notice(content.str("text").to_string(), level, Life::Short);
             }
             _ => {}
         }
@@ -612,12 +514,9 @@ impl Pane for HistoryZone {
     fn assign(&mut self, term: TermSize, rows: u16) {
         let height_moved = self.height != rows;
         self.height = rows;
-        let width = usize::from(term.cols.max(1));
-        let width_moved = self.width != width;
+        let width_moved = self.run.set_width(usize::from(term.cols.max(1)));
         if width_moved {
-            self.width = width;
-            self.run.set_width(width);
-            self.local.drop_products();
+            self.seq.drop_products();
         }
         if height_moved || width_moved {
             self.bump();

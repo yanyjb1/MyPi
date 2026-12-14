@@ -1,8 +1,6 @@
-//! Tree rows: a branch per entry, its children under the spine.
+// Tree rows: a branch per entry, its children under the spine.
 
-use ratatui::style::Modifier;
-
-use super::super::super::row::{Ink, Lead, Row, Run};
+use super::super::super::row::{Row, Run};
 use crate::ui::tui::theme::fixed;
 
 const BRANCH: &str = "|-- ";
@@ -10,21 +8,24 @@ const LAST: &str = "'-- ";
 const SPINE: &str = "|   ";
 const BLANK: &str = "    ";
 
-/// One entry of a tree.
+// One entry of a tree.
 pub(crate) fn entry(last: bool, runs: Vec<Run>) -> Row {
-    let mut out = vec![Run::fixed(if last { LAST } else { BRANCH }, fixed::DIM)];
-    out.extend(runs);
-    Row::of(Lead::None, out)
+    prefixed(if last { LAST } else { BRANCH }, runs)
 }
 
-/// One child line under an entry; `last` is the entry's own position.
+// One child line under an entry; `last` is the entry's own position.
 pub(crate) fn child(last: bool, runs: Vec<Run>) -> Row {
-    let mut out = vec![Run::fixed(if last { BLANK } else { SPINE }, fixed::DIM)];
-    out.extend(runs);
-    Row::of(Lead::None, out)
+    prefixed(if last { BLANK } else { SPINE }, runs)
 }
 
-/// A muted value, for the text after a branch.
+fn prefixed(lead: &str, runs: Vec<Run>) -> Row {
+    let mut out = Vec::with_capacity(runs.len() + 1);
+    out.push(Run::fixed(lead, fixed::DIM));
+    out.extend(runs);
+    Row::line(out)
+}
+
+// A muted value, for the text after a branch.
 pub(crate) fn value(text: impl Into<String>) -> Run {
-    Run::with(text, Some(Ink::Fixed(fixed::MUTED)), Modifier::empty())
+    Run::fixed(text, fixed::MUTED)
 }

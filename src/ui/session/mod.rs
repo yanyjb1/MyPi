@@ -5,4 +5,4 @@ mod structure;
 mod up;
 
 pub use session::Session;
-pub use structure::{Structure, Turn};
+pub use structure::{Structure, Turn, ranges_of};

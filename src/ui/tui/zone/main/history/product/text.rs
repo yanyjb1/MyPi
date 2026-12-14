@@ -73,13 +73,8 @@ pub fn product(block: &Block, opts: &Opts) -> Product {
             Some(Ink::Fixed(fixed::SYSTEM)),
         )]);
     }
-    let text = block
-        .content
-        .as_deref()
-        .or(block.text.as_deref())
-        .unwrap_or_default();
     Product::Text(Text::new(
-        text,
+        block.body(),
         Arc::new(Spans::of(block.memo.as_deref(), opts.syntax)),
     ))
 }

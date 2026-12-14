@@ -2,26 +2,20 @@
 
 use std::collections::VecDeque;
 
-use super::super::local::section::Local;
-use super::super::product::{Opts, Shape};
 use super::super::row::Row;
-use super::segment::{Laid, SegId};
 
-// What laying one position's first row found.
-pub enum Head {
-    // This segment holds the position's first row.
-    Laid(SegId),
-    // The position's content is not in hand.
-    Missing(i64),
-    // The position draws nothing.
-    Empty,
+// A segment's name: the slot it hangs on, and which segment of that slot it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SegId {
+    pub num: i64,
+    pub piece: usize,
 }
 
-// What placing one segment did.
-pub enum Placed {
-    Laid,
-    Empty,
-    Missing(i64),
+// One segment's rows, the gap after it included.
+#[derive(Debug, Clone)]
+pub struct Laid {
+    pub id: SegId,
+    pub rows: Vec<Row>,
 }
 
 // The run of laid segments, and the width it was laid at.
@@ -34,13 +28,14 @@ pub struct Run {
 }
 
 impl Run {
-    // The width moved: every laid row goes.
-    pub fn set_width(&mut self, width: usize) {
+    // The width moved: every laid row goes, and the answer says whether it did.
+    pub fn set_width(&mut self, width: usize) -> bool {
         if self.width == width {
-            return;
+            return false;
         }
         self.segs.clear();
         self.width = width;
+        true
     }
 
     pub fn width(&self) -> usize {
@@ -61,12 +56,10 @@ impl Run {
         self.segs.iter().map(|laid| laid.rows.len()).sum()
     }
 
-    // Rows the pin takes.
     pub fn pin_len(&self) -> usize {
         self.pin.len()
     }
 
-    // One pinned row.
     pub fn pin_row(&self, at: usize) -> Option<&Row> {
         self.pin.get(at)
     }
@@ -86,17 +79,18 @@ impl Run {
                 continue;
             }
             let take = (laid.rows.len() - skip).min(count - out.len());
-            out.extend(laid.rows[skip..skip + take].iter());
+            out.extend(&laid.rows[skip..skip + take]);
             skip = 0;
             if out.len() == count {
                 return out;
             }
         }
+        let room = count - out.len();
         if let Some(tail) = self
             .pin
-            .get(skip..skip + (count - out.len()).min(self.pin.len().saturating_sub(skip)))
+            .get(skip..skip + room.min(self.pin.len().saturating_sub(skip)))
         {
-            out.extend(tail.iter());
+            out.extend(tail);
         }
         out
     }
@@ -106,68 +100,12 @@ impl Run {
         self.segs.iter().any(|laid| laid.id.num == num)
     }
 
-    // The position's first row, laying whole pieces until one has rows.
-    pub fn head(&mut self, local: &mut Local, opts: &Opts<'_>, num: i64) -> Head {
-        let count = self.count(local, opts, num);
-        for piece in 0..count {
-            let id = SegId { num, piece };
-            match self.place(local, opts, id) {
-                Placed::Laid => return Head::Laid(id),
-                Placed::Missing(block) => return Head::Missing(block),
-                Placed::Empty => {}
-            }
-        }
-        Head::Empty
-    }
-
-    // The place `rows` above this one, laying rows the run does not hold; stops at the oldest content instead of padding above it.
-    pub fn back(
-        &mut self,
-        local: &mut Local,
-        opts: &Opts<'_>,
-        mut id: SegId,
-        mut row: usize,
-        mut rows: usize,
-    ) -> ((SegId, usize), Vec<i64>) {
-        let mut missing = Vec::new();
-        while rows > 0 {
-            if row > 0 {
-                let take = row.min(rows);
-                row -= take;
-                rows -= take;
-                continue;
-            }
-            let Some(prev) = self.prev(local, opts, id) else {
-                break;
-            };
-            match self.place(local, opts, prev) {
-                Placed::Missing(block) => {
-                    missing.push(block);
-                    return ((prev, 0), missing);
-                }
-                Placed::Empty => {
-                    id = prev;
-                    continue;
-                }
-                Placed::Laid => {}
-            }
-            let len = self.laid(prev).map_or(0, |laid| laid.rows.len());
-            if len > rows {
-                return ((prev, len - rows), missing);
-            }
-            rows -= len;
-            id = prev;
-        }
-        ((id, row), missing)
-    }
-
     // The run row this place names, when the segment is laid.
     pub fn index_of(&self, id: SegId, row: usize) -> Option<usize> {
         let mut at = 0usize;
         for laid in &self.segs {
             if laid.id == id {
-                let last = laid.rows.len().saturating_sub(1);
-                return Some(at + row.min(last));
+                return Some(at + row.min(laid.rows.len().saturating_sub(1)));
             }
             at += laid.rows.len();
         }
@@ -187,76 +125,6 @@ impl Run {
         None
     }
 
-    // The newest segment that has rows, laying nothing.
-    pub fn newest(&mut self, local: &mut Local, opts: &Opts<'_>) -> Option<SegId> {
-        let mut num = last_index(local)?;
-        loop {
-            let count = self.count(local, opts, num);
-            if count > 0 {
-                return Some(SegId {
-                    num,
-                    piece: count - 1,
-                });
-            }
-            num = local.older(num)?;
-        }
-    }
-
-    // The segment after this one, and how many it has with rows left.
-    pub fn next(&mut self, local: &mut Local, opts: &Opts<'_>, id: SegId) -> Option<SegId> {
-        let count = self.count(local, opts, id.num);
-        if id.piece + 1 < count {
-            return Some(SegId {
-                num: id.num,
-                piece: id.piece + 1,
-            });
-        }
-        let mut num = local.newer(id.num)?;
-        loop {
-            if self.count(local, opts, num) > 0 {
-                return Some(SegId { num, piece: 0 });
-            }
-            num = local.newer(num)?;
-        }
-    }
-
-    // The segment before this one.
-    pub fn prev(&mut self, local: &mut Local, opts: &Opts<'_>, id: SegId) -> Option<SegId> {
-        if id.piece > 0 {
-            return Some(SegId {
-                num: id.num,
-                piece: id.piece - 1,
-            });
-        }
-        let mut num = local.older(id.num)?;
-        loop {
-            let count = self.count(local, opts, num);
-            if count > 0 {
-                return Some(SegId {
-                    num,
-                    piece: count - 1,
-                });
-            }
-            num = local.older(num)?;
-        }
-    }
-
-    // Lay this segment into the run.
-    pub fn place(&mut self, local: &mut Local, opts: &Opts<'_>, id: SegId) -> Placed {
-        if self.segs.iter().any(|laid| laid.id == id) {
-            return Placed::Laid;
-        }
-        let (rows, missing) = self.lay(local, opts, id);
-        if let Some(block) = missing.first() {
-            return Placed::Missing(*block);
-        }
-        if rows.is_empty() {
-            return Placed::Empty;
-        }
-        self.insert(Laid { id, rows });
-        Placed::Laid
-    }
-
     // One position's rows go, wherever they sit: its content changed.
     pub fn forget(&mut self, num: i64) {
         self.segs.retain(|laid| laid.id.num != num);
@@ -270,7 +138,31 @@ impl Run {
 
     // Keep the rows between these two run rows, plus one segment of slack on each side.
     pub fn trim(&mut self, from: usize, to: usize) {
-        super::trim::trim(&mut self.segs, from, to);
+        let segs = &mut self.segs;
+        if segs.is_empty() {
+            return;
+        }
+        let mut base = 0usize;
+        let mut drop_front = 0usize;
+        let mut keep = segs.len();
+        for (at, laid) in segs.iter().enumerate() {
+            let end = base + laid.rows.len();
+            if end <= from {
+                drop_front = at + 1;
+            }
+            if base >= to {
+                keep = at.max(drop_front);
+                break;
+            }
+            base = end;
+        }
+        for _ in 0..drop_front {
+            segs.pop_front();
+        }
+        let keep = keep.saturating_sub(drop_front);
+        while segs.len() > keep {
+            segs.pop_back();
+        }
     }
 
     // The rows of one laid segment.
@@ -291,66 +183,13 @@ impl Run {
         reach
     }
 
-    fn insert(&mut self, laid: Laid) {
+    // Insert one laid segment in place: the run keeps slot order, pieces in order.
+    pub fn insert(&mut self, laid: Laid) {
         let at = self
             .segs
             .iter()
-            .position(|other| rank(other.id) > rank(laid.id))
+            .position(|other| (other.id.num, other.id.piece) > (laid.id.num, laid.id.piece))
             .unwrap_or(self.segs.len());
         self.segs.insert(at, laid);
     }
-
-    // One segment's rows, the gap after it included; and the block ids it lacks.
-    fn lay(&mut self, local: &mut Local, opts: &Opts<'_>, id: SegId) -> (Vec<Row>, Vec<i64>) {
-        let width = self.width();
-        local.prepare(id.num, opts, width);
-        match local.shape(id.num, width) {
-            Shape::Fixed(rows) => {
-                if id.piece > 0 {
-                    return (Vec::new(), Vec::new());
-                }
-                (with_gap(rows.to_vec()), Vec::new())
-            }
-            Shape::Rows(rows) => (with_gap(rows), Vec::new()),
-            Shape::Segs(segs, thinking) => {
-                let Some(seg) = segs.get(id.piece) else {
-                    return (Vec::new(), Vec::new());
-                };
-                let rows = super::color::rows(seg, width, thinking);
-                (with_gap(rows), Vec::new())
-            }
-            Shape::Missing(block) => (
-                with_gap(vec![Row::text(
-                    super::super::row::Lead::None,
-                    "…",
-                    Some(super::super::row::Ink::Fixed(
-                        crate::ui::tui::theme::fixed::SYSTEM,
-                    )),
-                )]),
-                vec![block],
-            ),
-            Shape::Dead => (Vec::new(), Vec::new()),
-        }
-    }
-
-    // The segments this position takes; `1` while its content is missing.
-    fn count(&mut self, local: &mut Local, opts: &Opts<'_>, num: i64) -> usize {
-        let width = self.width();
-        local.count(num, opts, width)
-    }
-}
-
-fn with_gap(mut rows: Vec<Row>) -> Vec<Row> {
-    if !rows.is_empty() {
-        rows.push(Row::blank());
-    }
-    rows
-}
-
-fn rank(id: SegId) -> (i64, usize) {
-    (id.num, id.piece)
-}
-
-pub(super) fn last_index(local: &Local) -> Option<i64> {
-    local.newest()
 }

@@ -1,20 +1,111 @@
-// One frame in: content to the local section, structure to its bookkeeping.
+// One frame in: the stream assembled, content into the sequence, structure into its bookkeeping.
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::Val;
 use super::focus::Target;
 use super::live::Ask;
-use super::local::content::{Block, Truncation, items_of};
+use super::local::content::{Block, Kind, Truncation, items_of};
+use super::local::sequence::Seq;
 use super::local::slot::{Level, Life};
-use super::product::Task;
+use super::prefetch::Start;
+use super::product::{Task, grow};
 use super::zone::HistoryZone;
 
+use crate::ui::session::ranges_of;
 use crate::ui::tui::TodoFold;
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::{Frame, Shout, Structure, name};
+
+// The block this text or thought keeps appending to; a new one takes the newest end.
+pub(super) fn open_block(seq: &mut Seq, kind: Kind) -> i64 {
+    if let Some(num) = seq.open_slot(kind) {
+        return num;
+    }
+    let num = seq.append_running(Block::stream(kind));
+    seq.set_open(Some(num));
+    num
+}
+
+// One text piece lands in the open block of its kind; the answer names the piece its product grows from.
+fn piece(seq: &mut Seq, kind: Kind, text: &str) -> (i64, Option<usize>) {
+    let num = open_block(seq, kind);
+    if let Some(block) = seq.block_mut(num)
+        && let Some(body) = block.text.as_mut()
+    {
+        body.push_str(text);
+    }
+    let grown = seq
+        .block(num)
+        .and_then(|block| block.text.clone())
+        .and_then(|body| seq.at_mut(num).and_then(|slot| grow(slot, &body)));
+    (num, grown)
+}
+
+// The position one call's half sits on; a half that is not there yet opens at the newest end.
+fn open_call(seq: &mut Seq, call: &str, kind: Kind) -> i64 {
+    let side = usize::from(kind == Kind::ToolResult);
+    if let Some(num) = seq.halves(call)[side] {
+        return num;
+    }
+    let mut block = Block::blank(kind, Some(call));
+    if side == 1 {
+        block.result = Some(String::new());
+    }
+    seq.append_running(block)
+}
+
+// A block a frame is still filling, when the slot holds one.
+fn fill(zone: &mut HistoryZone, num: i64, f: impl FnOnce(&mut Block)) {
+    if let Some(block) = zone.seq.block_mut(num) {
+        f(block);
+    }
+}
+
+// The receipt's ids, as one flat list.
+pub(super) fn ids_of(ranges: &[[i64; 2]]) -> Vec<i64> {
+    ranges.iter().flat_map(|[lo, hi]| *lo..=*hi).collect()
+}
+
+// A round that never lined up: every id-less block becomes a tombstone, keeping its number.
+fn discard_running(seq: &mut Seq) {
+    let run: Vec<i64> = (0..seq.len()).filter(|num| seq.running(*num)).collect();
+    for num in run {
+        seq.dead(num);
+    }
+    seq.set_open(None);
+}
+
+// The running blocks take the receipt's ids in place; `false` when the two do not line up.
+fn adopt(seq: &mut Seq, ranges: &[[i64; 2]]) -> bool {
+    let ids: Vec<i64> = ids_of(ranges)
+        .into_iter()
+        .filter(|id| seq.num_of(*id).is_none())
+        .collect();
+    let run: Vec<i64> = (0..seq.len()).filter(|num| seq.running(*num)).collect();
+    if ids.len() != run.len() {
+        return false;
+    }
+    for (num, id) in run.into_iter().zip(ids) {
+        if let Some(block) = seq.block_mut(num) {
+            block.id = id;
+        }
+        seq.renumber(num, id);
+    }
+    true
+}
+
+// The receipt's own numbering: a position per id, in range order, content still to come.
+fn reserve(seq: &mut Seq, ranges: &[[i64; 2]]) {
+    for id in ids_of(ranges) {
+        if seq.num_of(id).is_none() {
+            seq.hold(id);
+        }
+    }
+}
 
 // One frame, decided by its class and name.
 pub(super) fn read_frame(zone: &mut HistoryZone, frame: &Frame) {
@@ -46,18 +137,11 @@ pub(super) fn read_frame(zone: &mut HistoryZone, frame: &Frame) {
 
 // The server's opening word: what the configuration had to say at load, as transcript lines.
 fn read_opened(zone: &mut HistoryZone, content: &Value) {
-    let Some(notices) = content.get("notices").and_then(Value::as_array) else {
-        return;
-    };
-    for notice in notices {
-        let Some(text) = notice.get("text").and_then(Value::as_str) else {
+    for notice in content.arr("notices") {
+        let Some(text) = notice.opt_str("text") else {
             continue;
         };
-        let level = match notice.get("level").and_then(Value::as_str) {
-            Some("error") => Level::Error,
-            Some("warn") => Level::Warn,
-            _ => Level::Info,
-        };
+        let level = notice.opt_str("level").map_or(Level::Info, Level::of);
         zone.notice(text.to_string(), level, Life::Long);
     }
 }
@@ -67,11 +151,7 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
     match frame.name.as_str() {
         "notice" => {
             let said = content.get("text").cloned().unwrap_or(Value::Null);
-            let level = match said.get("kind").and_then(Value::as_str) {
-                Some("error") => Level::Error,
-                Some("warning") => Level::Warn,
-                _ => Level::Info,
-            };
+            let level = said.opt_str("kind").map_or(Level::Info, Level::of);
             let life = if level == Level::Error {
                 Life::Long
             } else {
@@ -80,71 +160,59 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
             let text = crate::ui::tui::lang::sentence(zone.lang, &said);
             zone.notice(text, level, life);
         }
-        "signal" => {
-            let field = content.get("signal").and_then(Value::as_str);
-            if field == Some("rewind") {
-                zone.pin.clear();
-                zone.tick = 0;
-                // The cut rewrote the rounds: whatever a round was waiting on names rows the session no longer has, and nothing may stay exempt from the budget for them.
-                zone.asking.clear();
-                zone.ask_init();
-            }
-            if matches!(field, Some("user") | Some("mailbox")) {
-                match content.get("text").and_then(Value::as_str) {
-                    Some(text) => {
-                        let prefix = content.get("prefix").and_then(Value::as_str);
-                        let suffix = content.get("suffix").and_then(Value::as_str);
-                        zone.echo(text, prefix, suffix);
-                    }
-                    // No words: the api read this front end as the writer, so the words are its own.
-                    None => zone.shouts.push(Shout::new(name::MAILBOX, json!({}))),
-                }
-            }
-            zone.shouts.push(Shout::new(name::SIGNAL, content.clone()));
-        }
+        "signal" => read_signal(zone, content),
         _ => {
             if content.get("ranges").is_some() {
                 let ended = content
                     .get("closed")
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
-                if ended {
-                    closed(zone, content);
-                } else {
-                    batch(zone, content);
-                }
+                receipt(zone, content, ended);
                 return;
             }
-            piece(zone, content);
+            if let Some(num) = read_piece(zone, content) {
+                zone.mark(num);
+            }
+            zone.shouts.push(Shout::new(name::TICK, json!({})));
         }
     }
 }
 
+// One signal: a cut of the rounds, words this front end wrote, or a note to the zones after it.
+fn read_signal(zone: &mut HistoryZone, content: &Value) {
+    let field = content.opt_str("signal");
+    if field == Some("rewind") {
+        zone.pin.clear();
+        zone.tick = 0;
+        // The cut rewrote the rounds: whatever a round was waiting on names rows the session no longer has, and nothing may stay exempt from the budget for them.
+        zone.asking.clear();
+        zone.ask("init", json!({}));
+    }
+    if matches!(field, Some("user") | Some("mailbox")) {
+        match content.opt_str("text") {
+            Some(text) => zone.echo(text, content.opt_str("prefix"), content.opt_str("suffix")),
+            // No words: the api read this front end as the writer, so the words are its own.
+            None => zone.shouts.push(Shout::new(name::MAILBOX, json!({}))),
+        }
+    }
+    zone.shouts.push(Shout::new(name::SIGNAL, content.clone()));
+}
+
 // One piece: the model grows by an append, and the position it touched is marked.
-fn piece(zone: &mut HistoryZone, content: &Value) {
+fn read_piece(zone: &mut HistoryZone, content: &Value) -> Option<i64> {
     zone.tick += 1;
     if !zone.busy {
         zone.busy = true;
         zone.shouts
             .push(Shout::new(name::BUSY, json!({"on": true})));
     }
-    let kind = content
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let text = content
-        .get("text")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let call = content
-        .get("call_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if let Some(usage) = content.get("usage").filter(|value| !value.is_null()) {
-        let prompt = usage.get("prompt").and_then(Value::as_u64).unwrap_or(0);
-        if prompt > 0 {
-            zone.shouts.push(Shout::new(name::USAGE, json!({})));
-        }
+    let kind = content.str("kind");
+    let text = content.str("text");
+    let call = content.str("call_id");
+    if let Some(usage) = content.get("usage").filter(|value| !value.is_null())
+        && usage.u64("prompt").unwrap_or(0) > 0
+    {
+        zone.shouts.push(Shout::new(name::USAGE, json!({})));
     }
     if matches!(
         kind,
@@ -152,64 +220,69 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
     ) {
         zone.retire_short();
     }
-    let touched = match kind {
-        // A text piece grows its block in place: the product keeps its closed segments.
+    match kind {
+        // A text or thought piece grows its block in place: the product keeps its closed segments.
         "text" => {
             zone.thinking_ended();
-            let num = zone.local.text(text);
+            let (num, grown) = piece(&mut zone.seq, Kind::Assistant, text);
             // A compaction summary is laid as rows, not segments, so every piece re-lays it.
-            if zone.local.compacting() {
-                zone.local.drop_product(num);
-                Some(num)
-            } else {
-                None
+            if zone.seq.compacting {
+                return Some(num);
             }
+            if let Some(from) = grown {
+                zone.grow(num, from);
+            }
+            None
         }
         "thinking" => {
             zone.thinking_started();
-            zone.local.thinking(text);
+            let (num, grown) = piece(&mut zone.seq, Kind::Reasoning, text);
+            if let Some(from) = grown {
+                zone.grow(num, from);
+            }
             None
         }
         "arguments" => {
-            let name = content
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            Some(zone.local.arguments(call, name, text))
+            let num = open_call(&mut zone.seq, call, Kind::ToolRequest);
+            let name = content.str("name");
+            fill(zone, num, |block| {
+                if !name.is_empty() && block.name.as_deref().is_none_or(str::is_empty) {
+                    block.name = Some(name.to_string());
+                }
+                block.args.get_or_insert_default().push_str(text);
+            });
+            Some(num)
         }
         "boundary" => {
             zone.thinking_ended();
-            zone.local.boundary();
+            zone.seq.set_open(None);
             None
         }
         "tool_start" => {
-            let name = content
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let args = content
-                .get("args")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let intent = content.get("intent").and_then(Value::as_str);
+            let intent = content.opt_str("intent");
             zone.call_started(call, intent);
-            Some(zone.local.tool_start(call, name, args, intent))
+            let num = open_call(&mut zone.seq, call, Kind::ToolRequest);
+            fill(zone, num, |block| {
+                block.name = Some(content.str("name").to_string());
+                block.args = Some(content.str("args").to_string());
+                block.intent = intent.map(str::to_string);
+            });
+            Some(num)
         }
-        "tool_progress" => Some(zone.local.tool_progress(call, text)),
-        "wake" => Some(zone.local.wake(text)),
+        "tool_progress" => {
+            let num = open_call(&mut zone.seq, call, Kind::ToolResult);
+            fill(zone, num, |block| {
+                block.result.get_or_insert_default().push_str(text);
+            });
+            Some(num)
+        }
+        "wake" => Some(zone.seq.append_running(Block::line(Kind::Wake, text))),
         "tool_end" => {
             let items = content.get("ok").and_then(items_of).unwrap_or_default();
             let ok = items.iter().all(|item| item.ok);
-            let result = content
-                .get("result")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let memo = content.get("memo").and_then(Value::as_str);
-            let took = content
-                .get("duration_ms")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let memo = content.opt_str("memo");
             let truncated = Truncation::of(content.get("truncated"));
+            let took = content.i64("duration_ms").unwrap_or(0);
             zone.call_ended(call);
             if ok {
                 moved(zone, memo);
@@ -217,39 +290,34 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
             if let Some(memo) = memo {
                 take_todo_memo(zone, call, memo);
             }
-            Some(
-                zone.local
-                    .tool_end(call, items, result, memo, took, truncated),
-            )
+            let num = open_call(&mut zone.seq, call, Kind::ToolResult);
+            fill(zone, num, |block| {
+                block.ok = Some(items);
+                block.result = Some(content.str("result").to_string());
+                block.memo = memo.map(str::to_string);
+                block.duration_ms = took;
+                block.truncated = truncated;
+            });
+            Some(num)
         }
         _ => None,
-    };
-    if let Some(num) = touched {
-        zone.mark(num);
     }
-    for (num, from) in zone.local.take_grown() {
-        zone.grow(num, from);
-    }
-    zone.shouts.push(Shout::new(name::TICK, json!({})));
 }
 
 // A todo result answers with the whole list: the panel takes it.
 fn take_todo_memo(zone: &mut HistoryZone, call: &str, memo: &str) {
-    let name = zone
-        .local
-        .request_num(call)
-        .and_then(|num| zone.local.block(num))
+    let name = zone.seq.halves(call)[0]
+        .and_then(|num| zone.seq.block(num))
         .and_then(|block| block.name.clone());
     if name.as_deref() != Some("todo") {
         return;
     }
-    let Some(items) = serde_json::from_str::<Value>(memo)
+    if let Some(items) = serde_json::from_str::<Value>(memo)
         .ok()
         .and_then(|value| value.get("items").cloned())
-    else {
-        return;
-    };
-    take_todo(zone, &items);
+    {
+        take_todo(zone, &items);
+    }
 }
 
 // A tool that moved the session: the cards after it relativize from the new directory.
@@ -257,10 +325,10 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     let Some(memo) = memo.and_then(|memo| serde_json::from_str::<Value>(memo).ok()) else {
         return;
     };
-    if memo.get("kind").and_then(Value::as_str) != Some("cwd") {
+    if memo.opt_str("kind") != Some("cwd") {
         return;
     }
-    let Some(path) = memo.get("path").and_then(Value::as_str) else {
+    let Some(path) = memo.opt_str("path") else {
         return;
     };
     zone.cwd.clear();
@@ -271,62 +339,40 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     ));
 }
 
-// One batch of a running turn is stored: the running blocks take the receipt's ids in place, and nothing else about the round changes until the receipt that ends it.
-fn batch(zone: &mut HistoryZone, content: &Value) {
+// One receipt of the running turn: `ended` closes the round, otherwise a batch only takes its ids.
+fn receipt(zone: &mut HistoryZone, content: &Value, ended: bool) {
     zone.retire_short();
     let ranges = content
         .get("ranges")
         .and_then(ranges_of)
         .unwrap_or_default();
-    if ranges.is_empty() {
+    if !ended && ranges.is_empty() {
         return;
     }
-    if let Some(turn) = content.get("turn").and_then(Value::as_i64) {
-        zone.structure.update(Some(turn), &ranges, false);
-    }
-    // A batch the running region does not line up with is left for the receipt that ends the round, which owns the refetch.
-    let failed = zone.local.has_running_failure();
-    if !zone.local.adopt(&ranges) {
-        return;
+    let compact = ended && content.bool("compact");
+    if let Some(turn) = content.i64("turn") {
+        zone.structure.update(Some(turn), &ranges, compact);
     }
     // A call that did not finish cleanly states why in the stored row, not in the stream, so the rows are read back once the running blocks have their ids.
-    if failed {
-        ask_blocks(zone, &ranges);
-    }
-}
-
-// A round closed: the running blocks take their numbers in place, or the receipt renumbers the round.
-fn closed(zone: &mut HistoryZone, content: &Value) {
-    zone.retire_short();
-    let ranges = content
-        .get("ranges")
-        .and_then(ranges_of)
-        .unwrap_or_default();
-    // The receipt is the whole round: its own structure, read here and nowhere else.
-    if let Some(turn) = content.get("turn").and_then(Value::as_i64) {
-        let marked = content
-            .get("compact")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        zone.structure.update(Some(turn), &ranges, marked);
-    }
-    let failed = zone.local.has_running_failure();
-    if zone.local.adopt(&ranges) {
+    let failed = zone.seq.has_running_failure();
+    if adopt(&mut zone.seq, &ranges) {
         if failed {
             ask_blocks(zone, &ranges);
         }
+    } else if !ended {
+        // A batch the running region does not line up with is left for the receipt that ends the round, which owns the refetch.
+        return;
     } else {
         // The running round does not line up with the receipt: the running blocks become tombstones, the receipt's rows are reserved at the newest end and fetched.
-        zone.local.discard_running();
+        discard_running(&mut zone.seq);
         zone.run.clear();
-        zone.local.reserve(&ranges);
+        reserve(&mut zone.seq, &ranges);
         ask_blocks(zone, &ranges);
     }
-    zone.ask_init();
-    let compact = content
-        .get("compact")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    if !ended {
+        return;
+    }
+    zone.ask("init", json!({}));
     zone.pin.clear();
     zone.compact_closed(compact, &ranges);
     // The receipt is the fact: the round is over, so the idle call goes out whether or not this zone ever saw a piece.
@@ -342,10 +388,8 @@ fn ask_blocks(zone: &mut HistoryZone, ranges: &[[i64; 2]]) {
     if ranges.is_empty() {
         return;
     }
-    for range in ranges {
-        zone.asking.insert(*range);
-    }
-    zone.want_blocks(ranges);
+    zone.asking.extend(ranges.iter().copied());
+    zone.ask("blocks", json!({"ranges": ranges}));
 }
 
 // Decode a `blocks` array: every row carries its id and takes the slot that id owns.
@@ -358,19 +402,19 @@ fn take_blocks(zone: &mut HistoryZone, rows: &Value) {
             continue;
         };
         let id = block.id;
-        let absent = !zone.local.has(id);
-        let differs = zone.local.differs(&block);
-        zone.local.put(block);
-        if absent || differs {
-            for num in zone.local.exchange(id).into_iter().flatten() {
-                zone.local.drop_product(num);
-                zone.forget(num);
+        let call = block.call_id.clone();
+        // The slot kept none of it, or kept a different answer: either way its cards go.
+        let stale = !zone.seq.has(id) || zone.seq.differs(&block);
+        zone.seq.put(block);
+        if stale && let Some(call) = call.as_deref() {
+            for num in zone.seq.halves(call).into_iter().flatten() {
+                zone.seq.set_product(num, None);
+                zone.mark(num);
             }
         }
     }
     // A range whose blocks are all in hand is no longer waiting: it stops exempting content.
-    zone.asking
-        .retain(|[lo, hi]| !(*lo..=*hi).all(|id| zone.local.has(id)));
+    zone.asking.retain(|range| !zone.seq.has_range(*range));
     zone.settle_focus();
 }
 
@@ -379,27 +423,21 @@ fn read_usage(zone: &mut HistoryZone, content: &Value) {
     let Some(ask) = zone.ask.take() else {
         return;
     };
-    let context = content.get("context").and_then(Value::as_u64);
+    let context = content.u64("context");
     // Only the gauge's estimate is a compaction's aftermath; an exact prompt is somebody's request.
-    let estimated = content
-        .get("estimated")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let aftermath = if estimated { context } else { None };
+    let aftermath = content.bool("estimated").then_some(context).flatten();
     match ask {
         Ask::Before => zone.before = context,
         Ask::After => {
             zone.after = aftermath;
             let blocks = std::mem::take(&mut zone.awaiting);
-            zone.local.set_after(&blocks, aftermath);
-            zone.local.drop_products();
-            zone.run.clear();
+            zone.seq.mark_after(&blocks, aftermath);
+            zone.reflow();
         }
         Ask::Attach => {
             zone.after = aftermath;
             zone.stamp_structure();
-            zone.local.drop_products();
-            zone.run.clear();
+            zone.reflow();
         }
     }
 }
@@ -418,8 +456,8 @@ fn take_todo(zone: &mut HistoryZone, value: &Value) {
         .iter()
         .filter_map(|item| {
             Some(Task {
-                text: item.get("text")?.as_str()?.to_string(),
-                done: item.get("done").and_then(Value::as_bool).unwrap_or(false),
+                text: item.opt_str("text")?.to_string(),
+                done: item.bool("done"),
             })
         })
         .collect();
@@ -428,58 +466,46 @@ fn take_todo(zone: &mut HistoryZone, value: &Value) {
 
 // One config answer: the keys this zone reads.
 fn read_config(zone: &mut HistoryZone, content: &Value) {
-    let Some(key) = content.get("key").and_then(Value::as_str) else {
+    let Some(key) = content.opt_str("key") else {
         return;
     };
-    let number = content.get("value").and_then(Value::as_u64);
+    let value = content.get("value");
+    let number = value.and_then(Value::as_u64).map(|n| n as usize);
+    let text = value.and_then(Value::as_str);
+    let mut reflow = false;
     match key {
         Lang::KEY => {
-            if let Some(lang) = content
-                .get("value")
-                .and_then(Value::as_str)
-                .and_then(Lang::parse)
-            {
+            if let Some(lang) = text.and_then(Lang::parse) {
                 zone.lang = lang;
-                zone.local.drop_products();
-                zone.run.clear();
-            }
-        }
-        "config.ui.tui.zone.main.history.focusLine" => {
-            if let Some(n) = number {
-                zone.focus_line = usize::try_from(n).unwrap_or(usize::MAX);
+                reflow = true;
             }
         }
         "config.ui.tui.theme.syntax" => {
-            if let Some(path) = content.get("value").and_then(Value::as_str) {
+            if let Some(path) = text {
                 zone.syntax = Syntax::load(Path::new(path));
-                zone.local.drop_products();
-                zone.run.clear();
+                reflow = true;
             }
+        }
+        "config.ui.tui.zone.main.history.focusLine" => {
+            zone.focus_line = number.unwrap_or(zone.focus_line);
         }
         "config.ui.tui.zone.main.history.cardFoldBudget" => {
             if let Some(n) = number {
-                zone.fold = (n as usize).max(3);
-                zone.local.drop_products();
-                zone.run.clear();
+                zone.fold = n.max(3);
+                reflow = true;
             }
         }
         "config.ui.tui.zone.main.history.cacheMargin" => {
-            if let Some(n) = number {
-                zone.margin = (n as usize).max(1);
-            }
+            zone.margin = number.map_or(zone.margin, |n| n.max(1));
         }
         "config.ui.tui.zone.main.history.scrollHeight" => {
-            if let Some(n) = number {
-                zone.scroll_height = (n as usize).max(1);
-            }
+            zone.scroll_height = number.map_or(zone.scroll_height, |n| n.max(1));
         }
         "config.ui.tui.zone.main.history.overscan" => {
-            if let Some(n) = number {
-                zone.overscan = n as usize;
-            }
+            zone.overscan = number.map_or(zone.overscan, |n| n);
         }
         "config.ui.tui.zone.main.history.todoFold" => {
-            if let Some(value) = content.get("value") {
+            if let Some(value) = value {
                 zone.todo_fold = match value {
                     Value::Bool(on) => TodoFold::On(*on),
                     Value::Number(n) => TodoFold::Capped(n.as_u64().unwrap_or(0) as usize),
@@ -489,6 +515,9 @@ fn read_config(zone: &mut HistoryZone, content: &Value) {
             }
         }
         _ => {}
+    }
+    if reflow {
+        zone.reflow();
     }
 }
 
@@ -500,7 +529,7 @@ pub(super) fn apply_structure(zone: &mut HistoryZone, snapshot: &Structure) {
     if zone.needs_layout && !empty {
         zone.needs_layout = false;
         // A section that already holds this session's own blocks was laid out by its receipts.
-        if !zone.local.has_now() {
+        if !zone.seq.has_now() {
             lay_out(zone);
         }
     } else if !zone.needs_layout {
@@ -516,8 +545,8 @@ pub(super) fn apply_structure(zone: &mut HistoryZone, snapshot: &Structure) {
 fn drop_stale_focus(zone: &mut HistoryZone) {
     let stale = match zone.pending_focus {
         Some(Target::Block { id, .. }) => !zone.structure.owns(id),
-        Some(Target::Round(turn)) => !zone.structure.turns().any(|round| round.id == turn),
-        Some(Target::Position { num, .. }) => zone.local.slot(num).is_none(),
+        Some(Target::Round(turn)) => zone.structure.round(turn).is_none(),
+        Some(Target::Position { num, .. }) => zone.seq.at(num).is_none(),
         Some(Target::Running) | None => false,
     };
     if stale {
@@ -525,47 +554,31 @@ fn drop_stale_focus(zone: &mut HistoryZone) {
     }
 }
 
-// Lay the whole structure out as the past, newest block at -1.
+// Lay the whole structure out as the past, oldest first.
 fn lay_out(zone: &mut HistoryZone) {
-    if zone.structure.turns().next().is_none() {
+    let ranges: Vec<[i64; 2]> = zone
+        .structure
+        .turns()
+        .rev()
+        .flat_map(|turn| turn.ranges.iter().copied())
+        .collect();
+    if ranges.is_empty() {
         return;
     }
-    let mut ids: Vec<i64> = Vec::new();
-    for turn in zone.structure.turns().rev() {
-        for [lo, hi] in &turn.ranges {
-            ids.extend(*lo..=*hi);
-        }
-    }
-    zone.local.clear();
+    zone.seq.clear();
     zone.run.clear();
-    for id in ids {
-        zone.local.append_older(id);
-    }
-    zone.range.follow();
+    reserve(&mut zone.seq, &ranges);
+    zone.start = Start::Latest;
 }
 
 // Slots whose blocks the conversation no longer owns go dark, and their content with them.
 fn drop_unowned(zone: &mut HistoryZone) {
-    let gone = zone.local.unowned(|id| zone.structure.owns(id));
+    let gone = zone.seq.unowned(|id| zone.structure.owns(id));
     for num in &gone {
-        zone.local.dead(*num);
+        zone.seq.dead(*num);
     }
     if gone.is_empty() {
         return;
     }
-    zone.run.clear();
-    zone.local.drop_products();
-}
-
-// A frame's ranges: `[[lo, hi], …]`.
-fn ranges_of(value: &Value) -> Option<Vec<[i64; 2]>> {
-    let mut out = Vec::new();
-    for item in value.as_array()? {
-        let pair = item.as_array()?;
-        if pair.len() != 2 {
-            return None;
-        }
-        out.push([pair[0].as_i64()?, pair[1].as_i64()?]);
-    }
-    Some(out)
+    zone.reflow();
 }

@@ -3,13 +3,12 @@
 use ratatui::style::Modifier;
 use serde_json::Value;
 
-use super::super::super::local::content::ItemOk;
-use super::super::super::row::{Ink, Lead, Row, Run};
-use super::frame::{default_call, error_body, non_empty_lines, one_line, output_lines};
+use super::super::super::local::content::{Block, ItemOk};
+use super::super::super::row::{Row, Run};
+use super::super::super::spans::Spans;
+use super::frame::{Body, body, default_call, non_empty_lines, one_line};
 use super::state::State;
-use super::{
-    browser, context, draft, edit, fallback, file, grep, kairos, mcp, memo, search, shell,
-};
+use super::{Args, browser, context, draft, edit, file, grep, kairos, mcp, memo, search, shell};
 use crate::ui::tui::text::duration;
 use crate::ui::tui::text::glyphs as g;
 use crate::ui::tui::theme::Syntax;
@@ -27,9 +26,25 @@ pub(crate) struct ToolOutcome<'a> {
     pub duration_ms: u64,
 }
 
-impl ToolOutcome<'_> {
-    fn duration_label(&self) -> Option<String> {
-        (self.duration_ms >= 1_000).then(|| duration(self.duration_ms))
+impl<'a> ToolOutcome<'a> {
+    // One stored result, with its memo decoded once by the caller.
+    pub(crate) fn of(result: &'a Block, details: Option<&'a Value>) -> ToolOutcome<'a> {
+        ToolOutcome {
+            text: result.result.as_deref().unwrap_or_default(),
+            items: result.ok.as_deref().unwrap_or_default(),
+            ok: result
+                .ok
+                .as_ref()
+                .map(|items| items.iter().all(|item| item.ok)),
+            details,
+            duration_ms: result.duration_ms.max(0) as u64,
+        }
+    }
+
+    pub(crate) fn details_arr(&self) -> &'a [Value] {
+        self.details
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice)
     }
 
     // The failure text of every item that failed, in the call's order.
@@ -46,7 +61,7 @@ impl ToolOutcome<'_> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ToolBlock<'a> {
     pub name: &'a str,
-    pub args: &'a str,
+    pub args: &'a Args<'a>,
     pub intent: Option<&'a str>,
     pub result: Option<ToolOutcome<'a>>,
     pub expanded: bool,
@@ -62,53 +77,43 @@ impl ToolBlock<'_> {
         self.width.saturating_sub(4)
     }
 
+    pub(crate) fn spans(&self) -> Spans {
+        Spans::from_value(self.result.and_then(|o| o.details), self.syntax)
+    }
+
     fn renderer(&self) -> &'static dyn ToolRenderer {
         renderer_for(self.name)
     }
 
-    fn state(&self) -> State {
+    pub(super) fn state(&self) -> State {
         State::of(self.result)
     }
 
-    pub(super) fn edge(&self) -> Ink {
-        self.state().edge()
-    }
-
-    pub(super) fn bg(&self) -> Ink {
-        self.state().bg()
-    }
-
     pub(super) fn header(&self) -> Row {
-        let state = self.state();
-        let shown = self
-            .renderer()
-            .label(self)
-            .unwrap_or_else(|| self.name.to_string());
-        let mut runs = vec![
-            Run::with(state.glyph(), Some(state.glyph_ink()), Modifier::empty()),
-            Run::fixed(format!(" {shown}"), fixed::TOOL_TITLE).bold(),
-        ];
-        if let Some(title) = self.renderer().title(self) {
+        let r = self.renderer();
+        let shown = r.label(self).unwrap_or_else(|| self.name.to_string());
+        let mut runs = head(self.state(), &shown);
+        if let Some(title) = r.title(self) {
             runs.push(Run::fixed(format!(": {title}"), fixed::TOOL_TITLE));
-            return Row::of(Lead::None, runs);
+            return Row::line(runs);
         }
-        if self.renderer().quiet(self) {
-            if let Some(path) = self.renderer().path(self) {
+        if r.quiet(self) {
+            if let Some(path) = r.path(self) {
                 runs.push(Run::fixed(format!(" {path}"), fixed::TOOL_PATH));
             }
-            return Row::of(Lead::None, runs);
+            return Row::line(runs);
         }
         if let Some(intent) = self.intent.filter(|intent| !intent.trim().is_empty()) {
             runs.push(Run::fixed(format!(": {}", one_line(intent)), fixed::MUTED));
         }
-        if let Some(path) = self.renderer().path(self) {
+        if let Some(path) = r.path(self) {
             runs.push(Run::fixed(format!(" {} ", g::SEP), fixed::DIM));
             runs.push(Run::fixed(path, fixed::TOOL_PATH));
         }
         for m in self.meta() {
             runs.push(Run::fixed(format!(" {} {m}", g::SEP), fixed::DIM));
         }
-        Row::of(Lead::None, runs)
+        Row::line(runs)
     }
 
     fn meta(&self) -> Vec<String> {
@@ -118,24 +123,17 @@ impl ToolBlock<'_> {
             if let Some(m) = r.result_measure(o) {
                 out.push(m);
             }
-            if let Some(d) = o.duration_label() {
-                out.push(d);
+            if o.duration_ms >= 1_000 {
+                out.push(duration(o.duration_ms));
             }
         }
         out
     }
 
-    fn call_body(&self) -> Vec<Row> {
-        self.renderer().call_body(self)
-    }
-
-    fn result_sections(&self, o: ToolOutcome<'_>) -> Vec<Section> {
-        self.renderer().result_sections(self, o)
-    }
-
     pub(super) fn sections(&self) -> Vec<Section> {
+        let r = self.renderer();
         let mut out = Vec::new();
-        let call = self.call_body();
+        let call = r.call_body(self);
         if !call.is_empty() {
             out.push(Section {
                 label: None,
@@ -143,7 +141,7 @@ impl ToolBlock<'_> {
             });
         }
         if let Some(o) = self.result {
-            out.extend(self.result_sections(o));
+            out.extend(r.result_sections(self, o));
         }
         out.retain(|s| !s.lines.is_empty());
         out
@@ -156,14 +154,18 @@ pub(crate) struct Section {
     pub lines: Vec<Row>,
 }
 
+impl Section {
+    pub(crate) fn one(lines: Vec<Row>) -> Vec<Section> {
+        vec![Section { label: None, lines }]
+    }
+}
+
 // What one tool family draws for the call and for the result.
 pub(crate) trait ToolRenderer {
-    // The name shown in the header, when it is not the tool's own.
     fn label(&self, _b: &ToolBlock<'_>) -> Option<String> {
         None
     }
 
-    // The text after the header's colon, when the card names it itself.
     fn title(&self, _b: &ToolBlock<'_>) -> Option<String> {
         None
     }
@@ -172,15 +174,14 @@ pub(crate) trait ToolRenderer {
         Vec::new()
     }
 
-    // The file this call names, shown in the path color.
     fn path(&self, _b: &ToolBlock<'_>) -> Option<String> {
         None
     }
 
-    // Whether the header names the file alone: no intent and no separator before it.
     fn quiet(&self, _b: &ToolBlock<'_>) -> bool {
         false
     }
+
     fn result_measure(&self, o: ToolOutcome<'_>) -> Option<String> {
         let lines = non_empty_lines(o.text);
         (lines > 1).then(|| format!("{lines} lines"))
@@ -191,15 +192,21 @@ pub(crate) trait ToolRenderer {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        let lines = match o.ok {
-            Some(false) => error_body(&o.failure_text()),
-            // A running result shows its tail: build only what the fold keeps.
-            None if !b.expanded => super::frame::output_tail(o.text, b.budget),
-            _ => output_lines(o.text),
+        let spec = match o.ok {
+            Some(false) => Body::Err,
+            None if !b.expanded => Body::Tail(b.budget),
+            _ => Body::Out,
         };
-        vec![Section { label: None, lines }]
+        let lines = match o.ok {
+            Some(false) => body(&o.failure_text(), spec),
+            _ => body(o.text, spec),
+        };
+        Section::one(lines)
     }
 }
+
+struct Fallback;
+impl ToolRenderer for Fallback {}
 
 fn renderer_for(name: &str) -> &'static dyn ToolRenderer {
     match name {
@@ -214,7 +221,7 @@ fn renderer_for(name: &str) -> &'static dyn ToolRenderer {
         "mcp" => &mcp::Call,
         "kairos" => &kairos::Payload,
         "final" => &draft::Draft,
-        _ => &fallback::Fallback,
+        _ => &Fallback,
     }
 }
 
@@ -226,29 +233,44 @@ pub(crate) fn head(state: State, label: &str) -> Vec<Run> {
     ]
 }
 
+// Paint a command or text block line by line, with an optional `$ ` prompt on the first line.
+pub(crate) fn command_rows(text: &str, spans: &Spans, prompt: bool) -> Vec<Row> {
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    text.lines()
+        .enumerate()
+        .map(|(i, line)| {
+            let mut runs = Vec::new();
+            if i == 0 && prompt {
+                runs.push(Run::fixed("$ ", fixed::DIM));
+            }
+            runs.extend(spans.paint(line, i + 1));
+            Row::line(runs)
+        })
+        .collect()
+}
+
 // The failure text under a one-line form: the card body, shifted under the title.
 pub(crate) fn error_under(result: Option<ToolOutcome<'_>>) -> Vec<Row> {
     let Some(o) = result.filter(|o| o.ok == Some(false)) else {
         return Vec::new();
     };
-    shifted(error_body(&o.failure_text()))
+    shifted(body(&o.failure_text(), Body::Err))
 }
 
 // The failure section a card shows in place of its own body, when the call failed.
-pub(crate) fn failed_section(o: &ToolOutcome<'_>) -> Option<Section> {
-    (o.ok == Some(false)).then(|| Section {
-        label: None,
-        lines: error_body(&o.failure_text()),
-    })
+pub(crate) fn failed_section(o: &ToolOutcome<'_>) -> Option<Vec<Section>> {
+    (o.ok == Some(false)).then(|| Section::one(body(&o.failure_text(), Body::Err)))
 }
 
 // One item's failure text under its own row; nothing when that item answered.
 pub(crate) fn item_error(result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row> {
-    let error = result
+    match result
         .and_then(|o| o.items.get(index))
-        .and_then(|item| item.error.as_deref());
-    match error {
-        Some(text) => shifted(error_body(text)),
+        .and_then(|item| item.error.as_deref())
+    {
+        Some(text) => shifted(body(text, Body::Err)),
         None => Vec::new(),
     }
 }
@@ -263,71 +285,4 @@ fn shifted(rows: Vec<Row>) -> Vec<Row> {
             row
         })
         .collect()
-}
-
-// One diff line: the line it sat on, and its text.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Numbered {
-    pub at: Option<usize>,
-    pub text: String,
-}
-
-// The item a change sits in, as the tool found it: its text, and the file line each of those lines stands on. A payload the mask folded is one line here standing for a whole run, so its place is what numbers it, never its turn in the list.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Excerpt {
-    pub lines: Vec<String>,
-    pub at: Vec<usize>,
-}
-
-// What a change leaves for the card to line up: the line it sits on, the text that went when the request cannot name it, and the item around it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ToolView {
-    Plain {
-        text: String,
-    },
-    Diff {
-        at: Option<usize>,
-        old: Option<String>,
-        excerpt: Option<Excerpt>,
-    },
-}
-
-impl ToolView {
-    pub(crate) fn from_details(details: Option<&Value>, text: &str) -> ToolView {
-        let Some(d) = details else {
-            return ToolView::Plain {
-                text: text.to_string(),
-            };
-        };
-        let at = d.get("atLine").and_then(Value::as_u64).map(|n| n as usize);
-        let old = d.get("old").and_then(Value::as_str).map(str::to_string);
-        let strings = |value: Option<&Value>| -> Vec<String> {
-            value
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|line| line.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let excerpt = d.get("excerpt").and_then(|e| {
-            let at = e
-                .get("gap")?
-                .as_array()?
-                .iter()
-                .map(|one| one.as_u64().map(|n| n as usize))
-                .collect::<Option<Vec<_>>>()?;
-            Some(Excerpt {
-                lines: strings(e.get("lines")),
-                at,
-            })
-        });
-        if at.is_some() || old.is_some() || excerpt.is_some() {
-            return ToolView::Diff { at, old, excerpt };
-        }
-        ToolView::Plain {
-            text: text.to_string(),
-        }
-    }
 }

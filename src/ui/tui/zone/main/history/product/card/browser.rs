@@ -1,33 +1,27 @@
 // browser: one line per operation, except `eval`, whose script is its own body.
 
-use super::super::super::row::{Lead, Row, Run};
+use super::super::super::row::{Row, Run};
 use super::{
-    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_scalar, arg_str, error_under,
-    failed_section, head, non_empty_lines, one_line, output_lines, partial, short_url, spans_of,
-    truncate,
+    Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, command_rows,
+    failed_section, head, non_empty_lines, one_line, short_url, truncate,
 };
 use crate::ui::tui::text::glyphs as g;
 use crate::ui::tui::theme::fixed;
 
 // The one-line form every operation but `eval` takes.
-pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
-    let op = op_of(args);
-    // A script is a body, not a label: `eval` opens the card and shows the code.
+pub(crate) fn inline(args: &Args<'_>, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
+    let op = args.op();
     if op == "eval" {
         return None;
     }
-    let state = State::of(result);
-    let mut runs = head(state, &label_of(&op));
+    let mut runs = head(State::of(result), &label_of(&op));
     let mut meta: Vec<String> = Vec::new();
     let mut values: Vec<String> = Vec::new();
+    let named = |key: &str| args.text(key).filter(|text| !text.trim().is_empty());
     match op.as_str() {
         "read" => {
-            let target = arg_str(args, "target")
-                .filter(|u| !u.trim().is_empty())
-                .map(|u| short_url(&u))
-                .unwrap_or_else(|| "page".to_string());
-            values.push(target);
-            if arg_str(args, "value").is_some_and(|v| {
+            values.push(named("target").map_or_else(|| "page".to_string(), |u| short_url(&u)));
+            if args.text("value").is_some_and(|v| {
                 let v = v.trim();
                 v.eq_ignore_ascii_case("dom") || v.eq_ignore_ascii_case("raw")
             }) {
@@ -37,38 +31,25 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
                 meta.push(format!("{} lines", non_empty_lines(o.text)));
             }
         }
-        "open" => {
-            if let Some(u) = arg_str(args, "target").filter(|u| !u.trim().is_empty()) {
-                values.push(short_url(&u));
-            }
-        }
+        "open" => values.extend(named("target").map(|u| short_url(&u))),
         "click" | "double_click" | "fill" | "select" => {
-            if let Some(sel) = arg_str(args, "target").filter(|s| !s.trim().is_empty()) {
-                values.push(truncate(&one_line(&sel), 48));
-            }
+            values.extend(named("target").map(|s| truncate(&one_line(&s), 48)));
         }
         "drag" => {
-            let end = |key: &str| {
-                arg_str(args, key)
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| truncate(&one_line(&s), 32))
-            };
+            let end = |key: &str| named(key).map(|s| truncate(&one_line(&s), 32));
             match (end("target"), end("value")) {
                 (Some(from), Some(to)) => values.push(format!("{from} -> {to}")),
                 (from, to) => values.extend(from.or(to)),
             }
         }
-        "scroll" => {
-            values.push(format!(
-                "{}px",
-                arg_scalar(args, "value").unwrap_or_else(|| "600".to_string())
-            ));
-        }
+        "scroll" => values.push(format!(
+            "{}px",
+            args.scalar("value").unwrap_or_else(|| "600".to_string())
+        )),
         "screenshot" => {
-            if let Some(sel) = arg_str(args, "target").filter(|s| !s.trim().is_empty()) {
-                values.push(truncate(&one_line(&sel), 48));
-            } else {
-                meta.push("full page".to_string());
+            match named("target") {
+                Some(sel) => values.push(truncate(&one_line(&sel), 48)),
+                None => meta.push("full page".to_string()),
             }
             if let Some(o) = result.filter(|o| o.ok == Some(true))
                 && let Some(path) = o.text.split(" -> ").nth(1)
@@ -85,8 +66,8 @@ pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<
     for m in meta {
         runs.push(Run::fixed(format!(" {} {m}", g::SEP), fixed::DIM));
     }
-    let mut out = vec![Row::of(Lead::None, runs)];
-    out.extend(error_under(result));
+    let mut out = vec![Row::line(runs)];
+    out.extend(super::error_under(result));
     Some(out)
 }
 
@@ -95,37 +76,25 @@ pub(crate) struct Browser;
 
 impl ToolRenderer for Browser {
     fn label(&self, b: &ToolBlock<'_>) -> Option<String> {
-        (op_of(b.args) == "eval").then(|| "Browser Eval".to_string())
+        (b.args.op() == "eval").then(|| "Browser Eval".to_string())
     }
 
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
-        let Some(script) = partial::text(b.args, "value") else {
-            return Vec::new();
-        };
-        let spans = spans_of(b.result.and_then(|o| o.details), b.syntax);
-        script
-            .lines()
-            .enumerate()
-            .map(|(i, line)| Row::of(Lead::None, spans.paint(line, i + 1)))
-            .collect()
+        b.args
+            .text("value")
+            .map(|script| command_rows(&script, &b.spans(), false))
+            .unwrap_or_default()
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
         if let Some(failed) = failed_section(&o) {
-            return vec![failed];
+            return failed;
         }
-        match op_of(b.args).as_str() {
-            "eval" => vec![Section {
-                label: None,
-                lines: output_lines(o.text),
-            }],
+        match b.args.op().as_str() {
+            "eval" => Section::one(body(o.text, Body::Out)),
             _ => Vec::new(),
         }
     }
-}
-
-fn op_of(args: &str) -> String {
-    arg_str(args, "type").unwrap_or_default()
 }
 
 fn label_of(op: &str) -> String {

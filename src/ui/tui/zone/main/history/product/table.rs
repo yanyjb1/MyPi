@@ -1,4 +1,4 @@
-//! Matched by the window width, so the layout is computed at use time.
+// Matched by the window width, so the layout is computed at use time.
 
 use super::super::row::{Lead, Row, Run};
 use super::segment::{Kind, Segment};
@@ -7,12 +7,16 @@ use crate::ui::tui::theme::fixed;
 
 const MAX_WORD: usize = 30;
 
-/// One table at this width. Rows below the first are continuations.
+struct Table {
+    header: Vec<String>,
+    body: Vec<Vec<String>>,
+}
+
+// One table at this width. Rows below the first are continuations.
 pub(crate) fn rows(seg: &Segment, width: usize) -> Vec<Row> {
     debug_assert_eq!(seg.kind, Kind::Table);
-    let table = match split(seg) {
-        Some(table) => table,
-        None => return raw(seg),
+    let Some(table) = split(seg) else {
+        return raw(seg);
     };
     let rendered = layout(&table, width);
     if rendered.is_empty() {
@@ -27,14 +31,9 @@ pub(crate) fn rows(seg: &Segment, width: usize) -> Vec<Row> {
     out
 }
 
-/// One table built from cells, laid at a card's inner width.
+// One table built from cells, laid at a card's inner width.
 pub(crate) fn cells(header: Vec<String>, body: Vec<Vec<String>>, width: usize) -> Vec<Row> {
     layout(&Table { header, body }, width)
-}
-
-struct Table {
-    header: Vec<String>,
-    body: Vec<Vec<String>>,
 }
 
 fn split(seg: &Segment) -> Option<Table> {
@@ -45,10 +44,9 @@ fn split(seg: &Segment) -> Option<Table> {
         return None;
     }
     let cells = |line: &str| -> Vec<String> {
-        let trimmed = line.trim();
-        let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
-        let trimmed = trimmed.strip_suffix('|').unwrap_or(trimmed);
-        trimmed
+        line.trim()
+            .trim_start_matches('|')
+            .trim_end_matches('|')
             .split('|')
             .map(|cell| cell.trim().to_string())
             .collect()
@@ -64,24 +62,16 @@ fn split(seg: &Segment) -> Option<Table> {
 fn raw(seg: &Segment) -> Vec<Row> {
     seg.source
         .lines()
-        .map(|line| {
-            Row::of(
-                Lead::First,
-                vec![Run::fixed(line.to_string(), fixed::MD_CODE)],
-            )
-        })
+        .map(|line| Row::of(Lead::First, vec![Run::fixed(line, fixed::MD_CODE)]))
         .collect()
 }
 
 fn longest_word(text: &str) -> usize {
     let mut best = 1usize;
     for word in text.split_whitespace() {
-        if word.len() >= MAX_WORD {
-            return MAX_WORD;
-        }
-        best = best.max(display_width(word));
+        best = best.max(display_width(word)).min(MAX_WORD);
         if best >= MAX_WORD {
-            return MAX_WORD;
+            break;
         }
     }
     best
@@ -94,7 +84,7 @@ fn wrap_cell(text: &str, limit: usize) -> Vec<String> {
     let mut line_w = 0usize;
     for word in text.split_whitespace() {
         let word_w = display_width(word);
-        let sep = if line.is_empty() { 0 } else { 1 };
+        let sep = usize::from(!line.is_empty());
         if line_w + sep + word_w <= limit {
             if sep == 1 {
                 line.push(' ');
@@ -131,6 +121,7 @@ fn wrap_cell(text: &str, limit: usize) -> Vec<String> {
     out
 }
 
+// The narrowest sane widths when the natural ones do not fit, each column at least one cell.
 fn fit_min(natural: &[usize], minw: &[usize], available: usize) -> Vec<usize> {
     let n = natural.len();
     if minw.iter().sum::<usize>() <= available {
@@ -138,22 +129,20 @@ fn fit_min(natural: &[usize], minw: &[usize], available: usize) -> Vec<usize> {
     }
     let mut out = vec![1usize; n];
     let remaining = available.saturating_sub(n);
-    if remaining > 0 {
-        let weights: Vec<usize> = minw.iter().map(|w| w.saturating_sub(1)).collect();
-        let total: usize = weights.iter().sum();
-        if total > 0 {
-            for i in 0..n {
-                out[i] += (weights[i] * remaining) / total;
-            }
-            let allocated: usize = out.iter().sum::<usize>() - n;
-            let mut left = remaining.saturating_sub(allocated);
-            let mut i = 0;
-            while left > 0 && i < n {
-                out[i] += 1;
-                left -= 1;
-                i += 1;
-            }
-        }
+    if remaining == 0 {
+        return out;
+    }
+    let weights: Vec<usize> = minw.iter().map(|w| w.saturating_sub(1)).collect();
+    let total: usize = weights.iter().sum();
+    if total == 0 {
+        return out;
+    }
+    for (at, weight) in weights.iter().enumerate() {
+        out[at] += (weight * remaining) / total;
+    }
+    let allocated: usize = out.iter().sum::<usize>() - n;
+    for at in 0..remaining.saturating_sub(allocated).min(n) {
+        out[at] += 1;
     }
     out
 }
@@ -168,7 +157,6 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
         return Vec::new();
     }
     let available = width - overhead;
-
     let mut natural = vec![0usize; n];
     let mut minw = vec![1usize; n];
     let mut note = |cells: &[String]| {
@@ -181,9 +169,7 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
     for row in &table.body {
         note(row);
     }
-
-    let total_natural: usize = natural.iter().sum();
-    let widths: Vec<usize> = if total_natural <= available {
+    let widths: Vec<usize> = if natural.iter().sum::<usize>() <= available {
         natural
             .iter()
             .zip(&minw)
@@ -191,38 +177,26 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
             .collect()
     } else {
         let fits = fit_min(&natural, &minw, available);
-        let min_sum: usize = fits.iter().sum();
         let growth: usize = natural
             .iter()
             .zip(&fits)
             .map(|(a, b)| a.saturating_sub(*b))
             .sum();
-        let extra = available.saturating_sub(min_sum);
+        let extra = available.saturating_sub(fits.iter().sum::<usize>());
         let mut out: Vec<usize> = natural
             .iter()
             .zip(&fits)
-            .map(|(nat, min)| {
-                let delta = nat.saturating_sub(*min);
-                let grow = if growth > 0 {
-                    (delta * extra) / growth
-                } else {
-                    0
-                };
-                min + grow
-            })
+            .map(|(nat, min)| min + nat.saturating_sub(*min) * extra / growth.max(1))
             .collect();
         let mut left = available.saturating_sub(out.iter().sum::<usize>());
-        let mut i = 0;
-        while left > 0 && i < n {
-            if out[i] < natural[i] {
-                out[i] += 1;
-                left -= 1;
-            }
-            i += 1;
-            if i == n && left > 0 {
-                i = 0;
-                if out.iter().zip(&natural).all(|(o, nat)| o >= nat) {
+        while left > 0 && out.iter().zip(&natural).any(|(o, nat)| o < nat) {
+            for (o, nat) in out.iter_mut().zip(&natural) {
+                if left == 0 {
                     break;
+                }
+                if *o < *nat {
+                    *o += 1;
+                    left -= 1;
                 }
             }
         }
@@ -231,15 +205,14 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
 
     let border =
         |text: String| Row::of(Lead::First, vec![Run::fixed(text, fixed::MD_TABLE_BORDER)]);
-    let mut out: Vec<Row> = Vec::new();
-
-    let mut top = String::from("┌─");
-    for (i, w) in widths.iter().enumerate() {
-        top.push_str(&"─".repeat(*w));
-        top.push_str(if i + 1 == n { "─┐" } else { "─┬─" });
-    }
-    out.push(border(top));
-
+    let rule = |left: &str, mid: &str, right: &str| -> String {
+        let mut out = String::from(left);
+        for (i, w) in widths.iter().enumerate() {
+            out.push_str(&"─".repeat(*w));
+            out.push_str(if i + 1 == n { right } else { mid });
+        }
+        out
+    };
     let render = |cells: &[String], bold: bool| -> Vec<Row> {
         let wrapped: Vec<Vec<String>> = (0..n)
             .map(|i| wrap_cell(cells.get(i).map(String::as_str).unwrap_or(""), widths[i]))
@@ -267,13 +240,10 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
             .collect()
     };
 
+    let mut out: Vec<Row> = Vec::new();
+    out.push(border(rule("┌─", "─┬─", "─┐")));
     out.extend(render(&table.header, true));
-
-    let mut sep = String::from("├─");
-    for (i, w) in widths.iter().enumerate() {
-        sep.push_str(&"─".repeat(*w));
-        sep.push_str(if i + 1 == n { "─┤" } else { "─┼─" });
-    }
+    let sep = rule("├─", "─┼─", "─┤");
     for row in &table.body {
         out.push(border(sep.clone()));
         out.extend(render(row, false));
@@ -281,12 +251,6 @@ fn layout(table: &Table, width: usize) -> Vec<Row> {
     if table.body.is_empty() {
         out.push(border(sep));
     }
-
-    let mut bottom = String::from("└─");
-    for (i, w) in widths.iter().enumerate() {
-        bottom.push_str(&"─".repeat(*w));
-        bottom.push_str(if i + 1 == n { "─┘" } else { "─┴─" });
-    }
-    out.push(border(bottom));
+    out.push(border(rule("└─", "─┴─", "─┘")));
     out
 }

@@ -5,10 +5,9 @@ use crate::ui::tui::text::{display_width, take_width};
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::local::content::Block;
 use crate::ui::tui::zone::main::history::markdown;
-use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run, split};
+use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run};
 use crate::ui::tui::zone::main::num;
 
-use super::fold;
 use super::opts::Opts;
 
 /// The banner a running compaction opens with.
@@ -52,7 +51,7 @@ pub(crate) fn done(block: &Block, mark: Mark, opts: &Opts<'_>, width: usize) -> 
     out
 }
 
-/// The summary, folded to one word until Ctrl + O asks for it.
+// The summary, folded to one word until Ctrl + O asks for it.
 fn summary(block: &Block, opts: &Opts<'_>, width: usize, folded: &str) -> Vec<Row> {
     if !opts.tool {
         return vec![Row::text(
@@ -61,23 +60,7 @@ fn summary(block: &Block, opts: &Opts<'_>, width: usize, folded: &str) -> Vec<Ro
             Some(Ink::Fixed(fixed::SYSTEM)),
         )];
     }
-    let text = block
-        .content
-        .as_deref()
-        .or(block.text.as_deref())
-        .unwrap_or_default();
-    body(text, width)
-}
-
-/// The summary at this width: markdown spans, then the terminal's row breaks.
-fn body(text: &str, width: usize) -> Vec<Row> {
-    let mut out: Vec<Row> = Vec::new();
-    for line in text.lines() {
-        let mut laid = markdown::rows(line);
-        let runs = laid.pop().map(|row| row.runs).unwrap_or_default();
-        out.extend(split(&runs, &fold::breaks(line, width), Lead::None));
-    }
-    out
+    markdown::body(block.body(), width)
 }
 
 /// `compacted`, and the two figures when this process measured them.

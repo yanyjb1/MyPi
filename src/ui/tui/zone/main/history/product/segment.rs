@@ -54,56 +54,33 @@ pub fn split_from(text: &str, base: usize, first: usize, spans: Arc<Spans>) -> V
             at += 1;
             continue;
         }
-        if let Some(opener) = fence(line) {
-            let (end, closed) = fence_end(&lines, at + 1, opener);
-            let stop = if closed { end + 1 } else { lines.len() };
-            let source = lines[at..stop].concat();
-            out.push(Cut {
-                at: pos,
-                seg: Segment {
-                    kind: Kind::Code,
-                    first: first + at,
-                    spans: spans.clone(),
-                    source,
-                },
-            });
-            pos += lines[at..stop].iter().map(|line| line.len()).sum::<usize>();
-            at = stop;
-            continue;
-        }
-        if table_head(&lines, at) {
+        let (kind, end) = if let Some(opener) = fence(line) {
+            let (close, closed) = fence_end(&lines, at + 1, opener);
+            (Kind::Code, if closed { close + 1 } else { lines.len() })
+        } else if table_head(&lines, at) {
             let mut end = at + 2;
             while end < lines.len() && lines[end].contains('|') {
                 end += 1;
             }
-            let source = lines[at..end].concat();
-            out.push(Cut {
-                at: pos,
-                seg: Segment {
-                    kind: Kind::Table,
-                    first: first + at,
-                    spans: spans.clone(),
-                    source,
-                },
-            });
-            pos += lines[at..end].iter().map(|line| line.len()).sum::<usize>();
-            at = end;
-            continue;
-        }
-        let kind = if quote(line) {
-            Kind::Quote
-        } else if item(line) {
-            Kind::List
+            (Kind::Table, end)
         } else {
-            Kind::Text
+            let kind = if quote(line) {
+                Kind::Quote
+            } else if item(line) {
+                Kind::List
+            } else {
+                Kind::Text
+            };
+            let mut end = at + 1;
+            while end < lines.len() && same(kind, &lines, end) {
+                end += 1;
+            }
+            (kind, end)
         };
-        let mut end = at + 1;
-        while end < lines.len() && same(kind, &lines, end) {
-            end += 1;
-        }
         let source = lines[at..end].concat();
+        pos += source.len();
         out.push(Cut {
-            at: pos,
+            at: pos - source.len(),
             seg: Segment {
                 kind,
                 first: first + at,
@@ -111,7 +88,6 @@ pub fn split_from(text: &str, base: usize, first: usize, spans: Arc<Spans>) -> V
                 source,
             },
         });
-        pos += lines[at..end].iter().map(|line| line.len()).sum::<usize>();
         at = end;
     }
     out

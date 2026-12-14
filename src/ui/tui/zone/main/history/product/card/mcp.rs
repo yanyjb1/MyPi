@@ -1,22 +1,22 @@
-//! mcp: a tree of servers and tools, and a card for one call.
+// mcp: a tree of servers and tools, and a card for one call.
 
 use serde_json::Value;
 
-use super::super::super::row::{Lead, Row, Run};
+use super::super::super::Val;
+use super::super::super::row::{Row, Run};
 use super::tree;
 use super::{
-    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_under, head, item_error,
-    loose, output_lines, partial,
+    Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, error_under, head,
+    item_error, loose,
 };
 use crate::ui::tui::theme::fixed;
 
-/// The one-line form; only `list` has one.
-pub(crate) fn inline(args: &str, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
-    if arg_str(args, "type").as_deref() != Some("list") {
+// The one-line form; only `list` has one.
+pub(crate) fn inline(args: &Args<'_>, result: Option<ToolOutcome<'_>>) -> Option<Vec<Row>> {
+    if args.op() != "list" {
         return None;
     }
-    let state = State::of(result);
-    let mut out = vec![Row::of(Lead::None, head(state, "MCP"))];
+    let mut out = vec![Row::line(head(State::of(result), "MCP"))];
     out.extend(servers(result));
     out.extend(error_under(result));
     Some(out)
@@ -26,7 +26,7 @@ pub(crate) struct Call;
 
 impl ToolRenderer for Call {
     fn title(&self, b: &ToolBlock<'_>) -> Option<String> {
-        let items = partial::items(b.args, "calls");
+        let items = b.args.items("calls");
         (items.len() == 1).then(|| target(&items[0]))
     }
 
@@ -35,103 +35,80 @@ impl ToolRenderer for Call {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        let calls = partial::items(b.args, "calls");
         if o.items.len() <= 1 {
-            return vec![Section {
-                label: None,
-                lines: output_lines(o.text),
-            }];
+            return Section::one(body(o.text, Body::Out));
         }
+        let calls = b.args.items("calls");
         let bodies = bodies(o.text);
         let mut lines = Vec::new();
         for (index, item) in calls.iter().enumerate() {
             let mut runs = head(State::of_item(Some(o), index), "MCP");
             runs.push(Run::fixed(format!(": {}", target(item)), fixed::MUTED));
-            lines.push(Row::of(Lead::None, runs));
+            lines.push(Row::line(runs));
             if o.items.get(index).is_some_and(|item| item.error.is_some()) {
                 lines.extend(item_error(Some(o), index));
-            } else if let Some(body) = bodies.get(index) {
-                lines.extend(output_lines(&body.join("\n")));
+            } else if let Some(one) = bodies.get(index) {
+                lines.extend(body(&one.join("\n"), Body::Out));
             }
         }
-        vec![Section { label: None, lines }]
+        Section::one(lines)
     }
 }
 
-/// One call item as its row names it.
+// One call item as its row names it.
 fn target(item: &Value) -> String {
-    let server = partial::field(item, "server").unwrap_or_default();
-    let tool = partial::field(item, "tool").unwrap_or_default();
     let arguments = match item.get("args") {
         Some(Value::Null) | None => "{}".to_string(),
         Some(other) => loose(other).to_string(),
     };
-    format!("call {server} {tool} {arguments}")
+    format!(
+        "call {} {} {arguments}",
+        item.str("server"),
+        item.str("tool")
+    )
 }
 
-/// The text's item bodies: an `==> ` line starts the next one.
+// The text's item bodies: an `==> ` line starts the next one.
 fn bodies(text: &str) -> Vec<Vec<&str>> {
     let mut out: Vec<Vec<&str>> = Vec::new();
     for line in text.lines() {
         if line.starts_with("==> ") {
             out.push(Vec::new());
-        } else if out.is_empty() {
-            out.push(vec![line]);
         } else if let Some(chunk) = out.last_mut() {
             chunk.push(line);
+        } else {
+            out.push(vec![line]);
         }
     }
     out
 }
 
 fn servers(result: Option<ToolOutcome<'_>>) -> Vec<Row> {
-    let entries: Vec<Value> = result
-        .and_then(|o| o.details)
-        .and_then(|d| d.as_array().cloned())
-        .unwrap_or_default();
+    let entries = result.map_or(&[][..], |o| o.details_arr());
     let total = entries.len();
     let mut out = Vec::new();
     for (at, entry) in entries.iter().enumerate() {
         let last = at + 1 == total;
-        let name = entry
-            .get("server")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        out.push(tree::entry(last, vec![Run::plain(name)]));
-        if let Some(error) = entry.get("error").and_then(Value::as_str) {
+        out.push(tree::entry(last, vec![Run::plain(entry.str("server"))]));
+        if let Some(error) = entry.opt_str("error") {
             out.push(tree::child(
                 last,
                 vec![Run::fixed(format!("(error: {error})"), fixed::ERR)],
             ));
             continue;
         }
-        let tools = entry
-            .get("tools")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for tool in &tools {
-            let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
-            let description = tool
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+        for tool in entry.arr("tools") {
             let mut runs = vec![
-                Run::plain(name),
+                Run::plain(tool.str("name")),
                 tree::value(" : "),
-                Run::plain(description),
+                Run::plain(tool.str("description")),
             ];
             let required = tool
-                .get("required")
-                .and_then(Value::as_array)
-                .map(|names| {
-                    names
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
-                .unwrap_or_default();
+                .arr("required")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
             if !required.is_empty() {
                 runs.push(tree::value(format!(" [required: {required}]")));
             }

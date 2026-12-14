@@ -3,7 +3,7 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use crate::ui::tui::text::display_width;
+use crate::ui::tui::text::{display_width, take_width};
 use crate::ui::tui::theme::{Accent, fixed};
 
 /// Marks a natural line's first row.
@@ -108,6 +108,10 @@ impl Run {
         }
     }
 
+    pub fn bold_if(self, on: bool) -> Run {
+        if on { self.bold() } else { self }
+    }
+
     pub fn width(&self) -> usize {
         display_width(&self.text)
     }
@@ -130,6 +134,24 @@ impl Row {
 
     pub fn of(lead: Lead, runs: Vec<Run>) -> Row {
         Row { lead, runs }
+    }
+
+    pub fn line(runs: Vec<Run>) -> Row {
+        Row::of(Lead::None, runs)
+    }
+
+    pub fn pad_to(&mut self, width: usize, fill: Ink) {
+        let used = self.width();
+        if used < width {
+            self.push(Run::plain(" ".repeat(width - used)).fill(fill));
+        }
+    }
+
+    pub fn clip(mut self, width: usize) -> Row {
+        if self.width() > width {
+            self.runs = clip_runs(self.runs, width.saturating_sub(self.lead.width()));
+        }
+        self
     }
 
     pub fn text(lead: Lead, text: impl Into<String>, ink: Option<Ink>) -> Row {
@@ -236,4 +258,34 @@ pub fn split(runs: &[Run], breaks: &[usize], lead: Lead) -> Vec<Row> {
         });
     }
     out
+}
+
+pub fn clip_runs(runs: Vec<Run>, max: usize) -> Vec<Run> {
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    for run in runs {
+        let w = run.width();
+        if used + w <= max {
+            used += w;
+            out.push(run);
+            continue;
+        }
+        let keep = max.saturating_sub(used);
+        if keep > 0 {
+            let (cut, _) = take_width(&run.text, keep);
+            out.push(Run { text: cut, ..run });
+        }
+        break;
+    }
+    out
+}
+
+pub fn wrap(row: Row, width: usize) -> Vec<Row> {
+    let text: String = row.runs.iter().map(|run| run.text.as_str()).collect();
+    let avail = width.max(1).saturating_sub(row.lead.width()).max(1);
+    let cuts = super::product::fold::breaks(&text, avail);
+    if cuts.is_empty() {
+        return vec![row];
+    }
+    split(&row.runs, &cuts, row.lead)
 }

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use ratatui::style::Color;
 use serde_json::Value;
 
+use super::Val;
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::main::history::row::Run;
 
@@ -17,36 +18,36 @@ pub struct Spans {
 impl Spans {
     // A memo's spans; a missing or unreadable memo is an empty table.
     pub fn of(memo: Option<&str>, syntax: &Syntax) -> Spans {
-        memo.and_then(|memo| serde_json::from_str::<Value>(memo).ok())
-            .map_or_else(Spans::default, |value| Spans::from_value(&value, syntax))
+        let parsed = memo.and_then(|memo| serde_json::from_str::<Value>(memo).ok());
+        Spans::from_value(parsed.as_ref(), syntax)
     }
 
-    // The spans under a value's `spans` key; one bad entry is skipped, not the whole table.
-    pub fn from_value(value: &Value, syntax: &Syntax) -> Spans {
-        let mut spans = Spans::default();
-        let Some(items) = value.get("spans").and_then(Value::as_array) else {
-            return spans;
+    // The spans under a value's `spans` key (or one nested level under `spans`); one bad entry is skipped.
+    pub fn from_value(value: Option<&Value>, syntax: &Syntax) -> Spans {
+        let Some(value) = value else {
+            return Spans::default();
         };
-        for item in items {
-            let Some((line, from, to, ink)) = range_of(item, syntax) else {
-                continue;
-            };
-            spans.lines.entry(line).or_default().push((from, to, ink));
+        let mut spans = Spans::default();
+        let items = value
+            .get("spans")
+            .and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
+        for item in items.into_iter().flatten() {
+            if let Some((line, from, to, ink)) = range_of(item, syntax) {
+                spans.lines.entry(line).or_default().push((from, to, ink));
+            }
         }
         spans
     }
 
     // A multi-file shape, one `path` per entry: the entries gathered under each path.
-    pub fn by_path(value: &Value, syntax: &Syntax) -> Vec<(String, Spans)> {
+    pub fn by_path(value: Option<&Value>, syntax: &Syntax) -> Vec<(String, Spans)> {
         let mut out: Vec<(String, Spans)> = Vec::new();
-        let Some(items) = value.as_array() else {
-            return out;
-        };
-        for item in items {
-            let Some(path) = item.get("path").and_then(Value::as_str) else {
+        let items = value.and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
+        for item in items.into_iter().flatten() {
+            let Some(path) = item.opt_str("path") else {
                 continue;
             };
-            let spans = Spans::from_value(item, syntax);
+            let spans = Spans::from_value(Some(item), syntax);
             match out.iter_mut().find(|(name, _)| name == path) {
                 Some((_, group)) => {
                     for (line, ranges) in spans.lines {
@@ -59,9 +60,11 @@ impl Spans {
         out
     }
 
-    // Whether the memo carried no spans at all.
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
+    pub fn for_path<'a>(table: &'a [(String, Spans)], path: &str) -> Option<&'a Spans> {
+        table
+            .iter()
+            .find(|(held, _)| held.ends_with(path) || path.ends_with(held.as_str()))
+            .map(|(_, spans)| spans)
     }
 
     // One line's runs: the spanned ranges painted, everything else plain.

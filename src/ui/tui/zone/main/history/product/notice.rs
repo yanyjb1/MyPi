@@ -74,15 +74,9 @@ pub(crate) fn rows(text: &str, level: Level, width: usize) -> Vec<Row> {
 }
 
 pub(crate) fn gutter(accent: Ink, fill: Ink, width: usize) -> Row {
-    let mut row = Row::new(Lead::None);
-    row.push(Run::with(GUTTER, Some(accent), Default::default()).fill(fill));
-    pad(&mut row, width, fill);
+    let mut row = Row::line(vec![
+        Run::with(GUTTER, Some(accent), Default::default()).fill(fill),
+    ]);
+    row.pad_to(width, fill);
     row
-}
-
-pub(crate) fn pad(row: &mut Row, width: usize, fill: Ink) {
-    let used: usize = row.runs.iter().map(Run::width).sum();
-    if used < width {
-        row.push(Run::plain(" ".repeat(width - used)).fill(fill));
-    }
 }

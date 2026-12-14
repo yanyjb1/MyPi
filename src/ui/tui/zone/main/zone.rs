@@ -329,7 +329,7 @@ impl MainZone {
                 }
                 ExitRequest::Quit => outcome = Outcome::Quit,
                 ExitRequest::New => {
-                    self.history.reset();
+                    self.history.destroy();
                     self.input.blank();
                     locals.push(Local::Detach);
                 }

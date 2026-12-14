@@ -5,11 +5,12 @@ use std::ops::Range;
 use ratatui::style::Modifier;
 use serde_json::Value;
 
+use super::super::super::Val;
 use super::super::super::row::{Ink, Lead, Row, Run};
 use super::super::super::spans::Spans;
 use super::{
-    Excerpt, GUTTER_MIN, Numbered, Section, ToolBlock, ToolOutcome, ToolRenderer, ToolView, gutter,
-    indentation, output_lines, partial, path_of, spans_of,
+    Args, Body, GUTTER_MIN, Section, ToolBlock, ToolOutcome, ToolRenderer, body, gutter,
+    indentation, path_of,
 };
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
@@ -28,26 +29,22 @@ impl ToolRenderer for Edit {
         let Some(o) = b.result.as_ref() else {
             return Vec::new();
         };
-        // Every fault the answer states carries its marker, and a rejected segment states exactly one.
-        let found = notices(&o.text);
-        let errs = found.iter().filter(|(err, _)| *err).count();
-        let warns = found.iter().filter(|(err, _)| !*err).count();
-        let mut out = Vec::new();
-        if errs > 0 {
-            out.push(if errs == 1 {
-                "1 error".to_string()
+        let (mut errs, mut warns) = (0usize, 0usize);
+        for (err, _) in notices(o.text) {
+            if err {
+                errs += 1;
             } else {
-                format!("{errs} errors")
-            });
+                warns += 1;
+            }
         }
-        if warns > 0 {
-            out.push(if warns == 1 {
-                "1 warn".to_string()
-            } else {
-                format!("{warns} warns")
-            });
-        }
-        out
+        [(errs, "1 error", "errors"), (warns, "1 warn", "warns")]
+            .into_iter()
+            .filter_map(|(count, one, many)| match count {
+                0 => None,
+                1 => Some(one.to_string()),
+                n => Some(format!("{n} {many}")),
+            })
+            .collect()
     }
 
     // A splice names the file it writes and nothing else: the change itself is the body.
@@ -56,184 +53,170 @@ impl ToolRenderer for Edit {
     }
 
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
-        if b.result.is_none() {
-            return streaming(b);
+        if b.result.is_some() {
+            return Vec::new();
         }
-        Vec::new()
+        streaming(b)
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        vec![Section {
-            label: None,
-            lines: edit_result(b, o),
-        }]
+        Section::one(edit_result(b, o))
+    }
+}
+
+// One line of a diff: what it is, the file line it stands on, and its text.
+struct Diff {
+    sign: Sign,
+    at: Option<usize>,
+    text: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sign {
+    Same,
+    Gone,
+    Came,
+}
+
+impl Diff {
+    fn seam() -> Diff {
+        Diff {
+            sign: Sign::Same,
+            at: None,
+            text: "…".to_string(),
+        }
     }
 }
 
 // The call as it arrives: the text going, then the text coming; a `splice` call's ranges are told apart by an ellipsis.
 fn streaming(b: &ToolBlock<'_>) -> Vec<Row> {
-    if b.name == "splice"
-        && let rows = splice_streaming(b)
-        && !rows.is_empty()
-    {
-        return rows;
+    if b.name == "splice" {
+        let mut rows = Vec::new();
+        for (at, item) in b.args.items("edits").iter().enumerate() {
+            if at > 0 {
+                rows.push(seam());
+            }
+            if let Some(text) = item.opt_str("new") {
+                push_text(&mut rows, '+', text, None);
+            }
+        }
+        if !rows.is_empty() {
+            return rows;
+        }
     }
-    let old = partial::text(b.args, "old").filter(|text| !text.is_empty());
-    let new = partial::text(b.args, "new").filter(|text| !text.is_empty());
-    let changed = match (old.as_deref(), new.as_deref()) {
-        (Some(old), Some(new)) => pair_spans(old, new),
-        _ => None,
-    };
+    let old = b.args.text("old").filter(|text| !text.is_empty());
+    let new = b.args.text("new").filter(|text| !text.is_empty());
+    let runs = old
+        .as_deref()
+        .zip(new.as_deref())
+        .and_then(|(o, n)| pair_runs(o, n));
     let mut out = Vec::new();
     if let Some(old) = old.as_deref() {
         push_text(
             &mut out,
             '-',
             old,
-            changed.as_ref().map(|(removed, _)| removed.clone()),
+            runs.as_ref().map(|(gone, _)| gone.clone()),
         );
     }
     if let Some(new) = new.as_deref() {
-        push_text(&mut out, '+', new, changed.map(|(_, added)| added));
-    }
-    out
-}
-
-// One `splice` call's ranges as they arrive, each with its own text.
-fn splice_streaming(b: &ToolBlock<'_>) -> Vec<Row> {
-    let mut out = Vec::new();
-    for (at, item) in partial::items(b.args, "edits").iter().enumerate() {
-        if at > 0 {
-            out.push(Row::text(
-                Lead::None,
-                "…",
-                Some(Ink::Fixed(fixed::DIFF_CONTEXT)),
-            ));
-        }
-        if let Some(text) = item.get("new").and_then(Value::as_str) {
-            push_text(&mut out, '+', text, None);
-        }
+        push_text(&mut out, '+', new, runs.map(|(_, came)| came));
     }
     out
 }
 
 // A splice's memo: one segment per range, drawn top to bottom by the line each one names.
-// A segment that failed or warned is framed with left box-drawing rails so its diagnostic stays separated from the code.
 fn segments(details: &Value, result_text: &str, syntax: &Syntax) -> Option<Vec<Row>> {
-    let mut list: Vec<&Value> = details.get("segments")?.as_array()?.iter().collect();
+    let mut list: Vec<(&Value, usize, Vec<Diff>)> = details
+        .get("segments")?
+        .as_array()?
+        .iter()
+        .map(|seg| {
+            let first = usize_of(seg, "fromLine");
+            let at_line = usize_of(seg, "atLine");
+            let before = side(seg, "before", true, Sign::Same);
+            let deletions = side(seg, "old", false, Sign::Gone).unwrap_or_default();
+            let insertions = side(seg, "new", false, Sign::Came).unwrap_or_default();
+            let after = side(seg, "after", true, Sign::Same);
+            let mut diffs = Vec::new();
+            let mut next = None;
+            if let Some(lines) = before {
+                next = lines.last().and_then(|line| line.at).map(|at| at + 1);
+                diffs.extend(lines);
+            }
+            if first > 0 && next.is_some_and(|after| first > after) {
+                diffs.push(Diff::seam());
+            }
+            let last = insertions
+                .last()
+                .map_or(at_line, |line| line.at.unwrap_or(0));
+            diffs.extend(deletions);
+            diffs.extend(insertions);
+            if let Some(lines) = after {
+                if lines
+                    .first()
+                    .is_some_and(|line| line.at.is_some_and(|at| at > last))
+                {
+                    diffs.push(Diff::seam());
+                }
+                diffs.extend(lines);
+            }
+            (seg, first, diffs)
+        })
+        .collect();
     if list.is_empty() {
         return None;
     }
-    list.sort_by_key(|seg| number(seg, "fromLine"));
-    let width = list
-        .iter()
-        .flat_map(|seg| [number(seg, "fromLine"), number(seg, "atLine")])
-        .chain(
-            list.iter()
-                .flat_map(|seg| {
-                    [
-                        run(seg, "before"),
-                        run(seg, "after"),
-                        Some(change(seg, "old")),
-                        Some(change(seg, "new")),
-                    ]
-                })
-                .flat_map(Option::unwrap_or_default)
-                .map(|line| line.at.unwrap_or(0)),
-        )
-        .max()
-        .unwrap_or(0)
-        .to_string()
-        .len()
-        .max(GUTTER_MIN);
-    let mut rows: Vec<Row> = Vec::new();
-    // The batch's own word, drawn above the blocks: each block's verdict is already framed under it.
-    for (_, warn) in notices(result_text).into_iter().filter(|(err, _)| !err) {
-        rows.push(Row::of(
-            Lead::None,
-            vec![
-                Run::fixed(" ╭─[warn] ", fixed::WARN).bold(),
-                Run::fixed(warn, fixed::WARN),
-            ],
-        ));
+    list.sort_by_key(|(_, first, _)| *first);
+    let mut width = GUTTER_MIN;
+    for (seg, first, diffs) in &list {
+        for at in [*first, usize_of(seg, "atLine")] {
+            width = width.max(at.to_string().len());
+        }
+        for line in diffs {
+            width = width.max(line.at.unwrap_or(0).to_string().len());
+        }
     }
-    for (at, seg) in list.into_iter().enumerate() {
+    let mut rows: Vec<Row> = Vec::new();
+    for (_, warn) in notices(result_text).filter(|(err, _)| !err) {
+        rows.push(Row::line(vec![
+            Run::fixed(" ╭─[warn] ", fixed::WARN).bold(),
+            Run::fixed(warn, fixed::WARN),
+        ]));
+    }
+    for (at, (seg, first, diffs)) in list.into_iter().enumerate() {
         if at > 0 {
             rows.push(seam());
         }
-        let mut seg_rows: Vec<Row> = Vec::new();
-        let mut next = None;
-        let spans = spans_of(Some(seg), syntax);
-        if let Some(lines) = run(seg, "before") {
-            next = lines.last().and_then(|line| line.at).map(|at| at + 1);
-            seg_rows.extend(context_rows(&lines, width, &spans));
-        }
-        let deletions = change(seg, "old");
-        let insertions = change(seg, "new");
-        let first = number(seg, "fromLine");
-        if first > 0 && next.is_some_and(|after| first > after) {
-            seg_rows.push(seam());
-        }
-        let both = deletions.len() == insertions.len();
-        for (gone, lines) in [('-', &deletions), ('+', &insertions)] {
-            for (i, line) in lines.iter().enumerate() {
-                let span = both
-                    .then(|| {
-                        changed_spans(
-                            &indentation(&deletions[i].text).1,
-                            &indentation(&insertions[i].text).1,
-                        )
-                    })
-                    .flatten()
-                    .map(|(removed, added)| if gone == '-' { removed } else { added });
-                seg_rows.push(diff_row(gone, line.at, &line.text, span, width));
-            }
-        }
-        if let Some(lines) = run(seg, "after") {
-            let last = insertions
-                .last()
-                .map_or(number(seg, "atLine"), |line| line.at.unwrap_or(0));
-            if lines
-                .first()
-                .is_some_and(|line| line.at.is_some_and(|at| at > last))
-            {
-                seg_rows.push(seam());
-            }
-            seg_rows.extend(context_rows(&lines, width, &spans));
-        }
-
-        let err_msg = seg
-            .get("error")
-            .and_then(Value::as_str)
+        let spans = Spans::from_value(Some(seg), syntax);
+        let seg_rows = lay(diffs, width, &spans, false);
+        let verdict = seg
+            .opt_str("error")
             .map(str::trim)
-            .filter(|s| !s.is_empty());
-        // A segment that carries a verdict was rejected: the memo states no other kind.
-        if let Some(msg) = err_msg {
-            let ink = fixed::ERR;
-            let loc = segment_loc(seg, first);
-            let header = if loc.is_empty() {
-                " ╭─[error] ".to_string()
-            } else {
-                format!(" ╭─[error · {loc}] ")
-            };
-            rows.push(Row::of(
-                Lead::None,
-                vec![Run::fixed(header, ink).bold(), Run::fixed(msg, ink)],
-            ));
-            for mut row in seg_rows {
-                row.runs.insert(0, Run::fixed(" │ ", ink));
-                rows.push(row);
-            }
-            rows.push(Row::of(
-                Lead::None,
-                vec![Run::fixed(
-                    " ╰────────────────────────────────────────",
-                    ink,
-                )],
-            ));
-        } else {
+            .filter(|said| !said.is_empty());
+        let Some(verdict) = verdict else {
             rows.extend(seg_rows);
+            continue;
+        };
+        let ink = fixed::ERR;
+        let loc = segment_loc(seg, first);
+        let header = if loc.is_empty() {
+            " ╭─[error] ".to_string()
+        } else {
+            format!(" ╭─[error · {loc}] ")
+        };
+        rows.push(Row::line(vec![
+            Run::fixed(header, ink).bold(),
+            Run::fixed(verdict, ink),
+        ]));
+        for mut row in seg_rows {
+            row.runs.insert(0, Run::fixed(" │ ", ink));
+            rows.push(row);
         }
+        rows.push(Row::line(vec![Run::fixed(
+            " ╰────────────────────────────────────────",
+            ink,
+        )]));
     }
     Some(rows)
 }
@@ -247,16 +230,12 @@ fn notice(line: &str) -> Option<(bool, &str)> {
     }
 }
 
-// Every notice an answer carries, level first. The errors a whole call lost are already in its segments.
-fn notices(text: &str) -> Vec<(bool, &str)> {
-    text.lines().filter_map(notice).collect()
+fn notices(text: &str) -> impl Iterator<Item = (bool, &str)> {
+    text.lines().filter_map(notice)
 }
 
 fn segment_loc(seg: &Value, first: usize) -> String {
-    let edit = seg
-        .get("edit")
-        .and_then(Value::as_u64)
-        .map(|n| format!("Edit #{}", n + 1));
+    let edit = seg.u64("edit").map(|n| format!("Edit #{}", n + 1));
     let line = (first > 0).then(|| format!("L{first}"));
     [edit, line]
         .into_iter()
@@ -265,26 +244,19 @@ fn segment_loc(seg: &Value, first: usize) -> String {
         .join(" · ")
 }
 
-// One side of the file around a segment, each line with the place it stands on; `None` when the segment carries no such side.
-fn run(seg: &Value, key: &str) -> Option<Vec<Numbered>> {
-    let held = seg.get(key).filter(|v| !v.is_null())?;
-    paired(held.get("lines")?.as_array()?)
-}
-
-// One side of the change itself, each line with the place it stands on.
-fn change(seg: &Value, key: &str) -> Vec<Numbered> {
-    seg.get(key)
-        .and_then(Value::as_array)
-        .and_then(|list| paired(list))
-        .unwrap_or_default()
-}
-
-// Lines as the memo carries them: `[place, text]` pairs, in file order.
-fn paired(list: &[Value]) -> Option<Vec<Numbered>> {
+// One side of a segment, in file order: `nested` when the side wraps its pairs under `lines`.
+fn side(seg: &Value, key: &str, nested: bool, sign: Sign) -> Option<Vec<Diff>> {
+    let held = seg.get(key).filter(|value| !value.is_null())?;
+    let list = if nested {
+        held.get("lines")?.as_array()?
+    } else {
+        held.as_array()?
+    };
     list.iter()
         .map(|pair| {
             let pair = pair.as_array()?;
-            Some(Numbered {
+            Some(Diff {
+                sign,
                 at: usize::try_from(pair.first()?.as_u64()?).ok(),
                 text: pair.get(1)?.as_str()?.to_string(),
             })
@@ -292,23 +264,8 @@ fn paired(list: &[Value]) -> Option<Vec<Numbered>> {
         .collect()
 }
 
-// The lines around a change: numbered by their own place, painted by its own coordinates.
-fn context_rows(lines: &[Numbered], width: usize, spans: &Spans) -> Vec<Row> {
-    lines
-        .iter()
-        .map(|line| {
-            let mut runs = vec![Run::fixed(gutter(' ', line.at, width), fixed::DIM)];
-            let at = line.at.unwrap_or(0);
-            runs.extend(spans.paint(&line.text, at));
-            Row::of(Lead::None, runs)
-        })
-        .collect()
-}
-
-// One number a segment carries; 0 when it carries none.
-fn number(seg: &Value, key: &str) -> usize {
-    seg.get(key)
-        .and_then(Value::as_u64)
+fn usize_of(seg: &Value, key: &str) -> usize {
+    seg.u64(key)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0)
 }
@@ -316,8 +273,13 @@ fn number(seg: &Value, key: &str) -> usize {
 // Text that arrived whole: every line signed, without a number.
 fn push_text(out: &mut Vec<Row>, sign: char, text: &str, span: Option<Range<usize>>) {
     for (i, line) in text.lines().enumerate() {
-        let span = if i == 0 { span.clone() } else { None };
-        out.push(diff_row(sign, None, line, span, 0));
+        out.push(diff_row(
+            sign,
+            None,
+            line,
+            (i == 0).then(|| span.clone()).flatten(),
+            0,
+        ));
     }
 }
 
@@ -339,23 +301,24 @@ fn diff_row(
     if !glyphs.is_empty() {
         runs.push(Run::with(glyphs, Some(Ink::Fixed(ink)), Modifier::DIM));
     }
-    let span = span.filter(|span| span.start < span.end && span.end <= body.len());
-    if let Some(span) = span {
-        if span.start > 0 {
-            runs.push(Run::fixed(&body[..span.start], ink));
+    match span.filter(|span| span.start < span.end && span.end <= body.len()) {
+        Some(span) => {
+            if span.start > 0 {
+                runs.push(Run::fixed(&body[..span.start], ink));
+            }
+            runs.push(Run::with(
+                &body[span.start..span.end],
+                Some(Ink::Fixed(ink)),
+                Modifier::REVERSED,
+            ));
+            if span.end < body.len() {
+                runs.push(Run::fixed(&body[span.end..], ink));
+            }
         }
-        runs.push(Run::with(
-            &body[span.start..span.end],
-            Some(Ink::Fixed(ink)),
-            Modifier::REVERSED,
-        ));
-        if span.end < body.len() {
-            runs.push(Run::fixed(&body[span.end..], ink));
-        }
-    } else if !body.is_empty() {
-        runs.push(Run::fixed(body, ink));
+        None if !body.is_empty() => runs.push(Run::fixed(body, ink)),
+        None => {}
     }
-    Row::of(Lead::None, runs)
+    Row::line(runs)
 }
 
 // One unchanged line of the item: its old number, and the text painted by its coordinates.
@@ -368,41 +331,42 @@ fn context_row(at: usize, text: &str, width: usize, spans: &Spans) -> Row {
         run.attrs |= Modifier::DIM;
         runs.push(run);
     }
-    Row::of(Lead::None, runs)
+    Row::line(runs)
+}
+
+// Common prefix and suffix lengths of two slices under an equality predicate.
+fn common_affix<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool) -> (usize, usize) {
+    let mut pre = 0;
+    while pre < a.len() && pre < b.len() && eq(&a[pre], &b[pre]) {
+        pre += 1;
+    }
+    let mut suf = 0;
+    while suf < a.len() - pre
+        && suf < b.len() - pre
+        && eq(&a[a.len() - 1 - suf], &b[b.len() - 1 - suf])
+    {
+        suf += 1;
+    }
+    (pre, suf)
 }
 
 // The two single lines' changed runs; the indentation is never part of them.
-fn pair_spans(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
+fn pair_runs(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
     if old.lines().count() != 1 || new.lines().count() != 1 {
         return None;
     }
     let old = indentation(old.lines().next().unwrap_or_default()).1;
     let new = indentation(new.lines().next().unwrap_or_default()).1;
-    changed_spans(&old, &new)
-}
-
-// The run one line has before and after its common prefix and suffix.
-fn changed_spans(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
     if old == new {
         return None;
     }
     let oc: Vec<char> = old.chars().collect();
     let nc: Vec<char> = new.chars().collect();
-    let mut pre = 0;
-    while pre < oc.len() && pre < nc.len() && oc[pre] == nc[pre] {
-        pre += 1;
-    }
-    let mut suf = 0;
-    while suf < oc.len() - pre
-        && suf < nc.len() - pre
-        && oc[oc.len() - 1 - suf] == nc[nc.len() - 1 - suf]
-    {
-        suf += 1;
-    }
+    let (pre, suf) = common_affix(&oc, &nc, |a, b| a == b);
     let at = |s: &str, ci: usize| s.char_indices().nth(ci).map_or(s.len(), |(b, _)| b);
     Some((
-        at(old, pre)..at(old, oc.len() - suf),
-        at(new, pre)..at(new, nc.len() - suf),
+        at(&old, pre)..at(&old, oc.len() - suf),
+        at(&new, pre)..at(&new, nc.len() - suf),
     ))
 }
 
@@ -424,226 +388,228 @@ fn edit_result(b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Row> {
             })
             .collect();
     }
-    match ToolView::from_details(o.details, o.text) {
-        ToolView::Diff {
-            at, old, excerpt, ..
-        } => {
-            let at = at.or_else(|| range_start(b.args));
-            let old = old.or_else(|| partial::text(b.args, "old"));
-            match excerpt {
-                Some(excerpt) => item_rows(b, at, old, excerpt),
-                None => diff_rows(b.args, at, old),
-            }
-        }
-        ToolView::Plain { text } => match from_args(b.args) {
-            Some(rows) => rows,
-            None => output_lines(&text),
-        },
+    let at = o
+        .details
+        .and_then(|d| d.u64("atLine").map(|n| n as usize))
+        .or_else(|| range_start(b.args));
+    let old = o
+        .details
+        .and_then(|d| d.opt_str("old").map(str::to_string))
+        .or_else(|| b.args.text("old"));
+    let excerpt = o.details.and_then(|d| d.get("excerpt")).and_then(|e| {
+        let lines = e
+            .get("lines")?
+            .as_array()?
+            .iter()
+            .map(|line| line.as_str().map(str::to_string))
+            .collect::<Option<Vec<_>>>()?;
+        let gap = e
+            .get("gap")?
+            .as_array()?
+            .iter()
+            .map(|one| one.as_u64().map(|n| n as usize))
+            .collect::<Option<Vec<_>>>()?;
+        Some(gap.into_iter().zip(lines).collect::<Vec<_>>())
+    });
+    if let Some(before) = excerpt {
+        return item_rows(b, at, old, before);
+    }
+    if at.is_some() || old.is_some() {
+        diff_rows(b, at, old)
+    } else {
+        body(o.text, Body::Out)
     }
 }
 
-// The whole item, with only the changed lines signed: everything else is context. Every line carries its own file line, because a line the mask folded stands for a run and no longer stands beside its neighbour.
+// The whole item, with only the changed lines signed: everything else is context.
 fn item_rows(
     b: &ToolBlock<'_>,
     at: Option<usize>,
     old: Option<String>,
-    excerpt: Excerpt,
+    before: Vec<(usize, String)>,
 ) -> Vec<Row> {
-    let new = partial::text(b.args, "new").unwrap_or_default();
-    let before: Vec<(usize, String)> = excerpt
-        .lines
-        .iter()
-        .cloned()
-        .zip(excerpt.at.iter().copied())
-        .map(|(text, at)| (at, text))
-        .collect();
+    let after = rewritten(b, at, &before, old.as_deref());
+    let (pre, suf) = common_affix(&before, &after, |a, b| a.1 == b.1);
+    let delta = after.len() as isize - before.len() as isize;
+    let mut lines: Vec<Diff> = Vec::with_capacity(before.len() + after.len());
+    let push = |lines: &mut Vec<Diff>, sign: Sign, at: usize, text: &str| {
+        lines.push(Diff {
+            sign,
+            at: Some(at),
+            text: text.to_string(),
+        });
+    };
+    for (at, line) in &before[..pre] {
+        push(&mut lines, Sign::Same, *at, line);
+    }
+    for (at, line) in &before[pre..before.len() - suf] {
+        push(&mut lines, Sign::Gone, *at, line);
+    }
+    for (at, line) in &after[pre..after.len() - suf] {
+        push(&mut lines, Sign::Came, *at, line);
+    }
+    for (at, line) in &before[before.len() - suf..] {
+        push(
+            &mut lines,
+            Sign::Same,
+            (*at as isize + delta).max(1) as usize,
+            line,
+        );
+    }
+    let spans = Spans::from_value(
+        b.result
+            .and_then(|o| o.details)
+            .and_then(|d| d.get("excerpt")),
+        b.syntax,
+    );
+    lay(lines, GUTTER_MIN, &spans, true)
+}
+
+// The item after the call's change, its lines keeping the place the walk gives them.
+fn rewritten(
+    b: &ToolBlock<'_>,
+    at: Option<usize>,
+    before: &[(usize, String)],
+    old: Option<&str>,
+) -> Vec<(usize, String)> {
+    let new = b.args.text("new").unwrap_or_default();
+    if b.name == "splice" {
+        let at = at
+            .or_else(|| range_start(b.args))
+            .unwrap_or(before.first().map_or(1, |(at, _)| *at));
+        let start = before
+            .iter()
+            .position(|(line, _)| *line >= at)
+            .unwrap_or(before.len());
+        let removed = old.map_or(0, |text| text.lines().count());
+        let opens = before.get(start).map_or(1, |(at, _)| *at);
+        let mut out: Vec<(usize, String)> = before[..start].to_vec();
+        out.extend(numbered(opens, &new));
+        let shift = new.lines().count() as isize - removed as isize;
+        out.extend(
+            before[(start + removed).min(before.len())..]
+                .iter()
+                .map(|(at, line)| ((*at as isize + shift).max(1) as usize, line.clone())),
+        );
+        return out;
+    }
+    let Some(old) = old else {
+        return before.to_vec();
+    };
     let flat: String = before
         .iter()
         .map(|(_, text)| text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    let after = match b.name {
-        "splice" => {
-            let at = at
-                .or_else(|| range_start(b.args))
-                .unwrap_or(excerpt.at.first().copied().unwrap_or(1));
-            let start = before
-                .iter()
-                .position(|(line, _)| *line >= at)
-                .unwrap_or(before.len());
-            let removed = old.as_deref().map(|text| text.lines().count()).unwrap_or(0);
-            let texts: Vec<String> = before.iter().map(|(_, text)| text.clone()).collect();
-            let replaced_text = replaced(&texts, start, removed, &new);
-            merged(&before, start, removed, replaced_text)
-        }
-        _ => match old.as_deref() {
-            Some(old) => match flat.replacen(old, &new, 1) {
-                text if text != flat => renumber(&before, &text),
-                _ => before.clone(),
-            },
-            None => before.clone(),
-        },
-    };
-
-    let mut pre = 0;
-    while pre < before.len() && pre < after.len() && before[pre].1 == after[pre].1 {
-        pre += 1;
+    let text = flat.replacen(old, &new, 1);
+    if text == flat {
+        before.to_vec()
+    } else {
+        numbered(before.first().map_or(1, |(at, _)| *at), &text)
     }
-    let mut suf = 0;
-    while suf < before.len().saturating_sub(pre)
-        && suf < after.len().saturating_sub(pre)
-        && before[before.len() - 1 - suf].1 == after[after.len() - 1 - suf].1
-    {
-        suf += 1;
-    }
-
-    let details = b.result.and_then(|o| o.details);
-    let spans = spans_of(details.and_then(|d| d.get("excerpt")), b.syntax);
-    let width = before
-        .iter()
-        .chain(after.iter())
-        .map(|(at, _)| *at)
-        .max()
-        .unwrap_or(0)
-        .to_string()
-        .len()
-        .max(3);
-    let mut rows: Vec<Row> = Vec::with_capacity(before.len() + after.len());
-
-    for (at, line) in &before[..pre] {
-        rows.push(context_row(*at, line, width, &spans));
-    }
-
-    let removed = &before[pre..before.len() - suf];
-    let added = &after[pre..after.len() - suf];
-    let paired = removed.len() == added.len();
-    for (i, (at, line)) in removed.iter().enumerate() {
-        let span = paired
-            .then(|| changed_spans(&indentation(line).1, &indentation(&added[i].1).1))
-            .flatten()
-            .map(|(gone, _)| gone);
-        rows.push(diff_row('-', Some(*at), line, span, width));
-    }
-    let delta = after.len() as isize - before.len() as isize;
-    for (i, (at, line)) in added.iter().enumerate() {
-        let span = paired
-            .then(|| changed_spans(&indentation(&removed[i].1).1, &indentation(line).1))
-            .flatten()
-            .map(|(_, came)| came);
-        rows.push(diff_row('+', Some(*at), line, span, width));
-    }
-
-    for (at, line) in &before[before.len() - suf..] {
-        let number = (*at as isize + delta).max(1) as usize;
-        rows.push(context_row(number, line, width, &spans));
-    }
-    if rows.is_empty() {
-        rows.push(Row::text(
-            Lead::None,
-            "(no changes)",
-            Some(Ink::Fixed(fixed::DIFF_CONTEXT)),
-        ));
-    }
-    rows
 }
 
-// The item after a block was cut out of it: the lines above keep their place, the block that came takes the first removed line's place, and the lines below move by as many as were added.
-fn merged(
-    before: &[(usize, String)],
-    start: usize,
-    removed: usize,
-    text: String,
-) -> Vec<(usize, String)> {
-    let opens = before.get(start).map_or(1, |(at, _)| *at);
-    let mut out: Vec<(usize, String)> = before[..start].to_vec();
-    for (back, line) in text.lines().enumerate() {
-        out.push((opens + back, line.to_string()));
-    }
-    let below = start + removed;
-    let shift = text.lines().count() as isize - removed as isize;
-    for (at, line) in &before[below.min(before.len())..] {
-        let moved = (*at as isize + shift).max(1) as usize;
-        out.push((moved, line.clone()));
-    }
-    out
-}
-
-// The item after one run of text was swapped for another, its lines keeping the place the walk gives them.
-fn renumber(before: &[(usize, String)], text: &str) -> Vec<(usize, String)> {
-    let opens = before.first().map_or(1, |(at, _)| *at);
+fn numbered(at: usize, text: &str) -> Vec<(usize, String)> {
     text.lines()
         .enumerate()
-        .map(|(back, line)| (opens + back, line.to_string()))
+        .map(|(back, line)| (at + back, line.to_string()))
         .collect()
 }
 
-fn replaced(lines: &[String], start: usize, removed: usize, new: &str) -> String {
-    let mut out: Vec<&str> = lines[..start].iter().map(String::as_str).collect();
-    out.extend(new.lines());
-    let end = (start + removed).min(lines.len());
-    out.extend(lines[end..].iter().map(String::as_str));
-    out.join("\n")
-}
-
-// A call that hands back no memo — `final`'s edit — draws the change from its own arguments.
-fn from_args(args: &str) -> Option<Vec<Row>> {
-    let at = range_start(args);
-    let old = partial::text(args, "old");
-    (at.is_some() || old.is_some()).then(|| diff_rows(args, at, old))
-}
-
-// The first line the call names.
-fn range_start(args: &str) -> Option<usize> {
-    let range = partial::text(args, "range")?;
-    range.trim().split('-').next()?.trim().parse().ok()
+fn range_start(args: &Args<'_>) -> Option<usize> {
+    args.text("range")?
+        .trim()
+        .split('-')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 // Removed lines, then added ones, each with the line it sat on.
-fn diff_rows(args: &str, at: Option<usize>, old: Option<String>) -> Vec<Row> {
-    let new = partial::text(args, "new").unwrap_or_default();
-    let deletions = numbered(at, old.as_deref().unwrap_or_default());
-    let insertions = numbered(at, &new);
-    let width = deletions
+fn diff_rows(b: &ToolBlock<'_>, at: Option<usize>, old: Option<String>) -> Vec<Row> {
+    let mut lines: Vec<Diff> = Vec::new();
+    let mut shown: Option<usize> = None;
+    for (sign, text) in [
+        (Sign::Gone, old.unwrap_or_default()),
+        (Sign::Came, b.args.text("new").unwrap_or_default()),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        let mut prev: Option<usize> = None;
+        for (i, text) in text
+            .strip_suffix('\n')
+            .unwrap_or(&text)
+            .split('\n')
+            .enumerate()
+        {
+            let line_at = at.map(|first| first + i);
+            if let (Some(above), Some(below)) = (prev, line_at)
+                && below > above + 1
+            {
+                lines.push(Diff::seam());
+            }
+            prev = line_at;
+            let num = line_at.filter(|&number| {
+                let fresh = shown != Some(number);
+                if fresh {
+                    shown = Some(number);
+                }
+                fresh
+            });
+            lines.push(Diff {
+                sign,
+                at: num,
+                text: text.to_string(),
+            });
+        }
+    }
+    lay(lines, 0, &Spans::default(), true)
+}
+
+// One diff as rows: every line numbered at one width, the paired ones carrying the run they changed.
+fn lay(lines: Vec<Diff>, floor: usize, spans: &Spans, fallback: bool) -> Vec<Row> {
+    let width = lines
         .iter()
-        .chain(&insertions)
         .filter_map(|line| line.at)
         .map(|at| at.to_string().len())
         .max()
-        .unwrap_or(0);
-    let paired = deletions.len() == insertions.len();
-    let mut out = Vec::new();
-    let mut prev: Option<usize> = None;
-    let mut shown: Option<usize> = None;
-    for (i, line) in deletions.iter().enumerate() {
-        gap(&mut out, prev, line.at);
-        prev = line.at;
-        let span = paired
-            .then(|| {
-                changed_spans(
-                    &indentation(&line.text).1,
-                    &indentation(&insertions[i].text).1,
-                )
-            })
-            .flatten()
-            .map(|(removed, _)| removed);
-        push(&mut out, '-', line, span, width, &mut shown);
+        .unwrap_or(0)
+        .max(floor);
+    let gone: Vec<usize> = (0..lines.len())
+        .filter(|at| lines[*at].sign == Sign::Gone)
+        .collect();
+    let came: Vec<usize> = (0..lines.len())
+        .filter(|at| lines[*at].sign == Sign::Came)
+        .collect();
+    let runs: Vec<Option<(Range<usize>, Range<usize>)>> = if gone.len() == came.len() {
+        gone.iter()
+            .zip(&came)
+            .map(|(one, other)| pair_runs(&lines[*one].text, &lines[*other].text))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut out: Vec<Row> = Vec::with_capacity(lines.len());
+    let (mut left, mut right) = (0usize, 0usize);
+    for line in lines {
+        match line.sign {
+            Sign::Same if line.text == "…" && line.at.is_none() => out.push(seam()),
+            Sign::Same => out.push(context_row(line.at.unwrap_or(0), &line.text, width, spans)),
+            Sign::Gone => {
+                let span = runs.get(left).cloned().flatten().map(|(gone, _)| gone);
+                left += 1;
+                out.push(diff_row('-', line.at, &line.text, span, width));
+            }
+            Sign::Came => {
+                let span = runs.get(right).cloned().flatten().map(|(_, came)| came);
+                right += 1;
+                out.push(diff_row('+', line.at, &line.text, span, width));
+            }
+        }
     }
-    prev = None;
-    for (i, line) in insertions.iter().enumerate() {
-        gap(&mut out, prev, line.at);
-        prev = line.at;
-        let span = paired
-            .then(|| {
-                changed_spans(
-                    &indentation(&deletions[i].text).1,
-                    &indentation(&line.text).1,
-                )
-            })
-            .flatten()
-            .map(|(_, added)| added);
-        push(&mut out, '+', line, span, width, &mut shown);
-    }
-    if out.is_empty() {
+    if fallback && out.is_empty() {
         out.push(Row::text(
             Lead::None,
             "(no changes)",
@@ -652,54 +618,7 @@ fn diff_rows(args: &str, at: Option<usize>, old: Option<String>) -> Vec<Row> {
     }
     out
 }
-// A text's lines, numbered from `at`.
-fn numbered(at: Option<usize>, text: &str) -> Vec<Numbered> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    if text.ends_with('\n') {
-        lines.pop();
-    }
-    lines
-        .into_iter()
-        .enumerate()
-        .map(|(i, line)| Numbered {
-            at: at.map(|first| first + i),
-            text: line.to_string(),
-        })
-        .collect()
-}
 
-// A row whose number goes when the line above already printed it.
-fn push(
-    out: &mut Vec<Row>,
-    sign: char,
-    line: &Numbered,
-    span: Option<Range<usize>>,
-    width: usize,
-    shown: &mut Option<usize>,
-) {
-    let at = match line.at {
-        Some(number) if *shown != Some(number) => {
-            *shown = Some(number);
-            Some(number)
-        }
-        _ => None,
-    };
-    out.push(diff_row(sign, at, &line.text, span, width));
-}
-
-// A jump in line numbers inside one side is a region boundary.
-fn gap(out: &mut Vec<Row>, prev: Option<usize>, next: Option<usize>) {
-    if let (Some(above), Some(below)) = (prev, next)
-        && below > above + 1
-    {
-        out.push(seam());
-    }
-}
-
-// The seam between two pieces of a file that do not touch.
 fn seam() -> Row {
     Row::text(Lead::None, "…", Some(Ink::Fixed(fixed::DIFF_CONTEXT)))
 }

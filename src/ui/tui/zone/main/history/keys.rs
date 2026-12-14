@@ -1,144 +1,66 @@
-//! The keys the transcript consumes, and what each one does to the layout.
+// The keys the transcript consumes, and what each one does to the layout.
 
+use super::prefetch::Start;
 use super::zone::HistoryZone;
 use crate::ui::tui::action::{Key, KeyCode, Mods};
 use crate::ui::tui::zone::Claim;
 
-/// The keys history consumes. The input zone yields Ctrl+arrows to it.
+const NONE: Mods = Mods {
+    ctrl: false,
+    alt: false,
+    shift: false,
+};
+const CTRL: Mods = Mods {
+    ctrl: true,
+    alt: false,
+    shift: false,
+};
+const CTRL_SHIFT: Mods = Mods {
+    ctrl: true,
+    alt: false,
+    shift: true,
+};
+
+const fn key(code: KeyCode, mods: Mods) -> Claim {
+    Claim::Key(Key { code, mods })
+}
+
+// The keys history consumes. The input zone yields Ctrl+arrows to it.
 pub const CLAIMS: &[Claim] = &[
-    Claim::Key(Key {
-        code: KeyCode::Char('t'),
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Char('o'),
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Up,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Down,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::PageUp,
-        mods: Mods {
-            ctrl: false,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::PageDown,
-        mods: Mods {
-            ctrl: false,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Home,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: true,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::End,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: true,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::PageUp,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::PageDown,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
+    key(KeyCode::Char('t'), CTRL),
+    key(KeyCode::Char('o'), CTRL),
+    key(KeyCode::Up, CTRL),
+    key(KeyCode::Down, CTRL),
+    key(KeyCode::PageUp, NONE),
+    key(KeyCode::PageDown, NONE),
+    key(KeyCode::Home, CTRL_SHIFT),
+    key(KeyCode::End, CTRL_SHIFT),
+    key(KeyCode::PageUp, CTRL),
+    key(KeyCode::PageDown, CTRL),
     Claim::Wheel,
     Claim::WheelShift,
 ];
 
-/// One claimed key: `true` when the transcript used it.
+// One claimed key: `true` when the transcript used it.
 pub(super) fn press(zone: &mut HistoryZone, key: Key) -> bool {
-    match key.code {
-        KeyCode::Char('t') if key.mods.ctrl => {
+    match (key.code, key.mods.ctrl, key.mods.shift) {
+        (KeyCode::Char('t'), true, _) => {
             zone.thinking = !zone.thinking;
-            zone.local.drop_products();
-            zone.run.clear();
-            true
+            zone.reflow();
         }
-        KeyCode::Char('o') if key.mods.ctrl => {
+        (KeyCode::Char('o'), true, _) => {
             zone.tool = !zone.tool;
-            zone.local.drop_products();
-            zone.run.clear();
-            true
+            zone.reflow();
         }
-        KeyCode::Up if key.mods.ctrl => {
-            zone.step_slot(true);
-            true
-        }
-        KeyCode::Down if key.mods.ctrl => {
-            zone.step_slot(false);
-            true
-        }
-        KeyCode::PageUp if key.mods.ctrl => {
-            zone.first();
-            true
-        }
-        KeyCode::PageDown if key.mods.ctrl => {
-            zone.range.follow();
-            true
-        }
-        KeyCode::PageUp => {
-            let rows = usize::from(zone.height);
-            zone.scroll(true, rows);
-            true
-        }
-        KeyCode::PageDown => {
-            let rows = usize::from(zone.height);
-            zone.scroll(false, rows);
-            true
-        }
-        KeyCode::Home if key.mods.ctrl && key.mods.shift => {
-            zone.align(false);
-            true
-        }
-        KeyCode::End if key.mods.ctrl && key.mods.shift => {
-            zone.align(true);
-            true
-        }
-        _ => false,
+        (KeyCode::Up, true, _) => zone.step_slot(true),
+        (KeyCode::Down, true, _) => zone.step_slot(false),
+        (KeyCode::PageUp, true, _) => zone.first(),
+        (KeyCode::PageDown, true, _) => zone.start = Start::Latest,
+        (KeyCode::PageUp, false, _) => zone.scroll(true, usize::from(zone.height)),
+        (KeyCode::PageDown, false, _) => zone.scroll(false, usize::from(zone.height)),
+        (KeyCode::Home, true, true) => zone.align(false),
+        (KeyCode::End, true, true) => zone.align(true),
+        _ => return false,
     }
+    true
 }
