@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Accent;
-use crate::ui::tui::zone::page::Picker;
+use crate::ui::tui::zone::page::{Picker, merge_ranges, short_kind};
 use crate::ui::tui::zone::{
     Claim, Frame, Kind, Local, Memo, Outcome, Shared, Structure, TermSize, Zone, ZoneId,
 };
@@ -103,19 +103,6 @@ impl Block {
             kind: kind.to_string(),
             text,
         })
-    }
-}
-
-// The wire's block type, in the shorter words a preview row uses.
-fn short_kind(kind: &str) -> &str {
-    match kind {
-        "user" => "user",
-        "wake" => "wake",
-        "assistant" => "assistant",
-        "reasoning" => "reasoning",
-        "tool_request" => "tool_call",
-        "tool_result" => "tool_result",
-        _ => "block",
     }
 }
 
@@ -325,21 +312,7 @@ impl HubZone {
             .collect();
         missing.sort_unstable();
 
-        // The server answers one structural range at a time: a run never crosses one.
-        let mut ranges: Vec<[i64; 2]> = Vec::new();
-        for id in missing {
-            let Some((start, _)) = self.span_of(id) else {
-                continue;
-            };
-            match ranges.last_mut() {
-                Some(last) if last[1] + 1 == id && last[0] >= start => last[1] = id,
-                _ => ranges.push([id, id]),
-            }
-        }
-        let fresh: Vec<[i64; 2]> = ranges
-            .into_iter()
-            .filter(|range| self.asking.insert(*range))
-            .collect();
+        let fresh = merge_ranges(&missing, &self.structure, &mut self.asking);
         if fresh.is_empty() {
             return;
         }
@@ -350,14 +323,6 @@ impl HubZone {
         ));
     }
 
-    // The structural range this block belongs to.
-    fn span_of(&self, id: i64) -> Option<(i64, i64)> {
-        self.structure
-            .turns()
-            .flat_map(|round| round.ranges.iter())
-            .find(|[lo, hi]| *lo <= id && id <= *hi)
-            .map(|[lo, hi]| (*lo, *hi))
-    }
 
     fn bump(&mut self) {
         self.rev = self.rev.wrapping_add(1);

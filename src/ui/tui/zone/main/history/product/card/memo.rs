@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::super::super::row::Row;
 use super::super::table;
 use super::frame::markdown_numbered;
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_body, output_lines};
+use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, arg_str, failed_section, output_lines};
 
 pub(crate) struct Memo;
 
@@ -31,11 +31,8 @@ impl ToolRenderer for Memo {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        if o.ok == Some(false) {
-            return vec![Section {
-                label: None,
-                lines: error_body(&o.failure_text()),
-            }];
+        if let Some(failed) = failed_section(&o) {
+            return vec![failed];
         }
         let op = arg_str(b.args, "type").unwrap_or_default();
         let lines = match op.as_str() {

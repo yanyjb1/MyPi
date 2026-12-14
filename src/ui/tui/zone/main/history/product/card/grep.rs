@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::super::super::row::{Lead, Row, Run};
 use super::super::super::spans::Spans;
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, error_body, partial, spans_by_path};
+use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line, partial, spans_by_path};
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
@@ -39,21 +39,14 @@ impl ToolRenderer for Grep {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        if o.ok == Some(false) {
-            return vec![Section {
-                label: None,
-                lines: error_body(&o.failure_text()),
-            }];
+        if let Some(failed) = failed_section(&o) {
+            return vec![failed];
         }
         vec![Section {
             label: None,
             lines: rows(o.text, o.details, b.syntax),
         }]
     }
-}
-
-fn one_line(text: &str) -> String {
-    text.replace(['\r', '\n'], " ")
 }
 
 // is. Read by field name, so the tool's own order costs nothing here.

@@ -3,7 +3,7 @@
 use super::super::super::row::{Lead, Row, Run};
 use super::frame::wrap_rows;
 use super::tree;
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, arg_str, error_body, one_line};
+use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, arg_str, failed_section, one_line};
 use crate::ui::tui::theme::fixed;
 
 pub(crate) struct Search;
@@ -34,11 +34,8 @@ impl ToolRenderer for Search {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        if o.ok == Some(false) {
-            return vec![Section {
-                label: None,
-                lines: error_body(&o.failure_text()),
-            }];
+        if let Some(failed) = failed_section(&o) {
+            return vec![failed];
         }
         vec![Section {
             label: None,

@@ -2,8 +2,8 @@
 
 use super::super::super::row::{Lead, Row, Run};
 use super::{
-    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_scalar, arg_str, error_body,
-    error_under, head, non_empty_lines, one_line, output_lines, partial, short_url, spans_of,
+    Section, State, ToolBlock, ToolOutcome, ToolRenderer, arg_scalar, arg_str, error_under,
+    failed_section, head, non_empty_lines, one_line, output_lines, partial, short_url, spans_of,
     truncate,
 };
 use crate::ui::tui::text::glyphs as g;
@@ -111,11 +111,8 @@ impl ToolRenderer for Browser {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        if o.ok == Some(false) {
-            return vec![Section {
-                label: None,
-                lines: error_body(&o.failure_text()),
-            }];
+        if let Some(failed) = failed_section(&o) {
+            return vec![failed];
         }
         match op_of(b.args).as_str() {
             "eval" => vec![Section {

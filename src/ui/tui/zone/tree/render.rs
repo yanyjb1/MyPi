@@ -11,7 +11,7 @@ use super::zone::TreeZone;
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::{Accent, fixed};
 use crate::ui::tui::zone::TermSize;
-use crate::ui::tui::zone::page::{Filter, Hint, Panel};
+use crate::ui::tui::zone::page::{Filter, Hint, Panel, text};
 
 // Vertical bar descending from an ancestor fork.
 const BAR: char = '│';
@@ -24,10 +24,6 @@ const DASH: char = '─';
 // Truncation marker.
 const ELLIPSIS: char = '…';
 
-// One sentence of this language, its `{name}` holes filled.
-fn text(lang: Lang, key: &str, args: serde_json::Value) -> String {
-    crate::i18n::render(lang.code(), key, &args)
-}
 
 pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
     let Some(size) = z.size() else {

@@ -234,6 +234,14 @@ pub(crate) fn error_under(result: Option<ToolOutcome<'_>>) -> Vec<Row> {
     shifted(error_body(&o.failure_text()))
 }
 
+// The failure section a card shows in place of its own body, when the call failed.
+pub(crate) fn failed_section(o: &ToolOutcome<'_>) -> Option<Section> {
+    (o.ok == Some(false)).then(|| Section {
+        label: None,
+        lines: error_body(&o.failure_text()),
+    })
+}
+
 // One item's failure text under its own row; nothing when that item answered.
 pub(crate) fn item_error(result: Option<ToolOutcome<'_>>, index: usize) -> Vec<Row> {
     let error = result

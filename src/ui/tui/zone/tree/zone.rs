@@ -12,7 +12,7 @@ use super::rows::Row;
 use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Accent;
-use crate::ui::tui::zone::page::Picker;
+use crate::ui::tui::zone::page::{Picker, merge_ranges, short_kind};
 
 // No modifiers held.
 const PLAIN: Mods = Mods {
@@ -75,19 +75,6 @@ impl Node {
                 body,
             },
         ))
-    }
-}
-
-// The wire's block type, in the tree's shorter words.
-fn short_kind(kind: &str) -> &str {
-    match kind {
-        "user" => "user",
-        "wake" => "wake",
-        "assistant" => "assistant",
-        "reasoning" => "reasoning",
-        "tool_request" => "tool_call",
-        "tool_result" => "tool_result",
-        _ => "block",
     }
 }
 
@@ -188,21 +175,7 @@ impl TreeZone {
         ids.sort_unstable();
         ids.dedup();
 
-        // The server answers one structural range at a time: a run never crosses one.
-        let mut ranges: Vec<[i64; 2]> = Vec::new();
-        for id in ids {
-            let Some((start, _)) = self.span_of(id) else {
-                continue;
-            };
-            match ranges.last_mut() {
-                Some(last) if last[1] + 1 == id && last[0] >= start => last[1] = id,
-                _ => ranges.push([id, id]),
-            }
-        }
-        let fresh: Vec<[i64; 2]> = ranges
-            .into_iter()
-            .filter(|range| self.asking.insert(*range))
-            .collect();
+        let fresh = merge_ranges(&ids, &self.structure, &mut self.asking);
 
         let Some(session) = self.session else {
             return;
@@ -217,14 +190,6 @@ impl TreeZone {
         ));
     }
 
-    // The structural range this block belongs to.
-    fn span_of(&self, id: i64) -> Option<(i64, i64)> {
-        self.structure
-            .turns()
-            .flat_map(|round| round.ranges.iter())
-            .find(|[lo, hi]| *lo <= id && id <= *hi)
-            .map(|[lo, hi]| (*lo, *hi))
-    }
 
     // The block and the round just before this one, oldest round first.
     fn before(&self, id: i64) -> Option<(i64, i64)> {

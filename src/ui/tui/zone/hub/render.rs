@@ -8,7 +8,7 @@ use super::zone::{HubZone, Row, title};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::{bytes as byte_size, short};
 use crate::ui::tui::theme::{Accent, fixed};
-use crate::ui::tui::zone::page::{Hint, Panel, divider};
+use crate::ui::tui::zone::page::{Hint, Panel, divider, fg, text};
 
 // Rows one child takes: its title, its figures, the blank under them.
 const CHILD: usize = 3;
@@ -19,15 +19,6 @@ const FLOOR: usize = 3;
 // The seam between the list and the preview: a blank, a rule, a blank.
 const SEAM: usize = 3;
 
-// One sentence of this language, its `{name}` holes filled.
-fn text(lang: Lang, key: &str, args: serde_json::Value) -> String {
-    crate::i18n::render(lang.code(), key, &args)
-}
-
-// A span in one fixed color.
-fn fg(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
-    Span::styled(text.into(), Style::new().fg(color))
-}
 
 pub(super) fn lines(z: &mut HubZone) -> Vec<Line<'static>> {
     let Some(size) = z.size() else {

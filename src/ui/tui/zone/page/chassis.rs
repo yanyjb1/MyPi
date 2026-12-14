@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::tui::text::card::{card_edge, card_edge_labeled, card_row, clip_spans, dashes};
+use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::{Accent, fixed};
 use crate::ui::tui::zone::TermSize;
 
@@ -444,4 +445,14 @@ fn hint_line(row: &[&Hint], accent: Accent) -> Line<'static> {
     }
 
     Line::from(spans)
+}
+
+// One sentence of this language, its `{name}` holes filled.
+pub fn text(lang: Lang, key: &str, args: serde_json::Value) -> String {
+    crate::i18n::render(lang.code(), key, &args)
+}
+
+// A span in one fixed color.
+pub fn fg(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
+    Span::styled(text.into(), Style::new().fg(color))
 }

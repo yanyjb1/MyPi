@@ -10,17 +10,8 @@ use super::zone::{ResumeZone, Row, Scope};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::{bytes as byte_size, short};
 use crate::ui::tui::theme::fixed;
-use crate::ui::tui::zone::page::{Filter, Hint, Panel};
+use crate::ui::tui::zone::page::{Filter, Hint, Panel, fg, text};
 
-// One sentence of this language, its `{name}` holes filled.
-fn text(lang: Lang, key: &str, args: serde_json::Value) -> String {
-    crate::i18n::render(lang.code(), key, &args)
-}
-
-// A span in one fixed color.
-fn fg(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
-    Span::styled(text.into(), Style::new().fg(color))
-}
 
 // A bold span in one fixed color.
 fn bold(text: impl Into<String>, color: ratatui::style::Color) -> Span<'static> {
