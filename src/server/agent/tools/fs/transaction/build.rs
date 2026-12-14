@@ -77,8 +77,7 @@ pub(crate) fn prepare(env: &Env) -> Plan {
             continue;
         };
         let (items, why) = match kind {
-            Kind::Splice => splice_items(&mut plan, &cwd, file, &call_id, &args),
-            Kind::Edit => exact_items(&mut plan, file, &args),
+            Kind::Splice | Kind::Edit => patch_items(&mut plan, &cwd, file, &call_id, &args, kind),
             Kind::Write => write_items(&mut plan, &cwd, file, &call_id, &args),
         };
         plan.asked.insert(
@@ -189,66 +188,37 @@ fn write_items(
     )
 }
 
-// One `edit` call: every `{old, new}` item translated into a unified `Patch` against the snapshot.
-fn exact_items(plan: &mut Plan, file: usize, args: &Args) -> (Vec<Slice>, Option<String>) {
-    let items = match args.objects(1) {
-        Ok(items) if items.is_empty() => {
-            return (
-                Vec::new(),
-                Some("`edits` must name at least one replacement".to_string()),
-            );
-        }
-        Ok(items) => items,
-        Err(e) => return (Vec::new(), Some(format!("{e:#}"))),
-    };
-    let path_label = plan.files[file].path.display().to_string();
-    let read = edit::call_exact_edits(&items, &plan.files[file].text, &path_label);
-    let mut rows: Vec<Slice> = Vec::with_capacity(read.len());
-    for (index, one) in read.into_iter().enumerate() {
-        let from = plan.files[file].changes.len();
-        let mut why = None;
-        match one {
-            Ok(patch) => {
-                plan.files[file].changes.push(Change::Patch {
-                    patch,
-                    cut_by: None,
-                });
-            }
-            Err(said) => why = Some(format!("{said:#}")),
-        }
-        rows.push(Slice {
-            index: index + 1,
-            from,
-            to: plan.files[file].changes.len(),
-            why,
-        });
-    }
-    (rows, None)
-}
-
-// One splice call: every item translated into unified `Patch`es against the snapshot, with macros filled from batch snapshots.
-fn splice_items(
+// One `splice` or `edit` call: translate every item into unified `Patch`es (with macros filled from batch snapshots).
+fn patch_items(
     plan: &mut Plan,
     cwd: &std::path::Path,
     file: usize,
     call_id: &str,
     args: &Args,
+    kind: Kind,
 ) -> (Vec<Slice>, Option<String>) {
     let items = match args.objects(1) {
         Ok(items) if items.is_empty() => {
-            return (
-                Vec::new(),
-                Some("`edits` must name at least one range".to_string()),
-            );
+            let what = if kind == Kind::Splice {
+                "range"
+            } else {
+                "replacement"
+            };
+            return (Vec::new(), Some(format!("`edits` must name at least one {what}")));
         }
         Ok(items) => items,
         Err(e) => return (Vec::new(), Some(format!("{e:#}"))),
     };
     let base_text = plan.files[file].text.clone();
-    let base: Vec<&str> = plan.files[file].lines.iter().map(String::as_str).collect();
     let read = {
         let library = plan.library(cwd);
-        edit::call_splice_edits(&items, &base_text, &base, file, &library)
+        if kind == Kind::Splice {
+            let base: Vec<&str> = plan.files[file].lines.iter().map(String::as_str).collect();
+            edit::call_splice_edits(&items, &base_text, &base, file, &library)
+        } else {
+            let path_label = plan.files[file].path.display().to_string();
+            edit::call_exact_edits(&items, &base_text, &path_label, file, &library)
+        }
     };
     let mut rows: Vec<Slice> = Vec::with_capacity(read.len());
     for (index, one) in read.into_iter().enumerate() {

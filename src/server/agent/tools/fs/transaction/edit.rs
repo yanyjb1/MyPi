@@ -81,24 +81,26 @@ pub(crate) fn line_patch(
     }
 }
 
-// Translate one exact-match `{old, new}` item into a unified `Patch` against `base_text`.
-pub(crate) fn exact_patch(
+// Translate one exact-match `{old, new}` item (with macros) into unified `Patch`es against `base_text`.
+pub(crate) fn read_exact(
     item: &Item,
     index: usize,
     base_text: &str,
     path_label: &str,
-) -> Result<Patch> {
+    own: usize,
+    library: &dyn Library,
+) -> Result<Reading> {
     let raw_old = item.text("old")?;
     let raw_new = item.text("new")?;
     let old = Eol::Crlf.plain(&raw_old);
     let new = Eol::Crlf.plain(&raw_new);
     anyhow::ensure!(!old.is_empty(), "`{}.old` must not be empty", item.label());
 
-    match base_text.matches(old.as_ref()).count() {
-        0 => Err(anyhow!(
+    let (start, end, from_line, to_line) = match base_text.matches(old.as_ref()).count() {
+        0 => anyhow::bail!(
             "`{}.old` not found in `{path_label}` (check whitespace/indentation or re-read the file)",
             item.label()
-        )),
+        ),
         1 => {
             let start = base_text
                 .find(old.as_ref())
@@ -106,25 +108,31 @@ pub(crate) fn exact_patch(
             let end = start + old.len();
             let from_line = text::line_of(base_text, start);
             let old_lines = text::lines_of(&old).len().max(1);
-            let to_line = from_line + old_lines - 1;
-            let new_lines = text::lines_of(&new);
-            Ok(Patch {
-                index,
-                start,
-                end,
-                from_line,
-                to_line,
-                new: new.into_owned(),
-                new_lines,
-                cut: false,
-                mismatch: None,
-            })
+            (start, end, from_line, from_line + old_lines - 1)
         }
-        n => Err(anyhow!(
+        n => anyhow::bail!(
             "`{}.old` appears {n} times in `{path_label}`; include more surrounding lines to make it unique",
             item.label()
-        )),
+        ),
+    };
+
+    let piece = expand::expand(&new, Some(own), library);
+    if let Some(said) = piece.error {
+        anyhow::bail!("`{}.new`: {said}", item.label());
     }
+    let new_lines = text::lines_of(&piece.text);
+    let patch = Patch {
+        index,
+        start,
+        end,
+        from_line,
+        to_line,
+        new: piece.text,
+        new_lines,
+        cut: false,
+        mismatch: None,
+    };
+    attach_cuts(item, index, base_text, patch, piece.cuts, own)
 }
 
 // Translate all `edits` items of an `edit` call into unified `Patch`es.
@@ -132,12 +140,12 @@ pub(crate) fn call_exact_edits(
     items: &[Item],
     base_text: &str,
     path_label: &str,
-) -> Vec<Result<Patch>> {
-    items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| exact_patch(item, index + 1, base_text, path_label))
-        .collect()
+    own: usize,
+    library: &dyn Library,
+) -> Vec<Result<Reading>> {
+    collect_call_readings(items, |index, item| {
+        read_exact(item, index, base_text, path_label, own, library)
+    })
 }
 
 // Translate one `splice` item (1-based line anchors + macros) into unified `Patch`es.
@@ -181,15 +189,40 @@ pub(crate) fn read_splice(
         false,
         mismatch,
     );
+    attach_cuts(item, index, base_text, patch, piece.cuts, own)
+}
+
+// Translate all `edits` items of a `splice` call into unified `Patch`es.
+pub(crate) fn call_splice_edits(
+    items: &[Item],
+    base_text: &str,
+    base_lines: &[&str],
+    own: usize,
+    library: &dyn Library,
+) -> Vec<Result<Reading>> {
+    collect_call_readings(items, |index, item| {
+        read_splice(item, index, base_text, base_lines, own, library)
+    })
+}
+
+// Split expanded `@@CUT@@` macros into same-file delete patches and cross-file cut records.
+fn attach_cuts(
+    item: &Item,
+    index: usize,
+    base_text: &str,
+    patch: Patch,
+    cuts: Vec<expand::Cut>,
+    own: usize,
+) -> Result<Reading> {
     let mut reading = Reading {
         patch,
         own_cuts: Vec::new(),
         foreign: Vec::new(),
     };
-    for cut in piece.cuts {
+    for cut in cuts {
         if cut.file == own {
             anyhow::ensure!(
-                !(cut.first <= end && start <= cut.last),
+                !(cut.first <= reading.patch.to_line && reading.patch.from_line <= cut.last),
                 "`{}.new` cuts {first}..{last} of this file, which its own range already takes; a cut belongs to another edit",
                 item.label(),
                 first = cut.first,
@@ -211,20 +244,17 @@ pub(crate) fn read_splice(
     Ok(reading)
 }
 
-// Translate all `edits` items of a `splice` call into unified `Patch`es.
-pub(crate) fn call_splice_edits(
+// Run one call's item translator and reject overlapping same-file `@@CUT@@` macros within the same call.
+fn collect_call_readings(
     items: &[Item],
-    base_text: &str,
-    base_lines: &[&str],
-    own: usize,
-    library: &dyn Library,
+    mut read_one: impl FnMut(usize, &Item) -> Result<Reading>,
 ) -> Vec<Result<Reading>> {
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     items
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let reading = read_splice(item, index + 1, base_text, base_lines, own, library)?;
+            let reading = read_one(index + 1, item)?;
             let clash = reading.own_cuts.iter().any(|patch| {
                 cuts.iter()
                     .any(|(first, last)| patch.from_line <= *last && *first <= patch.to_line)
