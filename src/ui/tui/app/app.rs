@@ -30,6 +30,8 @@ pub struct App {
     pub(super) session: Arc<Session>,
     pub(super) zones: Vec<Box<dyn Zone>>,
     pub(super) owner: Option<ZoneId>,
+    // The zone shown right before `owner`; catches server pushes the current zone does not declare.
+    previous: Option<ZoneId>,
     pub(super) memo: Memo,
     size: TermSize,
     pub(super) attached: Option<i64>,
@@ -74,6 +76,7 @@ impl App {
             session,
             zones,
             owner: Some(startup.initial.unwrap_or(ZoneId::Main)),
+            previous: None,
             memo: Memo::default(),
             size,
             attached: None,
@@ -218,14 +221,23 @@ impl App {
         let Some(owner) = self.owner else {
             return;
         };
-        let index = owner.index();
-        let declared = frame.kind == "local"
-            || Kind::of(&frame.kind, &frame.name)
-                .is_some_and(|kind| self.zones[index].kinds().contains(&kind));
-        if !declared {
+        let target = if frame.kind == "local" {
+            Some(owner)
+        } else {
+            let kind = Kind::of(&frame.kind, &frame.name);
+            if kind.is_some_and(|kind| self.zones[owner.index()].kinds().contains(&kind)) {
+                Some(owner)
+            } else {
+                self.previous.filter(|prev| {
+                    self.told[prev.index()] == Some(self.attached)
+                        && kind.is_some_and(|kind| self.zones[prev.index()].kinds().contains(&kind))
+                })
+            }
+        };
+        let Some(target) = target else {
             return;
-        }
-        let locals = self.zones[index].event(frame);
+        };
+        let locals = self.zones[target.index()].event(frame);
         self.land_all(locals);
         self.flush();
     }
@@ -257,6 +269,9 @@ impl App {
             Outcome::Show { to, memo } => {
                 for (alias, content) in memo {
                     self.memo.write(&alias, &content);
+                }
+                if self.owner != Some(to) {
+                    self.previous = self.owner;
                 }
                 self.owner = Some(to);
                 self.drawn = None;

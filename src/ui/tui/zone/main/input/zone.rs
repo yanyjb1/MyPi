@@ -306,6 +306,9 @@ impl InputZone {
         if let Some(address) = content.opt_str("model") {
             self.model(address);
         }
+        if let Some(effort) = content.opt_str("effort") {
+            self.data.effort = effort.to_ascii_lowercase();
+        }
         if let Some(name) = content.get("name") {
             self.data.name = name.as_str().map(str::to_string);
         }
