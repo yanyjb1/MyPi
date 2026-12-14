@@ -1,7 +1,5 @@
 // The input zone: editor, history, statusline, submit, command routing.
-// It does not know what sits above it; it only knows when it lent its keys away.
 
-mod boot;
 mod claim;
 pub mod command;
 mod ctx;
@@ -13,7 +11,6 @@ mod intent;
 mod notice;
 mod queue;
 mod render;
-mod route;
 mod semantics;
 mod statusline;
 mod submit;

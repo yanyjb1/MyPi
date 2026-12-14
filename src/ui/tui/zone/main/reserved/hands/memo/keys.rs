@@ -1,35 +1,12 @@
 // The keys the memo panel borrows, and the moves and effects each one drives.
 
-use crate::ui::tui::action::{Key, KeyCode, Mods};
+use super::intake::{Face, MemoHand, Out, View};
+use crate::ui::tui::action::{Key, KeyCode};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::zone::Claim;
 use crate::ui::tui::zone::main::desk::{MemoAsk, Reply};
+use crate::ui::tui::zone::main::reserved::hand::{key, shifted, step_clamp, step_wrap};
 
-use super::intake::{Face, MemoHand, Out};
-
-// No modifiers held.
-const PLAIN: Mods = Mods {
-    ctrl: false,
-    alt: false,
-    shift: false,
-};
-
-const fn key(code: KeyCode) -> Claim {
-    Claim::Key(Key { code, mods: PLAIN })
-}
-
-const fn shifted(code: KeyCode) -> Claim {
-    Claim::Key(Key {
-        code,
-        mods: Mods {
-            ctrl: false,
-            alt: false,
-            shift: true,
-        },
-    })
-}
-
-// Keys the panel borrows while it is on duty: arrows, vim, wasd, Enter, Shift+Enter, Esc.
 pub(super) const PANEL: &[Claim] = &[
     key(KeyCode::Esc),
     key(KeyCode::Up),
@@ -49,7 +26,6 @@ pub(super) const PANEL: &[Claim] = &[
 ];
 
 impl MemoHand {
-    // One borrowed key. Enter and its shift matter; everything else is a move or a leave.
     pub(super) fn react(&mut self, key: &Key) -> Option<Reply> {
         match key.code {
             KeyCode::Esc => {
@@ -62,12 +38,8 @@ impl MemoHand {
             KeyCode::Enter => {
                 if !key.mods.shift {
                     self.enter();
-                } else if matches!(self.face, Face::List) {
-                    self.delete();
-                } else if matches!(self.face, Face::History { .. }) {
-                    self.copy_version();
                 } else {
-                    self.copy_line();
+                    self.shift_enter();
                 }
             }
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('w') => self.step(-1),
@@ -79,174 +51,93 @@ impl MemoHand {
         None
     }
 
-    // Move the selection of whichever face is showing, wrapping around.
     fn step(&mut self, delta: isize) {
         match &mut self.face {
-            Face::List => {
-                if self.items.is_empty() {
-                    return;
-                }
-                let len = self.items.len() as isize;
-                self.selected = ((self.selected as isize + delta).rem_euclid(len)) as usize;
+            Face::List => self.selected = step_wrap(self.selected, delta, self.items.len()),
+            Face::History { view, .. } => {
+                view.selected = step_wrap(view.selected, delta, view.versions.len());
             }
-            Face::History {
-                versions, selected, ..
-            } => {
-                if versions.is_empty() {
-                    return;
-                }
-                let len = versions.len() as isize;
-                *selected = ((*selected as isize + delta).rem_euclid(len)) as usize;
-            }
-            Face::Read {
-                versions,
-                selected,
-                row,
-                ..
-            } => {
-                let Some(version) = versions.iter().rev().nth(*selected) else {
+            Face::Read { view, row } => {
+                let Some(version) = view.current() else {
                     return;
                 };
-                let len = version.content.lines().count();
-                if len == 0 {
-                    return;
-                }
-                *row = (*row as isize + delta).clamp(0, len as isize - 1) as usize;
+                *row = step_clamp(*row, delta, version.content.lines().count());
             }
         }
     }
 
-    // Open the selected name's versions, or the selected version in full.
     fn enter(&mut self) {
-        match self.face.clone() {
+        match std::mem::take(&mut self.face) {
             Face::List => {
                 let Some(item) = self.current() else {
                     return;
                 };
                 let (scope, name) = (item.scope, item.name.clone());
                 self.face = Face::History {
-                    scope,
-                    name: name.clone(),
-                    versions: Vec::new(),
-                    selected: 0,
+                    view: View::new(scope, name.clone()),
                     loaded: false,
                 };
                 self.out.push(Out::Ask(MemoAsk::History { scope, name }));
             }
-            Face::History {
-                scope,
-                name,
-                versions,
-                selected,
-                ..
-            } => {
-                self.face = Face::Read {
-                    scope,
-                    name,
-                    versions,
-                    selected,
-                    row: 0,
-                };
-            }
-            Face::Read { .. } => {}
+            Face::History { view, .. } => self.face = Face::Read { view, row: 0 },
+            read => self.face = read,
         }
     }
 
-    // Back one face: the version list, or the list of names.
     fn back(&mut self) {
-        match self.face.clone() {
-            Face::Read {
-                scope,
-                name,
-                versions,
-                selected,
-                ..
-            } => {
-                self.face = Face::History {
-                    scope,
-                    name,
-                    versions,
-                    selected,
-                    loaded: true,
+        self.face = match std::mem::take(&mut self.face) {
+            Face::Read { view, .. } => Face::History { view, loaded: true },
+            Face::History { .. } | Face::List => Face::List,
+        };
+    }
+
+    fn shift_enter(&mut self) {
+        match &self.face {
+            Face::List => {
+                let Some(item) = self.current().cloned() else {
+                    return;
                 };
+                self.out.push(Out::Ask(MemoAsk::Del {
+                    scope: item.scope,
+                    name: item.name,
+                }));
             }
-            Face::History { .. } => self.face = Face::List,
-            Face::List => {}
+            Face::History { view, .. } => {
+                let Some(text) = view.current().map(|v| v.content.clone()) else {
+                    return;
+                };
+                let note = match self.lang {
+                    Lang::En => format!(
+                        "copied {}/{} version {}",
+                        view.scope.as_str(),
+                        view.name,
+                        view.selected + 1
+                    ),
+                    Lang::Zh => format!(
+                        "已复制 {}/{} 第 {} 版",
+                        view.scope.as_str(),
+                        view.name,
+                        view.selected + 1
+                    ),
+                };
+                self.note = Some(note);
+                self.out.push(Out::Copy(text));
+            }
+            Face::Read { view, row } => {
+                let Some(line) = view
+                    .current()
+                    .and_then(|v| v.content.lines().nth(*row))
+                    .map(str::to_string)
+                else {
+                    return;
+                };
+                let note = match self.lang {
+                    Lang::En => format!("copied line {}", *row + 1),
+                    Lang::Zh => format!("已复制第 {} 行", *row + 1),
+                };
+                self.note = Some(note);
+                self.out.push(Out::Copy(line));
+            }
         }
-    }
-
-    // The selected version goes to the clipboard, whole.
-    fn copy_version(&mut self) {
-        let Face::History {
-            scope,
-            name,
-            versions,
-            selected,
-            ..
-        } = &self.face
-        else {
-            return;
-        };
-        let Some(text) = versions
-            .iter()
-            .rev()
-            .nth(*selected)
-            .map(|version| version.content.clone())
-        else {
-            return;
-        };
-        let note = match self.lang {
-            Lang::En => format!(
-                "copied {}/{} version {}",
-                scope.as_str(),
-                name,
-                *selected + 1
-            ),
-            Lang::Zh => format!("已复制 {}/{} 第 {} 版", scope.as_str(), name, *selected + 1),
-        };
-        self.note = Some(note);
-        self.out.push(Out::Copy(text));
-    }
-
-    // The selected line goes to the clipboard, on its own.
-    fn copy_line(&mut self) {
-        let Face::Read {
-            versions,
-            selected,
-            row,
-            ..
-        } = &self.face
-        else {
-            return;
-        };
-        let Some(line) = versions
-            .iter()
-            .rev()
-            .nth(*selected)
-            .and_then(|version| version.content.lines().nth(*row))
-            .map(str::to_string)
-        else {
-            return;
-        };
-        let note = match self.lang {
-            Lang::En => format!("copied line {}", *row + 1),
-            Lang::Zh => format!("已复制第 {} 行", *row + 1),
-        };
-        self.note = Some(note);
-        self.out.push(Out::Copy(line));
-    }
-
-    // The selected name goes, every version with it.
-    fn delete(&mut self) {
-        if !matches!(self.face, Face::List) {
-            return;
-        }
-        let Some(item) = self.current().cloned() else {
-            return;
-        };
-        self.out.push(Out::Ask(MemoAsk::Del {
-            scope: item.scope,
-            name: item.name,
-        }));
     }
 }

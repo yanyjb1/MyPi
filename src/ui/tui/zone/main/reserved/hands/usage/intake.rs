@@ -5,20 +5,25 @@ use std::collections::BTreeMap;
 use ratatui::text::Line;
 use serde_json::Value;
 
-use crate::ui::tui::action::Key;
+use super::super::render::Align;
+use crate::ui::tui::action::{Key, KeyCode};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Accent;
+use crate::ui::tui::zone::Claim;
 use crate::ui::tui::zone::main::desk::Reply;
 use crate::ui::tui::zone::main::input::Currency;
-use crate::ui::tui::zone::main::reserved::hand::{Hand, Report};
+use crate::ui::tui::zone::main::reserved::hand::{Hand, Report, key, step_clamp};
+use crate::ui::tui::zone::main::val::Val;
 
-use super::super::render::Align;
-use super::keys;
-
-// The config key that places the panel's block.
 pub const ALIGN_KEY: &str = "config.ui.tui.zone.main.reserved.usageAlign";
 
-// One model's share of the bill.
+const PANEL_KEYS: &[Claim] = &[
+    key(KeyCode::Esc),
+    key(KeyCode::Up),
+    key(KeyCode::Down),
+    key(KeyCode::Tab),
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Row {
     pub(super) address: String,
@@ -29,26 +34,22 @@ pub(super) struct Row {
     pub(super) completion: u64,
     pub(super) cached: u64,
     pub(super) written: u64,
-    // The model carries a price entry.
     pub(super) priced: bool,
     pub(super) total_cny: f64,
     pub(super) total_usd: f64,
 }
 
 impl Row {
-    // Tokens billed on this model, cache reads included in the prompt.
     pub(super) fn total(&self) -> u64 {
         self.prompt + self.completion
     }
 
-    // Input tokens no cache reported: the four columns are one partition of the total.
     pub(super) fn input(&self) -> u64 {
         self.prompt
             .saturating_sub(self.cached)
             .saturating_sub(self.written)
     }
 
-    // The narrowed label: the display name over the provider.
     pub(super) fn named(&self) -> String {
         match (&self.display, &self.provider) {
             (Some(display), Some(provider)) if !provider.is_empty() => {
@@ -59,63 +60,45 @@ impl Row {
         }
     }
 
-    // One `groups` row, decoded.
     pub(super) fn of(group: &Value) -> Row {
-        let price = group.get("price").filter(|value| !value.is_null());
-        let money = |key: &str| price.and_then(|p| p.get(key)).and_then(Value::as_f64);
-        let number = |key: &str| group.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let price = group.get("price").filter(|v| !v.is_null());
         Row {
-            address: group
-                .get("address")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
+            address: group.str("address").to_string(),
             display: None,
             provider: None,
-            rounds: number("rounds"),
-            prompt: number("prompt_tokens"),
-            completion: number("completion_tokens"),
-            cached: number("cached_tokens"),
-            written: number("cache_write_tokens"),
+            rounds: group.u64("rounds").unwrap_or(0),
+            prompt: group.u64("prompt_tokens").unwrap_or(0),
+            completion: group.u64("completion_tokens").unwrap_or(0),
+            cached: group.u64("cached_tokens").unwrap_or(0),
+            written: group.u64("cache_write_tokens").unwrap_or(0),
             priced: price.is_some(),
-            total_cny: money("cny").unwrap_or(0.0),
-            total_usd: money("usd").unwrap_or(0.0),
+            total_cny: price.and_then(|p| p.f64("cny")).unwrap_or(0.0),
+            total_usd: price.and_then(|p| p.f64("usd")).unwrap_or(0.0),
         }
     }
 }
 
-// The panel's state.
 #[derive(Debug, Default)]
 pub struct UsagePanel {
-    // The selected table row.
     pub(super) selected: usize,
     pub(super) open: bool,
-    // The numbers arrived at least once.
     pub(super) loaded: bool,
     pub(super) rows: Vec<Row>,
-    // The subagents' pool, one row per model, decoded from the same answer.
     pub(super) subs: Vec<Row>,
     pub(super) lang: Lang,
     pub(super) currency: Currency,
     pub(super) align: Align,
-    // `true` = the per-model share face; `false` = exact token counts.
     pub(super) brief: bool,
-    // Display names by address, from the model entries the session answered.
     pub(super) displays: BTreeMap<String, (String, String)>,
 }
 
 impl UsagePanel {
-    // The view's usage arrived: keep the rows and ask for the display names still missing.
     pub fn take(&mut self, answer: &Value) -> Vec<String> {
-        let Some(groups) = answer.get("groups").and_then(Value::as_array) else {
+        let Some(groups) = answer.opt_arr("groups") else {
             return Vec::new();
         };
         self.rows = groups.iter().map(Row::of).collect();
-        self.subs = answer
-            .get("subagent_groups")
-            .and_then(Value::as_array)
-            .map(|groups| groups.iter().map(Row::of).collect())
-            .unwrap_or_default();
+        self.subs = answer.arr("subagent_groups").iter().map(Row::of).collect();
         for row in self.rows.iter_mut().chain(self.subs.iter_mut()) {
             if let Some((display, provider)) = self.displays.get(&row.address) {
                 row.display = Some(display.clone());
@@ -132,7 +115,6 @@ impl UsagePanel {
             .collect()
     }
 
-    // A different session drops the rows, the load flag and the selection; the process-wide facts stay.
     pub fn reset(&mut self) {
         self.selected = 0;
         self.loaded = false;
@@ -152,18 +134,11 @@ impl UsagePanel {
         self.align = align;
     }
 
-    // One model entry landed: its display name joins the pool.
     pub fn display(&mut self, entry: &Value) {
-        let Some(address) = entry.get("address").and_then(Value::as_str) else {
+        let (Some(address), Some(name)) = (entry.opt_str("address"), entry.opt_str("name")) else {
             return;
         };
-        let Some(name) = entry.get("name").and_then(Value::as_str) else {
-            return;
-        };
-        let provider = entry
-            .get("provider")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let provider = entry.str("provider");
         self.displays.insert(
             address.to_string(),
             (name.to_string(), provider.to_string()),
@@ -176,11 +151,6 @@ impl UsagePanel {
         }
     }
 
-    pub(super) fn close(&mut self) {
-        self.open = false;
-    }
-
-    // The two summary rows, the blank, and the body. The desk caps the height.
     fn height(&self) -> usize {
         if !self.loaded {
             return 1;
@@ -190,7 +160,6 @@ impl UsagePanel {
 }
 
 impl Hand for UsagePanel {
-    // Open right away: the numbers arrive on their own, a frame or two later.
     fn arrived(&mut self) {
         self.open = true;
     }
@@ -198,11 +167,10 @@ impl Hand for UsagePanel {
     fn report(&self) -> Report {
         Report {
             rows: self.height() as u16,
-            keys: keys::PANEL_KEYS,
+            keys: PANEL_KEYS,
         }
     }
 
-    // Nothing to report until the numbers arrived.
     fn ready(&self) -> bool {
         self.loaded
     }
@@ -212,7 +180,14 @@ impl Hand for UsagePanel {
     }
 
     fn on_key(&mut self, key: &Key) -> Option<Reply> {
-        self.react(key)
+        match key.code {
+            KeyCode::Esc => self.open = false,
+            KeyCode::Up => self.selected = step_clamp(self.selected, -1, self.picks()),
+            KeyCode::Down => self.selected = step_clamp(self.selected, 1, self.picks()),
+            KeyCode::Tab => self.brief = !self.brief,
+            _ => {}
+        }
+        None
     }
 
     fn draw(&self, width: u16, rows: u16, accent: &Accent) -> Vec<Line<'static>> {
@@ -220,6 +195,6 @@ impl Hand for UsagePanel {
     }
 
     fn left(&mut self) {
-        self.close();
+        self.open = false;
     }
 }

@@ -9,8 +9,12 @@ pub(crate) trait Val {
     }
     fn u64(&self, key: &str) -> Option<u64>;
     fn i64(&self, key: &str) -> Option<i64>;
+    fn f64(&self, key: &str) -> Option<f64>;
     fn bool(&self, key: &str) -> bool;
-    fn arr(&self, key: &str) -> &[Value];
+    fn opt_arr(&self, key: &str) -> Option<&[Value]>;
+    fn arr(&self, key: &str) -> &[Value] {
+        self.opt_arr(key).unwrap_or(&[])
+    }
     fn scalar(&self, key: &str) -> Option<String>;
     fn as_scalar(&self) -> Option<String>;
 }
@@ -28,14 +32,16 @@ impl Val for Value {
         self.get(key).and_then(Value::as_i64)
     }
 
+    fn f64(&self, key: &str) -> Option<f64> {
+        self.get(key).and_then(Value::as_f64)
+    }
+
     fn bool(&self, key: &str) -> bool {
         self.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn arr(&self, key: &str) -> &[Value] {
-        self.get(key)
-            .and_then(Value::as_array)
-            .map_or(&[], Vec::as_slice)
+    fn opt_arr(&self, key: &str) -> Option<&[Value]> {
+        self.get(key).and_then(Value::as_array).map(Vec::as_slice)
     }
 
     fn scalar(&self, key: &str) -> Option<String> {

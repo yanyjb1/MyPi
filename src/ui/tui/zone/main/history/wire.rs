@@ -95,6 +95,7 @@ fn adopt(seq: &mut Seq, ranges: &[[i64; 2]]) -> bool {
         }
         seq.renumber(num, id);
     }
+    seq.set_open(None);
     true
 }
 
@@ -406,8 +407,12 @@ fn take_blocks(zone: &mut HistoryZone, rows: &Value) {
         // The slot kept none of it, or kept a different answer: either way its cards go.
         let stale = !zone.seq.has(id) || zone.seq.differs(&block);
         zone.seq.put(block);
-        if stale && let Some(call) = call.as_deref() {
-            for num in zone.seq.halves(call).into_iter().flatten() {
+        if stale {
+            let targets = match call.as_deref() {
+                Some(call) => zone.seq.halves(call),
+                None => [zone.seq.num_of(id), None],
+            };
+            for num in targets.into_iter().flatten() {
                 zone.seq.set_product(num, None);
                 zone.mark(num);
             }

@@ -11,9 +11,8 @@ pub(crate) mod prefetch;
 pub(crate) mod product;
 pub(crate) mod row;
 pub(crate) mod spans;
-pub(crate) mod val;
 pub(crate) mod wire;
 pub(crate) mod zone;
 
+pub(crate) use super::val::Val;
 pub(crate) use focus::Focus;
-pub(crate) use val::Val;

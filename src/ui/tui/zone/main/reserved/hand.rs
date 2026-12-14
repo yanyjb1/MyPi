@@ -2,7 +2,7 @@
 
 use ratatui::text::Line;
 
-use crate::ui::tui::action::Key;
+use crate::ui::tui::action::{Key, KeyCode, Mods};
 use crate::ui::tui::theme::Accent;
 use crate::ui::tui::zone::Claim;
 
@@ -62,6 +62,28 @@ pub const IDLE_ROWS: u16 = 1;
 // Rows the desk may hold at once, whatever a hand reports.
 pub const MAX_ROWS: u16 = 8;
 
+pub(crate) const fn key(code: KeyCode) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods {
+            ctrl: false,
+            alt: false,
+            shift: false,
+        },
+    })
+}
+
+pub(crate) const fn shifted(code: KeyCode) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods {
+            ctrl: false,
+            alt: false,
+            shift: true,
+        },
+    })
+}
+
 // Where a scrolling window starts, so the selected row stays inside it.
 pub(crate) fn window_start(len: usize, visible: usize, selected: usize) -> usize {
     if len <= visible {
@@ -71,4 +93,20 @@ pub(crate) fn window_start(len: usize, visible: usize, selected: usize) -> usize
         .saturating_add(1)
         .saturating_sub(visible)
         .min(len - visible)
+}
+
+// Move a selection index by `delta`, clamping to `[0, len - 1]`.
+pub(crate) fn step_clamp(cur: usize, delta: isize, len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    (cur as isize + delta).clamp(0, len as isize - 1) as usize
+}
+
+// Move a selection index by `delta`, wrapping around `len`.
+pub(crate) fn step_wrap(cur: usize, delta: isize, len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    (cur as isize + delta).rem_euclid(len as isize) as usize
 }

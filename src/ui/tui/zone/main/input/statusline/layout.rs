@@ -1,78 +1,119 @@
-// One row of exactly `width` cells: groups, connectors, and whole-deco dropping; the frame and connectors belong to the engine.
+// Statusline row layout: groups, connectors, priority dropping and width fitting.
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-
-use super::super::Ctx;
+use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
+use super::super::Ctx;
+use super::deco::{self, Deco};
 use super::theme::{Slot, StatusTheme};
-use super::{Deco, Entry, PRIORITY_BASE, Side};
 
-// The row: table entries paired with what they built.
-pub(super) type Rows = [(&'static Entry, Box<dyn Deco>)];
+pub(super) const PRIORITY_BASE: u8 = 100;
 
-// How much room the flexible decos get during one assembly pass.
-#[derive(Debug, Clone, Copy)]
-enum Flex {
-    // Measurement: flexible decos contribute their narrowest form.
-    Min,
-    // Measurement of everything but the flexible bodies.
-    Omit,
-    // Final assembly: this many cells are available to the flexible group.
-    Exact(usize),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Left,
+    Flex,
+    Right,
 }
 
-// Render the whole row.
-pub(super) fn render_line(rows: &Rows, t: &StatusTheme, width: u16, ctx: &Ctx) -> Line<'static> {
-    let w = width as usize;
-    let mut kept = vec![true; rows.len()];
-
-    // Drop whole decos, lowest priority first, until the row fits.
-    loop {
-        if width_of(&assemble(rows, &kept, t, Flex::Min, ctx)) <= w {
-            break;
+impl Side {
+    const fn rank(self) -> u8 {
+        match self {
+            Side::Left => 0,
+            Side::Flex => 1,
+            Side::Right => 2,
         }
-        match victim(rows, &kept) {
-            Some(i) => kept[i] = false,
-            None => break, // only the base tier is left; `fit_width` clamps
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Entry {
+    pub side: Side,
+    pub order: u8,
+    pub priority: u8,
+}
+
+pub struct StatusLine {
+    rows: Vec<(Entry, Deco)>,
+}
+
+impl StatusLine {
+    pub fn new() -> Self {
+        let mut rows = deco::row();
+        rows.sort_by_key(|(entry, _)| (entry.side.rank(), entry.order));
+        Self { rows }
+    }
+
+    pub fn on_event(&mut self, event: &str, _content: &Value, _ctx: &Ctx) {
+        for (_, deco) in &mut self.rows {
+            deco.on_event(event);
         }
     }
 
-    let fixed = width_of(&assemble(rows, &kept, t, Flex::Omit, ctx));
-    let spans = assemble(rows, &kept, t, Flex::Exact(w.saturating_sub(fixed)), ctx);
-    Line::from(fit_width(spans, w))
+    pub fn tick(&mut self, ctx: &Ctx) -> bool {
+        self.rows
+            .iter_mut()
+            .fold(false, |changed, (_, d)| changed | d.tick(ctx))
+    }
+
+    pub fn render(&self, t: &StatusTheme, width: u16, ctx: &Ctx) -> Line<'static> {
+        let w = width as usize;
+        let mut kept = vec![true; self.rows.len()];
+        loop {
+            if width_of(&assemble(&self.rows, &kept, t, Flex::Min, ctx)) <= w {
+                break;
+            }
+            let Some(i) = victim(&self.rows, &kept) else {
+                break;
+            };
+            kept[i] = false;
+        }
+        let fixed = width_of(&assemble(&self.rows, &kept, t, Flex::Omit, ctx));
+        let spans = assemble(
+            &self.rows,
+            &kept,
+            t,
+            Flex::Exact(w.saturating_sub(fixed)),
+            ctx,
+        );
+        Line::from(fit_width(spans, w))
+    }
 }
 
-// The lowest-priority kept deco that may disappear; base-tier decos never are, and ties keep the earlier one.
-fn victim(rows: &Rows, kept: &[bool]) -> Option<usize> {
+#[derive(Debug, Clone, Copy)]
+enum Flex {
+    Min,
+    Omit,
+    Exact(usize),
+}
+
+fn victim(rows: &[(Entry, Deco)], kept: &[bool]) -> Option<usize> {
     let mut best: Option<(u8, usize)> = None;
     for (i, (entry, _)) in rows.iter().enumerate() {
         if !kept[i] || entry.priority == PRIORITY_BASE {
             continue;
         }
-        match best {
-            Some((p, _)) if p <= entry.priority => {}
-            _ => best = Some((entry.priority, i)),
+        if best.is_none_or(|(p, _)| entry.priority < p) {
+            best = Some((entry.priority, i));
         }
     }
     best.map(|(_, i)| i)
 }
 
-// Lay the row out; decos are visited in `(side, order)` order.
 fn assemble(
-    rows: &Rows,
+    rows: &[(Entry, Deco)],
     kept: &[bool],
     t: &StatusTheme,
     flex: Flex,
     ctx: &Ctx,
 ) -> Vec<Span<'static>> {
-    let mut out: Vec<Span<'static>> = Vec::new();
-    out.push(t.fg("+", Slot::Accent));
-    out.push(t.fg("--", Slot::Accent));
-    out.push(t.on_capsule(" "));
-
-    // Left group: ` > ` between neighbours, nothing if a deco stays empty.
+    let mut out = vec![
+        t.fg("+", Slot::Accent),
+        t.fg("--", Slot::Accent),
+        t.on_capsule(" "),
+    ];
     let mut any_left = false;
     for (i, (entry, deco)) in rows.iter().enumerate() {
         if !kept[i] || entry.side != Side::Left {
@@ -89,15 +130,13 @@ fn assemble(
         any_left = true;
     }
 
-    // Flexible group: the lead space, then the deco's own connector.
-    let flexes: Vec<&Box<dyn Deco>> = rows
+    let flexes: Vec<&Deco> = rows
         .iter()
         .enumerate()
-        .filter(|(i, (entry, _))| kept[*i] && entry.side == Side::Flex)
-        .map(|(_, (_, deco))| deco)
+        .filter(|(i, (e, _))| kept[*i] && e.side == Side::Flex)
+        .map(|(_, (_, d))| d)
         .collect();
     if !flexes.is_empty() {
-        // The lead space counts as overhead, so it is emitted in `Omit` mode too.
         if any_left {
             out.push(t.on_capsule(" "));
         }
@@ -120,16 +159,12 @@ fn assemble(
         }
     }
 
-    // Right group: ` | ` boundary, then every deco prefixed by `< `.
-    let rights: Vec<&Box<dyn Deco>> = rows
-        .iter()
-        .enumerate()
-        .filter(|(i, (entry, _))| kept[*i] && entry.side == Side::Right)
-        .map(|(_, (_, deco))| deco)
-        .collect();
     let mut any_right = false;
-    for c in rights {
-        let spans = c.render(t, None, ctx);
+    for (i, (entry, deco)) in rows.iter().enumerate() {
+        if !kept[i] || entry.side != Side::Right {
+            continue;
+        }
+        let spans = deco.render(t, None, ctx);
         if spans.is_empty() {
             continue;
         }
@@ -148,12 +183,10 @@ fn assemble(
     out
 }
 
-// Display width of a span run.
 fn width_of(spans: &[Span<'static>]) -> usize {
     spans.iter().map(|s| s.content.width()).sum()
 }
 
-// Truncate by display width, pad with plain spaces: the row is `w` cells.
 fn fit_width(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
     let used = width_of(&spans);
     if used <= w {
@@ -161,7 +194,7 @@ fn fit_width(spans: Vec<Span<'static>>, w: usize) -> Vec<Span<'static>> {
         out.push(Span::styled(" ".repeat(w - used), Style::new()));
         return out;
     }
-    let mut out: Vec<Span<'static>> = Vec::new();
+    let mut out = Vec::new();
     let mut acc = 0usize;
     for s in spans {
         let sw = s.content.width();

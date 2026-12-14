@@ -3,150 +3,53 @@
 use crate::ui::tui::action::{Key, KeyCode, Mods};
 use crate::ui::tui::zone::Claim;
 
-// No modifiers held.
-const PLAIN: Mods = Mods {
-    ctrl: false,
-    alt: false,
-    shift: false,
-};
+const fn k(code: KeyCode, ctrl: bool, alt: bool, shift: bool) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods { ctrl, alt, shift },
+    })
+}
 
-// Everything the editor acts on; `AnyChar` covers plain typing, and the rest are named so no key is taken by accident.
+const fn plain(code: KeyCode) -> Claim {
+    k(code, false, false, false)
+}
+
+const fn ctrl(code: KeyCode) -> Claim {
+    k(code, true, false, false)
+}
+
+const fn alt(code: KeyCode) -> Claim {
+    k(code, false, true, false)
+}
+
+const fn shift(code: KeyCode) -> Claim {
+    k(code, false, false, true)
+}
+
 pub const CLAIMS: &[Claim] = &[
     Claim::AnyChar,
     Claim::Paste,
-    Claim::Key(Key {
-        code: KeyCode::Enter,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Enter,
-        mods: Mods {
-            ctrl: false,
-            alt: true,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Enter,
-        mods: Mods {
-            ctrl: false,
-            alt: false,
-            shift: true,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Esc,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Up,
-        mods: Mods {
-            ctrl: false,
-            alt: true,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Tab,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Backspace,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Backspace,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Backspace,
-        mods: Mods {
-            ctrl: false,
-            alt: true,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Delete,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Left,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Right,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Up,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Down,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Home,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::End,
-        mods: PLAIN,
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Left,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Right,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::Home,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    Claim::Key(Key {
-        code: KeyCode::End,
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
-    // Shift+Tab steps the thinking effort; no other seat names this key.
-    Claim::Key(Key {
-        code: KeyCode::Tab,
-        mods: Mods {
-            ctrl: false,
-            alt: false,
-            shift: true,
-        },
-    }),
+    plain(KeyCode::Enter),
+    alt(KeyCode::Enter),
+    shift(KeyCode::Enter),
+    plain(KeyCode::Esc),
+    alt(KeyCode::Up),
+    plain(KeyCode::Tab),
+    plain(KeyCode::Backspace),
+    ctrl(KeyCode::Backspace),
+    alt(KeyCode::Backspace),
+    plain(KeyCode::Delete),
+    plain(KeyCode::Left),
+    plain(KeyCode::Right),
+    plain(KeyCode::Up),
+    plain(KeyCode::Down),
+    plain(KeyCode::Home),
+    plain(KeyCode::End),
+    ctrl(KeyCode::Left),
+    ctrl(KeyCode::Right),
+    ctrl(KeyCode::Home),
+    ctrl(KeyCode::End),
+    shift(KeyCode::Tab),
     #[cfg(feature = "figures_in_tui")]
-    // Ctrl+G opens the figures page; no other seat names this key.
-    Claim::Key(Key {
-        code: KeyCode::Char('g'),
-        mods: Mods {
-            ctrl: true,
-            alt: false,
-            shift: false,
-        },
-    }),
+    ctrl(KeyCode::Char('g')),
 ];

@@ -1,5 +1,6 @@
 // One intent, applied: the editor, the history ring, and what an edit settles.
 
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -11,16 +12,16 @@ use super::exit::ExitRequest;
 use super::semantics;
 use super::zone::InputZone;
 use crate::ui::tui::text::Wrapped;
-use crate::ui::tui::zone::Frame;
-use crate::ui::tui::zone::{Shout, name};
+use crate::ui::tui::zone::{Frame, Shout, name};
 
-// How long a second Esc waits for its partner.
 const ESC_DOUBLE: Duration = Duration::from_millis(400);
 
+static EMPTY_WRAPPED: LazyLock<Wrapped> = LazyLock::new(|| crate::ui::tui::text::wrap("", 1));
+
 impl InputZone {
-    // Apply one intent: editor actions drive the editor, the rest the history ring. `true` = consumed.
     pub(super) fn apply(&mut self, intent: &semantics::Intent, wrapped: Option<&Wrapped>) -> bool {
         use semantics::Intent as I;
+        let w = wrapped.unwrap_or(&EMPTY_WRAPPED);
         let mut self_managed = false;
         let eff = match intent {
             I::Submit => return self.enter(),
@@ -39,7 +40,7 @@ impl InputZone {
             I::Delete => self.editor.delete(),
             I::Left => self.editor.left(),
             I::Right => self.editor.right(),
-            I::Up if !self.editor_is_multiline() || self.history.browsing() => {
+            I::Up if !self.editor.text().contains('\n') || self.history.browsing() => {
                 if self.finished || self.history.browsing() {
                     if let Some(text) = self.history.previous(&self.editor.text()) {
                         self.editor = Editor::from_text(&text);
@@ -48,16 +49,14 @@ impl InputZone {
                 }
                 Effect::Nothing
             }
-            I::Up => self.editor.up(wrapped_expect(wrapped), &mut self.goal_col),
+            I::Up => self.editor.up(w, &mut self.goal_col),
             I::Down if self.history.browsing() => {
                 if let Some(text) = self.history.next_entry() {
                     self.editor = Editor::from_text(&text);
                 }
                 return true;
             }
-            I::Down => self
-                .editor
-                .down(wrapped_expect(wrapped), &mut self.goal_col),
+            I::Down => self.editor.down(w, &mut self.goal_col),
             I::LineHome => self.editor.line_home(),
             I::LineEnd => self.editor.line_end(),
             I::DocHome => self.editor.home(),
@@ -77,19 +76,15 @@ impl InputZone {
                 Effect::Content
             }
             I::TakeBack => {
-                // The newest queued sentence comes back above whatever is already in the box.
-                let session = match self.session {
-                    Some(session) => session,
-                    None => return false,
+                let Some(session) = self.session else {
+                    return false;
                 };
                 let (taken, letter) = self.queue.pop(session);
                 if let Some(letter) = letter {
                     self.shared.mail.send(letter);
                 }
-                self.shouts.push(Shout::new(
-                    name::QUEUE,
-                    serde_json::json!({"count": self.queue.len()}),
-                ));
+                self.shouts
+                    .push(Shout::new(name::QUEUE, json!({"count": self.queue.len()})));
                 match taken {
                     Some(msg) => {
                         let sep = if self.editor.is_empty() { "" } else { "\n" };
@@ -108,7 +103,6 @@ impl InputZone {
                 Effect::Content
             }
             I::CycleEffort => {
-                // The rung lands here and now, like every meta write; a model that names none takes nothing.
                 if self.data.takes_effort() {
                     let rungs: Vec<&str> = std::iter::once("auto")
                         .chain(self.data.efforts.iter().map(String::as_str))
@@ -120,11 +114,14 @@ impl InputZone {
                     let next = rungs[(at + 1) % rungs.len()].to_string();
                     self.data.effort = next.clone();
                     if let Some(session) = self.session {
-                        let content = serde_json::json!({
-                            "name": "effort",
-                            "content": {"session": session, "effort": next},
-                        });
-                        self.shared.mail.send(Frame::new("post", "meta", content));
+                        self.shared.mail.send(Frame::new(
+                            "post",
+                            "meta",
+                            json!({
+                                "name": "effort",
+                                "content": {"session": session, "effort": next},
+                            }),
+                        ));
                     }
                 }
                 Effect::Nothing
@@ -157,39 +154,27 @@ impl InputZone {
             }
             I::None => Effect::Nothing,
         };
-        match eff {
-            Effect::Nothing => false,
-            _ => {
-                if matches!(eff, Effect::Content) {
-                    if !self_managed {
-                        self.finished = false;
-                    }
-                    self.history.on_edit();
-                }
-                true
+        if matches!(eff, Effect::Nothing) {
+            return false;
+        }
+        if matches!(eff, Effect::Content) {
+            if !self_managed {
+                self.finished = false;
             }
+            self.history.exit();
         }
+        true
     }
 
-    // Whether the input spans more than one line.
-    fn editor_is_multiline(&self) -> bool {
-        self.editor.text().contains('\n')
-    }
-
-    // What a rewind put back: the text goes in as it was, cursor at the end. An existing draft is not overwritten.
     pub fn prefill(&mut self, text: &str) {
-        if text.is_empty() {
-            return;
-        }
-        if self.editor.is_empty() {
+        if !text.is_empty() && self.editor.is_empty() {
             self.editor = Editor::from_text(text);
             self.finished = false;
             self.wrap_gen = self.wrap_gen.wrapping_add(1);
-            self.history.on_edit();
+            self.history.exit();
         }
     }
 
-    // The replacement a hand computed for this editor. Char indices, like the engine.
     pub fn apply_reply(&mut self, reply: Reply) {
         let Reply::Replace { from, to, text } = reply;
         self.editor.replace_range(from, to, &text);
@@ -197,34 +182,17 @@ impl InputZone {
         self.edited(true);
     }
 
-    // Whether the cursor sits in a completion trigger: the one rule lives in `command::wants`.
-    fn refresh_hang(&mut self) {
+    pub(super) fn edited(&mut self, consumed: bool) -> bool {
+        self.wrap_gen = self.wrap_gen.wrapping_add(1);
+        self.bump();
         let text = self.editor.text();
         let cursor = self.editor.cursor();
         let before: String = text.chars().take(cursor).collect();
         let (_, word) = command::word(&text, cursor);
         self.hang = command::wants(&before, &word);
-    }
-
-    // An edit landed: the word decides whether the completion hand is wanted.
-    pub(super) fn edited(&mut self, consumed: bool) -> bool {
-        self.wrap_gen = self.wrap_gen.wrapping_add(1);
-        self.bump();
-        self.refresh_hang();
         if self.hang {
             self.pending_hire = Some(Hire::Completion);
         }
         consumed
     }
-}
-
-// `Editor::up` / `down` need a `Wrapped`; an empty one stands in when the caller has none (an empty box rewinds history instead).
-fn empty_wrapped() -> &'static Wrapped {
-    static EMPTY: std::sync::LazyLock<Wrapped> =
-        std::sync::LazyLock::new(|| crate::ui::tui::text::wrap("", 1));
-    &EMPTY
-}
-
-fn wrapped_expect(w: Option<&Wrapped>) -> &Wrapped {
-    w.unwrap_or_else(|| empty_wrapped())
 }

@@ -57,18 +57,16 @@ pub(super) struct Grid<'a> {
 impl Grid<'_> {
     // The head row, muted.
     pub(super) fn head(&self, cells: &[String]) -> Line<'static> {
-        Line::from(Span::styled(
-            self.line(cells),
-            Style::new().fg(fixed::MUTED),
-        ))
+        muted(self.line(cells))
     }
 
     // One data row, accented while the cursor sits on it.
     pub(super) fn row(&self, cells: &[String], selected: bool, accent: &Accent) -> Line<'static> {
         let text = self.line(cells);
-        match selected {
-            true => Line::from(accent.span(text)),
-            false => Line::from(Span::raw(text)),
+        if selected {
+            Line::from(accent.span(text))
+        } else {
+            Line::from(Span::raw(text))
         }
     }
 
@@ -78,20 +76,16 @@ impl Grid<'_> {
             if i > 0 {
                 out.push_str(&" ".repeat(self.gap));
             }
-            let width = self.widths.get(i).copied().unwrap_or(0);
-            let cell = match self.right.get(i).copied().unwrap_or(false) {
-                true => right(cell, width),
-                false => fit(cell, width),
-            };
-            out.push_str(&cell);
+            let w = self.widths.get(i).copied().unwrap_or(0);
+            let r = self.right.get(i).copied().unwrap_or(false);
+            out.push_str(&pad(cell, w, r));
         }
         out
     }
 }
 
-// Every cell left-aligned: what a table whose cells are text wants.
-pub(super) fn left(widths: &[usize]) -> Vec<bool> {
-    vec![false; widths.len()]
+pub(super) fn muted(text: impl Into<String>) -> Line<'static> {
+    Line::from(Span::styled(text.into(), Style::new().fg(fixed::MUTED)))
 }
 
 // Cut to `w` cells, marking the cut when it does not fit.
@@ -107,22 +101,18 @@ pub(super) fn clip(text: &str, w: usize) -> String {
     cut
 }
 
-// Left-aligned in `w` cells.
-pub(super) fn fit(text: &str, w: usize) -> String {
-    let mut out = clip(text, w);
-    let pad = w.saturating_sub(display_width(&out));
-    out.push_str(&" ".repeat(pad));
-    out
-}
-
-// Right-aligned in `w` cells.
-pub(super) fn right(text: &str, w: usize) -> String {
+// Pad a clipped cell to `w` cells, left- or right-aligned.
+fn pad(text: &str, w: usize, right: bool) -> String {
     let out = clip(text, w);
-    let pad = w.saturating_sub(display_width(&out));
-    format!("{}{out}", " ".repeat(pad))
+    let spaces = " ".repeat(w.saturating_sub(display_width(&out)));
+    if right {
+        format!("{spaces}{out}")
+    } else {
+        format!("{out}{spaces}")
+    }
 }
 
-// One logical line, wrapped to `w` cells; an empty line stays one empty row.
+// One logical line, wrapped to `w` cells.
 pub(super) fn wrap(text: &str, w: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;

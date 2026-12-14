@@ -185,7 +185,7 @@ impl Seq {
     // Whether any running block carries a failed result: its reason lives in the stored row alone.
     pub fn has_running_failure(&self) -> bool {
         self.iter()
-            .any(|(_, kind)| kind.held().is_some_and(failed_result))
+            .any(|(_, kind)| kind.running() && kind.held().is_some_and(failed_result))
     }
 
     // The positions whose block the conversation no longer owns.

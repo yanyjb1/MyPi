@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 use super::super::desk::Hire;
 use super::super::geometry;
 use super::super::pane::Pane;
-use super::boot::DEFAULT_MODEL_KEY;
 use super::ctx::{Ctx, Data};
 use super::editor::{Editor, History};
 use super::exit::ExitRequest;
+use super::frame::DEFAULT_MODEL_KEY;
 use super::hook::Hook;
 use super::notice::Notice;
 use super::queue::Queue;
@@ -20,103 +20,42 @@ use super::semantics;
 use super::statusline::{StatusLine, StatusTheme};
 use super::submit::Waiting;
 use crate::ui::tui::action::Action;
+use crate::ui::tui::text::{self, Wrapped};
 use crate::ui::tui::theme::Accent;
-use crate::ui::tui::zone::Frame;
-use crate::ui::tui::zone::{Claim, Kind, Shared, Shout, TermSize, name};
+use crate::ui::tui::zone::main::val::Val;
+use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Shout, TermSize, name};
 
-// The input sub-zone. Its height comes from its own content.
 pub struct InputZone {
-    // The post box and the palette every zone shares.
     pub(super) shared: Shared,
-
-    // Input viewport start (wrapped row). Independent of the cursor.
     pub scroll: usize,
-
-    // The height it declares: editor rows + statusline + border.
     pub rows: u16,
-
-    // The editor itself: text, cursor, undo.
     pub editor: Editor,
-
-    // Input history: an in-memory ring, 20 entries, never stored.
     pub history: History,
-
-    // Idle and rewinding: the box is empty, so up and down walk the history.
     pub finished: bool,
-
-    // The cursor sits in a trigger word: the condition for lending keys.
     pub hang: bool,
-
-    // The hand to hire, produced here and taken by the zone.
     pub(super) pending_hire: Option<Hire>,
-
-    // The last up/down goal column, carried for the editor's vertical walks.
     pub goal_col: Option<usize>,
-
-    // Exit requests, in order: taken by the main zone.
     pub(super) pending_exits: Vec<ExitRequest>,
-
-    // Sentences sent while a round was running, head first.
     pub(super) queue: Queue,
-
-    // The sentence a submit put out, kept only until its reply says it opened nothing.
     pub(super) in_flight: Option<String>,
-
-    // The message whose opening `post init` is out; it leaves as soon as the row answers, with the skill and the rung it carried.
     pub(super) pending_open: Option<(Option<String>, Option<String>, String, String)>,
-
-    // A preparation waits for this session's first message, or the first after a compaction.
     pub(super) prepare_pending: bool,
-
-    // When the last un-lent Esc fired: another one inside the window opens the tree.
     pub(super) esc_armed: Option<Instant>,
-
-    // When a sentence last entered the mailbox: the next Enter interrupts.
     pub(super) enter_armed: Option<Instant>,
-
-    // Notices waiting for the receipt that says their write landed.
     pub(super) pending_notice: VecDeque<Waiting>,
-
-    // The cursor's absolute terminal column, border included.
     pub cursor_col: u16,
-
-    // The cursor's row inside the container (0 = the statusline row).
     pub cursor_row: u16,
-
-    // The statusline: the top edge of the container and its own deco table.
     pub statusline: StatusLine,
-
-    // The session this zone follows; `None` = a draft.
     pub(super) session: Option<i64>,
-
-    // The startup questions were asked; one answer per run is enough.
     pub(super) booted: bool,
-
-    // The terminal size from this round's arbitration.
     pub(super) term: TermSize,
-
-    // The figures of the id this zone follows, one row for a draft and one per session.
     pub(super) data: Data,
-
-    // The terminal window holds focus, the stable half of the pair a hook watches.
     pub(super) focused: bool,
-
-    // The busy/focus hook: a turn in the pair runs one configured command.
     pub(super) hook: Hook,
-
-    // Events this zone puts out.
     pub(super) shouts: Vec<Shout>,
-
-    // Bumped whenever this zone's rows would differ.
     rev: u64,
-
-    // The editor text wrapped at the width it was last laid at.
-    view: crate::ui::tui::text::Wrapped,
-
-    // The `(columns, edit generation)` `view` was wrapped from.
+    view: Wrapped,
     view_key: (usize, u64),
-
-    // Bumped on every edit: the wrap follows it.
     pub(super) wrap_gen: u64,
 }
 
@@ -127,7 +66,7 @@ impl Default for InputZone {
             scroll: 0,
             rows: 0,
             editor: Editor::new(),
-            history: History::new(),
+            history: History::default(),
             finished: true,
             hang: false,
             pending_hire: None,
@@ -146,13 +85,12 @@ impl Default for InputZone {
             session: None,
             booted: false,
             term: TermSize { cols: 80, rows: 24 },
-            // The zone opens on a draft: its row belongs to the id no session holds yet.
             data: Data::default(),
             focused: true,
             hook: Hook::new(),
             shouts: Vec::new(),
             rev: 0,
-            view: crate::ui::tui::text::Wrapped::default(),
+            view: Wrapped::default(),
             view_key: (0, 0),
             wrap_gen: 0,
         }
@@ -160,26 +98,31 @@ impl Default for InputZone {
 }
 
 impl InputZone {
-    // Everything the editor acts on, named in `claim.rs`.
     pub const CLAIMS: &'static [Claim] = super::claim::CLAIMS;
 
-    // The hand the editor asked for, if it asked this frame.
     pub fn take_hire(&mut self) -> Option<Hire> {
         self.pending_hire.take()
     }
 
-    // The exits waiting to be turned into asks.
     pub fn take_exits(&mut self) -> Vec<ExitRequest> {
         std::mem::take(&mut self.pending_exits)
     }
 
-    // The shared handles arrive once, at boot.
     pub(in crate::ui::tui::zone::main) fn bind(&mut self, shared: Shared) {
         self.shared = shared;
     }
 
     pub fn draft_moved(&mut self, cwd: &str) {
-        self.moved(cwd);
+        let shown = self.data.cwd == cwd && !self.data.temporary;
+        self.data.cwd.clear();
+        self.data.cwd.push_str(cwd);
+        self.data.temporary = false;
+        if !shown {
+            self.shouts.push(Shout::new(
+                name::CWD,
+                json!({"path": cwd, "temporary": false}),
+            ));
+        }
     }
 
     pub fn draft_cleared(&mut self) {
@@ -190,37 +133,24 @@ impl InputZone {
         (!self.data.cwd.is_empty()).then(|| self.data.cwd.clone())
     }
 
-    // A carried model is a draft's own: the row follows what would leave with the next message.
     pub fn draft_set_model(&mut self, model: &str) {
         self.model(model);
     }
 
-    // One configuration key.
     pub(super) fn want(&self, key: &str) {
         self.shared
             .mail
             .send(Frame::new("call", "config", json!({"key": key})));
     }
 
-    // The session's own row: the model, the name, the directory.
-    pub(super) fn ask_meta(&self) {
+    fn ask_session(&self, name: &str) {
         if let Some(session) = self.session {
             self.shared
                 .mail
-                .send(Frame::new("call", "meta", json!({"session": session})));
+                .send(Frame::new("call", name, json!({"session": session})));
         }
     }
 
-    // The session's bill: the server is the only party that knows it.
-    pub(super) fn bill(&self) {
-        if let Some(session) = self.session {
-            self.shared
-                .mail
-                .send(Frame::new("call", "usage", json!({"session": session})));
-        }
-    }
-
-    // One frame for the statusline: a deco with work of its own runs it here.
     pub fn tick_statusline(&mut self) {
         let ctx = Ctx { data: &self.data };
         if self.statusline.tick(&ctx) {
@@ -234,60 +164,42 @@ impl InputZone {
             .observe(self.data.busy, self.focused, self.data.name.as_deref());
     }
 
-    // One key press read through the intent table.
     fn act(&mut self, a: &Action) -> bool {
         let key = match a {
             Action::Key(key) => *key,
             Action::Paste(text) => {
                 self.enter_armed = None;
-                let intent = semantics::Intent::Paste(text.clone());
-                let consumed = self.apply(&intent, None);
+                let consumed = self.apply(&semantics::Intent::Paste(text.clone()), None);
                 return self.edited(consumed);
             }
             Action::ScrollUp { .. } | Action::ScrollDown { .. } => return false,
         };
         let intent = semantics::translate(key);
-
         if matches!(intent, semantics::Intent::None) {
             return false;
         }
-        // Only two Enters in a row interrupt: any other key spends the arm.
         if !matches!(intent, semantics::Intent::Submit) {
             self.enter_armed = None;
         }
-        let wrapped = matches!(intent, semantics::Intent::Up | semantics::Intent::Down)
-            .then(|| self.wrapped());
+        let wrapped =
+            matches!(intent, semantics::Intent::Up | semantics::Intent::Down).then(|| {
+                self.ensure_view(self.term.cols);
+                self.view.clone()
+            });
         let consumed = self.apply(&intent, wrapped.as_ref());
         self.edited(consumed)
     }
 
-    // The editor's text and where the cursor sits in it.
     pub fn draft(&self) -> (String, usize) {
         (self.editor.text(), self.editor.cursor())
     }
 
-    // The height it asks for: content rows, capped at a share of the terminal.
-    fn request_height_for(&self, wrapped_lines: usize, term_h: u16) -> u16 {
-        geometry::container_height(term_h, wrapped_lines)
-            .try_into()
-            .unwrap_or(u16::MAX)
-    }
-
-    // The wrapped result at the current width: keys and rendering share it.
     fn ensure_view(&mut self, cols: u16) {
         let key = (usize::from(cols.max(1)), self.wrap_gen);
         if self.view_key != key {
-            self.view =
-                crate::ui::tui::text::wrap(&self.editor.text(), geometry::inner_width(cols));
+            self.view = text::wrap(&self.editor.text(), geometry::inner_width(cols));
             self.view_key = key;
         }
-    }
-
-    // A copy of the wrapped text: the cursor-walking intents ask for one.
-    fn wrapped(&mut self) -> crate::ui::tui::text::Wrapped {
-        let cols = self.term.cols;
-        self.ensure_view(cols);
-        self.view.clone()
     }
 
     fn notify(&mut self, event: &str, content: &Value) {
@@ -295,33 +207,6 @@ impl InputZone {
         self.statusline.on_event(event, content, &ctx);
     }
 
-    // The draft's directory moved: this zone shows it and tells the bus so completion and the transcript relativize against the same directory.
-    pub(super) fn moved(&mut self, cwd: &str) {
-        let shown = self.data.cwd == cwd && !self.data.temporary;
-        self.data.cwd.clear();
-        self.data.cwd.push_str(cwd);
-        self.data.temporary = false;
-        if shown {
-            return;
-        }
-        self.shouts.push(Shout::new(
-            name::CWD,
-            json!({"path": cwd, "temporary": false}),
-        ));
-    }
-
-    // One signal: a field this zone follows changed.
-    fn signal(&mut self, content: &Value) {
-        if let Some(address) = content.get("model").and_then(Value::as_str) {
-            self.model(address);
-        }
-        if let Some(name) = content.get("name") {
-            self.data.name = name.as_str().map(str::to_string);
-        }
-    }
-}
-
-impl InputZone {
     pub(in crate::ui::tui::zone::main) fn claims(&self) -> &'static [Claim] {
         Self::CLAIMS
     }
@@ -337,7 +222,7 @@ impl InputZone {
     pub(in crate::ui::tui::zone::main) fn deliver_event(&mut self, frame: &Frame, size: TermSize) {
         self.term = size;
         self.read_frame(frame);
-        self.bump()
+        self.bump();
     }
 
     pub(in crate::ui::tui::zone::main) fn deliver_action(&mut self, a: &Action) -> bool {
@@ -353,27 +238,12 @@ impl InputZone {
         self.queue.clear();
         self.in_flight = None;
         self.pending_notice.clear();
-        // The line that opened this row was waiting for its id.
         if let Some((prefix, skill, text, effort)) = self.pending_open.take() {
-            self.in_flight = Some(text.clone());
-            // `history.attach` wiped the rows: the line that opened this one is drawn again here.
-            self.shouts
-                .push(Shout::new(name::ECHO, json!({"text": text.clone()})));
-            let mut frame =
-                json!({"session": session, "prefix": prefix, "skill": skill, "text": text});
-            if !effort.is_empty() {
-                frame["effort"] = json!(effort);
-            }
-            self.shared
-                .mail
-                .send(Frame::new("subscribe", "submit", frame));
-            self.data.busy = true;
-            self.shouts
-                .push(Shout::new(name::BUSY, json!({"on": true})));
+            self.dispatch_submit(session, prefix, skill, text, effort);
         }
-        self.ask_meta();
-        self.bill();
-        self.bump()
+        self.ask_session("meta");
+        self.ask_session("usage");
+        self.bump();
     }
 
     pub(in crate::ui::tui::zone::main) fn detach(&mut self) {
@@ -382,10 +252,9 @@ impl InputZone {
         self.prepare_pending = false;
         self.blank();
         self.want(DEFAULT_MODEL_KEY);
-        self.bump()
+        self.bump();
     }
 
-    // Back to an empty box: the visuals and every transient interaction wiped, session and data untouched.
     pub(in crate::ui::tui::zone::main) fn blank(&mut self) {
         self.pending_exits.clear();
         self.pending_hire = None;
@@ -409,62 +278,42 @@ impl InputZone {
     pub(in crate::ui::tui::zone::main) fn hear(&mut self, event: &str, content: &Value) {
         match event {
             name::CWD => {
-                if let Some(path) = content.get("path").and_then(Value::as_str) {
+                if let Some(path) = content.opt_str("path") {
                     self.data.cwd.clear();
                     self.data.cwd.push_str(path);
                     if let Some(temporary) = content.get("temporary").and_then(Value::as_bool) {
                         self.data.temporary = temporary;
                     }
-                    if content.get("fallback").and_then(Value::as_bool) == Some(true) {
+                    if content.bool("fallback") {
                         self.say(&Notice::CwdFallback);
                     }
                     self.notify(event, content);
                 }
             }
-            name::USAGE => {
-                // A request landed: the answer is the server's to give, live figures and all.
-                self.bill();
-            }
-            name::TICK => {
-                self.notify(event, content);
-            }
+            name::USAGE => self.ask_session("usage"),
+            name::TICK => self.notify(event, content),
             name::BUSY => {
-                self.data.busy = content.get("on").and_then(Value::as_bool).unwrap_or(false);
+                self.data.busy = content.bool("on");
                 if !self.data.busy {
                     self.enter_armed = None;
-                    self.bill();
+                    self.ask_session("usage");
                 }
                 self.notify(event, content);
             }
-            name::MAILBOX => {
-                self.opened();
-            }
+            name::MAILBOX => self.opened(),
             name::SIGNAL => {
-                self.signal(content);
+                if let Some(address) = content.opt_str("model") {
+                    self.model(address);
+                }
+                if let Some(name) = content.get("name") {
+                    self.data.name = name.as_str().map(str::to_string);
+                }
             }
             _ => {}
         }
         self.bump();
     }
-}
 
-impl Pane for InputZone {
-    fn request_height(&mut self, term: TermSize) -> u16 {
-        self.ensure_view(term.cols);
-        self.request_height_for(self.view.len(), term.rows)
-    }
-
-    fn assign(&mut self, term: TermSize, rows: u16) {
-        self.term = term;
-        if self.rows != rows {
-            self.rows = rows;
-            self.bump();
-        }
-    }
-}
-
-impl InputZone {
-    // Self-rendering; the width comes in as an argument, like its siblings. Order: wrap, scroll to the cursor, the statusline row, then the container.
     pub fn render_rows(
         &mut self,
         term: TermSize,
@@ -497,5 +346,22 @@ impl InputZone {
         self.cursor_col = drawn.cursor_col as u16;
         self.cursor_row = drawn.cursor_row as u16;
         drawn.lines
+    }
+}
+
+impl Pane for InputZone {
+    fn request_height(&mut self, term: TermSize) -> u16 {
+        self.ensure_view(term.cols);
+        geometry::container_height(term.rows, self.view.len())
+            .try_into()
+            .unwrap_or(u16::MAX)
+    }
+
+    fn assign(&mut self, term: TermSize, rows: u16) {
+        self.term = term;
+        if self.rows != rows {
+            self.rows = rows;
+            self.bump();
+        }
     }
 }

@@ -1,70 +1,77 @@
-// The command vocabulary: a name, its argument kinds, one line of text, and its own dispatch.
-// Each command declares its own `META`; this file names no command.
+// Command vocabulary: metadata, call/return contract, word scanning and table validation.
 
-use super::call::{Call, Done};
+use super::super::super::desk::{Effect, Hire};
+use super::super::ctx::Data;
+use super::super::{ExitRequest, Notice};
+use crate::ui::tui::zone::Frame;
 
-// Where the candidates for one argument position come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
-    // A filesystem path.
     Path,
-
-    // A model, addressed as `<provider>:<id>`.
     Model,
-
-    // A profile name.
     Profile,
-
-    // A thinking effort: one of `auto`, `low`, `high`, `max`.
     Effort,
-
-    // A skill's scoped name, as the server's pools spell it.
     Skill,
-
-    // A number. No candidates.
     Number,
-
-    // Free text. No candidates.
     Text,
 }
 
-// One command's declaration. The field order is fixed.
 #[derive(Debug, Clone, Copy)]
 pub struct CommandMeta {
-    // The name with its leading slash.
     pub name: &'static str,
-
-    // Alternate spellings of the same command.
     pub aliases: &'static [&'static str],
-
-    // The argument positions, in order.
     pub args: &'static [Arg],
-
-    // The i18n key of the one line help and completion read.
     pub detail: &'static str,
-
-    // This command's own dispatch: the one entry the table keeps.
     pub run: fn(&mut Call<'_>) -> Done,
 }
 
 impl CommandMeta {
-    // The argument position `level` (0-based); `None` = past the last one.
     pub fn arg(&self, level: usize) -> Option<Arg> {
         self.args.get(level).copied()
     }
 }
 
-// Look a name (with its slash) up by name or alias.
+pub struct Call<'a> {
+    pub args: &'a str,
+    pub session: Option<i64>,
+    pub data: &'a mut Data,
+}
+
+pub struct Write {
+    pub letter: Frame,
+    pub effect: Option<Effect>,
+    pub notice: Notice,
+}
+
+impl Write {
+    pub fn new(letter: Frame, notice: Notice) -> Write {
+        Write {
+            letter,
+            effect: None,
+            notice,
+        }
+    }
+}
+
+pub enum Done {
+    Write(Write),
+    Submit {
+        prefix: Option<String>,
+        skill: Option<String>,
+        text: String,
+    },
+    Exit(ExitRequest),
+    Hire(Hire),
+    Notice(Notice),
+    Hold,
+}
+
 pub fn lookup<'a>(table: &'a [CommandMeta], name: &str) -> Option<&'a CommandMeta> {
     table
         .iter()
-        .find(|c| same(c.name, name) || c.aliases.iter().any(|a| same(a, name)))
+        .find(|c| c.name == name || c.aliases.contains(&name))
 }
 
-// The word the cursor sits in: where it starts (char index) and what it holds.
-//
-// A word is a run of non-space characters, so `src/main.rs` is one word here even though
-// word delete stops at the slash.
 pub fn word(line: &str, cursor: usize) -> (usize, String) {
     let chars: Vec<char> = line.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -75,62 +82,44 @@ pub fn word(line: &str, cursor: usize) -> (usize, String) {
     (start, chars[start..cursor].iter().collect())
 }
 
-// The index of the word being typed on a line split by whitespace.
 pub fn word_index(before: &str) -> usize {
     let words = before.split_whitespace().count();
-    match before.chars().last() {
-        Some(last) if last.is_whitespace() => words,
-        _ => words.saturating_sub(1),
+    if before.chars().last().is_some_and(char::is_whitespace) {
+        words
+    } else {
+        words.saturating_sub(1)
     }
 }
 
-// A word shaped like a path: anything holding a slash except the bare root.
 pub fn path_shaped(word: &str) -> bool {
     word.contains('/') && word != "/"
 }
 
-// Split one line into a known command and its argument text.
 pub fn split<'t, 'i>(
     table: &'t [CommandMeta],
     input: &'i str,
 ) -> Option<(&'t CommandMeta, &'i str)> {
     let input = input.trim();
-    let rest = input.strip_prefix('/')?;
-    if rest.is_empty() {
+    if !input.starts_with('/') || input.len() == 1 {
         return None;
     }
-    let (word, args) = match rest.split_once(char::is_whitespace) {
-        Some((word, args)) => (word, args.trim()),
-        None => (rest, ""),
+    let (head, args) = match input.split_once(char::is_whitespace) {
+        Some((head, args)) => (head, args.trim()),
+        None => (input, ""),
     };
-    table
-        .iter()
-        .find(|c| bare(c.name) == Some(word) || c.aliases.iter().any(|a| bare(a) == Some(word)))
-        .map(|c| (c, args))
+    lookup(table, head).map(|c| (c, args))
 }
 
-fn bare(name: &str) -> Option<&str> {
-    name.strip_prefix('/')
-}
-
-fn same(a: &str, b: &str) -> bool {
-    a.as_bytes() == b.as_bytes()
-}
-
-// The table rules, checked while the table is built.
 pub const fn valid(table: &[CommandMeta]) -> bool {
     let mut i = 0;
     while i < table.len() {
         let c = table[i];
-        if c.name.is_empty() || c.name.as_bytes()[0] != b'/' {
-            return false;
-        }
-        if c.detail.is_empty() {
+        if !slash(c.name) || c.detail.is_empty() {
             return false;
         }
         let mut k = 0;
-        while k < c.args.len() {
-            if k + 1 < c.args.len() && matches!(c.args[k], Arg::Text) {
+        while k + 1 < c.args.len() {
+            if matches!(c.args[k], Arg::Text) {
                 return false;
             }
             k += 1;

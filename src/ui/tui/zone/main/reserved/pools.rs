@@ -2,7 +2,14 @@
 
 use serde_json::Value;
 
-use super::hands::completion::candidate::Candidate;
+use crate::ui::tui::zone::main::val::Val;
+
+// One completion candidate for one level.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Candidate {
+    pub value: String,
+    pub detail: String,
+}
 
 // Model addresses, profile names and scoped skill names, ready for the completion engine.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -16,58 +23,37 @@ impl Pools {
     // Decode the `pools` answer.
     pub fn of(answer: &Value) -> Pools {
         let models = answer
-            .get("models")
-            .and_then(Value::as_array)
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|row| {
-                        let value = row.get("address")?.as_str()?.to_string();
-                        let name = row.get("name").and_then(Value::as_str).unwrap_or("");
-                        let id = row.get("id").and_then(Value::as_str).unwrap_or("");
-                        Some(Candidate {
-                            // The row is read for its name; the id is only a fallback.
-                            detail: if name.is_empty() {
-                                id.to_string()
-                            } else {
-                                name.to_string()
-                            },
-                            value,
-                        })
-                    })
-                    .collect()
+            .arr("models")
+            .iter()
+            .filter_map(|row| {
+                let value = row.opt_str("address")?.to_string();
+                let name = row.str("name");
+                let detail = if name.is_empty() { row.str("id") } else { name };
+                Some(Candidate {
+                    value,
+                    detail: detail.to_string(),
+                })
             })
-            .unwrap_or_default();
+            .collect();
         let profiles = answer
-            .get("profiles")
-            .and_then(Value::as_array)
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(Value::as_str)
-                    .map(|name| Candidate {
-                        value: name.to_string(),
-                        detail: String::new(),
-                    })
-                    .collect()
+            .arr("profiles")
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|name| Candidate {
+                value: name.to_string(),
+                detail: String::new(),
             })
-            .unwrap_or_default();
+            .collect();
         let skills = answer
-            .get("skills")
-            .and_then(Value::as_array)
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|row| {
-                        Some(Candidate {
-                            value: row.get("id")?.as_str()?.to_string(),
-                            detail: row
-                                .get("description")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string(),
-                        })
-                    })
-                    .collect()
+            .arr("skills")
+            .iter()
+            .filter_map(|row| {
+                Some(Candidate {
+                    value: row.opt_str("id")?.to_string(),
+                    detail: row.str("description").to_string(),
+                })
             })
-            .unwrap_or_default();
+            .collect();
         Pools {
             models,
             profiles,
