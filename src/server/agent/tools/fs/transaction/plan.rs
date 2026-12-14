@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::edit::{Edit, Why};
+use super::edit::{Patch, Why};
 use super::expand::{Find, Library};
 use super::judge;
 use super::super::text::{self, Eol};
@@ -15,8 +15,10 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 pub(crate) enum Kind {
     // A whole file replaced: the text lands whatever the parser says.
     Write,
-    // Whole lines replaced by number: a block the parser refuses never lands.
+    // Whole lines replaced by anchored line number: a block the parser refuses never lands.
     Splice,
+    // Exact unique text spans replaced: a block the parser refuses never lands.
+    Edit,
 }
 
 // One change a call asks of one file.
@@ -27,9 +29,9 @@ pub(crate) enum Change {
         text: String,
     },
 
-    // One range of the snapshot, replaced by a block, or taken away by a cut.
-    Line {
-        edit: Edit,
+    // One unified replacement in the snapshot (from `splice`, `edit`, or a `@@CUT@@` macro).
+    Patch {
+        patch: Patch,
         // The call whose macro cut these lines out of this file, when that call names another file.
         cut_by: Option<String>,
     },
@@ -202,7 +204,7 @@ pub(crate) fn drain(env: &mut Env) -> Option<anyhow::Result<()>> {
                 continue;
             }
             let ready = file.changes.iter().all(|change| match change {
-                Change::Line {
+                Change::Patch {
                     cut_by: Some(call), ..
                 } => match env.plan.asked.get(call).and_then(|asked| asked.file) {
                     Some(target) if target != index => env.plan.files[target].landed.is_some(),
@@ -232,7 +234,7 @@ fn gather(env: &mut Env, source: usize) {
     };
     let mut out: Vec<(String, Foreign)> = Vec::new();
     for (at, change) in file.changes.iter().enumerate() {
-        let Change::Line { edit, cut_by } = change else {
+        let Change::Patch { patch, cut_by } = change else {
             continue;
         };
         let Some(call) = cut_by else {
@@ -242,9 +244,9 @@ fn gather(env: &mut Env, source: usize) {
             call.clone(),
             Foreign {
                 path: file.path.clone(),
-                first: edit.start + 1,
-                last: edit.end,
-                taken: edit.taken(&file.lines).to_vec(),
+                first: patch.from_line,
+                last: patch.to_line,
+                taken: patch.taken(&file.lines).to_vec(),
                 why: landed.why[at].as_ref().map(reason),
             },
         ));

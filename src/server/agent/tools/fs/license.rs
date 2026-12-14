@@ -16,13 +16,6 @@ pub(crate) fn require_approved(env: &mut Env, path: &Path, message: &str) -> Res
     bail!("`{}` {message}", path.display());
 }
 
-// Bookkeeping after a clean write: invalidate language cache, stamp read license, and record git facts.
-pub(crate) fn note_written(env: &mut Env, path: &Path, shown: &str, git_facts: (bool, bool)) {
-    env.lang.forget(path);
-    env.seen.stamp(path.to_path_buf(), shown);
-    env.ledger.note(path.to_path_buf(), git_facts);
-}
-
 // Register one call's audit shell for batch-end static checking and targeted tests.
 pub(crate) fn push_shell(
     env: &mut Env,

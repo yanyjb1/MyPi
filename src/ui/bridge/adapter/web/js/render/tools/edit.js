@@ -55,9 +55,17 @@ export function tail(c) {
   return lines(plainRows(c.result));
 }
 
-// The call as it streams: an edit's two sides, a splice's one range after another.
+// The call as it streams: batched `{old, new}` edits or legacy single `{old, new}`.
 function streamingEdit(c) {
   const out = [];
+  if (Array.isArray(c.args.edits)) {
+    c.args.edits.forEach((item, at) => {
+      if (at > 0) out.push({ text: "…", cls: "seam" });
+      if (item && typeof item.old === "string" && item.old) pushText(out, "-", item.old);
+      if (item && typeof item.new === "string") pushText(out, "+", item.new);
+    });
+    return out;
+  }
   const old = String(c.args.old || "");
   const next = String(c.args.new || "");
   if (old) pushText(out, "-", old);

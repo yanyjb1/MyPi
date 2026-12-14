@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::edit::{Edit, Why};
+use super::edit::{Patch, Why};
 use crate::server::agent::tools::fs::item;
 use crate::server::agent::tools::fs::lang::{self, Table};
 use crate::server::agent::tools::fs::skeleton::{self, Doc, fold, mask};
@@ -70,8 +70,9 @@ pub(crate) enum State {
     Broken,
 }
 
-// The answer's fixed points: the file it writes and how many lines it holds now.
+// The answer's fixed points: the tool name, the file it writes, and how many lines it holds now.
 pub(crate) struct Sheet<'a> {
+    pub tool: &'static str,
     pub path: &'a str,
     pub lines: usize,
     pub real: &'a std::path::Path,
@@ -87,7 +88,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
         .filter(|row| matches!(row.state, State::Applied { .. }))
         .count();
 
-    let head = head(path, landed, rows.len());
+    let head = head(sheet.tool, path, landed, rows.len());
     if landed == rows.len() && !rows.is_empty() {
         return (head, memo(rows, sheet), Vec::new());
     }
@@ -148,7 +149,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
     (out.join("\n"), memo(rows, sheet), marks)
 }
 
-fn head(path: &str, landed: usize, total: usize) -> String {
+fn head(tool: &str, path: &str, landed: usize, total: usize) -> String {
     let verdict = if landed == 0 {
         "FAILED, NOTHING WRITTEN"
     } else if landed < total {
@@ -156,7 +157,7 @@ fn head(path: &str, landed: usize, total: usize) -> String {
     } else {
         "OK"
     };
-    format!("splice {path}: {verdict}")
+    format!("{tool} {path}: {verdict}")
 }
 
 // The memo a front end draws from: one segment per edit, in the call's order.
@@ -274,29 +275,29 @@ pub(crate) struct Fate {
     pub why: Option<Why>,
 }
 
-// One edit, as its own call's answer shows it.
+// One patch, as its own call's answer shows it.
 pub(crate) fn row(
-    edit: &Edit,
+    patch: &Patch,
     fate: &Fate,
     lines: &[&str],
     base: &[String],
     table: &Table,
     base_table: &Table,
 ) -> Row {
-    let from = edit.start + 1;
-    let sent = (from, edit.end);
-    let context = excerpt(edit, base, base_table);
+    let from = patch.from_line;
+    let sent = (from, patch.to_line);
+    let context = excerpt(patch, base, base_table);
     let Some(why) = &fate.why else {
         let (first, last) = fate.at;
-        let enclosing = if edit.cut {
+        let enclosing = if patch.cut {
             None
         } else {
             item::breadcrumb(table, first.saturating_sub(1), 2)
         };
         return Row {
-            index: edit.index,
+            index: patch.index,
             from,
-            old: edit.taken(base).to_vec(),
+            old: patch.taken(base).to_vec(),
             new: text::take_lines(lines, first, last),
             error: None,
             context,
@@ -326,23 +327,23 @@ pub(crate) fn row(
         ),
     };
     Row {
-        index: edit.index,
+        index: patch.index,
         from,
-        old: edit.taken(base).to_vec(),
-        new: edit.block.clone(),
+        old: patch.taken(base).to_vec(),
+        new: patch.new_lines.clone(),
         error: Some(error),
         context,
         state,
     }
 }
 
-// The outermost item around one edit frames it; only its skeleton lines are drawn so prose and function bodies stay out.
-fn excerpt(edit: &Edit, base: &[String], table: &Table) -> Context {
-    let Some(outer) = item::outermost(table, edit.start) else {
+// The outermost item around one patch frames it; only its skeleton lines are drawn so prose and function bodies stay out.
+fn excerpt(patch: &Patch, base: &[String], table: &Table) -> Context {
+    let Some(outer) = item::outermost(table, patch.from_line.saturating_sub(1)) else {
         return Context::default();
     };
-    let before = Doc::skeleton_run(base, table, outer.first(), edit.start);
-    let after = Doc::skeleton_run(base, table, edit.end + 1, outer.last());
+    let before = Doc::skeleton_run(base, table, outer.first(), patch.from_line.saturating_sub(1));
+    let after = Doc::skeleton_run(base, table, patch.to_line + 1, outer.last());
     Context {
         before: (!before.is_empty()).then_some(Run { lines: before }),
         after: (!after.is_empty()).then_some(Run { lines: after }),

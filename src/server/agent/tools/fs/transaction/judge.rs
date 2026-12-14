@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use super::super::lang::{self, Parser, verdict::Outcome};
 use super::super::text::{self, Eol};
-use super::edit::{Edit, Why, settle_overlaps, shifted, spliced};
+use super::edit::{Patch, Why, apply, landings, settle_overlaps};
 use super::{Change, Landed};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::workspace::write_atomic;
@@ -42,18 +42,17 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
         return Ok(Some(landed));
     }
     let mut order: Vec<usize> = Vec::new();
-    let mut edits: Vec<Edit> = Vec::new();
+    let mut patches: Vec<Patch> = Vec::new();
     for (at, change) in draft.changes.iter().enumerate() {
-        if let Change::Line { edit, .. } = change {
+        if let Change::Patch { patch, .. } = change {
             order.push(at);
-            edits.push(edit.clone());
+            patches.push(patch.clone());
         }
     }
-    if edits.is_empty() {
+    if patches.is_empty() {
         return Ok(Some(landed));
     }
-    let refs: Vec<&str> = draft.text.lines().collect();
-    let (mut kept, dropped) = settle_overlaps(&edits, &refs);
+    let (mut kept, dropped) = settle_overlaps(&patches);
     for (at, said) in dropped {
         landed.why[order[at]] = Some(said);
     }
@@ -61,7 +60,7 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
         && let Some(parse) = lang::parse(draft.path)
         && !kept.is_empty()
     {
-        let picked: Vec<Edit> = kept.iter().map(|at| edits[*at].clone()).collect();
+        let picked: Vec<Patch> = kept.iter().map(|at| patches[*at].clone()).collect();
         let Some(blamed) = syntax_gate(draft.text, &picked, parse, draft.path, draft.stop) else {
             return Ok(None);
         };
@@ -80,16 +79,16 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
             kept = survivors;
         }
     }
-    let picked: Vec<Edit> = kept.iter().map(|at| edits[*at].clone()).collect();
-    let landings = shifted(&picked);
-    for (place, at) in kept.iter().enumerate() {
-        landed.spots[order[*at]] = Some(landings[place]);
-    }
+    let picked: Vec<Patch> = kept.iter().map(|at| patches[*at].clone()).collect();
     if picked.is_empty() {
         return Ok(Some(landed));
     }
-    let borrowed: Vec<&Edit> = picked.iter().collect();
-    let text = spliced(draft.text, &borrowed);
+    let borrowed: Vec<&Patch> = picked.iter().collect();
+    let text = apply(draft.text, &borrowed);
+    let spots = landings(draft.text, &text, &picked);
+    for (place, at) in kept.iter().enumerate() {
+        landed.spots[order[*at]] = Some(spots[place]);
+    }
     if text != draft.text {
         let shown = draft.eol.write(&text);
         write_atomic(draft.path, &shown)?;
@@ -99,26 +98,26 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
     Ok(Some(landed))
 }
 
-// Dry-run syntax gate: try the merged text once; if it fails to parse, isolate the offending block(s). `None` = stopped.
+// Dry-run syntax gate: try the merged text once; if it fails to parse, isolate the offending patch(es). `None` = stopped.
 fn syntax_gate(
     base: &str,
-    edits: &[Edit],
+    patches: &[Patch],
     parser: Parser,
     path: &Path,
     stop: &Arc<Stop>,
 ) -> Option<Vec<(usize, String)>> {
-    let refs: Vec<&Edit> = edits.iter().collect();
-    let drafted = spliced(base, &refs);
+    let refs: Vec<&Patch> = patches.iter().collect();
+    let drafted = apply(base, &refs);
     match parser(&drafted, path, stop) {
         Outcome::Parsed | Outcome::Skipped(_) => Some(Vec::new()),
         Outcome::Stopped => None,
         Outcome::Unparsed(why) => {
-            if edits.len() == 1 {
+            if patches.len() == 1 {
                 return Some(vec![(0, why.message)]);
             }
             let mut out = Vec::new();
-            for (at, change) in edits.iter().enumerate() {
-                let trial = spliced(base, &[change]);
+            for (at, patch) in patches.iter().enumerate() {
+                let trial = apply(base, &[patch]);
                 match parser(&trial, path, stop) {
                     Outcome::Unparsed(why) => out.push((at, why.message)),
                     Outcome::Stopped => return None,
@@ -144,7 +143,7 @@ fn whole(draft: &Draft<'_>, winner: usize, landed: &mut Landed) -> Result<()> {
             Change::Write { .. } => {
                 Why::Shadowed("a later write of this file replaced the whole file".to_string())
             }
-            Change::Line { .. } => {
+            Change::Patch { .. } => {
                 Why::Shadowed("a write of this file replaced the whole file".to_string())
             }
         };

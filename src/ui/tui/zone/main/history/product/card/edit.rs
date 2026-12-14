@@ -47,9 +47,9 @@ impl ToolRenderer for Edit {
             .collect()
     }
 
-    // A splice names the file it writes and nothing else: the change itself is the body.
+    // Both `splice` and `edit` name the file they write and nothing else: the change itself is the body.
     fn quiet(&self, b: &ToolBlock<'_>) -> bool {
-        b.name == "splice"
+        b.name == "splice" || b.name == "edit"
     }
 
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
@@ -88,13 +88,17 @@ impl Diff {
     }
 }
 
-// The call as it arrives: the text going, then the text coming; a `splice` call's ranges are told apart by an ellipsis.
+// The call as it arrives: the text going, then the text coming; batched ranges are told apart by an ellipsis.
 fn streaming(b: &ToolBlock<'_>) -> Vec<Row> {
-    if b.name == "splice" {
+    let items = b.args.items("edits");
+    if !items.is_empty() {
         let mut rows = Vec::new();
-        for (at, item) in b.args.items("edits").iter().enumerate() {
+        for (at, item) in items.iter().enumerate() {
             if at > 0 {
                 rows.push(seam());
+            }
+            if let Some(old) = item.opt_str("old").filter(|text| !text.is_empty()) {
+                push_text(&mut rows, '-', old, None);
             }
             if let Some(text) = item.opt_str("new") {
                 push_text(&mut rows, '+', text, None);

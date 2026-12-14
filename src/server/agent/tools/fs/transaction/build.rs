@@ -25,6 +25,7 @@ pub(crate) fn prepare(env: &Env) -> Plan {
         let kind = match call.name.as_str() {
             "write" => Kind::Write,
             "splice" => Kind::Splice,
+            "edit" => Kind::Edit,
             _ => continue,
         };
         let args = Args::fill(tool.params, &call.args);
@@ -77,6 +78,7 @@ pub(crate) fn prepare(env: &Env) -> Plan {
         };
         let (items, why) = match kind {
             Kind::Splice => splice_items(&mut plan, &cwd, file, &call_id, &args),
+            Kind::Edit => exact_items(&mut plan, file, &args),
             Kind::Write => write_items(&mut plan, &cwd, file, &call_id, &args),
         };
         plan.asked.insert(
@@ -116,7 +118,7 @@ fn skip(env: &Env, args: &Result<Args>) -> bool {
 
 // The file one call names.
 fn target_of(workspace: &Workspace, kind: Kind, args: &Args) -> Result<PathBuf> {
-    workspace.resolve(&args.str(0)?, kind == Kind::Splice)
+    workspace.resolve(&args.str(0)?, kind != Kind::Write)
 }
 
 // Every path a call's macros name.
@@ -187,7 +189,44 @@ fn write_items(
     )
 }
 
-// One splice call: every item read against its own file's snapshot, with the macros filled from the batch's snapshots.
+// One `edit` call: every `{old, new}` item translated into a unified `Patch` against the snapshot.
+fn exact_items(plan: &mut Plan, file: usize, args: &Args) -> (Vec<Slice>, Option<String>) {
+    let items = match args.objects(1) {
+        Ok(items) if items.is_empty() => {
+            return (
+                Vec::new(),
+                Some("`edits` must name at least one replacement".to_string()),
+            );
+        }
+        Ok(items) => items,
+        Err(e) => return (Vec::new(), Some(format!("{e:#}"))),
+    };
+    let path_label = plan.files[file].path.display().to_string();
+    let read = edit::call_exact_edits(&items, &plan.files[file].text, &path_label);
+    let mut rows: Vec<Slice> = Vec::with_capacity(read.len());
+    for (index, one) in read.into_iter().enumerate() {
+        let from = plan.files[file].changes.len();
+        let mut why = None;
+        match one {
+            Ok(patch) => {
+                plan.files[file].changes.push(Change::Patch {
+                    patch,
+                    cut_by: None,
+                });
+            }
+            Err(said) => why = Some(format!("{said:#}")),
+        }
+        rows.push(Slice {
+            index: index + 1,
+            from,
+            to: plan.files[file].changes.len(),
+            why,
+        });
+    }
+    (rows, None)
+}
+
+// One splice call: every item translated into unified `Patch`es against the snapshot, with macros filled from batch snapshots.
 fn splice_items(
     plan: &mut Plan,
     cwd: &std::path::Path,
@@ -205,10 +244,11 @@ fn splice_items(
         Ok(items) => items,
         Err(e) => return (Vec::new(), Some(format!("{e:#}"))),
     };
+    let base_text = plan.files[file].text.clone();
     let base: Vec<&str> = plan.files[file].lines.iter().map(String::as_str).collect();
     let read = {
         let library = plan.library(cwd);
-        edit::call_edits(&items, &base, file, &library)
+        edit::call_splice_edits(&items, &base_text, &base, file, &library)
     };
     let mut rows: Vec<Slice> = Vec::with_capacity(read.len());
     for (index, one) in read.into_iter().enumerate() {
@@ -216,18 +256,18 @@ fn splice_items(
         let mut why = None;
         match one {
             Ok(reading) => {
-                plan.files[file].changes.push(Change::Line {
-                    edit: reading.edit,
+                plan.files[file].changes.push(Change::Patch {
+                    patch: reading.patch,
                     cut_by: None,
                 });
                 for cut in reading.own_cuts {
-                    plan.files[file].changes.push(Change::Line {
-                        edit: cut,
+                    plan.files[file].changes.push(Change::Patch {
+                        patch: cut,
                         cut_by: None,
                     });
                 }
-                for (source, cut) in reading.foreign {
-                    cut_into(plan, source, call_id, cut.start + 1, cut.end);
+                for (source, first, last) in reading.foreign {
+                    cut_into(plan, source, call_id, first, last);
                 }
             }
             Err(said) => why = Some(format!("{said:#}")),
@@ -244,16 +284,9 @@ fn splice_items(
 
 // One cut of another file: the lines are taken away from the file they stand in.
 fn cut_into(plan: &mut Plan, source: usize, call_id: &str, first: usize, last: usize) {
-    plan.files[source].changes.push(Change::Line {
-        edit: edit::Edit {
-            index: 1,
-            start: first - 1,
-            end: last,
-            block: Vec::new(),
-            cut: true,
-            expect_start: String::new(),
-            expect_end: String::new(),
-        },
+    let patch = edit::line_patch(1, &plan.files[source].text, first, last, Vec::new(), true, None);
+    plan.files[source].changes.push(Change::Patch {
+        patch,
         cut_by: Some(call_id.to_string()),
     });
 }

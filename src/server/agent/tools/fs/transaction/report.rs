@@ -136,6 +136,7 @@ pub(crate) fn word(kind: Kind) -> &'static str {
     match kind {
         Kind::Write => "write",
         Kind::Splice => "splice",
+        Kind::Edit => "edit",
     }
 }
 
@@ -153,7 +154,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
     let mut failure: Option<String> = None;
 
     match asked.kind {
-        Kind::Splice => {
+        Kind::Splice | Kind::Edit => {
             let lines: Vec<&str> = landed.shown.lines().collect();
             let base = text::lines_of(&landed.base);
             let table = lang::table(&held.path, &landed.shown);
@@ -167,12 +168,12 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                         insert_at: 0,
                     });
                     failure = Some(
-                        "some ranges were refused; the file is only partly written".to_string(),
+                        "some edits were refused; the file is only partly written".to_string(),
                     );
                     continue;
                 }
                 for at in slice.from..slice.to {
-                    let Change::Line { edit, .. } = &held.changes[at] else {
+                    let Change::Patch { patch, .. } = &held.changes[at] else {
                         continue;
                     };
                     let fate = Fate {
@@ -180,7 +181,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                         why: landed.why[at].clone(),
                     };
                     rows.push(receipt::row(
-                        edit,
+                        patch,
                         &fate,
                         &lines,
                         &base,
@@ -199,6 +200,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
             }
             let (body, drawn, marks) = receipt::build(
                 &Sheet {
+                    tool: word(asked.kind),
                     path: &raw,
                     lines: landed.shown.lines().count(),
                     real: &held.path,
@@ -229,7 +231,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                     .is_some_and(|cuts| cuts.iter().any(|cut| cut.why.is_some()))
             {
                 failure =
-                    Some("some ranges were refused; the file is only partly written".to_string());
+                    Some("some edits were refused; the file is only partly written".to_string());
             }
         }
         Kind::Write => {
