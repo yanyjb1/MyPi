@@ -16,13 +16,13 @@ use crate::server::storage::ReadPool;
 
 // The loop's open sessions; a finished job's wake goes to its session's mailbox.
 pub(crate) struct Slots {
-    inner: Arc<Mutex<HashMap<i64, Arc<Handle>>>>,
+    inner: Mutex<HashMap<i64, Arc<Handle>>>,
 }
 
 impl Slots {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: Arc::new(Mutex::new(HashMap::new())),
+            inner: Mutex::new(HashMap::new()),
         })
     }
 
@@ -37,11 +37,13 @@ impl Slots {
     // Take one slot; `false` means the session is already booked.
     pub(crate) fn insert(&self, session: i64, handle: Arc<Handle>) -> bool {
         let mut slots = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if slots.contains_key(&session) {
-            return false;
+        match slots.entry(session) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(handle);
+                true
+            }
+            std::collections::hash_map::Entry::Occupied(_) => false,
         }
-        slots.insert(session, handle);
-        true
     }
 
     pub(crate) fn remove(&self, session: i64) -> Option<Arc<Handle>> {

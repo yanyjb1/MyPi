@@ -1,15 +1,15 @@
-//! The stored message and the wire message: one read-side shape, one outbound shape.
+// The stored message and the wire message: one read-side shape, one outbound shape.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// One tool-result image: a sniffed format and the file's bytes, base64-encoded.
+// One tool-result image: a sniffed format and the file's bytes, base64-encoded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImagePart {
     pub format: String,
     pub data: String,
 }
-/// One stored block, read back. Only what the wire needs; the rest of the columns stay behind.
+// One stored block, read back. Only what the wire needs; the rest of the columns stay behind.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     User {
@@ -38,7 +38,7 @@ pub enum Message {
 
 // ---- the outbound shapes ----
 
-/// One conversation message; the role is its identity.
+// One conversation message; the role is its identity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "snake_case")]
 pub enum WireMessage {
@@ -46,62 +46,27 @@ pub enum WireMessage {
         content: String,
     },
     User {
-        content: UserContent,
+        content: String,
     },
     Assistant {
-        #[serde(default, serialize_with = "serialize_content")]
+        #[serde(default)]
         content: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tool_calls: Vec<WireCall>,
-        /// Never serialized here: a protocol decides per host whether it goes out.
+        // Never serialized here: a protocol decides per host whether it goes out.
         #[serde(skip)]
         reasoning: Option<String>,
     },
     Tool {
         tool_call_id: String,
         content: String,
-        /// Images the tool attached; an empty list serializes nothing.
+        // Images the tool attached; an empty list serializes nothing.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<ImagePart>,
     },
 }
 
-/// A user message: text, or text plus images.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum UserContent {
-    Text(String),
-    Parts(Vec<ContentPart>),
-}
-
-impl From<String> for UserContent {
-    fn from(s: String) -> Self {
-        Self::Text(s)
-    }
-}
-
-impl From<&str> for UserContent {
-    fn from(s: &str) -> Self {
-        Self::Text(s.to_string())
-    }
-}
-
-/// One part of a multimodal user message.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ContentPart {
-    Text { text: String },
-    ImageUrl { image_url: ImageUrl },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ImageUrl {
-    pub url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-}
-
-/// One call on the wire.
+// One call on the wire.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WireCall {
     pub id: String,
@@ -113,7 +78,7 @@ pub struct WireCall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FunctionCall {
     pub name: String,
-    /// Raw JSON text: a `Value` round-trip would reorder keys and cost the prefix cache.
+    // Raw JSON text: a `Value` round-trip would reorder keys and cost the prefix cache.
     pub arguments: String,
 }
 
@@ -137,7 +102,7 @@ impl WireCall {
         &self.function.name
     }
 
-    /// Whether the arguments are a whole call's; anything less never was a call.
+    // Whether the arguments are a whole call's; anything less never was a call.
     pub fn complete(&self) -> bool {
         complete_args(&self.function.arguments)
     }
@@ -146,7 +111,7 @@ impl WireCall {
         serde_json::from_str(&self.function.arguments)
     }
 
-    /// The model's own "what I am about to do"; empty when it wrote none.
+    // The model's own "what I am about to do"; empty when it wrote none.
     pub fn intent(&self) -> Option<String> {
         self.arguments_json()
             .ok()
@@ -158,21 +123,13 @@ fn function_kind() -> String {
     "function".to_string()
 }
 
-/// A call's arguments: empty, or one JSON object. A stream that stopped mid-arguments leaves
-/// neither, and no wire takes it.
+// A call's arguments: empty, or one JSON object. A stream that stopped mid-arguments leaves neither, and no wire takes it.
 pub(super) fn complete_args(args: &str) -> bool {
     let args = args.trim();
     args.is_empty() || serde_json::from_str::<Value>(args).is_ok_and(|v| v.is_object())
 }
 
-fn serialize_content<S: serde::Serializer>(v: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
-    match v {
-        Some(t) => s.serialize_some(t),
-        None => s.serialize_none(),
-    }
-}
-
-/// One tool's manual.
+// One tool's manual.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolDef {
     #[serde(rename = "type", default = "function_kind")]
@@ -204,7 +161,7 @@ impl ToolDef {
     }
 }
 
-/// One request's bill.
+// One request's bill.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
     pub prompt: u64,
@@ -224,7 +181,7 @@ impl std::ops::AddAssign for Usage {
     }
 }
 
-/// One complete reply, assembled from deltas.
+// One complete reply, assembled from deltas.
 #[derive(Debug, Clone, Default)]
 pub struct AssistantMessage {
     pub content: String,

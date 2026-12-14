@@ -14,8 +14,8 @@ use super::settings::Settings;
 use crate::server::agent::r#loop::job;
 use crate::server::agent::r#loop::pen;
 use crate::server::agent::r#loop::turn;
-use crate::server::agent::r#loop::turn::ask::Ask;
 use crate::server::agent::r#loop::turn::cycle::Mode;
+use crate::server::agent::request::contract::Ask;
 use crate::server::agent::request::live::{Element, Event, Stream};
 use crate::server::agent::tools::contract::call::{Batch, Cwd};
 use crate::server::agent::tools::contract::env::{Aliases, Defaults};
@@ -83,6 +83,12 @@ pub(crate) struct Inner {
     pub(crate) task_timeout: std::time::Duration,
 }
 
+impl Inner {
+    pub(crate) fn emit(&self, session: i64, element: Element) {
+        let _ = self.out.send(Event { session, element });
+    }
+}
+
 impl Loop {
     pub fn new(
         writer: Writer,
@@ -95,15 +101,27 @@ impl Loop {
         let export = Arc::new(super::export::Files::new(pool.clone(), cfg.export_dir()));
         let (lines, bytes) = cfg.limits();
         let (deep, fold) = cfg.grep_limits();
-        let global_mcp = cfg
+        let global_root = cfg
             .paths()
             .global_root()
             .map(|root| root.to_path_buf())
-            .unwrap_or_default()
-            .join("mcp.json");
+            .unwrap_or_default();
         let slots = super::jobs::Slots::new();
         let factory = job::Factory::new(super::jobs::values(cfg, pool.clone()), slots.clone());
-        let source = super::source::Db::new(pool.clone(), global_mcp, factory);
+        let source = super::source::Db::new(pool.clone(), global_root.join("mcp.json"), factory);
+        let mut models = std::collections::BTreeMap::new();
+        let mut visions = std::collections::BTreeMap::new();
+        for (provider, entry) in cfg.models() {
+            let address = format!("{provider}:{}", entry.id);
+            visions.insert(address.clone(), entry.vision);
+            models.insert(
+                address,
+                crate::server::agent::tools::contract::env::ModelFacts {
+                    name: entry.display_name().to_string(),
+                    subagent: entry.subagent,
+                },
+            );
+        }
         let defaults = Defaults {
             limits: crate::server::agent::tools::contract::env::Limits { lines, bytes },
             grep: crate::server::agent::tools::contract::env::GrepLimits { deep, fold },
@@ -112,29 +130,13 @@ impl Loop {
                 backend: cfg.shell()?,
             },
             aliases: cfg.aliases(),
-            models: cfg
-                .models()
-                .map(|(provider, entry)| {
-                    (
-                        format!("{provider}:{}", entry.id),
-                        crate::server::agent::tools::contract::env::ModelFacts {
-                            name: entry.display_name().to_string(),
-                            subagent: entry.subagent,
-                        },
-                    )
-                })
-                .collect(),
+            models,
             default_budget: cfg.subagent_budget(),
             persistent_docs: cfg.persistent_docs().into(),
             lang_support: cfg.fs_lang_support(),
             export,
             paths: crate::server::agent::tools::contract::env::Paths {
-                global_agents: cfg
-                    .paths()
-                    .global_root()
-                    .map(|root| root.to_path_buf())
-                    .unwrap_or_default()
-                    .join("agents"),
+                global_agents: global_root.join("agents"),
             },
             source: source.clone(),
             #[cfg(feature = "browser")]
@@ -156,10 +158,7 @@ impl Loop {
                 source,
                 slots,
                 defaults,
-                visions: cfg
-                    .models()
-                    .map(|(provider, entry)| (format!("{provider}:{}", entry.id), entry.vision))
-                    .collect(),
+                visions,
                 task_timeout: cfg.task_timeout(),
             }),
         })
@@ -189,9 +188,6 @@ impl Loop {
             bail!("session {session} is a sub-session; it takes no messages");
         }
         let handle = self.handle(session)?;
-        if handle.busy.load(Ordering::Acquire) {
-            bail!("session {} is already in a turn", handle.id);
-        }
         start_turn(&self.inner, &handle, start_of(&handle, msg), false)
     }
 
@@ -260,15 +256,7 @@ impl Loop {
 
     // Apply one change; a `Cwd` change answers the directory it landed on. An unbooked session is written straight from its rows, since nothing but a turn needs it awake.
     pub fn change(&self, session: i64, change: Change) -> Result<Option<std::path::PathBuf>> {
-        change::apply(
-            self,
-            session,
-            change,
-            &self.inner.reader,
-            &self.inner.writer,
-            self.inner.settings.scrooge,
-            &self.inner.defaults,
-        )
+        change::apply(&self.inner, session, change)
     }
 
     // Set the rung an already-booked session runs with; a session not on the table has no memory to hold it.
@@ -285,11 +273,6 @@ impl Loop {
             .get(session)
             .map(|handle| handle.config().effort.as_str())
             .unwrap_or("auto")
-    }
-
-    // The handle a session has on the table, if it is booked.
-    pub(crate) fn booked_handle(&self, session: i64) -> Option<Arc<Handle>> {
-        self.inner.slots.get(session)
     }
 
     // Is this session on the table?
@@ -358,9 +341,7 @@ pub(crate) fn book_child(inner: &Arc<Inner>, birth: Birth, start: String) -> Res
 
 // Take a session off the table: its job service, its child state, its handle.
 pub(crate) fn unbook(inner: &Arc<Inner>, id: i64) {
-    inner.source.detach_jobs(id);
-    inner.source.detach_child(id);
-    inner.source.detach_mcp(id);
+    inner.source.detach(id);
     if let Some(handle) = inner.slots.remove(id) {
         handle.gone.store(true, Ordering::Release);
         handle.interrupt();
@@ -409,12 +390,44 @@ fn schedule(weak: Weak<Inner>, handle: Arc<Handle>) {
                     "loop",
                     format!("session {}: queued mail did not start: {e:#}", handle.id),
                 );
-                requeue(&handle, &next);
+                next.requeue(&handle);
             }
         } else {
-            requeue(&handle, &next);
+            next.requeue(&handle);
         }
     }
+}
+
+fn open_turn(
+    inner: &Inner,
+    handle: &Handle,
+    start: pen::turn::Start,
+    queued: bool,
+) -> Result<(i64, Mode)> {
+    let wake = match &start {
+        pen::turn::Start::Wake { text } => Some(text.clone()),
+        _ => None,
+    };
+    let user = match &start {
+        pen::turn::Start::User { text, .. } => Some(text.clone()),
+        _ => None,
+    };
+    handle.stop.reset();
+    let mode = mode_of(&start);
+    let cwd = handle.cwd();
+    let model = Some(handle.model());
+    let (turn, opening) = pen::turn::open(&inner.writer, handle.id, start, &cwd, model)?;
+    if let Some(opening) = opening {
+        handle.transcript().append_user(opening);
+    }
+    handle.transcript().started();
+    if queued {
+        inner.emit(handle.id, Element::Mailbox { turn, text: user });
+    }
+    if let Some(text) = wake {
+        inner.emit(handle.id, Element::Stream(Stream::Wake(text)));
+    }
+    Ok((turn, mode))
 }
 
 fn start_turn(
@@ -434,39 +447,14 @@ fn start_turn(
         handle.mark_idle();
         bail!("session {} is gone", handle.id);
     }
-    handle.stop.reset();
     let first = handle.transcript().blank();
-    let wake = match &start {
-        pen::turn::Start::Wake { text } => Some(text.clone()),
-        _ => None,
-    };
-    let user = match &start {
-        pen::turn::Start::User { text, .. } => Some(text.clone()),
-        _ => None,
-    };
-    let mode = mode_of(&start);
-    let cwd = handle.cwd();
-    let model = Some(handle.model());
-    let (turn, opening) = match pen::turn::open(&inner.writer, handle.id, start, &cwd, model) {
+    let (turn, mode) = match open_turn(inner, handle, start, queued) {
         Ok(pair) => pair,
         Err(e) => {
             handle.mark_idle();
             return Err(e);
         }
     };
-    if let Some(opening) = opening {
-        handle.transcript().append_user(opening);
-    }
-    handle.transcript().started();
-    if queued {
-        announce(inner, handle.id, turn, user.clone());
-    }
-    if let Some(text) = wake {
-        let _ = inner.out.send(Event {
-            session: handle.id,
-            element: Element::Stream(Stream::Wake(text)),
-        });
-    }
     let inner = inner.clone();
     let thread_handle = handle.clone();
     let spawned = std::thread::Builder::new()
@@ -491,35 +479,10 @@ fn start_turn(
                         let Some(next) = next_start(&thread_handle) else {
                             break;
                         };
-                        let queued = next.queued();
-                        let start = next.start();
-                        let wake = match &start {
-                            pen::turn::Start::Wake { text } => Some(text.clone()),
-                            _ => None,
-                        };
-                        let user = match &start {
-                            pen::turn::Start::User { text, .. } => Some(text.clone()),
-                            _ => None,
-                        };
-                        thread_handle.stop.reset();
-                        mode = mode_of(&start);
-                        let cwd = thread_handle.cwd();
-                        let model = Some(thread_handle.model());
-                        match pen::turn::open(&inner.writer, thread_handle.id, start, &cwd, model) {
-                            Ok((next, opening)) => {
-                                if let Some(opening) = opening {
-                                    thread_handle.transcript().append_user(opening);
-                                }
-                                if queued {
-                                    announce(&inner, thread_handle.id, next, user);
-                                }
-                                if let Some(text) = wake {
-                                    let _ = inner.out.send(Event {
-                                        session: thread_handle.id,
-                                        element: Element::Stream(Stream::Wake(text)),
-                                    });
-                                }
-                                current = next;
+                        match open_turn(&inner, &thread_handle, next.start(), next.queued()) {
+                            Ok((next_turn, next_mode)) => {
+                                current = next_turn;
+                                mode = next_mode;
                             }
                             Err(e) => {
                                 crate::platform::log::error(
@@ -563,13 +526,6 @@ impl Drop for TurnGuard {
     }
 }
 
-fn requeue(handle: &Handle, next: &Next) {
-    match next {
-        Next::Wake(text) => handle.mailbox.push_wake(text.clone()),
-        Next::Send(letter) => handle.mailbox.write(letter.clone()),
-    }
-}
-
 fn mode_of(start: &pen::turn::Start) -> Mode {
     match start {
         pen::turn::Start::Compact {
@@ -610,14 +566,6 @@ fn start_of(handle: &Handle, msg: Message) -> pen::turn::Start {
     }
 }
 
-// Tell the api that the slot turned into this turn, so its door is named after the slot.
-fn announce(inner: &Arc<Inner>, session: i64, turn: i64, text: Option<String>) {
-    let _ = inner.out.send(Event {
-        session,
-        element: Element::Mailbox { turn, text },
-    });
-}
-
 // What the scheduler takes next: a wake text, or the front end's one letter.
 enum Next {
     Wake(String),
@@ -638,6 +586,13 @@ impl Next {
                 text: letter.text.clone(),
                 suffix: letter.suffix.clone(),
             },
+        }
+    }
+
+    fn requeue(&self, handle: &Handle) {
+        match self {
+            Next::Wake(text) => handle.mailbox.push_wake(text.clone()),
+            Next::Send(letter) => handle.mailbox.write(letter.clone()),
         }
     }
 }

@@ -1,19 +1,26 @@
-//! Stored messages to wire messages: one translation, no injection.
+// Stored messages to wire messages: one translation, no injection.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::message::{FunctionCall, ImagePart, Message, WireCall, WireMessage, complete_args};
+use super::message::{ImagePart, Message, WireCall, WireMessage, complete_args};
 
-/// State that carries across one rebuild.
+// State that carries across one rebuild.
 #[derive(Default)]
 struct Rebuild {
-    /// How often one call id appeared so far; duplicates are renamed, never merged.
+    // How often one call id appeared so far; duplicates are renamed, never merged.
     seen: BTreeMap<String, u32>,
-    /// A thinking chain waiting for the assistant message it belongs to.
+    // A thinking chain waiting for the assistant message it belongs to.
     pending_reasoning: Option<String>,
 }
 
-/// A user message's text: the injected parts froze when it was written.
+fn bump(counts: &mut BTreeMap<String, u32>, key: &str) -> u32 {
+    let slot = counts.entry(key.to_string()).or_insert(0);
+    let current = *slot;
+    *slot += 1;
+    current
+}
+
+// A user message's text: the injected parts froze when it was written.
 fn user_text(prefix: Option<&str>, content: &str, suffix: Option<&str>) -> String {
     let mut out = String::with_capacity(
         prefix.map_or(0, str::len) + content.len() + suffix.map_or(0, str::len),
@@ -28,21 +35,19 @@ fn user_text(prefix: Option<&str>, content: &str, suffix: Option<&str>) -> Strin
     out
 }
 
-/// Map one stored sequence onto the wire.
+// Map one stored sequence onto the wire.
 pub fn to_wire(messages: &[Message]) -> Vec<WireMessage> {
-    walk(messages, &mut Rebuild::default())
-}
-
-fn walk(messages: &[Message], state: &mut Rebuild) -> Vec<WireMessage> {
+    let mut state = Rebuild::default();
     let mut out: Vec<WireMessage> = Vec::new();
     let mut pending_text: Option<String> = None;
     // Only calls with a result may go out: a half-open `tool_calls` gets the request rejected.
-    let mut answered: BTreeSet<String> = BTreeSet::new();
-    for message in messages {
-        if let Message::Result { call_id, .. } = message {
-            answered.insert(call_id.clone());
-        }
-    }
+    let answered: BTreeSet<&str> = messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::Result { call_id, .. } => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
 
     let mut i = 0;
     while i < messages.len() {
@@ -53,7 +58,7 @@ fn walk(messages: &[Message], state: &mut Rebuild) -> Vec<WireMessage> {
                 suffix,
             } => {
                 out.push(WireMessage::User {
-                    content: user_text(prefix.as_deref(), content, suffix.as_deref()).into(),
+                    content: user_text(prefix.as_deref(), content, suffix.as_deref()),
                 });
                 i += 1;
             }
@@ -81,12 +86,11 @@ fn walk(messages: &[Message], state: &mut Rebuild) -> Vec<WireMessage> {
                 let end = messages[i..]
                     .iter()
                     .position(|m| !matches!(m, Message::Call { .. } | Message::Result { .. }))
-                    .map(|offset| i + offset)
-                    .unwrap_or(messages.len());
+                    .map_or(messages.len(), |offset| i + offset);
                 one_batch(
                     &messages[i..end],
                     &mut out,
-                    state,
+                    &mut state,
                     pending_text.take(),
                     &answered,
                 );
@@ -97,13 +101,13 @@ fn walk(messages: &[Message], state: &mut Rebuild) -> Vec<WireMessage> {
     out
 }
 
-/// One run of calls and results: an assistant message per batch, then its results.
+// One run of calls and results: an assistant message per batch, then its results.
 fn one_batch(
     batch: &[Message],
     out: &mut Vec<WireMessage>,
     state: &mut Rebuild,
     mut opening_text: Option<String>,
-    answered: &BTreeSet<String>,
+    answered: &BTreeSet<&str>,
 ) {
     // Pair the nth request with the nth result; rename duplicates; drop pairs the wire cannot take.
     let mut wire_ids: BTreeMap<(String, u32), (String, Option<String>)> = BTreeMap::new();
@@ -116,10 +120,8 @@ fn one_batch(
             ..
         } = message
         {
-            let seen = *state.seen.entry(call_id.clone()).or_insert(0);
-            *state.seen.get_mut(call_id).expect("just inserted") += 1;
-            let local = *in_batch.entry(call_id.clone()).or_insert(0);
-            *in_batch.get_mut(call_id).expect("just inserted") += 1;
+            let seen = bump(&mut state.seen, call_id);
+            let local = bump(&mut in_batch, call_id);
             let arguments = if call_id.trim().is_empty() || name.trim().is_empty() {
                 None
             } else {
@@ -144,50 +146,43 @@ fn one_batch(
     let mut result_nth: BTreeMap<String, u32> = BTreeMap::new();
 
     for message in batch {
-        let (call_id, is_call) = match message {
-            Message::Call { call_id, .. } => (call_id.clone(), true),
-            Message::Result { call_id, .. } => (call_id.clone(), false),
-            _ => unreachable!("a batch holds only calls and results"),
-        };
-        let counter = if is_call {
-            &mut request_nth
-        } else {
-            &mut result_nth
-        };
-        let nth = *counter.entry(call_id.clone()).or_insert(0);
-        *counter.get_mut(&call_id).expect("just inserted") += 1;
-        let (wire_id, arguments) = wire_ids
-            .get(&(call_id.clone(), nth))
-            .map(|(wire, arguments)| (wire.clone(), arguments.clone()))
-            .unwrap_or_else(|| (call_id.clone(), None));
-
         match message {
-            Message::Call { name, first, .. } => {
+            Message::Call {
+                call_id,
+                name,
+                first,
+                ..
+            } => {
+                let nth = bump(&mut request_nth, call_id);
                 if *first || groups.is_empty() {
                     groups.push((opening_text.take(), Vec::new(), Vec::new()));
                 }
-                let Some(arguments) = arguments else {
+                let Some((wire_id, Some(arguments))) = wire_ids.get(&(call_id.clone(), nth)) else {
                     continue;
                 };
-                if !answered.contains(&call_id) {
+                if !answered.contains(call_id.as_str()) {
                     continue;
                 }
-                groups.last_mut().expect("just pushed").1.push(WireCall {
-                    id: wire_id,
-                    kind: "function".into(),
-                    function: FunctionCall {
-                        name: name.clone(),
-                        arguments,
-                    },
-                });
+                groups
+                    .last_mut()
+                    .expect("just pushed")
+                    .1
+                    .push(WireCall::new(wire_id, name, arguments));
             }
-            Message::Result { result, images, .. } => {
+            Message::Result {
+                call_id,
+                result,
+                images,
+            } => {
+                let nth = bump(&mut result_nth, call_id);
                 // A call the wire cannot carry takes its result with it: a lone tool reply is worse.
-                if arguments.is_none() {
+                let Some((wire_id, Some(_))) = wire_ids.get(&(call_id.clone(), nth)) else {
                     continue;
-                }
+                };
                 if let Some(group) = groups.last_mut() {
-                    group.2.push((wire_id, result.clone(), images.clone()));
+                    group
+                        .2
+                        .push((wire_id.clone(), result.clone(), images.clone()));
                 }
             }
             _ => unreachable!("a batch holds only calls and results"),
@@ -214,8 +209,7 @@ fn one_batch(
     }
 }
 
-/// One call's arguments as the wire takes them: an empty set becomes `{}`, anything else goes out
-/// byte for byte, and a row that was never a whole call stays out.
+// One call's arguments as the wire takes them: an empty set becomes `{}`, anything else goes out byte for byte, and a row that was never a whole call stays out.
 fn replayed_args(args: &str) -> Option<String> {
     if !complete_args(args) {
         return None;

@@ -35,19 +35,13 @@ impl Session {
         });
     }
 
-    fn held(&self, key: &str) -> Option<String> {
+    fn get_or_mint(&self, key: String, mint: impl FnOnce() -> String) -> String {
         self.values
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .cloned()
-    }
-
-    fn keep(&self, key: String, value: String) {
-        self.values
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, value);
+            .entry(key)
+            .or_insert_with(mint)
+            .clone()
     }
 }
 
@@ -96,22 +90,12 @@ impl<'a> Round<'a> {
             return part.mint();
         };
         match scale {
-            Scale::Session | Scale::Compact => match self.session.held(&key) {
-                Some(value) => value,
-                None => {
-                    let minted = part.mint();
-                    self.session.keep(key, minted.clone());
-                    minted
-                }
-            },
-            Scale::Request => match self.request.get(&key) {
-                Some(value) => value.clone(),
-                None => {
-                    let minted = part.mint();
-                    self.request.insert(key, minted.clone());
-                    minted
-                }
-            },
+            Scale::Session | Scale::Compact => self.session.get_or_mint(key, || part.mint()),
+            Scale::Request => self
+                .request
+                .entry(key)
+                .or_insert_with(|| part.mint())
+                .clone(),
             Scale::Onetime => part.mint(),
         }
     }

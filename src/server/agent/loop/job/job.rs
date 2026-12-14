@@ -63,6 +63,17 @@ impl TaskState {
             TaskState::Expired => "expired",
         }
     }
+
+    pub(crate) fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            TaskState::Done | TaskState::Failed | TaskState::Canceled | TaskState::Expired
+        )
+    }
+
+    pub(crate) fn is_active(self) -> bool {
+        !self.is_terminal()
+    }
 }
 
 impl std::fmt::Display for TaskState {
@@ -196,5 +207,63 @@ impl State {
     pub(crate) fn schedule_id(&mut self) -> u64 {
         self.next_schedule += 1;
         self.next_schedule
+    }
+
+    pub(crate) fn activate(&mut self, id: Id, now: i64) {
+        let Some(task) = self.tasks.get_mut(&id) else {
+            return;
+        };
+        task.state = TaskState::Running;
+        task.started = Some(now);
+        if task.needs_slot {
+            self.running += 1;
+        }
+    }
+
+    pub(crate) fn finish(
+        &mut self,
+        id: Id,
+        state: TaskState,
+        now: i64,
+        exit: Option<i32>,
+        text: Option<String>,
+        output: Option<OutputFile>,
+        wake: Option<String>,
+        fallback_needs_slot: bool,
+    ) {
+        let Some(task) = self.tasks.get_mut(&id) else {
+            if fallback_needs_slot {
+                self.running = self.running.saturating_sub(1);
+            }
+            return;
+        };
+        task.ended = Some(now);
+        if let Some(output) = output {
+            task.bytes = output.bytes();
+            task.truncated = output.truncated();
+            task.output = Some(output);
+        }
+        task.exit = exit;
+        if let Some(text) = text {
+            task.text = Some(text);
+        }
+        task.state = state;
+        let needs_slot = task.needs_slot;
+        let schedule = task.schedule;
+        let notice = task
+            .wake_on_done
+            .then(|| wake.unwrap_or_else(|| super::wake::job_status(task)));
+        if needs_slot {
+            self.running = self.running.saturating_sub(1);
+        }
+        if let Some(sid) = schedule
+            && let Some(entry) = self.schedules.get_mut(&sid)
+            && entry.running == Some(id)
+        {
+            entry.running = None;
+        }
+        if let Some(text) = notice {
+            self.pending_wakes.push(text);
+        }
     }
 }

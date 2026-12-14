@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use super::Loop;
-use crate::server::agent::tools::contract::env::{Defaults, roster};
-use crate::server::storage::{ReadPool, Row, Submit, Writer};
+use super::book::Inner;
+use crate::server::agent::tools::contract::env::roster;
+use crate::server::storage::{Row, Submit};
 
 // One session-scoped change.
 #[derive(Debug, Clone)]
@@ -21,23 +21,15 @@ pub enum Change {
 }
 
 // Land one change on the session's rows; a booked session takes it live too, and a `Cwd` answers the directory it landed on.
-pub(crate) fn apply(
-    chain: &Loop,
-    session: i64,
-    change: Change,
-    reader: &ReadPool,
-    writer: &Writer,
-    scrooge: bool,
-    defaults: &Defaults,
-) -> Result<Option<PathBuf>> {
-    let handle = chain.booked_handle(session);
+pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Option<PathBuf>> {
+    let handle = inner.slots.get(session);
     match change {
         Change::Model {
             provider,
             model,
             vision,
         } => {
-            if scrooge {
+            if inner.settings.scrooge {
                 anyhow::bail!("this loop does not allow a model change mid-session");
             }
             if let Some(handle) = &handle {
@@ -50,9 +42,10 @@ pub(crate) fn apply(
                 // A new model is a new session for the headers: nothing minted survives the switch.
                 handle.headers.renew_session();
                 handle.env().vision = vision;
-                handle.env().models = roster(&defaults.models, &format!("{provider}:{model}"));
+                handle.env().models =
+                    roster(&inner.defaults.models, &format!("{provider}:{model}"));
             }
-            writer.push(Submit {
+            inner.writer.push(Submit {
                 rows: vec![Row::Switch {
                     session,
                     model: Some((provider, model)),
@@ -64,7 +57,7 @@ pub(crate) fn apply(
             let base = match &handle {
                 Some(handle) => handle.cwd(),
                 None => {
-                    let reader = reader.reader()?;
+                    let reader = inner.reader.reader()?;
                     let row = reader
                         .session(session)?
                         .ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
@@ -82,7 +75,7 @@ pub(crate) fn apply(
             }
             // A move that lands where the session already stands is no row change.
             if real != base {
-                writer.push(Submit {
+                inner.writer.push(Submit {
                     rows: vec![Row::MoveCwd {
                         session,
                         cwd: real.to_string_lossy().into_owned(),

@@ -1,4 +1,4 @@
-//! One job, one TMP file. Append while it runs; `result` reads and removes it.
+// One job, one TMP file. Append while it runs; `result` reads and removes it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result};
 use super::job::Id;
 use crate::server::agent::tools::contract::job::{Exit, OutputSink};
 
-/// The per-session output directory.
+// The per-session output directory.
 #[derive(Clone)]
 pub(crate) struct OutputDir {
     root: PathBuf,
@@ -44,6 +44,14 @@ impl OutputDir {
         OutputFile::create(&dir, id, self.max_output_bytes)
     }
 
+    pub(crate) fn maybe_create(&self, id: Id, enabled: bool) -> Result<Option<OutputFile>> {
+        if enabled {
+            Ok(Some(self.create(id)?))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub(crate) fn remove_task_dir(&self, id: Id) {
         let _ = std::fs::remove_dir_all(self.root.join(id.to_string()));
     }
@@ -57,7 +65,7 @@ impl OutputDir {
     }
 }
 
-/// One append-only output file.
+// One append-only output file.
 pub(crate) struct OutputFile {
     path: PathBuf,
     file: std::fs::File,

@@ -4,8 +4,6 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
-use super::ask::{CompactInput, LapInput, ResultsInput, Stop};
-use super::fence::Fence;
 use crate::ipc::contract::Text;
 use crate::platform::time::now_stamp;
 use crate::server::agent::r#loop::pen::{self, Pen};
@@ -13,16 +11,17 @@ use crate::server::agent::r#loop::session::agent::{AgentRunner, stem};
 use crate::server::agent::r#loop::session::book::{Birth, Inner, Retention};
 use crate::server::agent::r#loop::session::child::State as ChildState;
 use crate::server::agent::r#loop::session::handle::Handle;
-use crate::server::agent::request::contract::{History, ToolResult as Reported};
-use crate::server::agent::request::live::{Element, Event, Notice, Stream};
-use crate::server::agent::request::message::Message as Stored;
+use crate::server::agent::request::contract::{
+    CallContext, CompactInput, History, LapInput, ResultsInput, Stop, ToolResult as Reported,
+};
+use crate::server::agent::request::live::{Element, Notice, Stream};
 use crate::server::agent::tools::contract::job::{JobRunner, JobSpec, Schedule};
 use crate::server::agent::tools::contract::output::Effect;
 use crate::server::agent::tools::contract::output::ToolResult;
 use crate::server::agent::tools::contract::view::Source;
 use crate::server::agent::tools::registry::roster;
 use crate::server::agent::tools::subagent::{FINAL, TASK};
-use crate::server::storage::{Ref, RequestMeta, Row};
+use crate::server::storage::{BlockKind, Ref, RequestMeta, Row};
 
 // Which machine a turn runs.
 #[derive(Clone)]
@@ -51,29 +50,13 @@ pub(crate) fn run(
     {
         let config = handle.config();
         let reply = match inner.ask.compact(CompactInput {
-            session: handle.id,
+            ctx: call_ctx(inner, handle, &history, &config),
             turn,
-            history: history.clone(),
-            transport: config.transport(),
-            system: config.system.clone(),
-            tools_json: config.tools_json.clone(),
             retention,
             instruction: instruction.clone(),
-            stop: handle.stop.clone(),
-            link: handle.link.clone(),
-            headers: handle.headers.clone(),
-            live: inner.out.clone(),
-            effort: config.effort,
         }) {
             Ok(reply) => reply,
-            Err(e) => {
-                if stopped(handle, &e) {
-                    settle(inner, handle, turn, Stop::User, None)?;
-                    return Ok(Stop::User);
-                }
-                failed(inner, handle, turn, None, &e, "compaction_failed");
-                return Err(e);
-            }
+            Err(e) => return finish_err(inner, handle, turn, None, e, "compaction_failed"),
         };
         let usage = reply.usage;
         // One submission: the summary, the rounds it kept, and the mark that makes this round the history's start; a compaction that broke above leaves the list exactly as it found it.
@@ -119,13 +102,28 @@ pub(crate) fn run(
         }
         Err(e) => {
             keep_blocks(pen, handle);
-            if stopped(handle, &e) {
-                settle(inner, handle, turn, Stop::User, baseline)?;
-                return Ok(Stop::User);
-            }
-            broken(inner, handle, turn, baseline, &e);
-            Err(e)
+            finish_err(inner, handle, turn, baseline, e, "turn_broke")
         }
+    }
+}
+
+fn call_ctx(
+    inner: &Inner,
+    handle: &Handle,
+    history: &Arc<dyn History>,
+    config: &super::super::session::config::Config,
+) -> CallContext {
+    CallContext {
+        session: handle.id,
+        history: history.clone(),
+        transport: config.transport(),
+        system: config.system.clone(),
+        tools_json: config.tools_json.clone(),
+        stop: handle.stop.clone(),
+        link: handle.link.clone(),
+        headers: handle.headers.clone(),
+        live: inner.out.clone(),
+        effort: config.effort,
     }
 }
 
@@ -140,15 +138,15 @@ fn settle(
     let Some(piece) = pen::turn::settle(&inner.writer, turn, stop, baseline, handle.meta())? else {
         return Ok(());
     };
-    let _ = inner.out.send(Event {
-        session: piece.session,
-        element: Element::Structure {
+    inner.emit(
+        piece.session,
+        Element::Structure {
             turn: piece.turn,
             ranges: piece.ranges,
             compact: piece.compact,
             closed: true,
         },
-    });
+    );
     Ok(())
 }
 
@@ -164,7 +162,7 @@ fn laps(
     first_turn: bool,
 ) -> Result<Stop> {
     let child = inner.source.child(handle.id);
-    let mut fence = Fence::new(inner.settings.max_tool_rounds);
+    let mut rounds: usize = 0;
     let mut first_lap = true;
 
     loop {
@@ -173,7 +171,11 @@ fn laps(
         }
         // The blocking point: the last request has returned, so whatever the boxes hold is taken into this turn before the next request goes out.
         take_mail(inner, handle, turn, transcript)?;
-        if fence.hit() {
+        if inner
+            .settings
+            .max_tool_rounds
+            .is_some_and(|max| rounds >= max)
+        {
             return Ok(Stop::Fence);
         }
 
@@ -182,17 +184,8 @@ fn laps(
         // The session's request side, as it stands now: a switch mid-turn lands next lap.
         let config = handle.config();
         let lap = inner.ask.lap(LapInput {
-            session: handle.id,
-            history: history.clone(),
+            ctx: call_ctx(inner, handle, history, &config),
             blocks: blocks.clone(),
-            transport: config.transport(),
-            system: config.system.clone(),
-            tools_json: config.tools_json.clone(),
-            stop: handle.stop.clone(),
-            link: handle.link.clone(),
-            headers: handle.headers.clone(),
-            live: inner.out.clone(),
-            effort: config.effort,
         })?;
         if first_lap && first_turn {
             *baseline = Some(lap.usage.prompt);
@@ -212,12 +205,15 @@ fn laps(
                 continue;
             }
             if let Some(text) = child.as_ref().and_then(|child| child.nag()) {
-                pen::turn::append_user(&inner.writer, turn, None, text.to_string(), None)?;
-                transcript.append_user(Stored::User {
-                    prefix: None,
-                    content: text.to_string(),
-                    suffix: None,
-                });
+                let msg = pen::turn::append(
+                    &inner.writer,
+                    turn,
+                    BlockKind::User,
+                    None,
+                    text.to_string(),
+                    None,
+                )?;
+                transcript.append_user(msg);
                 batch(inner, handle, turn);
                 continue;
             }
@@ -303,7 +299,7 @@ fn laps(
         }
         // The batch is stored and the turn goes on: its receipt hands those rows over before the next lap adds more.
         batch(inner, handle, turn);
-        fence.count();
+        rounds += 1;
     }
 }
 
@@ -316,15 +312,15 @@ fn batch(inner: &Arc<Inner>, handle: &Handle, turn: i64) {
         return;
     };
     drop(reader);
-    let _ = inner.out.send(Event {
-        session: handle.id,
-        element: Element::Structure {
+    inner.emit(
+        handle.id,
+        Element::Structure {
             turn,
             ranges,
             compact: false,
             closed: false,
         },
-    });
+    );
 }
 
 // Keep what a dead lap already produced: the stored turn matches what the front end showed.
@@ -498,31 +494,23 @@ fn stopped(handle: &Handle, why: &anyhow::Error) -> bool {
     )
 }
 
-fn broken(
+// One round died or was stopped by the user.
+fn finish_err(
     inner: &Arc<Inner>,
     handle: &Handle,
     turn: i64,
     baseline: Option<u64>,
-    why: &anyhow::Error,
-) {
-    failed(inner, handle, turn, baseline, why, "turn_broke");
-}
-
-// One round died: the watcher reads one line naming what kind of round it was, then the reason.
-fn failed(
-    inner: &Arc<Inner>,
-    handle: &Handle,
-    turn: i64,
-    baseline: Option<u64>,
-    why: &anyhow::Error,
+    why: anyhow::Error,
     key: &str,
-) {
+) -> Result<Stop> {
+    if stopped(handle, &why) {
+        settle(inner, handle, turn, Stop::User, baseline)?;
+        return Ok(Stop::User);
+    }
     let text = Text::error(key).args(serde_json::json!({"why": format!("{why:#}")}));
-    let _ = inner.out.send(Event {
-        session: handle.id,
-        element: Element::Notice(Notice { text }),
-    });
+    inner.emit(handle.id, Element::Notice(Notice { text }));
     let _ = settle(inner, handle, turn, Stop::Broken, baseline);
+    Err(why)
 }
 
 // Take both boxes into the running turn at a blocking point: wakes first, then the slot. Every text taken is already a block row; `true` = something was taken, so the turn goes on.
@@ -534,39 +522,36 @@ fn take_mail(
 ) -> Result<bool> {
     let mut taken = false;
     while let Some(text) = handle.mailbox.take_wake() {
-        pen::turn::append_wake(&inner.writer, turn, text.clone())?;
-        let _ = inner.out.send(Event {
-            session: handle.id,
-            element: Element::Stream(Stream::Wake(text.clone())),
-        });
-        transcript.append_user(Stored::User {
-            prefix: None,
-            content: text,
-            suffix: None,
-        });
+        let msg = pen::turn::append(
+            &inner.writer,
+            turn,
+            BlockKind::Wake,
+            None,
+            text.clone(),
+            None,
+        )?;
+        inner.emit(handle.id, Element::Stream(Stream::Wake(text)));
+        transcript.append_user(msg);
         taken = true;
     }
     // A letter joins the turn it landed in: the writer echoes it, the watchers read the text.
     if let Some(letter) = handle.mailbox.take() {
-        pen::turn::append_user(
+        let msg = pen::turn::append(
             &inner.writer,
             turn,
-            letter.prefix.clone(),
+            BlockKind::User,
+            letter.prefix,
             letter.text.clone(),
-            letter.suffix.clone(),
+            letter.suffix,
         )?;
-        let _ = inner.out.send(Event {
-            session: handle.id,
-            element: Element::Mailbox {
+        inner.emit(
+            handle.id,
+            Element::Mailbox {
                 turn,
-                text: Some(letter.text.clone()),
+                text: Some(letter.text),
             },
-        });
-        transcript.append_user(Stored::User {
-            prefix: letter.prefix,
-            content: letter.text,
-            suffix: letter.suffix,
-        });
+        );
+        transcript.append_user(msg);
         taken = true;
     }
     Ok(taken)

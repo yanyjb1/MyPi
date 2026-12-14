@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 
 use crate::server::agent::tools::contract::job::JobHost;
@@ -48,13 +48,6 @@ impl Db {
         self.reader.reader()
     }
 
-    pub fn detach_jobs(&self, session: i64) {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&session);
-    }
-
     pub fn attach_child(&self, session: i64, child: Arc<dyn Child>) {
         self.children
             .lock()
@@ -62,15 +55,16 @@ impl Db {
             .insert(session, child);
     }
 
-    pub fn detach_child(&self, session: i64) {
+    // Drop a session's job service, child state, and MCP bridge in order.
+    pub fn detach(&self, session: i64) {
+        self.jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&session);
         self.children
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&session);
-    }
-
-    // Drop a session's MCP bridge; its servers shut down with it.
-    pub fn detach_mcp(&self, session: i64) {
         self.mcp
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -87,7 +81,7 @@ impl Source for Db {
 
     fn aliases(&self, session: i64) -> Result<BTreeMap<String, String>> {
         let reader = self.reader()?;
-        let ranges = ranges(&reader, session)?;
+        let ranges = reader.ranges(session)?;
         let rows = reader.query(
             &Query::new(Sheet::Aliases)
                 .columns(&["id", "name", "command"])
@@ -112,54 +106,25 @@ impl Source for Db {
         tool: Option<&str>,
     ) -> Result<Vec<CallRecord>> {
         let reader = self.reader()?;
-        let ranges = ranges(&reader, session)?;
+        let ranges = reader.ranges(session)?;
         let anchor = anchor_block(&reader, anchor)?;
-        let ranges = match direction {
-            Direction::Before => clip(ranges, ..anchor),
-            Direction::After => clip(ranges, anchor + 1..),
+        let (ranges, order) = match direction {
+            Direction::Before => (clip(ranges, ..anchor), Order::Desc),
+            Direction::After => (clip(ranges, anchor + 1..), Order::Asc),
         };
-        let mut filter = vec![
-            Cond::Eq("kind", Val::Text("tool_request".to_string())),
-            Cond::Within("id", ranges.clone()),
-        ];
-        if let Some(tool) = tool
-            && tool != "all"
-        {
-            filter.push(Cond::Eq("name", Val::Text(tool.to_string())));
-        }
-        let order = match direction {
-            Direction::Before => Order::Desc,
-            Direction::After => Order::Asc,
-        };
-        let requests = reader.query(
-            &Query::new(Sheet::Blocks)
-                .columns(&["id", "kind", "name", "call_id", "args"])
-                .filter(filter)
-                .order("id", order)
-                .limit(limit),
-        )?;
-        Ok(records(&reader, requests, &ranges)?)
+        let tool = tool.filter(|t| *t != "all");
+        query_calls(&reader, ranges, tool, order, Some(limit))
     }
 
     fn calls_after(&self, session: i64, block: i64, tool: &str) -> Result<Vec<CallRecord>> {
         let reader = self.reader()?;
-        let ranges = clip(ranges(&reader, session)?, block + 1..);
-        let requests = reader.query(
-            &Query::new(Sheet::Blocks)
-                .columns(&["id", "kind", "name", "call_id", "args"])
-                .filter(vec![
-                    Cond::Eq("kind", Val::Text("tool_request".to_string())),
-                    Cond::Eq("name", Val::Text(tool.to_string())),
-                    Cond::Within("id", ranges.clone()),
-                ])
-                .order("id", Order::Asc),
-        )?;
-        Ok(records(&reader, requests, &ranges)?)
+        let ranges = clip(reader.ranges(session)?, block + 1..);
+        query_calls(&reader, ranges, Some(tool), Order::Asc, None)
     }
 
     fn last_memo(&self, session: i64, marker: &str) -> Result<Option<(i64, String)>> {
         let reader = self.reader()?;
-        let ranges = ranges(&reader, session)?;
+        let ranges = reader.ranges(session)?;
         let rows = reader.query(
             &Query::new(Sheet::Blocks)
                 .columns(&["id", "memo"])
@@ -178,7 +143,7 @@ impl Source for Db {
 
     fn block(&self, session: i64, id: i64) -> Result<Option<BlockPair>> {
         let reader = self.reader()?;
-        let ranges = ranges(&reader, session)?;
+        let ranges = reader.ranges(session)?;
         let rows = reader.query(&Query::new(Sheet::Blocks).filter(vec![
             Cond::Eq("id", Val::Int(id)),
             Cond::Within("id", ranges.clone()),
@@ -273,7 +238,7 @@ impl MemoRead for Memos {
     ) -> Result<MemoView> {
         let reader = self.reader.reader()?;
         let mut filter = match scope {
-            MemoScope::Current => vec![Cond::Within("anchor", ranges(&reader, session)?)],
+            MemoScope::Current => vec![Cond::Within("anchor", reader.ranges(session)?)],
             MemoScope::Global => vec![Cond::Null("anchor")],
         };
         if let Some(name) = name {
@@ -329,21 +294,28 @@ impl MemoRead for Memos {
     }
 }
 
-// Every block range the session's list covers.
-pub(crate) fn ranges(reader: &Reader, session: i64) -> Result<Vec<[i64; 2]>> {
-    let mut out = Vec::new();
-    for row in reader.turns(session)? {
-        let Some(items) = row["ranges"].as_array() else {
-            continue;
-        };
-        for item in items {
-            let Some(pair) = item.as_array().filter(|pair| pair.len() == 2) else {
-                bail!("a turn's range is not a pair");
-            };
-            out.push([pair[0].as_i64().unwrap_or(0), pair[1].as_i64().unwrap_or(0)]);
-        }
+fn query_calls(
+    reader: &Reader,
+    ranges: Vec<[i64; 2]>,
+    tool: Option<&str>,
+    order: Order,
+    limit: Option<usize>,
+) -> Result<Vec<CallRecord>> {
+    let mut filter = vec![
+        Cond::Eq("kind", Val::Text("tool_request".to_string())),
+        Cond::Within("id", ranges.clone()),
+    ];
+    if let Some(tool) = tool {
+        filter.push(Cond::Eq("name", Val::Text(tool.to_string())));
     }
-    Ok(out)
+    let mut query = Query::new(Sheet::Blocks)
+        .columns(&["id", "kind", "name", "call_id", "args"])
+        .filter(filter)
+        .order("id", order);
+    if let Some(limit) = limit {
+        query = query.limit(limit);
+    }
+    records(reader, reader.query(&query)?, &ranges)
 }
 
 // Keep only the part of every range inside `bounds`.

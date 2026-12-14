@@ -62,11 +62,10 @@ pub enum Retention {
     Blocks(usize),
 }
 
-// One lap's input.
-pub struct LapInput {
+// Shared per-call context for both lap and compaction requests.
+pub struct CallContext {
     pub session: i64,
     pub history: Arc<dyn History>,
-    pub blocks: Arc<dyn BlockSink>,
     pub transport: Transport,
     pub system: String,
     // The session's manuals, serialized once at booking; the wire body takes a copy.
@@ -78,6 +77,12 @@ pub struct LapInput {
     pub headers: Arc<super::transport::headers::Session>,
     pub live: Sender<Event>,
     pub effort: Effort,
+}
+
+// One lap's input.
+pub struct LapInput {
+    pub ctx: CallContext,
+    pub blocks: Arc<dyn BlockSink>,
 }
 
 // One lap's answer.
@@ -262,26 +267,13 @@ pub trait History {
 
 // One compaction request.
 pub struct CompactInput {
-    pub session: i64,
+    pub ctx: CallContext,
     // The round writing this compaction; its own blocks are not history yet.
     pub turn: i64,
-    pub history: Arc<dyn History>,
-    pub transport: Transport,
-    pub system: String,
-    // The session's manuals, serialized once at booking.
-    pub tools_json: Arc<serde_json::Value>,
     // How much to keep verbatim; `None` takes the configured default.
     pub retention: Option<Retention>,
     // The instruction this compaction sends, rendered once when the round opened.
     pub instruction: String,
-    pub stop: Arc<crate::platform::stop::Stop>,
-    // This session's connection to its model host, kept across laps.
-    pub link: Arc<Link>,
-    // The reserved words this session's headers hold; a round mints the rest.
-    pub headers: Arc<super::transport::headers::Session>,
-    pub live: Sender<Event>,
-    // How hard this compaction asks the model to think.
-    pub effort: Effort,
 }
 
 // What a compaction returns.

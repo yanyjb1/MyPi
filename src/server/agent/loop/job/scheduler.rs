@@ -153,13 +153,7 @@ fn deadline(st: &State) -> Option<i64> {
 
 // Whether anything could still need this thread: a schedule, or a task the pool has not finished.
 fn pending(st: &State) -> bool {
-    !st.schedules.is_empty()
-        || st.tasks.values().any(|task| {
-            matches!(
-                task.state,
-                TaskState::Scheduled | TaskState::Waiting | TaskState::Running
-            )
-        })
+    !st.schedules.is_empty() || st.tasks.values().any(|task| task.state.is_active())
 }
 
 fn start_after(st: &mut State, values: &Values, now: i64, starts: &mut Vec<Id>) {
@@ -180,11 +174,7 @@ fn start_after(st: &mut State, values: &Values, now: i64, starts: &mut Vec<Id>) 
             task.state = TaskState::Waiting;
             continue;
         }
-        task.state = TaskState::Running;
-        task.started = Some(now);
-        if task.needs_slot {
-            st.running += 1;
-        }
+        st.activate(id, now);
         starts.push(id);
     }
 }
@@ -256,27 +246,21 @@ fn start_every(
             schedule.skipped = 0;
         }
         let spec = schedule.spec.clone();
-        let output = if spec.output {
-            match dir.create(run) {
-                Ok(output) => Some(output),
-                Err(e) => {
-                    messages.push(format!("{run} failed to start: {e:#}"));
-                    schedule.running = None;
-                    continue;
-                }
+        let output = match dir.maybe_create(run, spec.output) {
+            Ok(output) => output,
+            Err(e) => {
+                messages.push(format!("{run} failed to start: {e:#}"));
+                schedule.running = None;
+                continue;
             }
-        } else {
-            None
         };
         let mut task = Job::new(run, spec, output, None);
         task.schedule = Some(sid);
-        task.state = TaskState::Running;
-        task.started = Some(now);
-        if task.needs_slot {
-            st.running += 1;
-        }
         st.tasks.insert(run, task);
-        schedule.running = Some(run);
+        st.activate(run, now);
+        if let Some(schedule) = st.schedules.get_mut(&sid) {
+            schedule.running = Some(run);
+        }
         starts.push(run);
         if remove {
             st.schedules.remove(&sid);
@@ -284,23 +268,24 @@ fn start_every(
     }
 }
 
-fn prune(st: &mut State, dir: &OutputDir) {
-    let max = dir.max_retained();
-    let mut finished: Vec<(i64, Id)> = st
+fn oldest_tasks(st: &State, pred: impl Fn(&Job) -> bool) -> Vec<Id> {
+    let mut list: Vec<(i64, Id)> = st
         .tasks
         .iter()
-        .filter(|(_, t)| {
-            matches!(
-                t.state,
-                TaskState::Done | TaskState::Failed | TaskState::Canceled
-            ) && !t.consumed
-                && t.output.is_some()
-        })
+        .filter(|(_, t)| pred(t))
         .map(|(id, t)| (t.ended.unwrap_or(i64::MAX), *id))
         .collect();
-    finished.sort_by_key(|(end, _)| *end);
+    list.sort_by_key(|(end, _)| *end);
+    list.into_iter().map(|(_, id)| id).collect()
+}
+
+fn prune(st: &mut State, dir: &OutputDir) {
+    let max = dir.max_retained();
+    let finished = oldest_tasks(st, |t| {
+        t.state.is_terminal() && t.state != TaskState::Expired && !t.consumed && t.output.is_some()
+    });
     let excess = finished.len().saturating_sub(max);
-    for (_, id) in finished.into_iter().take(excess) {
+    for id in finished.into_iter().take(excess) {
         if let Some(task) = st.tasks.get_mut(&id) {
             task.state = TaskState::Expired;
             if let Some(output) = task.output.take() {
@@ -315,23 +300,11 @@ fn prune(st: &mut State, dir: &OutputDir) {
         }
     }
     let max_tasks = max.saturating_mul(3).max(8);
-    let mut stale: Vec<(i64, Id)> = st
-        .tasks
-        .iter()
-        .filter(|(_, t)| {
-            matches!(
-                t.state,
-                TaskState::Done | TaskState::Failed | TaskState::Canceled | TaskState::Expired
-            )
-        })
-        .map(|(id, t)| (t.ended.unwrap_or(i64::MAX), *id))
-        .collect();
-    stale.sort_by_key(|(end, _)| *end);
-    while st.tasks.len() > max_tasks {
-        let Some((_, id)) = stale.first().copied() else {
-            break;
-        };
-        stale.remove(0);
+    let excess = st.tasks.len().saturating_sub(max_tasks);
+    for id in oldest_tasks(st, |t| t.state.is_terminal())
+        .into_iter()
+        .take(excess)
+    {
         st.tasks.remove(&id);
     }
 }
@@ -369,103 +342,50 @@ pub(crate) fn run_job(state: Arc<Mutex<State>>, bell: Bell, id: Id) -> Result<()
             };
             let now = time::unix_now();
             let mut st = worker_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(task) = st.tasks.get_mut(&id) else {
-                if needs_slot {
-                    st.running = st.running.saturating_sub(1);
-                }
-                return;
+            let (outcome, err_text) = match result {
+                Ok(outcome) => (outcome, None),
+                Err(e) => (JobOutcome::failed(), Some(format!("{e:#}"))),
             };
-            let outcome = match result {
-                Ok(outcome) => outcome,
-                Err(e) => {
-                    task.text = Some(format!("{e:#}"));
-                    JobOutcome::failed()
-                }
-            };
-            task.ended = Some(now);
-            if let Some(output) = output {
-                task.bytes = output.bytes();
-                task.truncated = output.truncated();
-                task.output = Some(output);
-            }
-            task.exit = outcome.exit;
-            task.text = outcome.text.or(task.text.take());
-            let canceled = task.cancel.is_stopped() || task.state == TaskState::Canceled;
-            task.state = if canceled {
+            let canceled = cancel.is_stopped()
+                || st
+                    .tasks
+                    .get(&id)
+                    .is_some_and(|t| t.state == TaskState::Canceled);
+            let final_state = if canceled {
                 TaskState::Canceled
             } else if outcome.ok {
                 TaskState::Done
             } else {
                 TaskState::Failed
             };
-            let needs_slot = task.needs_slot;
-            let schedule = task.schedule;
-            let wake_on_done = task.wake_on_done;
-            let state = task.state;
-            let exit = task.exit;
-            let duration = task.duration();
-            let bytes = task.bytes;
-            let truncated = task.truncated;
-            if needs_slot {
-                st.running = st.running.saturating_sub(1);
-            }
-            if let Some(sid) = schedule
-                && let Some(schedule) = st.schedules.get_mut(&sid)
-                && schedule.running == Some(id)
-            {
-                schedule.running = None;
-            }
-            if wake_on_done {
-                let text = outcome.wake.unwrap_or_else(|| {
-                    wake::job_status(id, state, exit, duration, bytes, truncated)
-                });
-                st.pending_wakes.push(text);
-            }
+            st.finish(
+                id,
+                final_state,
+                now,
+                outcome.exit,
+                outcome.text.or(err_text),
+                output,
+                outcome.wake,
+                needs_slot,
+            );
             drop(st);
             ring(&worker_bell);
         })
         .map(|_| ())
         .map_err(|e| {
-            settle_unstarted(&state, id, &e);
+            let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+            st.finish(
+                id,
+                TaskState::Failed,
+                time::unix_now(),
+                None,
+                Some(format!("the job's thread did not start: {e}")),
+                None,
+                None,
+                false,
+            );
+            drop(st);
             ring(&bell);
             anyhow::Error::new(e)
         })
-}
-
-// No thread: the job fails here, its pool slot returns, and its wake rides the next tick.
-fn settle_unstarted(state: &Mutex<State>, id: Id, why: &std::io::Error) {
-    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-    let mut needs_slot = false;
-    let mut schedule = None;
-    let mut notice = None;
-    if let Some(task) = st.tasks.get_mut(&id) {
-        task.state = TaskState::Failed;
-        task.ended = Some(time::unix_now());
-        task.text = Some(format!("the job's thread did not start: {why}"));
-        let duration = task.duration();
-        needs_slot = task.needs_slot;
-        schedule = task.schedule;
-        if task.wake_on_done {
-            notice = Some(wake::job_status(
-                id,
-                TaskState::Failed,
-                None,
-                duration,
-                task.bytes,
-                task.truncated,
-            ));
-        }
-    }
-    if needs_slot {
-        st.running = st.running.saturating_sub(1);
-    }
-    if let Some(sid) = schedule
-        && let Some(entry) = st.schedules.get_mut(&sid)
-        && entry.running == Some(id)
-    {
-        entry.running = None;
-    }
-    if let Some(text) = notice {
-        st.pending_wakes.push(text);
-    }
 }

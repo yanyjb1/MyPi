@@ -44,29 +44,20 @@ impl Factory {
             self.values.max_output_bytes,
             self.values.max_retained,
         );
-        let state = Arc::new(Mutex::new(State::default()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let bell: scheduler::Bell = Arc::new((Mutex::new(false), Condvar::new()));
         Arc::new(JobService {
-            inner: Arc::new(Inner {
-                session,
-                values: self.values.clone(),
-                wake: self.wake.clone(),
-                state,
-                stop,
-                bell,
-                dir,
-            }),
+            session,
+            values: self.values.clone(),
+            wake: self.wake.clone(),
+            state: Arc::new(Mutex::new(State::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            bell: Arc::new((Mutex::new(false), Condvar::new())),
+            dir,
         })
     }
 }
 
 // The handle one session's tools hold.
 pub(crate) struct JobService {
-    inner: Arc<Inner>,
-}
-
-struct Inner {
     session: i64,
     values: Values,
     wake: Arc<dyn WakeSink>,
@@ -76,7 +67,7 @@ struct Inner {
     dir: OutputDir,
 }
 
-impl Inner {
+impl JobService {
     // Start the thread the first time something needs a clock; it ends itself once nothing does.
     fn ensure(&self) -> Result<()> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -125,7 +116,7 @@ impl Inner {
     }
 }
 
-impl Drop for Inner {
+impl Drop for JobService {
     fn drop(&mut self) {
         self.cancel_all();
         self.stop.store(true, Ordering::Relaxed);
@@ -149,7 +140,7 @@ impl port::JobHost for JobService {
     }
 
     fn list(&self) -> Vec<port::Row> {
-        let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut rows = Vec::new();
         for task in st.tasks.values() {
             rows.push(port::Row {
@@ -175,56 +166,47 @@ impl port::JobHost for JobService {
     fn status(&self, id: &str) -> Result<port::Status> {
         let id = parse_id(id)?;
         // The schedule's figures are read while the table is locked; the round count is not, because it wants a read connection and the pool may have none free.
-        let (status, target) = {
-            let st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut status, target) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut base = port::Status {
+                id: id.to_string(),
+                state: "scheduled".to_string(),
+                exit: None,
+                duration: 0,
+                bytes: 0,
+                truncated: false,
+                next: None,
+                remaining: None,
+                skipped: 0,
+                label: None,
+                rounds: 0,
+            };
             if let Id::Schedule(sid) = id {
                 let schedule = st
                     .schedules
                     .get(&sid)
                     .ok_or_else(|| anyhow::anyhow!("no job schedule {id}"))?;
-                (
-                    port::Status {
-                        id: id.to_string(),
-                        state: "scheduled".to_string(),
-                        exit: None,
-                        duration: 0,
-                        bytes: 0,
-                        truncated: false,
-                        next: schedule.next,
-                        remaining: schedule.remaining,
-                        skipped: schedule.skipped,
-                        label: schedule.spec.label.clone(),
-                        rounds: 0,
-                    },
-                    schedule.spec.target,
-                )
+                base.next = schedule.next;
+                base.remaining = schedule.remaining;
+                base.skipped = schedule.skipped;
+                base.label = schedule.spec.label.clone();
+                (base, schedule.spec.target)
             } else {
                 let task = st
                     .tasks
                     .get(&id)
                     .ok_or_else(|| anyhow::anyhow!("no job {id}"))?;
-                (
-                    port::Status {
-                        id: id.to_string(),
-                        state: task.state.to_string(),
-                        exit: task.exit,
-                        duration: task.duration(),
-                        bytes: task.bytes,
-                        truncated: task.truncated,
-                        next: None,
-                        remaining: None,
-                        skipped: 0,
-                        label: task.label.clone(),
-                        rounds: 0,
-                    },
-                    task.target,
-                )
+                base.state = task.state.to_string();
+                base.exit = task.exit;
+                base.duration = task.duration();
+                base.bytes = task.bytes;
+                base.truncated = task.truncated;
+                base.label = task.label.clone();
+                (base, task.target)
             }
         };
-        Ok(port::Status {
-            rounds: rounds_of(&self.inner.values.reader, target),
-            ..status
-        })
+        status.rounds = rounds_of(&self.values.reader, target);
+        Ok(status)
     }
 
     fn result(&self, id: &str) -> Result<String> {
@@ -233,17 +215,16 @@ impl port::JobHost for JobService {
             bail!("{id} is a schedule; ask for one of its runs");
         }
         let (text, output) = {
-            let mut st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let task = st
                 .tasks
                 .get_mut(&id)
                 .ok_or_else(|| anyhow::anyhow!("no job {id}"))?;
-            match task.state {
-                TaskState::Running | TaskState::Scheduled | TaskState::Waiting => {
-                    bail!("{id} is still running")
-                }
-                TaskState::Expired => bail!("{id} expired"),
-                TaskState::Done | TaskState::Failed | TaskState::Canceled => {}
+            if task.state.is_active() {
+                bail!("{id} is still running");
+            }
+            if task.state == TaskState::Expired {
+                bail!("{id} expired");
             }
             if task.consumed {
                 bail!("{id} was already consumed");
@@ -255,7 +236,6 @@ impl port::JobHost for JobService {
             None => text.unwrap_or_default(),
         };
         if let Some(task) = self
-            .inner
             .state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -264,13 +244,13 @@ impl port::JobHost for JobService {
         {
             task.consumed = true;
         }
-        self.inner.dir.remove_task_dir(id);
+        self.dir.remove_task_dir(id);
         Ok(text)
     }
 
     fn cancel(&self, id: &str) -> Result<String> {
         let id = parse_id(id)?;
-        let mut st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match id {
             Id::Schedule(sid) => {
                 anyhow::ensure!(st.schedules.remove(&sid).is_some(), "no job schedule {id}");
@@ -280,10 +260,7 @@ impl port::JobHost for JobService {
                     .tasks
                     .get_mut(&id)
                     .ok_or_else(|| anyhow::anyhow!("no job {id}"))?;
-                if matches!(
-                    task.state,
-                    TaskState::Done | TaskState::Failed | TaskState::Canceled | TaskState::Expired
-                ) {
+                if task.state.is_terminal() {
                     bail!("{id} is already {}", task.state);
                 }
                 task.cancel.set();
@@ -293,35 +270,26 @@ impl port::JobHost for JobService {
             }
         }
         drop(st);
-        scheduler::ring(&self.inner.bell);
+        scheduler::ring(&self.bell);
         Ok(format!("{id} canceled"))
     }
 }
 
 impl JobService {
     fn now(&self, spec: Spec, now: i64) -> Result<port::Receipt> {
-        let mut st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if spec.needs_slot {
             anyhow::ensure!(
-                st.running < self.inner.values.max_concurrent,
+                st.running < self.values.max_concurrent,
                 "the job pool is full"
             );
         }
         let id = st.task_id();
-        let output = if spec.output {
-            Some(self.inner.dir.create(id)?)
-        } else {
-            None
-        };
-        let mut task = Job::new(id, spec, output, None);
-        task.state = TaskState::Running;
-        task.started = Some(now);
-        if task.needs_slot {
-            st.running += 1;
-        }
-        st.tasks.insert(id, task);
+        let output = self.dir.maybe_create(id, spec.output)?;
+        st.tasks.insert(id, Job::new(id, spec, output, None));
+        st.activate(id, now);
         drop(st);
-        scheduler::run_job(self.inner.state.clone(), self.inner.bell.clone(), id)?;
+        scheduler::run_job(self.state.clone(), self.bell.clone(), id)?;
         Ok(port::Receipt {
             id: id.to_string(),
             text: format!("{id} created"),
@@ -330,29 +298,18 @@ impl JobService {
     }
 
     fn after(&self, spec: Spec, delay: std::time::Duration, now: i64) -> Result<port::Receipt> {
-        let mut st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let id = st.task_id();
-        let output = if spec.output {
-            Some(self.inner.dir.create(id)?)
-        } else {
-            None
-        };
+        let output = self.dir.maybe_create(id, spec.output)?;
         let at = now.saturating_add(delay.as_secs() as i64);
-        let task = Job::new(id, spec, output, Some(at));
-        st.tasks.insert(id, task);
+        st.tasks.insert(id, Job::new(id, spec, output, Some(at)));
         drop(st);
-        self.inner.ensure()?;
-        scheduler::ring(&self.inner.bell);
-        Ok(port::Receipt {
-            id: id.to_string(),
-            text: format!("{id} created for {}", stamp(at)),
-            at: Some(stamp(at)),
-        })
+        self.schedule_receipt(id, at)
     }
 
     fn every(&self, spec: Spec, cron: Cron, count: Option<u32>, now: i64) -> Result<port::Receipt> {
         anyhow::ensure!(count != Some(0), "`count` must be positive or -1");
-        let mut st = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let sid = st.schedule_id();
         let next = cron
             .next(now)
@@ -372,20 +329,23 @@ impl JobService {
             },
         );
         drop(st);
-        self.inner.ensure()?;
-        scheduler::ring(&self.inner.bell);
+        self.schedule_receipt(Id::Schedule(sid), next)
+    }
+
+    fn schedule_receipt(&self, id: Id, at: i64) -> Result<port::Receipt> {
+        self.ensure()?;
+        scheduler::ring(&self.bell);
+        let at = stamp(at);
         Ok(port::Receipt {
-            id: Id::Schedule(sid).to_string(),
-            text: format!("s{sid} created for {}", stamp(next)),
-            at: Some(stamp(next)),
+            id: id.to_string(),
+            text: format!("{id} created for {at}"),
+            at: Some(at),
         })
     }
 
     fn fill(&self, mut spec: Spec) -> Spec {
         if spec.timeout.is_none() {
-            spec.timeout = Some(std::time::Duration::from_secs(
-                self.inner.values.timeout_secs,
-            ));
+            spec.timeout = Some(std::time::Duration::from_secs(self.values.timeout_secs));
         }
         spec
     }

@@ -10,9 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
-use crate::server::agent::request::message::{
-    AssistantMessage, ContentPart, ImagePart, Usage, UserContent, WireMessage,
-};
+use crate::server::agent::request::message::{AssistantMessage, ImagePart, Usage, WireMessage};
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
@@ -187,12 +185,7 @@ fn message_json(message: &WireMessage) -> Value {
         }),
         WireMessage::User { content } => json!({
             "role": "user",
-            "content": match content {
-                UserContent::Text(text) => json!(text),
-                UserContent::Parts(parts) => {
-                    Value::Array(parts.iter().map(part).collect())
-                }
-            },
+            "content": content,
         }),
         WireMessage::Assistant {
             content,
@@ -250,20 +243,6 @@ fn message_json(message: &WireMessage) -> Value {
                 "tool_call_id": tool_call_id,
                 "content": content,
             })
-        }
-    }
-}
-
-// One content part as the DeepSeek wire takes it; `detail` rides along only when named.
-fn part(part: &ContentPart) -> Value {
-    match part {
-        ContentPart::Text { text } => json!({ "type": "text", "text": text }),
-        ContentPart::ImageUrl { image_url } => {
-            let mut entry = json!({ "url": image_url.url });
-            if let Some(detail) = &image_url.detail {
-                entry["detail"] = json!(detail);
-            }
-            json!({ "type": "image_url", "image_url": entry })
         }
     }
 }

@@ -1,4 +1,4 @@
-//! The loop: one session's turns, and the rows they leave.
+// The loop: one session's turns, and the rows they leave.
 
 pub mod job;
 pub mod pen;

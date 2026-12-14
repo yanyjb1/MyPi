@@ -3,7 +3,6 @@
 pub mod blocks;
 mod contract;
 pub mod openai;
-pub mod sse;
 pub mod stitch;
 pub mod stream;
 mod verdict;

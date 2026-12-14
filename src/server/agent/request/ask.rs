@@ -8,12 +8,12 @@ use super::artifact;
 use super::assembly;
 use super::compact;
 use super::contract::{
-    Artifact, Ask, Block, BlockSink, CompactInput, CompactReply, History, Kind, LapInput, LapReply,
-    Reference, ResultsInput, Retention, Stop, ToolCall,
+    Artifact, Ask, Block, BlockSink, CallContext, CompactInput, CompactReply, Kind, LapInput,
+    LapReply, Reference, ResultsInput, Retention, Stop, ToolCall,
 };
 use super::live::{Line, Stream};
-use super::message::{Message, Usage};
-use super::protocol::Output;
+use super::message::{AssistantMessage, Message, Usage};
+use super::protocol::{Output, blocks};
 use super::retry::RetryPolicy;
 use super::transport::client::Client;
 use crate::server::config::Provider;
@@ -84,51 +84,49 @@ impl Request {
         Ok(client)
     }
 
-    // The session's messages, shared; the turn's snapshot is not copied per lap.
-    fn stored(history: &dyn History, session: i64) -> Result<Arc<Vec<Message>>> {
-        history.messages(session)
+    fn send(
+        &self,
+        ctx: &CallContext,
+        messages: &[Message],
+        tail: Option<&str>,
+        sink: Option<&dyn BlockSink>,
+    ) -> Result<AssistantMessage> {
+        let client = self.client(&ctx.transport)?;
+        let req = assembly::build(
+            client.model(),
+            self.options.cap(&ctx.transport),
+            true,
+            &ctx.system,
+            messages,
+            tail,
+            ctx.tools_json.clone(),
+            ctx.effort,
+        );
+        let line = Line::new(ctx.live.clone(), ctx.session);
+        let mut forward = Forward::new(&line, sink, self.options.streaming);
+        let mut round = super::transport::headers::Round::new(&ctx.headers);
+        let outcome = client.complete(&req, &mut forward, &line, &ctx.stop, &ctx.link, &mut round);
+        // The rebuilt conversation and its wire bytes were the request's largest blocks; the reply is in hand, neither is read again, so hand their pages back before the next lap rebuilds them.
+        drop(req);
+        crate::platform::mem::reclaim();
+        match outcome {
+            Ok(message) => {
+                let usage = (sink.is_some() && !message.interrupted).then_some(message.usage);
+                forward.finish(usage)?;
+                Ok(message)
+            }
+            Err(e) => {
+                forward.abandon();
+                Err(e)
+            }
+        }
     }
 }
 
 impl Ask for Request {
     fn lap(&self, input: LapInput) -> Result<LapReply> {
-        let client = self.client(&input.transport)?;
-        let stored = Self::stored(input.history.as_ref(), input.session)?;
-        let req = assembly::build(
-            client.model(),
-            self.options.cap(&input.transport),
-            true,
-            &input.system,
-            &stored[..],
-            input.tools_json,
-            input.effort,
-        )?;
-
-        let line = Line::new(input.live.clone(), input.session);
-        let mut forward = Forward::new(&line, input.blocks.as_ref(), self.options.streaming);
-        let mut round = super::transport::headers::Round::new(&input.headers);
-        let outcome = client.complete(
-            &req,
-            &mut forward,
-            &line,
-            &input.stop,
-            &input.link,
-            &mut round,
-        );
-        // The rebuilt conversation and its wire bytes were the lap's largest blocks; the reply is in hand, neither is read again, so hand their pages back before the next lap rebuilds them.
-        drop(req);
-        crate::platform::mem::reclaim();
-        let message = match outcome {
-            Ok(message) => {
-                forward.finish((!message.interrupted).then_some(message.usage))?;
-                message
-            }
-            Err(e) => {
-                forward.abandon();
-                return Err(e);
-            }
-        };
-
+        let stored = input.ctx.history.messages(input.ctx.session)?;
+        let message = self.send(&input.ctx, &stored, None, Some(input.blocks.as_ref()))?;
         Ok(LapReply {
             stop: if message.interrupted {
                 Stop::User
@@ -201,8 +199,7 @@ impl Ask for Request {
     }
 
     fn compact(&self, input: CompactInput) -> Result<CompactReply> {
-        let client = self.client(&input.transport)?;
-        let turns = input.history.turns(input.session)?;
+        let turns = input.ctx.history.turns(input.ctx.session)?;
         let retention = input
             .retention
             .unwrap_or(Retention::Chars(self.options.retain_tail));
@@ -210,39 +207,7 @@ impl Ask for Request {
         if plan.region.is_empty() {
             bail!("nothing to compact");
         }
-
-        let instruction = input.instruction;
-        let req = assembly::compaction(
-            client.model(),
-            self.options.cap(&input.transport),
-            true,
-            &input.system,
-            &plan.region,
-            &instruction,
-            input.tools_json,
-            input.effort,
-        )?;
-
-        let line = Line::new(input.live.clone(), input.session);
-        let mut forward = StreamOnly {
-            line: &line,
-            streaming: self.options.streaming,
-            buffered: Vec::new(),
-        };
-        let mut round = super::transport::headers::Round::new(&input.headers);
-        let message = client.complete(
-            &req,
-            &mut forward,
-            &line,
-            &input.stop,
-            &input.link,
-            &mut round,
-        )?;
-        forward.finish();
-        // The compaction's request body, the region copied into it, is dead once the reply is in hand; hand its pages back.
-        drop(req);
-        crate::platform::mem::reclaim();
-
+        let message = self.send(&input.ctx, &plan.region, Some(&input.instruction), None)?;
         if message.interrupted {
             bail!("the compaction was interrupted; the context is untouched");
         }
@@ -268,10 +233,10 @@ fn call_of(call: &super::message::WireCall) -> ToolCall {
     }
 }
 
-// The write side of one lap: pieces go out now, blocks are held one behind so the last one can carry the bill.
+// The write side of one request: pieces go out now; when a sink is attached, blocks are held one behind so the last one can carry the bill.
 struct Forward<'a> {
     line: &'a Line,
-    sink: &'a dyn BlockSink,
+    sink: Option<&'a dyn BlockSink>,
     streaming: Streaming,
     buffered: Vec<Stream>,
     pending: Option<Block>,
@@ -284,7 +249,8 @@ struct Forward<'a> {
 }
 
 impl<'a> Forward<'a> {
-    fn new(line: &'a Line, sink: &'a dyn BlockSink, streaming: Streaming) -> Self {
+    fn new(line: &'a Line, sink: Option<&'a dyn BlockSink>, streaming: Streaming) -> Self {
+        let ts = sink.map(|_| crate::platform::time::now_stamp());
         Self {
             line,
             sink,
@@ -293,7 +259,7 @@ impl<'a> Forward<'a> {
             pending: None,
             text: String::new(),
             thinking: String::new(),
-            ts: Some(crate::platform::time::now_stamp()),
+            ts,
             failure: None,
         }
     }
@@ -326,8 +292,11 @@ impl<'a> Forward<'a> {
     }
 
     fn land(&mut self, mut block: Block) -> Result<()> {
+        let Some(sink) = self.sink else {
+            return Ok(());
+        };
         block.ts = self.ts.clone();
-        self.sink.land(block, None)
+        sink.land(block, None)
     }
 
     // Land the held block; the bill rides it when there is one.
@@ -358,37 +327,29 @@ impl<'a> Forward<'a> {
 
     // The lap died: land the held block and the pieces already shown, without a bill.
     fn abandon(&mut self) {
-        self.land_pending(None);
-        let ts = self.ts.clone();
-        if !self.thinking.is_empty() {
-            let content = std::mem::take(&mut self.thinking);
-            let block = Block {
-                kind: Kind::Reasoning,
-                content: Some(content),
-                ts: ts.clone(),
-                ..Block::default()
-            };
-            let _ = self.sink.land(block, None);
+        if self.sink.is_none() {
+            return;
         }
-        if !self.text.is_empty() {
-            let content = std::mem::take(&mut self.text);
-            let block = Block {
-                kind: Kind::Assistant,
-                content: Some(content),
-                ts,
-                ..Block::default()
-            };
-            let _ = self.sink.land(block, None);
+        self.land_pending(None);
+        for (kind, content) in [
+            (Kind::Reasoning, std::mem::take(&mut self.thinking)),
+            (Kind::Assistant, std::mem::take(&mut self.text)),
+        ] {
+            if !content.is_empty() {
+                let _ = self.land(blocks::text(kind, &content));
+            }
         }
     }
 }
 
 impl Output for Forward<'_> {
     fn stream(&mut self, piece: Stream) {
-        match &piece {
-            Stream::Text { text, .. } => self.text.push_str(text),
-            Stream::Thinking { text, .. } => self.thinking.push_str(text),
-            _ => {}
+        if self.sink.is_some() {
+            match &piece {
+                Stream::Text { text, .. } => self.text.push_str(text),
+                Stream::Thinking { text, .. } => self.thinking.push_str(text),
+                _ => {}
+            }
         }
         match self.streaming {
             Streaming::Immediate => self.line.stream(piece),
@@ -397,13 +358,16 @@ impl Output for Forward<'_> {
     }
 
     fn block(&mut self, block: Block) {
+        self.flush();
+        self.line.stream(Stream::Boundary);
+        if self.sink.is_none() {
+            return;
+        }
         match block.kind {
             Kind::Assistant => self.text.clear(),
             Kind::Reasoning => self.thinking.clear(),
             _ => {}
         }
-        self.flush();
-        self.line.stream(Stream::Boundary);
         if self.failure.is_some() {
             return;
         }
@@ -423,38 +387,10 @@ impl Output for Forward<'_> {
     }
 }
 
-// A compaction's output: the text streams, the blocks are the loop's to write.
-struct StreamOnly<'a> {
-    line: &'a Line,
-    streaming: Streaming,
-    buffered: Vec<Stream>,
-}
-
-impl StreamOnly<'_> {
-    fn finish(&mut self) {
-        for piece in coalesce(std::mem::take(&mut self.buffered)) {
-            self.line.stream(piece);
-        }
-    }
-}
-
-impl Output for StreamOnly<'_> {
-    fn stream(&mut self, piece: Stream) {
-        match self.streaming {
-            Streaming::Immediate => self.line.stream(piece),
-            Streaming::Buffered => self.buffered.push(piece),
-        }
-    }
-
-    fn block(&mut self, _block: Block) {
-        for piece in coalesce(std::mem::take(&mut self.buffered)) {
-            self.line.stream(piece);
-        }
-        self.line.stream(Stream::Boundary);
-    }
-
-    fn reset(&mut self) {
-        self.buffered.clear();
+fn append_piece(held: &mut String, usage: &mut Option<Usage>, more: &str, bill: Option<Usage>) {
+    held.push_str(more);
+    if bill.is_some() {
+        *usage = bill;
     }
 }
 
@@ -469,24 +405,14 @@ fn coalesce(pieces: Vec<Stream>) -> Vec<Stream> {
                     text: more,
                     usage: bill,
                 },
-            ) => {
-                held.push_str(&more);
-                if bill.is_some() {
-                    *usage = bill;
-                }
-            }
-            (
+            )
+            | (
                 Some(Stream::Thinking { text: held, usage }),
                 Stream::Thinking {
                     text: more,
                     usage: bill,
                 },
-            ) => {
-                held.push_str(&more);
-                if bill.is_some() {
-                    *usage = bill;
-                }
-            }
+            ) => append_piece(held, usage, &more, bill),
             (
                 Some(Stream::Arguments {
                     call_id: held_id,
@@ -504,10 +430,7 @@ fn coalesce(pieces: Vec<Stream>) -> Vec<Stream> {
                 if held_name.is_empty() {
                     *held_name = name;
                 }
-                held.push_str(&more);
-                if bill.is_some() {
-                    *usage = bill;
-                }
+                append_piece(held, usage, &more, bill);
             }
             (_, piece) => out.push(piece),
         }

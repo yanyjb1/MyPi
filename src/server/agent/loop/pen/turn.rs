@@ -1,15 +1,15 @@
-//! The rows one turn opens and closes with.
+// The rows one turn opens and closes with.
 
 use std::path::Path;
 
 use anyhow::Result;
 
 use crate::server::agent::r#loop::session::Retention;
-use crate::server::agent::r#loop::turn::ask::{Stop, Usage};
+use crate::server::agent::request::contract::{Borrow, Stop, Usage};
 use crate::server::agent::request::message::Message as Stored;
 use crate::server::storage::{BlockKind, NewBlock, Ref, Row, Structure, Submit, Writer};
 
-/// How a turn opens.
+// How a turn opens.
 #[derive(Clone)]
 pub enum Start {
     User {
@@ -19,7 +19,7 @@ pub enum Start {
     },
     Compact {
         retention: Option<Retention>,
-        /// The rendered instruction; the round keeps it as its own record of this compaction.
+        // The rendered instruction; the round keeps it as its own record of this compaction.
         instruction: String,
     },
     Wake {
@@ -27,9 +27,23 @@ pub enum Start {
     },
 }
 
-/// Open one turn: its row, its list place, its working directory, and its opening block when it
-/// has one. A compaction opens with no block: its instruction and its summary land together when
-/// it finishes, so a compaction that fails leaves nothing for the next request to read.
+fn text_block(
+    kind: BlockKind,
+    prefix: Option<String>,
+    text: String,
+    suffix: Option<String>,
+) -> NewBlock {
+    NewBlock {
+        kind,
+        content: Some(text),
+        prefix,
+        suffix,
+        ts: Some(crate::platform::time::now_stamp()),
+        ..NewBlock::default()
+    }
+}
+
+// Open one turn: its row, its list place, its working directory, and its opening block when it has one. A compaction opens with no block: its instruction and its summary land together when it finishes, so a compaction that fails leaves nothing for the next request to read.
 pub fn open(
     w: &Writer,
     session: i64,
@@ -43,14 +57,12 @@ pub fn open(
             text,
             suffix,
         } => (
-            Some(NewBlock {
-                kind: BlockKind::User,
-                content: Some(text.clone()),
-                prefix: prefix.clone(),
-                suffix: suffix.clone(),
-                ts: Some(crate::platform::time::now_stamp()),
-                ..NewBlock::default()
-            }),
+            Some(text_block(
+                BlockKind::User,
+                prefix.clone(),
+                text.clone(),
+                suffix.clone(),
+            )),
             Some(Stored::User {
                 prefix,
                 content: text,
@@ -59,12 +71,7 @@ pub fn open(
         ),
         Start::Compact { .. } => (None, None),
         Start::Wake { text } => (
-            Some(NewBlock {
-                kind: BlockKind::Wake,
-                content: Some(text.clone()),
-                ts: Some(crate::platform::time::now_stamp()),
-                ..NewBlock::default()
-            }),
+            Some(text_block(BlockKind::Wake, None, text.clone(), None)),
             Some(Stored::User {
                 prefix: None,
                 content: text,
@@ -101,34 +108,30 @@ pub fn open(
     Ok((turn, message))
 }
 
-/// Append one user message to a running turn.
-pub fn append_user(
+// Append one user or wake block to a running turn and return its cached message shape.
+pub fn append(
     w: &Writer,
     turn: i64,
+    kind: BlockKind,
     prefix: Option<String>,
     text: String,
     suffix: Option<String>,
-) -> Result<()> {
-    let block = NewBlock {
-        kind: BlockKind::User,
-        content: Some(text),
-        prefix,
-        suffix,
-        ts: Some(crate::platform::time::now_stamp()),
-        ..NewBlock::default()
-    };
+) -> Result<Stored> {
+    let block = text_block(kind, prefix.clone(), text.clone(), suffix.clone());
     w.push(Submit {
         rows: vec![Row::Block {
             turn: Ref::Known(turn),
             block,
         }],
     })?;
-    Ok(())
+    Ok(Stored::User {
+        prefix,
+        content: text,
+        suffix,
+    })
 }
 
-/// Land a finished compaction in one submission: the instruction it sent, its summary, the rounds
-/// it borrowed back, and the mark that makes this round the start of the history. Either all of it
-/// lands or none does, so a compaction that breaks leaves no trace.
+// Land a finished compaction in one submission: the instruction it sent, its summary, the rounds it borrowed back, and the mark that makes this round the start of the history. Either all of it lands or none does, so a compaction that breaks leaves no trace.
 pub fn land_compaction(
     w: &Writer,
     session: i64,
@@ -136,34 +139,19 @@ pub fn land_compaction(
     instruction: String,
     text: String,
     usage: Usage,
-    borrows: &[crate::server::agent::r#loop::turn::ask::Borrow],
+    borrows: &[Borrow],
 ) -> Result<()> {
     let memo = super::blocks::prose(&text);
+    let mut summary = text_block(BlockKind::Assistant, None, text, None);
+    summary.memo = memo;
     let mut rows = vec![
         Row::Block {
             turn: Ref::Known(turn),
-            block: NewBlock {
-                kind: BlockKind::User,
-                content: Some(instruction),
-                ts: Some(crate::platform::time::now_stamp()),
-                ..NewBlock::default()
-            },
+            block: text_block(BlockKind::User, None, instruction, None),
         },
         Row::Block {
             turn: Ref::Known(turn),
-            block: NewBlock {
-                kind: BlockKind::Assistant,
-                content: Some(text),
-                memo,
-                ts: Some(crate::platform::time::now_stamp()),
-                usage_total: Some(usage.prompt + usage.completion),
-                usage_prompt: Some(usage.prompt),
-                usage_completion: Some(usage.completion),
-                usage_cached: Some(usage.cached),
-                usage_cache_write: Some(usage.cache_write),
-                usage_reasoning: Some(usage.reasoning),
-                ..NewBlock::default()
-            },
+            block: super::blocks::with_usage(summary, Some(usage)),
         },
     ];
     for borrow in borrows {
@@ -189,24 +177,7 @@ pub fn land_compaction(
     Ok(())
 }
 
-/// Append one wake block to a running turn.
-pub fn append_wake(w: &Writer, turn: i64, text: String) -> Result<()> {
-    w.push(Submit {
-        rows: vec![Row::Block {
-            turn: Ref::Known(turn),
-            block: NewBlock {
-                kind: BlockKind::Wake,
-                content: Some(text),
-                ts: Some(crate::platform::time::now_stamp()),
-                ..NewBlock::default()
-            },
-        }],
-    })?;
-    Ok(())
-}
-
-/// Close one turn and lower the archive's prompt baseline; the closed ranges come back for the
-/// live line, so the receipt travels the same queue as everything else this turn said.
+// Close one turn and lower the archive's prompt baseline; the closed ranges come back for the live line, so the receipt travels the same queue as everything else this turn said.
 pub fn settle(
     w: &Writer,
     turn: i64,

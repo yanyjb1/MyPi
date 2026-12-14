@@ -57,7 +57,7 @@ pub fn apply(writer: &Writer, reader: &ReadPool, session: i64, deletes: &[Delete
     use crate::server::storage::query::{Cond, Query, Sheet, Val};
 
     let reader = reader.reader()?;
-    let ranges = super::super::session::source::ranges(&reader, session)?;
+    let ranges = reader.ranges(session)?;
     for delete in deletes {
         let (sheet, table, name) = match delete {
             Delete::Memo(name) => (Sheet::Memos, Table::Memos, name),

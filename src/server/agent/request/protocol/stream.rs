@@ -1,20 +1,17 @@
-//! One SSE stream: read it, and say whether the turn was cancelled.
+// One SSE stream: read `data:` payloads and say whether the turn was cancelled.
 
-use crate::platform::stop::Stop;
 use std::io::BufRead;
 use std::time::Duration;
 
 use anyhow::Context as _;
 
+use crate::platform::stop::Stop;
 use crate::server::agent::request::retry::Failure;
 
-use super::sse::{self, Frame};
-
-/// The longest a provider may stay silent, before the first payload and between two.
+// The longest a provider may stay silent, before the first payload and between two.
 pub const SILENCE: Duration = Duration::from_secs(600);
 
-/// Read `data:` payloads until the stream ends; `take` returns `false` to stop reading.
-/// The answer is true only when the turn was cancelled rather than the stream ending.
+// Read `data:` payloads until the stream ends; `take` returns `false` to stop reading. The answer is true only when the turn was cancelled rather than the stream ending.
 pub fn data(
     reader: &mut dyn BufRead,
     cancel: &Stop,
@@ -22,7 +19,8 @@ pub fn data(
 ) -> anyhow::Result<bool> {
     let mut buf: Vec<u8> = Vec::new();
     loop {
-        match sse::read(reader, &mut buf) {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
             Ok(0) => return Ok(cancel.is_stopped()),
             Ok(_) => {}
             Err(e) => {
@@ -37,12 +35,17 @@ pub fn data(
             }
         }
 
-        let payload = match sse::frame(&String::from_utf8_lossy(&buf))? {
-            Frame::Skip => continue,
-            Frame::Done => return Ok(false),
-            Frame::Payload(payload) => payload,
+        let line = String::from_utf8_lossy(&buf);
+        let line = line.strip_suffix('\n').unwrap_or(&line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let Some(rest) = line.strip_prefix("data:") else {
+            continue;
         };
-        if !take(&payload)? {
+        let payload = rest.strip_prefix(' ').unwrap_or(rest);
+        if payload == "[DONE]" {
+            return Ok(false);
+        }
+        if !take(payload)? {
             return Ok(false);
         }
     }

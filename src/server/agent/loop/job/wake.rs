@@ -1,6 +1,6 @@
-//! Wake messages and the sink the API implements.
+// Wake messages and the sink the API implements.
 
-use super::job::{Id, TaskState};
+use super::job::{Id, Job, TaskState};
 
 #[derive(Debug, Clone)]
 pub struct Wake {
@@ -12,27 +12,20 @@ pub trait WakeSink: Send + Sync {
     fn wake(&self, wake: Wake);
 }
 
-pub(crate) fn job_status(
-    id: Id,
-    state: TaskState,
-    exit: Option<i32>,
-    duration: u64,
-    bytes: usize,
-    truncated: bool,
-) -> String {
-    let word = match state {
+pub(crate) fn job_status(task: &Job) -> String {
+    let word = match task.state {
         TaskState::Done => "finished",
         TaskState::Failed => "failed",
         TaskState::Canceled => "canceled",
         TaskState::Expired => "expired",
         TaskState::Running | TaskState::Waiting | TaskState::Scheduled => "ended",
     };
-    let mut text = format!("{id} {word}");
-    if let Some(code) = exit {
+    let mut text = format!("{} {word}", task.id);
+    if let Some(code) = task.exit {
         text.push_str(&format!(", exit {code}"));
     }
-    text.push_str(&format!(", {duration}s, {bytes} bytes"));
-    if truncated {
+    text.push_str(&format!(", {}s, {} bytes", task.duration(), task.bytes));
+    if task.truncated {
         text.push_str(", truncated");
     }
     text
