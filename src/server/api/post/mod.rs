@@ -1,5 +1,6 @@
 // Post — the write side: `meta` unpacks to the session writes, and the rest are one name each.
 
+pub(crate) mod audit;
 pub(crate) mod cwd;
 pub(crate) mod default_model;
 pub(crate) mod delete;

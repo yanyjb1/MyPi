@@ -1,50 +1,54 @@
-// Bash safety classification: a classifier, not a sandbox. Deletes are licensed inside the session workspace and the system temp dir only; other paths, and every system root, are refused.
+// Shell safety classifier over parsed POSIX and PowerShell atomic commands: critical hits block, high hits warn or ask for approval.
 
 use std::path::Path;
 
-use super::segment::is_sep;
+use super::atoms::{Atom, Dialect, parse};
+use super::pattern::{format_atom, suggest};
 
-// One classified hit. The id IS the message for the model.
+// One classified hit. `atom_text` and `pattern` support per-atom session wildcard approvals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleHit {
-    // Stable rule id (e.g. `rm-out-of-zone`, `fork-bomb`).
     pub rule_id: &'static str,
-    // `critical` (blocks) or `high` (warns).
     pub tier: &'static str,
+    pub atom_text: String,
+    pub pattern: Option<String>,
 }
 
-// Classification verdict for one command.
+// Classification verdict for one command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    // Nothing matched — execute.
     Allow,
-    // High-tier hits only: execute, but prepend the concerns to the tool output so the model sees what it just did.
     Warn(Vec<RuleHit>),
-    // At least one critical hit — refuse to spawn.
     Block(Vec<RuleHit>),
 }
 
-// Whether the command targets a path outside both licensed zones (the session workspace **and** the system temp dir, where scratch work and artifacts live).
+// Whether a target path escapes both licensed zones (the session workspace and the system temp dir).
 fn escapes_zone(target: &str, zone: &Path) -> bool {
-    // `~` and `$HOME` always escape: the licence never covers the home directory itself. Callers may pass already-lowercased targets, so the home forms match case-insensitively.
     let t = target.to_ascii_lowercase();
     if t == "~"
         || t == "$home"
         || t == "${home}"
+        || t == "$env:userprofile"
+        || t == "%userprofile%"
         || t.starts_with("~/")
+        || t.starts_with("~\\")
         || t.starts_with("$home/")
         || t.starts_with("${home}/")
     {
         return true;
     }
-    let abs = if target.starts_with('/') {
+    let is_abs = target.starts_with('/')
+        || target.starts_with('\\')
+        || (target.len() >= 3
+            && target.as_bytes()[0].is_ascii_alphabetic()
+            && target.as_bytes()[1] == b':'
+            && matches!(target.as_bytes()[2], b'\\' | b'/'));
+    let abs = if is_abs {
         std::path::PathBuf::from(target)
     } else {
         zone.join(target)
     };
-    // Non-existent targets: compare lexically after dropping `.`/`..`. Existing targets: canonicalize so symlinks cannot fake containment.
     let resolved = abs.canonicalize().unwrap_or_else(|_| lexical_abs(&abs));
-    // Temp licence is strict containment: `/tmp/scratch` is licensed, `/tmp` itself is not. Both the raw and canonicalized roots are compared, so a symlinked `/tmp` cannot fake containment.
     let tmp = std::env::temp_dir();
     let tmp_canon = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
     let in_tmp = resolved.starts_with(&tmp) || resolved.starts_with(&tmp_canon);
@@ -52,7 +56,6 @@ fn escapes_zone(target: &str, zone: &Path) -> bool {
     !(resolved.starts_with(zone) || (in_tmp && !is_tmp_root))
 }
 
-// Lexical absolute path without touching the filesystem: collapse `.` and `..`. Above the root stays the root.
 fn lexical_abs(p: &Path) -> std::path::PathBuf {
     let mut out = std::path::PathBuf::from("/");
     for c in p.components() {
@@ -68,557 +71,565 @@ fn lexical_abs(p: &Path) -> std::path::PathBuf {
     out
 }
 
-// Normalize shell-obfuscated spacing so token matching is reliable: strip quotes, undo `\` escapes, fold `${IFS}`/`$IFS` and whitespace runs, and keep a bare newline as a separator.
-pub fn normalize(command: &str) -> String {
-    let mut out = String::with_capacity(command.len());
-    // Pending whitespace: set by any separator, flushed only when a real character follows.
-    let mut pending_space = false;
-    let mut rest = command;
-
-    while !rest.is_empty() {
-        // ${IFS} / $IFS evaluate to whitespace at runtime; matched case-insensitively (pre-lowercase).
-        let ifs_variants = ["${IFS}", "$IFS"];
-        if let Some(r) = ifs_variants.iter().find_map(|v| rest.strip_prefix(v)) {
-            pending_space = true;
-            rest = r;
-            continue;
-        }
-
-        let mut chars = rest.chars();
-        let Some(mut ch) = chars.next() else { break };
-
-        if ch == '\'' || ch == '"' {
-            rest = chars.as_str();
-            continue;
-        }
-
-        if ch == '\\' {
-            let mut peek = chars.clone();
-            if let Some(next) = peek.next() {
-                if next == '\n' || next == '\r' {
-                    rest = peek.as_str();
-                    continue;
-                }
-                chars.next();
-                if next.is_ascii_whitespace() {
-                    pending_space = true;
-                    rest = chars.as_str();
-                    continue;
-                }
-                if next == '\'' || next == '"' {
-                    rest = chars.as_str();
-                    continue;
-                }
-                ch = next;
-            }
-        }
-
-        if ch == '\n' || ch == '\r' {
-            out.push(';');
-            pending_space = false;
-        } else if ch.is_ascii_whitespace() {
-            pending_space = true;
-        } else {
-            if pending_space {
-                out.push(' ');
-                pending_space = false;
-            }
-            out.push(ch);
-        }
-        rest = chars.as_str();
-    }
-    out
-}
-
-// Split a command into shell-ish tokens: words, with separators standing alone. Positions are byte offsets, so lowercasing first keeps the two streams index-aligned.
-fn tokenize(s: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start: Option<usize> = None;
-    for (i, c) in s.char_indices() {
-        if is_sep(c) || c.is_ascii_whitespace() {
-            if let Some(st) = start.take() {
-                out.push(&s[st..i]);
-            }
-            if is_sep(c) {
-                out.push(&s[i..i + c.len_utf8()]);
-            }
-        } else if start.is_none() {
-            start = Some(i);
-        }
-    }
-    if let Some(st) = start {
-        out.push(&s[st..]);
-    }
-    out
-}
-
-fn is_sep_token(t: &str) -> bool {
-    t.chars().next().is_some_and(is_sep) && t.chars().count() == 1
-}
-
-// Words that may stand **in front of** the real verb without being it: position is what decides, not the mere presence of the token.
+// Words that may stand in front of the real verb without being it.
 const WRAPPERS: &[&str] = &[
-    "sudo", "doas", "env", "nohup", "command", "exec", "builtin", "time", "nice", "ionice",
-    "setsid", "stdbuf", "xargs", "busybox", "eval", "sh", "bash", "zsh", "dash",
+    "sudo", "doas", "pkexec", "env", "nohup", "command", "exec", "builtin", "time", "nice",
+    "ionice", "setsid", "stdbuf", "xargs", "busybox", "eval", "sh", "bash", "zsh", "dash",
 ];
 
-// The token's text without a path prefix (`/bin/rm` → `rm`).
-fn verb_text(token: &str) -> &str {
-    token.rsplit('/').next().unwrap_or(token)
+// Strip directory prefix and `.exe` suffix from a command name and lowercase it.
+fn verb_key(word: &str) -> String {
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let lower = base.to_ascii_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
 
-// Does token `i` begin a command segment? (i.e. it is a word whose predecessor is a separator, or the very first token)
-fn starts_segment(tokens: &[&str], i: usize) -> bool {
-    !is_sep_token(tokens[i]) && (i == 0 || is_sep_token(tokens[i - 1]))
-}
-
-// End (exclusive) of the segment that starts at `start`.
-fn segment_end(tokens: &[&str], start: usize) -> usize {
-    let mut i = start + 1;
-    while i < tokens.len() && !is_sep_token(tokens[i]) {
-        i += 1;
+// Index of the real verb in `atom.words`, skipping leading wrappers, flags and env assignments.
+fn verb_index(words: &[String]) -> Option<usize> {
+    let mut i = 0usize;
+    while i < words.len() {
+        let key = verb_key(&words[i]);
+        if WRAPPERS.contains(&key.as_str())
+            || words[i].starts_with('-')
+            || (words[i].contains('=') && !words[i].starts_with('-'))
+        {
+            i += 1;
+            continue;
+        }
+        return Some(i);
     }
-    i
+    None
 }
 
-// Indices of the **verbs**: for every command segment, its first token that is not a wrapper, an assignment or a flag. That is what stops `echo 'rm -rf /'` from reading as an rm.
-fn verbs(tokens: &[&str]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        if starts_segment(tokens, i) {
-            let end = segment_end(tokens, i);
-            let mut j = i;
-            while j < end {
-                let t = tokens[j];
-                if WRAPPERS.contains(&t)
-                    || t.starts_with('-')
-                    || (t.contains('=') && !t.starts_with('-'))
-                {
-                    j += 1;
-                    continue;
-                }
-                out.push(j);
-                break;
-            }
-            i = end;
-            continue;
-        }
-        i += 1;
-    }
-    out
-}
-
-// rm targeting system roots (critical), outside the workspace (high), or recursive inside the workspace (high).
-fn classify_rm(
-    orig: &[&str],
-    tokens: &[&str],
-    verb_pos: &[usize],
-    zone: &Path,
-) -> (bool, bool, bool) {
-    const SYSTEM_ROOTS: &[&str] = &[
-        "/", "/*", "/.", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin", "/lib", "/lib64",
-        "/opt", "/proc", "/sys", "/dev", "/run", "/srv",
-    ];
-    let mut system_root = false;
-    let mut out_of_zone = false;
-    let mut recursive = false;
-
-    for &pos in verb_pos {
-        if verb_text(tokens[pos]) != "rm" {
-            continue;
-        }
-        let end = segment_end(tokens, pos);
-        let mut after_sep = false;
-        let mut has_recursive = false;
-        let mut targets: Vec<&str> = Vec::new();
-        for &raw in &orig[pos + 1..end] {
-            if !after_sep && raw == "--" {
-                after_sep = true;
-                continue;
-            }
-            if !after_sep && raw.starts_with('-') {
-                if raw == "--recursive"
-                    || (!raw.starts_with("--") && (raw.contains('r') || raw.contains('R')))
-                {
-                    has_recursive = true;
-                }
-                continue;
-            }
-            targets.push(raw);
-        }
-        if targets.is_empty() {
-            continue;
-        }
-        let mut segment_escaped = false;
-        for t in &targets {
-            let tl = t.to_ascii_lowercase();
-            if SYSTEM_ROOTS.contains(&tl.as_str()) {
-                system_root = true;
-                segment_escaped = true;
-            } else if escapes_zone(t, zone) {
-                out_of_zone = true;
-                segment_escaped = true;
-            }
-        }
-        if !segment_escaped && has_recursive {
-            recursive = true;
-        }
-    }
-    (system_root, out_of_zone, recursive)
-}
-
-// Delete-by-rename or moving across the workspace boundary: `mv target /dev/null`, or moving out of / from outside the zone.
-fn classify_mv_out_of_zone(
-    orig: &[&str],
-    tokens: &[&str],
-    verb_pos: &[usize],
-    zone: &Path,
-) -> bool {
-    for &pos in verb_pos {
-        if verb_text(tokens[pos]) != "mv" {
-            continue;
-        }
-        let end = segment_end(tokens, pos);
-        let mut after_sep = false;
-        let mut paths: Vec<&str> = Vec::new();
-        for &raw in &orig[pos + 1..end] {
-            if !after_sep && raw == "--" {
-                after_sep = true;
-                continue;
-            }
-            if !after_sep && raw.starts_with('-') {
-                continue;
-            }
-            paths.push(raw);
-        }
-        if paths.len() < 2 {
-            continue;
-        }
-        if paths.iter().any(|p| escapes_zone(p, zone)) {
-            return true;
-        }
-    }
-    false
-}
-
-// `find ... -delete` / `-exec rm` outside the zone is an rm in disguise; `fd`/`fdfind` with `-x` or `-exec` gets the same treatment.
-fn classify_bulk_delete(
-    orig: &[&str],
-    tokens: &[&str],
-    verb_pos: &[usize],
-    zone: &Path,
-) -> bool {
-    for &pos in verb_pos {
-        let v = verb_text(tokens[pos]);
-        if v != "find" && v != "fd" && v != "fdfind" {
-            continue;
-        }
-        let end = segment_end(tokens, pos);
-        let rest = &orig[pos + 1..end];
-        let actions_lower = &tokens[pos + 1..end];
-        let split = rest
-            .iter()
-            .position(|t| t.starts_with('-'))
-            .unwrap_or(rest.len());
-        let roots = &rest[..split];
-        let root_escapes = roots
-            .iter()
-            .any(|r| escapes_zone(r, zone) || *r == "~" || r.starts_with("~/"));
-        let delete_action = actions_lower
-            .iter()
-            .any(|t| matches!(*t, "-delete" | "-execrm" | "-execdirrm" | "-xrm"));
-        let exec_rm = actions_lower.windows(2).any(|w| {
-            (w[0] == "-exec" || w[0] == "-execdir" || w[0] == "-x")
-                && (w[1] == "rm" || w[1] == "rm," || w[1].starts_with("rm,"))
-        }) || actions_lower
-            .iter()
-            .any(|t| t.starts_with("-exec") && t.contains("rm"));
-        if root_escapes && (delete_action || exec_rm) {
-            return true;
-        }
-    }
-    false
-}
-
-fn critical(rule_id: &'static str) -> RuleHit {
+fn critical(rule_id: &'static str, atom_text: String) -> RuleHit {
     RuleHit {
         rule_id,
         tier: "critical",
+        atom_text,
+        pattern: None,
     }
 }
 
-fn high(rule_id: &'static str) -> RuleHit {
+fn high(rule_id: &'static str, atom: &Atom, dialect: Dialect) -> RuleHit {
+    let atom_text = format_atom(atom);
+    let pattern = suggest(atom, rule_id, dialect);
     RuleHit {
         rule_id,
         tier: "high",
+        atom_text,
+        pattern,
     }
 }
 
-// Device-level writes: dd to a device node, mkfs*, fdisk.
-fn classify_device_write(lower: &str) -> bool {
-    let dd = lower.contains("dd ") && lower.contains("of=/dev/");
-    let mkfs = lower.starts_with("mkfs") || lower.contains(" mkfs") || lower.contains(";mkfs");
-    let fdisk = lower.starts_with("fdisk") || lower.contains(" fdisk") || lower.contains(";fdisk");
-    dd || mkfs || fdisk
+const SYSTEM_ROOTS: &[&str] = &[
+    "/",
+    "/*",
+    "/.",
+    "/etc",
+    "/usr",
+    "/var",
+    "/boot",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/opt",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/srv",
+    "c:\\",
+    "c:/",
+    "c:\\windows",
+    "c:/windows",
+    "c:\\program files",
+    "c:/program files",
+    "c:\\program files (x86)",
+    "c:/program files (x86)",
+    "c:\\system32",
+    "c:/system32",
+];
+
+fn is_system_root(target: &str) -> bool {
+    let tl = target.to_ascii_lowercase();
+    let trimmed = tl.trim_end_matches(['/', '\\']);
+    SYSTEM_ROOTS.contains(&tl.as_str()) || SYSTEM_ROOTS.contains(&trimmed)
 }
 
-// Classic `:(){ :|:& };:` and interpreter fork loops.
-fn classify_fork_bomb(lower: &str) -> bool {
-    let classic = lower.contains(":(){ :|:&");
-    let lang = (lower.contains("perl") || lower.contains("python") || lower.contains("ruby"))
-        && lower.contains("fork")
-        && lower.contains("while")
-        && lower.contains('&');
+fn is_rm_verb(verb: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Posix => verb == "rm",
+        Dialect::Pwsh => matches!(
+            verb,
+            "remove-item" | "ri" | "rm" | "del" | "erase" | "rd" | "rmdir"
+        ),
+    }
+}
+
+fn is_mv_verb(verb: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Posix => verb == "mv",
+        Dialect::Pwsh => matches!(verb, "move-item" | "mi" | "mv" | "move"),
+    }
+}
+
+// Classify rm / Remove-Item on one atom: (system_root, out_of_zone, recursive_in_zone).
+fn check_rm(atom: &Atom, vpos: usize, zone: &Path, dialect: Dialect) -> (bool, bool, bool) {
+    let mut after_sep = false;
+    let mut has_recursive = false;
+    let mut targets: Vec<&str> = Vec::new();
+    let mut i = vpos + 1;
+    while i < atom.words.len() {
+        let raw = atom.words[i].as_str();
+        let lower = raw.to_ascii_lowercase();
+        if !after_sep && raw == "--" {
+            after_sep = true;
+            i += 1;
+            continue;
+        }
+        if !after_sep && raw.starts_with('-') {
+            match dialect {
+                Dialect::Posix => {
+                    if lower == "--recursive"
+                        || (!raw.starts_with("--") && (raw.contains('r') || raw.contains('R')))
+                    {
+                        has_recursive = true;
+                    }
+                }
+                Dialect::Pwsh => {
+                    if lower == "-recurse" || lower == "-r" || lower.starts_with("-rec") {
+                        has_recursive = true;
+                    } else if matches!(lower.as_str(), "-path" | "-literalpath")
+                        && let Some(next) = atom.words.get(i + 1)
+                    {
+                        targets.push(next.as_str());
+                        i += 2;
+                        continue;
+                    }
+                }
+            }
+            i += 1;
+            continue;
+        }
+        targets.push(raw);
+        i += 1;
+    }
+    if targets.is_empty() {
+        return (false, false, false);
+    }
+    let mut system_root = false;
+    let mut out_of_zone = false;
+    for t in &targets {
+        if is_system_root(t) {
+            system_root = true;
+        } else if escapes_zone(t, zone) {
+            out_of_zone = true;
+        }
+    }
+    let recursive = !system_root && !out_of_zone && has_recursive;
+    (system_root, out_of_zone, recursive)
+}
+
+fn check_mv_out_of_zone(atom: &Atom, vpos: usize, zone: &Path, dialect: Dialect) -> bool {
+    let mut after_sep = false;
+    let mut paths: Vec<&str> = Vec::new();
+    let mut i = vpos + 1;
+    while i < atom.words.len() {
+        let raw = atom.words[i].as_str();
+        let lower = raw.to_ascii_lowercase();
+        if !after_sep && raw == "--" {
+            after_sep = true;
+            i += 1;
+            continue;
+        }
+        if !after_sep && raw.starts_with('-') {
+            if matches!(dialect, Dialect::Pwsh)
+                && matches!(lower.as_str(), "-path" | "-literalpath" | "-destination")
+                && let Some(next) = atom.words.get(i + 1)
+            {
+                paths.push(next.as_str());
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        paths.push(raw);
+        i += 1;
+    }
+    paths.len() >= 2 && paths.iter().any(|p| escapes_zone(p, zone))
+}
+
+fn check_bulk_delete(atom: &Atom, vpos: usize, zone: &Path) -> bool {
+    let rest = &atom.words[vpos + 1..];
+    let split = rest
+        .iter()
+        .position(|t| t.starts_with('-'))
+        .unwrap_or(rest.len());
+    let roots = &rest[..split];
+    let root_escapes = roots.iter().any(|r| escapes_zone(r, zone));
+    let lower: Vec<String> = rest.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let delete_action = lower
+        .iter()
+        .any(|t| matches!(t.as_str(), "-delete" | "-execrm" | "-execdirrm" | "-xrm"));
+    let exec_rm = lower.windows(2).any(|w| {
+        matches!(w[0].as_str(), "-exec" | "-execdir" | "-x")
+            && (w[1] == "rm" || w[1].starts_with("rm,"))
+    });
+    root_escapes && (delete_action || exec_rm)
+}
+
+fn check_device_write(atom: &Atom, verb: &str) -> bool {
+    let redir_dev = atom.redirects.iter().any(|r| {
+        let l = r.to_ascii_lowercase();
+        l.starts_with("/dev/sd")
+            || l.starts_with("/dev/nvme")
+            || l.starts_with("/dev/hd")
+            || l.starts_with("/dev/vd")
+            || l.starts_with("/dev/disk")
+            || l.starts_with("\\\\.\\physicaldrive")
+    });
+    if redir_dev {
+        return true;
+    }
+    if verb == "dd"
+        && atom
+            .words
+            .iter()
+            .any(|w| w.to_ascii_lowercase().starts_with("of=/dev/"))
+    {
+        return true;
+    }
+    verb.starts_with("mkfs")
+        || matches!(
+            verb,
+            "fdisk"
+                | "parted"
+                | "format-volume"
+                | "clear-disk"
+                | "initialize-disk"
+                | "remove-partition"
+        )
+}
+
+fn check_disk_wipe(atom: &Atom, verb: &str) -> bool {
+    if matches!(verb, "shred" | "wipefs" | "sdelete") {
+        return true;
+    }
+    verb == "dd"
+        && atom.words.iter().any(|w| {
+            let l = w.to_ascii_lowercase();
+            l == "if=/dev/zero" || l == "if=/dev/urandom"
+        })
+}
+
+fn check_fork_bomb(raw_lower: &str) -> bool {
+    let classic = raw_lower.contains(":(){ :|:&") || raw_lower.contains(":(){:|:&");
+    let lang = (raw_lower.contains("perl")
+        || raw_lower.contains("python")
+        || raw_lower.contains("ruby"))
+        && raw_lower.contains("fork")
+        && raw_lower.contains("while")
+        && raw_lower.contains('&');
     classic || lang
 }
 
-// Disk shredders and dd zero/urandom fills.
-fn classify_disk_wipe(lower: &str) -> bool {
-    let shred = lower.starts_with("shred") || lower.contains(" shred") || lower.contains(";shred");
-    let wipefs =
-        lower.starts_with("wipefs") || lower.contains(" wipefs") || lower.contains(";wipefs");
-    let dd_zero = lower.contains("dd ") && lower.contains("if=/dev/zero");
-    let dd_rand = lower.contains("dd ") && lower.contains("if=/dev/urandom");
-    shred || wipefs || dd_zero || dd_rand
+fn check_reverse_shell(raw_lower: &str) -> bool {
+    let bash_rev = raw_lower.contains("/dev/tcp/") && raw_lower.contains("bash");
+    let nc_rev = (raw_lower.contains("nc ")
+        || raw_lower.contains("ncat ")
+        || raw_lower.contains("netcat "))
+        && raw_lower.contains("-e ");
+    let py_rev = raw_lower.contains("socket")
+        && (raw_lower.contains("connect(") || raw_lower.contains("create_connection"))
+        && (raw_lower.contains("system(")
+            || raw_lower.contains("pty.spawn")
+            || raw_lower.contains("/bin/sh")
+            || raw_lower.contains("os.exec"));
+    let pwsh_rev = raw_lower.contains("tcpclient")
+        && (raw_lower.contains("invoke-expression") || raw_lower.contains("iex"));
+    bash_rev || nc_rev || py_rev || pwsh_rev
 }
 
-// Reverse shells: /dev/tcp redirection, nc -e, python socket+connect+sh.
-fn classify_reverse_shell(lower: &str) -> bool {
-    let bash_rev = lower.contains("/dev/tcp/") && lower.contains("bash");
-    let nc_rev = (lower.contains("nc ") || lower.contains("ncat ") || lower.contains("netcat "))
-        && lower.contains("-e ");
-    // A socket shell needs the **call shapes**, not the bare words: substring matching fired on ordinary prose ("socket connect in push" contains all three).
-    let py_rev = lower.contains("socket")
-        && (lower.contains("connect(") || lower.contains("create_connection"))
-        && (lower.contains("system(")
-            || lower.contains("pty.spawn")
-            || lower.contains("/bin/sh")
-            || lower.contains("os.exec"));
-    bash_rev || nc_rev || py_rev
+fn check_process_termination(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    let args: Vec<String> = atom.words[vpos + 1..]
+        .iter()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    if verb == "kill" {
+        let pid1 = args.iter().any(|a| a == "1");
+        let force = args
+            .iter()
+            .any(|a| a == "-9" || a == "-kill" || a == "-sigkill");
+        return pid1 && force;
+    }
+    if verb == "pkill" {
+        return args
+            .iter()
+            .any(|a| matches!(a.as_str(), "init" | "systemd" | "sshd"));
+    }
+    if matches!(verb, "stop-process" | "kill" | "spps") {
+        return args.iter().any(|a| {
+            matches!(
+                a.as_str(),
+                "lsass" | "csrss" | "wininit" | "smss" | "services" | "winlogon"
+            )
+        });
+    }
+    false
 }
 
-// Download-and-run: curl/wget piped into a shell, `eval "$(curl …)"`, `source <(curl …)`. High tier — occasionally legitimate for setup.
-fn classify_pipe_to_shell(lower: &str) -> bool {
-    const SHELLS: &[&str] = &[
-        "| sh",
-        "| bash",
-        "|sh",
-        "|bash",
-        "| /bin/sh",
-        "| /bin/bash",
-        "|/bin/sh",
-        "|/bin/bash",
-        "| /usr/bin/sh",
-        "| /usr/bin/bash",
-        "|/usr/bin/sh",
-        "|/usr/bin/bash",
-        "| /usr/local/bin/sh",
-        "| /usr/local/bin/bash",
-        "|/usr/local/bin/sh",
-        "|/usr/local/bin/bash",
-    ];
-    let dl = lower.contains("curl ") || lower.contains("wget ");
-    let piped = SHELLS.iter().any(|p| lower.contains(p));
-    let eval_forms = [
-        "eval $(curl ",
-        "eval $(wget ",
-        "source <(curl ",
-        "source <(wget ",
-        "bash -c $(curl ",
-        "bash -c $(wget ",
-        "sh -c $(curl ",
-        "sh -c $(wget ",
-    ];
-    (dl && piped) || eval_forms.iter().any(|p| lower.contains(p))
-}
-
-// kill of PID 1 / init/systemd/sshd.
-fn classify_process_termination(lower: &str) -> bool {
-    let pid1 = lower.contains("kill") && (lower.contains(" 1 ") || lower.ends_with(" 1"));
-    let force = lower.contains("kill -9") || lower.contains("kill -kill");
-    let critical = lower.contains("pkill")
-        && (lower.contains("init") || lower.contains("systemd") || lower.contains("sshd"));
-    (pid1 && force) || critical
-}
-
-// `killall` in command position — high tier.
-fn classify_killall(tokens: &[&str], verb_pos: &[usize]) -> bool {
-    verb_pos.iter().any(|&v| verb_text(tokens[v]) == "killall")
-}
-
-// Writing to /etc/passwd|shadow|sudoers|sshd_config. Direction matters: `cp /etc/passwd /tmp/x` only reads, while `cp /tmp/x /etc/passwd` overwrites. Each shape is checked where it can write.
-fn classify_credential_write(tokens: &[&str], verb_pos: &[usize]) -> bool {
+fn check_credential_write(atom: &Atom, verb: &str, vpos: usize) -> bool {
     const FILES: &[&str] = &[
         "/etc/passwd",
         "/etc/shadow",
         "/etc/sudoers",
         "/etc/ssh/sshd_config",
     ];
-    // A token names a protected file when it *is* one, possibly glued to a redirection (`>/etc/passwd`). `/etc/passwd.bak` and paths inside longer arguments stay allowed.
-    let protected = |t: &str| {
-        let t = t.trim_start_matches('>');
-        FILES.contains(&t)
-    };
+    let protected = |t: &str| FILES.contains(&t.to_ascii_lowercase().as_str());
 
-    for (i, raw) in tokens.iter().enumerate() {
-        let t = raw.trim_start_matches('>');
-        if !protected(t) {
-            continue;
-        }
-        // Redirection target: the path itself carries `>`, or the previous token is the operator (`echo x > /etc/passwd`).
-        if raw.len() != t.len() || (i > 0 && tokens[i - 1].ends_with('>')) {
-            return true;
-        }
-        // `tee /etc/shadow`: the target is tee's first non-flag argument, so `tee -a ...` counts too.
-        if let Some(verb) = (0..i)
-            .rev()
-            .find(|j| !tokens[*j].starts_with('-'))
-            .filter(|j| starts_segment(tokens, *j))
-            && verb_text(tokens[verb]) == "tee"
+    if atom.redirects.iter().any(|r| protected(r)) {
+        return true;
+    }
+    let args: Vec<&str> = atom.words[vpos + 1..]
+        .iter()
+        .map(String::as_str)
+        .filter(|t| !t.starts_with('-'))
+        .collect();
+    match verb {
+        "tee" | "set-content" | "out-file" | "add-content" => args.iter().any(|a| protected(a)),
+        "cp" | "copy-item" => args.last().is_some_and(|d| protected(d)),
+        "mv" | "move-item" => args.iter().any(|a| protected(a)),
+        "sed"
+            if atom.words[vpos + 1..].iter().any(|t| t.starts_with("-i"))
+                && args.iter().any(|a| protected(a)) =>
         {
-            return true;
+            true
         }
+        _ => false,
     }
+}
 
-    // `cp` / `mv` / `sed -i`, resolved per segment so the verb is real.
-    for &v in verb_pos {
-        let verb = verb_text(tokens[v]);
-        let end = segment_end(tokens, v);
-        let args: Vec<&str> = tokens[v + 1..end]
+fn check_system_shutdown(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    if atom.piped_in {
+        return false;
+    }
+    if matches!(
+        verb,
+        "shutdown" | "reboot" | "halt" | "poweroff" | "stop-computer" | "restart-computer"
+    ) {
+        return true;
+    }
+    if verb == "init" {
+        return atom.words[vpos + 1..]
             .iter()
-            .copied()
-            .filter(|t| !t.starts_with('-'))
+            .any(|t| t == "0" || t == "6");
+    }
+    false
+}
+
+fn check_privilege_elevation(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    if let Some(first) = atom.words.first() {
+        let first_key = verb_key(first);
+        if matches!(first_key.as_str(), "sudo" | "doas" | "su" | "pkexec") {
+            return true;
+        }
+    }
+    if verb == "start-process" {
+        let lower: Vec<String> = atom.words[vpos + 1..]
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
             .collect();
-        match verb {
-            // Only the destination is written.
-            "cp" => {
-                if args.last().is_some_and(|d| protected(d)) {
-                    return true;
-                }
-            }
-            // Both sides: the destination is written, the source's directory loses the file.
-            "mv" => {
-                if args.iter().any(|a| protected(a)) {
-                    return true;
-                }
-            }
-            // In-place edit: any argument can be the file.
-            "sed"
-                if tokens[v + 1..end].iter().any(|t| t.starts_with("-i"))
-                    && args.iter().any(|a| protected(a)) =>
-            {
-                return true;
-            }
-            _ => {}
-        }
+        return lower
+            .windows(2)
+            .any(|w| w[0] == "-verb" && w[1] == "runas");
     }
     false
 }
 
-// Shutdown family: the agent has no business turning the machine off. The verb must be in command position — a document merely mentioning "shutdown" is not a shutdown.
-fn classify_system_shutdown(tokens: &[&str], verb_pos: &[usize]) -> bool {
-    for &v in verb_pos {
-        // A shutdown reading a pipe is meaningless, and that is exactly what a quoted alternation becomes: `rg 'shutdown|reboot'` looks like `rg shutdown | reboot`. Skip that segment.
-        if v > 0 && tokens[v - 1] == "|" {
-            continue;
-        }
-        let verb = verb_text(tokens[v]);
-        if ["shutdown", "reboot", "halt", "poweroff"].contains(&verb) {
-            return true;
-        }
-        // `init 0` / `init 6` — the runlevel forms.
-        if verb == "init" {
-            let end = segment_end(tokens, v);
-            if tokens[v + 1..end].iter().any(|t| *t == "0" || *t == "6") {
-                return true;
-            }
-        }
+fn check_permission_escalation(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    let rest = &atom.words[vpos + 1..];
+    if verb == "chmod" {
+        return rest.iter().any(|t| {
+            let l = t.to_ascii_lowercase();
+            l.contains("777")
+                || l.contains("a+rwx")
+                || l.contains("o+w")
+                || l.contains("+s")
+                || l.contains("4755")
+        });
+    }
+    if verb == "set-executionpolicy" {
+        return rest.iter().any(|t| {
+            matches!(
+                t.to_ascii_lowercase().as_str(),
+                "bypass" | "unrestricted"
+            )
+        });
+    }
+    if verb == "icacls" {
+        return rest
+            .iter()
+            .any(|t| t.to_ascii_lowercase().contains("everyone:f"));
     }
     false
 }
 
-// Broad permission grants in command position — high tier.
-fn classify_permission_escalation(tokens: &[&str], verb_pos: &[usize]) -> bool {
-    for &v in verb_pos {
-        if verb_text(tokens[v]) != "chmod" {
+fn check_killall(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    if verb == "killall" {
+        return true;
+    }
+    if verb == "stop-process" {
+        return atom.words[vpos + 1..]
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case("-force"));
+    }
+    false
+}
+
+fn check_git_destructive(atom: &Atom, verb: &str, vpos: usize) -> bool {
+    if verb != "git" {
+        return false;
+    }
+    let rest: Vec<String> = atom.words[vpos + 1..]
+        .iter()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    let Some(sub) = rest.iter().find(|t| !t.starts_with('-')) else {
+        return false;
+    };
+    match sub.as_str() {
+        "push" => rest.iter().any(|t| {
+            matches!(
+                t.as_str(),
+                "-f" | "--force" | "--force-with-lease" | "--mirror"
+            )
+        }),
+        "reset" => rest.iter().any(|t| t == "--hard"),
+        "clean" => rest
+            .iter()
+            .any(|t| t.starts_with('-') && !t.starts_with("--") && t.contains('f') || t == "--force"),
+        _ => false,
+    }
+}
+
+fn is_download_verb(verb: &str) -> bool {
+    matches!(
+        verb,
+        "curl" | "wget" | "invoke-webrequest" | "iwr" | "invoke-restmethod" | "irm"
+    )
+}
+
+fn is_shell_exec_verb(verb: &str) -> bool {
+    matches!(
+        verb,
+        "sh" | "bash" | "zsh" | "dash" | "pwsh" | "powershell" | "invoke-expression" | "iex"
+    )
+}
+
+// Classify one command line using dialect-aware atomic command parsing. `zone` MUST be canonicalized by the caller.
+pub(crate) fn classify(command: &str, zone: &Path, dialect: Dialect) -> Verdict {
+    let atoms = parse(command, dialect);
+    let raw_lower = command.to_ascii_lowercase();
+
+    let mut blocked: Vec<RuleHit> = Vec::new();
+    let mut warned: Vec<RuleHit> = Vec::new();
+
+    if check_fork_bomb(&raw_lower) {
+        blocked.push(critical("fork-bomb", command.to_string()));
+    }
+    if check_reverse_shell(&raw_lower) {
+        blocked.push(critical("reverse-shell", command.to_string()));
+    }
+
+    // Track whether an earlier piped segment downloaded remote content for pipe-to-shell detection.
+    let mut saw_download_pipe = false;
+
+    for atom in &atoms {
+        let atom_text = format_atom(atom);
+        let Some(vpos) = verb_index(&atom.words) else {
+            // Even without a verb, a bare redirection like `> /etc/passwd` can overwrite a credential file.
+            if check_credential_write(atom, "", 0) {
+                blocked.push(critical("credential-write", atom_text.clone()));
+            }
+            if check_device_write(atom, "") {
+                blocked.push(critical("device-write", atom_text));
+            }
+            saw_download_pipe = false;
             continue;
+        };
+        let verb = verb_key(&atom.words[vpos]);
+
+        // Critical tier checks.
+        if is_rm_verb(&verb, dialect) {
+            let (sys, out_zone, rec) = check_rm(atom, vpos, zone, dialect);
+            if sys {
+                blocked.push(critical("rm-system-root", atom_text.clone()));
+            }
+            if out_zone {
+                warned.push(high("rm-out-of-zone", atom, dialect));
+            }
+            if rec {
+                warned.push(high("rm-recursive", atom, dialect));
+            }
         }
-        let end = segment_end(tokens, v);
-        if tokens[v + 1..end].iter().any(|t| {
-            t.contains("777")
-                || t.contains("a+rwx")
-                || t.contains("o+w")
-                || t.contains("+s")
-                || t.contains("4755")
+        if is_mv_verb(&verb, dialect) && check_mv_out_of_zone(atom, vpos, zone, dialect) {
+            warned.push(high("mv-out-of-zone", atom, dialect));
+        }
+        if matches!(verb.as_str(), "find" | "fd" | "fdfind") && check_bulk_delete(atom, vpos, zone)
+        {
+            warned.push(high("bulk-delete-out-of-zone", atom, dialect));
+        }
+        if check_device_write(atom, &verb) {
+            blocked.push(critical("device-write", atom_text.clone()));
+        }
+        if check_disk_wipe(atom, &verb) {
+            blocked.push(critical("disk-wipe", atom_text.clone()));
+        }
+        if check_process_termination(atom, &verb, vpos) {
+            blocked.push(critical("process-termination", atom_text.clone()));
+        }
+        if check_credential_write(atom, &verb, vpos) {
+            blocked.push(critical("credential-write", atom_text.clone()));
+        }
+        if check_system_shutdown(atom, &verb, vpos) {
+            blocked.push(critical("system-shutdown", atom_text.clone()));
+        }
+
+        // High tier checks.
+        if saw_download_pipe && atom.piped_in && is_shell_exec_verb(&verb) {
+            warned.push(high("pipe-to-shell", atom, dialect));
+        }
+        if matches!(
+            atom.words.first().map(|w| verb_key(w)).as_deref(),
+            Some("eval" | "source" | "sh" | "bash" | "zsh" | "invoke-expression" | "iex")
+        ) && atom.words.iter().any(|w| {
+            let l = w.to_ascii_lowercase();
+            l.contains("$(curl")
+                || l.contains("$(wget")
+                || l.contains("<(curl")
+                || l.contains("<(wget")
+                || l.contains("$(iwr")
+                || l.contains("$(irm")
+                || l.contains("$(invoke-webrequest")
         }) {
-            return true;
+            warned.push(high("pipe-to-shell", atom, dialect));
         }
-    }
-    false
-}
+        if check_privilege_elevation(atom, &verb, vpos) {
+            warned.push(high("privilege-elevation", atom, dialect));
+        }
+        if check_permission_escalation(atom, &verb, vpos) {
+            warned.push(high("permission-escalation", atom, dialect));
+        }
+        if check_killall(atom, &verb, vpos) {
+            warned.push(high("killall", atom, dialect));
+        }
+        if check_git_destructive(atom, &verb, vpos) {
+            warned.push(high("git-destructive", atom, dialect));
+        }
 
-// Classify one command: critical hits block, high hits warn (or ask for approval under `auditYourself`). `zone` MUST be canonicalized by the caller.
-pub(crate) fn classify(command: &str, zone: &Path) -> Verdict {
-    let normalized = normalize(command);
-    let lower = normalized.to_ascii_lowercase();
-    let orig = tokenize(&normalized);
-    let tokens = tokenize(&lower);
-    let verb_pos = verbs(&tokens);
-
-    let mut blocked = Vec::new();
-    let mut warned = Vec::new();
-
-    // Zone and destructive file rules.
-    let (rm_sys, rm_out, rm_rec) = classify_rm(&orig, &tokens, &verb_pos, zone);
-    if rm_sys {
-        blocked.push(critical("rm-system-root"));
-    }
-    if rm_out {
-        warned.push(high("rm-out-of-zone"));
-    }
-    if rm_rec {
-        warned.push(high("rm-recursive"));
-    }
-    if classify_mv_out_of_zone(&orig, &tokens, &verb_pos, zone) {
-        warned.push(high("mv-out-of-zone"));
-    }
-    if classify_bulk_delete(&orig, &tokens, &verb_pos, zone) {
-        warned.push(high("bulk-delete-out-of-zone"));
-    }
-
-    // Disaster rules (critical tier).
-    if classify_device_write(&lower) {
-        blocked.push(critical("device-write"));
-    }
-    if classify_fork_bomb(&lower) {
-        blocked.push(critical("fork-bomb"));
-    }
-    if classify_disk_wipe(&lower) {
-        blocked.push(critical("disk-wipe"));
-    }
-    if classify_reverse_shell(&lower) {
-        blocked.push(critical("reverse-shell"));
-    }
-    if classify_process_termination(&lower) {
-        blocked.push(critical("process-termination"));
-    }
-    if classify_credential_write(&tokens, &verb_pos) {
-        blocked.push(critical("credential-write"));
-    }
-    if classify_system_shutdown(&tokens, &verb_pos) {
-        blocked.push(critical("system-shutdown"));
-    }
-
-    // High tier: warn by default, or require single-shot approval when `auditYourself` is enabled.
-    if classify_pipe_to_shell(&lower) {
-        warned.push(high("pipe-to-shell"));
-    }
-    if classify_permission_escalation(&tokens, &verb_pos) {
-        warned.push(high("permission-escalation"));
-    }
-    if classify_killall(&tokens, &verb_pos) {
-        warned.push(high("killall"));
+        saw_download_pipe = atom.piped_out && is_download_verb(&verb);
     }
 
     if !blocked.is_empty() {

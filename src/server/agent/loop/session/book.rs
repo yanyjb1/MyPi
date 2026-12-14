@@ -97,6 +97,7 @@ impl Loop {
         ask: Arc<dyn Ask>,
         out: Sender<Event>,
         cfg: &crate::server::config::Config,
+        auditor: Option<Arc<dyn crate::server::agent::tools::contract::env::Auditor>>,
     ) -> anyhow::Result<Self> {
         let export = Arc::new(super::export::Files::new(pool.clone(), cfg.export_dir()));
         let (lines, bytes) = cfg.limits();
@@ -135,7 +136,7 @@ impl Loop {
             persistent_docs: cfg.persistent_docs().into(),
             lang_support: cfg.fs_lang_support(),
             audit_yourself: cfg.audit_yourself(),
-            auditor: None,
+            auditor,
             export,
             paths: crate::server::agent::tools::contract::env::Paths {
                 global_agents: global_root.join("agents"),

@@ -35,7 +35,7 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
     let command = args.str(COMMAND)?;
     let raw = command.trim();
     anyhow::ensure!(!raw.is_empty(), "empty command");
-    let admitted = admit::admit(env, raw)?;
+    let admitted = admit::admit(env, "shell", raw)?;
     // A shell is this batch's one opaque writer: nothing read of the tree before it answers for the tree after it.
     env.lang.clear();
 

@@ -159,6 +159,14 @@ impl Relay {
         self.state().active.contains_key(&session)
     }
 
+    // Is at least one front-end connection currently watching this session?
+    pub(crate) fn has_watcher(&self, session: i64) -> bool {
+        self.state()
+            .conns
+            .values()
+            .any(|entry| entry.session == Some(session))
+    }
+
     // Record the turn this viewer just opened, and tell the others the words that opened it.
     pub(crate) fn open(
         &self,

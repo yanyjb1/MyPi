@@ -215,7 +215,8 @@ fn vet(env: &Env, command: &str) -> Result<Option<String>> {
     }
     let cwd = env.workspace.cwd();
     let zone = cwd.canonicalize().unwrap_or(cwd);
-    match guard::classify(command, &zone) {
+    let dialect = crate::server::agent::tools::shell::atoms::Dialect::of(&env.shell.backend);
+    match guard::classify(command, &zone, dialect) {
         guard::Verdict::Allow => Ok(None),
         guard::Verdict::Warn(hits) => Ok(Some(
             hits.iter().map(|h| h.rule_id).collect::<Vec<_>>().join("+"),

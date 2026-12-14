@@ -8,14 +8,14 @@ use super::hands;
 use super::pools::Pools;
 use crate::ui::tui::action::Action;
 use crate::ui::tui::lang::Lang;
-use crate::ui::tui::theme::Accent;
-use crate::ui::tui::zone::main::desk::{Hire, MemoAsk, Reply};
+use crate::ui::tui::theme::{Accent, Syntax};
+use crate::ui::tui::zone::main::desk::{AuditAsk, Hire, MemoAsk, Reply};
 use crate::ui::tui::zone::main::input::Currency;
 use crate::ui::tui::zone::main::pane::Pane;
 use crate::ui::tui::zone::main::val::Val;
 use crate::ui::tui::zone::{Claim, Frame, Kind, Local, Shared, TermSize};
 
-const KINDS: &[Kind] = &[Kind::Call, Kind::Post];
+const KINDS: &[Kind] = &[Kind::Call, Kind::Post, Kind::Stream];
 
 // The desk.
 #[derive(Default)]
@@ -23,6 +23,7 @@ pub struct ReservedZone {
     completion: hands::completion::CompletionService,
     usage: hands::usage::UsagePanel,
     memo: hands::memo::MemoHand,
+    audit: hands::audit::AuditHand,
     shared: Shared,
     session: Option<i64>,
     on_duty: Option<Hire>,
@@ -75,6 +76,7 @@ impl ReservedZone {
             Hire::Completion => Some(&mut self.completion),
             Hire::Usage => Some(&mut self.usage),
             Hire::Memo(_) => Some(&mut self.memo),
+            Hire::Audit(_) => Some(&mut self.audit),
         }
     }
 
@@ -90,11 +92,20 @@ impl ReservedZone {
             self.reply = Some(reply);
         }
         self.drain_memo();
+        self.drain_audit();
         true
     }
 
     // Call a hand in. Whoever is on duty leaves first; the name pools are asked every time.
     pub fn hire(&mut self, who: Hire) {
+        // An active approval panel is never preempted by completion or info panels; new approvals queue behind it.
+        if matches!(self.on_duty, Some(Hire::Audit(_))) {
+            if let Hire::Audit(ask) = who {
+                self.audit.push(ask);
+                self.bump();
+            }
+            return;
+        }
         // A second memo ask lands in the hand on duty: its frozen height never moves.
         if let (Some(Hire::Memo(_)), Hire::Memo(ask)) = (&self.on_duty, &who) {
             self.open_memo(ask);
@@ -129,6 +140,7 @@ impl ReservedZone {
                 ));
             }
             Hire::Memo(ask) => self.open_memo(ask),
+            Hire::Audit(ask) => self.audit.push(ask.clone()),
         }
         let cwd = self.cwd.clone();
         if let Some(hand) = self.active() {
@@ -182,6 +194,23 @@ impl ReservedZone {
         }
     }
 
+    fn drain_audit(&mut self) {
+        let Some(session) = self.session else {
+            return;
+        };
+        for out in self.audit.drain() {
+            match out {
+                hands::audit::Out::Decide { id, decision } => {
+                    self.shared.mail.send(Frame::new(
+                        "post",
+                        "audit",
+                        json!({"session": session, "id": id, "decision": decision}),
+                    ));
+                }
+            }
+        }
+    }
+
     // Frame start: drop a hand that left, take the report of a fresh one.
     pub(in crate::ui::tui::zone::main) fn settle(&mut self) {
         let before = (self.on_duty.clone(), self.report.is_some());
@@ -219,6 +248,7 @@ impl ReservedZone {
         self.want = 0;
         self.memo = hands::memo::MemoHand::default();
         self.usage.reset();
+        self.audit.reset();
         self.bump();
     }
 }
@@ -260,6 +290,7 @@ impl ReservedZone {
                 self.drain_memo();
             }
             ("call", "config") => self.read_config(&frame.payload),
+            ("stream", "signal") => self.read_signal(&frame.payload),
             _ => {}
         }
         self.bump();
@@ -281,6 +312,44 @@ impl ReservedZone {
             hand.left();
         }
         self.reset_session(None);
+    }
+
+    fn read_signal(&mut self, content: &Value) {
+        match content.opt_str("signal") {
+            Some("audit") => {
+                let Some(id) = content.opt_str("id") else {
+                    return;
+                };
+                let tool = content.opt_str("tool").unwrap_or("shell").to_string();
+                let reasons = content.opt_str("reasons").unwrap_or("").to_string();
+                let detail = content.opt_str("detail").unwrap_or("").to_string();
+                let patterns = content
+                    .get("patterns")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let spans = parse_spans(content.get("spans"));
+                self.hire(Hire::Audit(AuditAsk {
+                    id: id.to_string(),
+                    tool,
+                    reasons,
+                    detail,
+                    patterns,
+                    spans,
+                }));
+            }
+            Some("audit_done") => {
+                if let Some(id) = content.opt_str("id") {
+                    self.audit.done(id);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn read_config(&mut self, content: &Value) {
@@ -310,6 +379,11 @@ impl ReservedZone {
             "config.server.platform.home" => {
                 if let Some(path) = text {
                     self.completion.set_home(path);
+                }
+            }
+            "config.ui.tui.theme.syntax" => {
+                if let Some(path) = text {
+                    self.audit.set_syntax(Syntax::load(std::path::Path::new(path)));
                 }
             }
             _ => {
@@ -346,6 +420,26 @@ impl ReservedZone {
     pub(in crate::ui::tui::zone::main) fn bind(&mut self, shared: Shared) {
         self.shared = shared;
     }
+}
+
+fn parse_spans(raw: Option<&Value>) -> Vec<(usize, usize, usize, String)> {
+    let items = raw.and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
+    let mut out = Vec::new();
+    for item in items.into_iter().flatten() {
+        let Some([line, from, to, ink]) = item.as_array().map(Vec::as_slice) else {
+            continue;
+        };
+        let (Some(line), Some(from), Some(to), Some(ink)) = (
+            line.as_u64().and_then(|n| usize::try_from(n).ok()),
+            from.as_u64().and_then(|n| usize::try_from(n).ok()),
+            to.as_u64().and_then(|n| usize::try_from(n).ok()),
+            ink.as_str(),
+        ) else {
+            continue;
+        };
+        out.push((line, from, to, ink.to_string()));
+    }
+    out
 }
 
 impl Pane for ReservedZone {

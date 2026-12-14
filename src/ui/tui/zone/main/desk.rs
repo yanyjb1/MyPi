@@ -54,17 +54,32 @@ impl MemoAsk {
     }
 }
 
-/// One temp hand. The desk seats at most one at a time.
+// One incoming approval request for the reserved strip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditAsk {
+    pub id: String,
+    pub tool: String,
+    pub reasons: String,
+    pub detail: String,
+    pub patterns: Vec<String>,
+    // Per-line syntax spans: `(1-based line, utf16_from, utf16_to, ink_name)`.
+    pub spans: Vec<(usize, usize, usize, String)>,
+}
+
+// One temp hand. The desk seats at most one at a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hire {
-    /// The completion popup.
+    // The completion popup.
     Completion,
 
-    /// The `/usage` panel.
+    // The `/usage` panel.
     Usage,
 
-    /// The `/memo` panel, opened at one ask.
+    // The `/memo` panel, opened at one ask.
     Memo(MemoAsk),
+
+    // The approval panel for a warn-tier tool action.
+    Audit(AuditAsk),
 }
 
 /// What a hand wants the editor to do.

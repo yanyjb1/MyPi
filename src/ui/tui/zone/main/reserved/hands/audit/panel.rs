@@ -1,0 +1,352 @@
+// Approval panel state, key handling, syntax-highlighted wrapped command scrolling and centered auto-width rendering.
+
+use std::collections::VecDeque;
+
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
+
+use crate::ui::tui::action::{Key, KeyCode};
+use crate::ui::tui::text::display_width;
+use crate::ui::tui::theme::{Accent, Syntax};
+use crate::ui::tui::zone::Claim;
+use crate::ui::tui::zone::main::desk::{AuditAsk, Reply};
+use crate::ui::tui::zone::main::reserved::hand::{Hand, MAX_ROWS, Report, key, shifted};
+use crate::ui::tui::zone::main::reserved::hands::render::{Align, block, clip, muted};
+
+// One user decision emitted by the approval panel for the desk to post upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Out {
+    Decide {
+        id: String,
+        decision: &'static str,
+    },
+}
+
+const KEYS: &[Claim] = &[
+    key(KeyCode::Up),
+    key(KeyCode::Down),
+    key(KeyCode::Esc),
+    key(KeyCode::Char('y')),
+    key(KeyCode::Char('1')),
+    key(KeyCode::Char('s')),
+    key(KeyCode::Char('S')),
+    shifted(KeyCode::Char('S')),
+    key(KeyCode::Char('2')),
+    key(KeyCode::Char('Y')),
+    shifted(KeyCode::Char('Y')),
+    key(KeyCode::Char('3')),
+    key(KeyCode::Char('n')),
+    key(KeyCode::Char('N')),
+    shifted(KeyCode::Char('N')),
+    key(KeyCode::Char('4')),
+];
+
+#[derive(Debug, Default)]
+pub struct AuditHand {
+    queue: VecDeque<AuditAsk>,
+    scroll: usize,
+    out: Vec<Out>,
+    syntax: Syntax,
+}
+
+impl AuditHand {
+    pub fn set_syntax(&mut self, syntax: Syntax) {
+        self.syntax = syntax;
+    }
+
+    // Queue one incoming approval request; duplicate ids are ignored.
+    pub fn push(&mut self, ask: AuditAsk) {
+        if self.queue.iter().any(|item| item.id == ask.id) {
+            return;
+        }
+        self.queue.push_back(ask);
+    }
+
+    // Remove an approval that was resolved (by this client, another viewer, or an interrupt).
+    pub fn done(&mut self, id: &str) {
+        let was_front = self.queue.front().is_some_and(|item| item.id == id);
+        self.queue.retain(|item| item.id != id);
+        if was_front {
+            self.scroll = 0;
+        }
+    }
+
+    pub fn drain(&mut self) -> Vec<Out> {
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn reset(&mut self) {
+        self.queue.clear();
+        self.scroll = 0;
+        self.out.clear();
+    }
+
+    fn decide(&mut self, decision: &'static str) {
+        let Some(front) = self.queue.pop_front() else {
+            return;
+        };
+        self.scroll = 0;
+        self.out.push(Out::Decide {
+            id: front.id,
+            decision,
+        });
+    }
+}
+
+impl Hand for AuditHand {
+    fn arrived(&mut self) {
+        self.scroll = 0;
+    }
+
+    fn report(&self) -> Report {
+        Report {
+            rows: MAX_ROWS,
+            keys: KEYS,
+        }
+    }
+
+    fn stays(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    fn on_key(&mut self, key: &Key) -> Option<Reply> {
+        let has_pattern = self
+            .queue
+            .front()
+            .is_some_and(|ask| !ask.patterns.is_empty());
+        match key.code {
+            KeyCode::Up => {
+                self.scroll = self.scroll.saturating_sub(1);
+            }
+            KeyCode::Down => {
+                self.scroll = self.scroll.saturating_add(1);
+            }
+            KeyCode::Char('y') | KeyCode::Char('1') => {
+                self.decide("allow");
+            }
+            KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('2') if has_pattern => {
+                self.decide("allow_session");
+            }
+            KeyCode::Char('Y') | KeyCode::Char('3') if has_pattern => {
+                self.decide("allow_project");
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('4') | KeyCode::Esc => {
+                self.decide("deny");
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn draw(&self, width: u16, rows: u16, accent: &Accent) -> Vec<Line<'static>> {
+        let Some(ask) = self.queue.front() else {
+            return Vec::new();
+        };
+        let total_rows = usize::from(rows);
+        if total_rows == 0 {
+            return Vec::new();
+        }
+        let max_w = usize::from(width).max(1);
+
+        let opt_allow = "allow this time (y/1)".to_string();
+        let opt_session = if ask.patterns.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "allow this session: {} (s/2)",
+                ask.patterns.join(", ")
+            ))
+        };
+        let opt_project = if ask.patterns.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "allow in project: {} (Y/3)",
+                ask.patterns.join(", ")
+            ))
+        };
+        let opt_deny = "deny (n/4/esc)".to_string();
+
+        let mut options: Vec<String> = Vec::with_capacity(4);
+        options.push(opt_allow);
+        if let Some(s) = opt_session {
+            options.push(s);
+        }
+        if let Some(p) = opt_project {
+            options.push(p);
+        }
+        options.push(opt_deny);
+
+        let queue_tag = if self.queue.len() > 1 {
+            format!(" [1/{}]", self.queue.len())
+        } else {
+            String::new()
+        };
+        let base_head = format!("{} · {}{}", ask.tool, ask.reasons, queue_tag);
+
+        // Compute natural width from header, options and command lines, then center within strip.
+        let mut natural = display_width(&base_head);
+        for opt in &options {
+            natural = natural.max(display_width(opt));
+        }
+        for raw_line in ask.detail.lines() {
+            natural = natural.max(display_width(raw_line));
+        }
+        natural = natural.max(display_width(&base_head) + 14);
+        let placed = block(Align::Center, max_w, natural);
+        let pad = " ".repeat(placed.lead);
+
+        // Highlight and wrap every logical command line to `placed.width`.
+        let mut cmd_lines: Vec<Vec<(String, Option<Color>)>> = Vec::new();
+        for (idx, raw_line) in ask.detail.lines().enumerate() {
+            let colored = paint_line(raw_line, idx + 1, &ask.spans, &self.syntax);
+            cmd_lines.extend(wrap_colored(&colored, placed.width));
+        }
+        if cmd_lines.is_empty() {
+            cmd_lines.push(Vec::new());
+        }
+
+        // Row budget: 1 header row + option rows; remaining rows display the scrollable command.
+        let fixed_rows = 1 + options.len();
+        let cmd_rows = total_rows.saturating_sub(fixed_rows).max(1);
+        let max_scroll = cmd_lines.len().saturating_sub(cmd_rows);
+        let offset = self.scroll.min(max_scroll);
+        let visible_end = (offset + cmd_rows).min(cmd_lines.len());
+
+        let head_text = if cmd_lines.len() > cmd_rows {
+            format!(
+                "{}  ↑/↓ {}-{}/{}",
+                base_head,
+                offset + 1,
+                visible_end,
+                cmd_lines.len()
+            )
+        } else {
+            base_head
+        };
+
+        let mut out: Vec<Line<'static>> = Vec::with_capacity(total_rows);
+        out.push(muted(format!("{pad}{}", clip(&head_text, placed.width))));
+
+        for segs in &cmd_lines[offset..visible_end] {
+            let mut spans = Vec::with_capacity(segs.len() + 1);
+            if !pad.is_empty() {
+                spans.push(Span::raw(pad.clone()));
+            }
+            for (text, color) in segs {
+                spans.push(match color {
+                    Some(c) => Span::styled(text.clone(), Style::new().fg(*c)),
+                    None => Span::raw(text.clone()),
+                });
+            }
+            out.push(Line::from(spans));
+        }
+        let shown_cmd = visible_end - offset;
+        for _ in shown_cmd..cmd_rows {
+            if out.len() + options.len() < total_rows {
+                out.push(Line::default());
+            }
+        }
+
+        for (idx, opt) in options.iter().enumerate() {
+            let line_text = format!("{pad}{}", clip(opt, placed.width));
+            if idx == 0 {
+                out.push(Line::from(accent.span(line_text)));
+            } else if idx + 1 == options.len() {
+                out.push(muted(line_text));
+            } else {
+                out.push(Line::from(Span::raw(line_text)));
+            }
+        }
+
+        out
+    }
+
+    fn left(&mut self) {
+        self.scroll = 0;
+    }
+}
+
+// Paint one 1-based line using UTF-16 span coordinates into merged `(text, color)` segments.
+fn paint_line(
+    text: &str,
+    line_no: usize,
+    all: &[(usize, usize, usize, String)],
+    syntax: &Syntax,
+) -> Vec<(String, Option<Color>)> {
+    let mut line_spans: Vec<(usize, usize, Color)> = all
+        .iter()
+        .filter(|(ln, _, _, _)| *ln == line_no)
+        .filter_map(|(_, from, to, ink)| Some((*from, *to, syntax.color(ink)?)))
+        .collect();
+    if line_spans.is_empty() {
+        return vec![(text.to_string(), None)];
+    }
+    line_spans.sort_by_key(|&(from, _, _)| from);
+
+    // Map UTF-16 unit index -> UTF-8 byte offset.
+    let mut map = Vec::with_capacity(text.len() + 1);
+    for (byte_at, ch) in text.char_indices() {
+        for _ in 0..ch.len_utf16() {
+            map.push(byte_at);
+        }
+    }
+    map.push(text.len());
+    let to_byte = |u: usize| map.get(u).or_else(|| map.last()).copied().unwrap_or(0);
+
+    let mut out: Vec<(String, Option<Color>)> = Vec::new();
+    let mut at = 0usize;
+    let end_of_line = text.len();
+    for (from, to, color) in line_spans {
+        let start = to_byte(from).min(end_of_line).max(at);
+        let end = to_byte(to).min(end_of_line);
+        if end <= start {
+            continue;
+        }
+        push_seg(&mut out, &text[at..start], None);
+        push_seg(&mut out, &text[start..end], Some(color));
+        at = end;
+    }
+    push_seg(&mut out, &text[at..], None);
+    out
+}
+
+fn push_seg(out: &mut Vec<(String, Option<Color>)>, piece: &str, color: Option<Color>) {
+    if piece.is_empty() {
+        return;
+    }
+    if let Some((last_text, last_color)) = out.last_mut()
+        && *last_color == color
+    {
+        last_text.push_str(piece);
+        return;
+    }
+    out.push((piece.to_string(), color));
+}
+
+// Wrap a sequence of colored text segments to fit within `max_w` display columns per visual line.
+fn wrap_colored(
+    segs: &[(String, Option<Color>)],
+    max_w: usize,
+) -> Vec<Vec<(String, Option<Color>)>> {
+    let max_w = max_w.max(1);
+    let mut lines: Vec<Vec<(String, Option<Color>)>> = Vec::new();
+    let mut cur: Vec<(String, Option<Color>)> = Vec::new();
+    let mut used = 0usize;
+
+    for (text, color) in segs {
+        for ch in text.chars() {
+            let mut buf = [0u8; 4];
+            let s = ch.encode_utf8(&mut buf);
+            let cw = display_width(s);
+            if used > 0 && used + cw > max_w {
+                lines.push(std::mem::take(&mut cur));
+                used = 0;
+            }
+            push_seg(&mut cur, s, *color);
+            used += cw;
+        }
+    }
+    lines.push(cur);
+    lines
+}

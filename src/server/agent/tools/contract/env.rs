@@ -434,22 +434,79 @@ pub struct ShellEnv {
     pub backend: crate::platform::shell::Shell,
 }
 
-// One single-shot user approval decision for a warn-tier tool action.
+// One user approval decision for a warn-tier tool action.
 #[derive(Debug, Clone)]
 pub enum AuditDecision {
     Allow,
+    AllowPattern(Vec<String>),
     Deny(Option<String>),
+}
+
+// Details of one warn-tier action waiting for user approval.
+pub struct AuditRequest<'a> {
+    pub session: i64,
+    pub tool: &'a str,
+    pub cwd: &'a Path,
+    pub reasons: &'a str,
+    pub detail: &'a str,
+    pub patterns: &'a [String],
+    // Optional syntax-highlight JSON produced by `fs::lang::code_memo`.
+    pub spans: Option<&'a str>,
+    pub stop: &'a Arc<crate::platform::stop::Stop>,
 }
 
 // Approval hook for warn-tier actions when `auditYourself` is enabled.
 pub trait Auditor: Send + Sync {
-    fn audit(
+    // Whether `candidate` is already covered by a session, project, or global wildcard approval for `tool`.
+    fn permitted(
         &self,
         session: i64,
         tool: &str,
-        reasons: &str,
-        detail: &str,
-    ) -> anyhow::Result<AuditDecision>;
+        cwd: &Path,
+        candidate: &str,
+        case_insensitive: bool,
+    ) -> bool;
+
+    // Ask the user to approve one action; blocks until answered, interrupted, or disconnected.
+    fn audit(&self, req: AuditRequest<'_>) -> anyhow::Result<AuditDecision>;
+}
+
+// Glob matcher supporting `*` (any sequence) and `?` (single char) for session-scoped approvals.
+pub fn glob_matches(pattern: &str, candidate: &str, case_insensitive: bool) -> bool {
+    let pat: Vec<char> = if case_insensitive {
+        pattern.to_ascii_lowercase().chars().collect()
+    } else {
+        pattern.chars().collect()
+    };
+    let text: Vec<char> = if case_insensitive {
+        candidate.to_ascii_lowercase().chars().collect()
+    } else {
+        candidate.chars().collect()
+    };
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_p: Option<usize> = None;
+    let mut star_t = 0usize;
+
+    while ti < text.len() {
+        if pi < pat.len() && (pat[pi] == '?' || pat[pi] == text[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < pat.len() && pat[pi] == '*' {
+            star_p = Some(pi);
+            pi += 1;
+            star_t = ti;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < pat.len() && pat[pi] == '*' {
+        pi += 1;
+    }
+    pi == pat.len()
 }
 
 // The one folder a sub-session reads from that is not the project's own: the user's templates. The project's `.mypi` is taken from the live working directory at call time.

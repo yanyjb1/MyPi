@@ -26,7 +26,7 @@ impl Command {
         );
         let text = content.trim();
         anyhow::ensure!(!text.is_empty(), "empty command");
-        let admitted = admit::admit(env, text)?;
+        let admitted = admit::admit(env, "kairos", text)?;
         Ok(Self {
             cwd: env.workspace.cwd(),
             cmd: admitted.cmd,

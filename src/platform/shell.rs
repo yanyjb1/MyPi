@@ -96,9 +96,9 @@ impl Shell {
         self.kind.name()
     }
 
-    // The unix shells are the guarded ones; `pwsh` and `niu` run the line as written.
+    // Unix shells and PowerShell are guarded; `niu` runs the line as written.
     pub fn guarded(&self) -> bool {
-        matches!(self.kind, Kind::Bash | Kind::Zsh)
+        matches!(self.kind, Kind::Bash | Kind::Zsh | Kind::Pwsh)
     }
 
     // One command line, ready to spawn: the program, its one-shot shape, and how the backend emits UTF-8.

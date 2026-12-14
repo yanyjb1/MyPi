@@ -1,5 +1,6 @@
 // api — the front-end surface: the writes, the reader, and the session streams.
 
+pub(crate) mod audit;
 pub(crate) mod call;
 pub(crate) mod post;
 mod relay;
