@@ -387,17 +387,15 @@ export function interrupt() {
   if (!held) return;
   post("interrupt", { session: held.id }).catch(failed);
 }
-
+// One meta write: the conversation it lands on, the field it changes, and the change itself.
+function meta(session, name, content) {
+  return post("meta", { name, session, content: { session, ...content } });
+}
 // The three writes land on this conversation's own row; the signal skips the writer, so this side updates it.
 function header(name, content, onto) {
   const held = state.session;
   if (!held) return Promise.resolve(false);
-  // `session` sits at the top so the door knows which connection carries this: the one holding the conversation.
-  return post("meta", {
-    name,
-    session: held.id,
-    content: { session: held.id, ...content },
-  })
+  return meta(held.id, name, content)
     .then(() => {
       held.meta = { ...held.meta, ...onto };
       announce("rail");
@@ -417,11 +415,7 @@ export function rename(name, id) {
     header("name", { name: name || null }, { name: name || null });
     return;
   }
-  post("meta", {
-    name: "name",
-    session: id,
-    content: { session: id, name: name || null },
-  })
+  meta(id, "name", { name: name || null })
     .then(() => refresh())
     .catch(failed);
 }
@@ -431,11 +425,7 @@ export async function move(path) {
   const held = state.session;
   if (!held) return false;
   try {
-    const answer = await post("meta", {
-      name: "cwd",
-      session: held.id,
-      content: { session: held.id, path },
-    });
+    const answer = await meta(held.id, "cwd", { path });
     const landed = answer && typeof answer.cwd === "string" ? answer.cwd : path;
     held.meta = { ...held.meta, cwd: landed };
     announce("capsule");
@@ -451,11 +441,7 @@ export async function move(path) {
 // Cut the conversation back to one block. The page has already cut itself; this is the write that makes it the
 // conversation's own truth, and its answer is only the receipt that it landed.
 export function rewind(session, turn, block) {
-  return post("meta", {
-    name: "rewind",
-    session,
-    content: { session, turn, block },
-  });
+  return meta(session, "rewind", { turn, block });
 }
 
 export async function switchModel(address) {
@@ -464,11 +450,7 @@ export async function switchModel(address) {
   const { provider, model } = parseModel(address);
   try {
     await entry(address);
-    await post("meta", {
-      name: "switch",
-      session: held.id,
-      content: { session: held.id, model: { provider, model } },
-    });
+    await meta(held.id, "switch", { model: { provider, model } });
     held.meta = { ...held.meta, provider, model };
     held.effort = "auto";
     announce("capsule");

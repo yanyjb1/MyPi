@@ -7,7 +7,7 @@ import { hold, settle } from "../../core/view.js";
 import { blocks } from "../../core/api.js";
 import { numberPills, body } from "../../render/markdown.js";
 import { mount as mountFigures } from "../../render/figures.js";
-import { tally } from "../../core/format.js";
+import { blockText, spokenText, tally } from "../../core/format.js";
 import { view } from "../../render/tools.js";
 import { youBox, proseBox, thinkBox } from "./body.js";
 import { unit } from "./unit.js";
@@ -32,23 +32,17 @@ function note(sheet, level, kind, text, close) {
 // The reader's own line: the words as markdown in their own box, the context around them, and the action row under it.
 function you(block) {
   const node = unit(youBox(block), {
-    copy: String(block.content || block.text || ""),
+    copy: blockText(block),
     turn: block.turn,
     block: block.id,
   });
   return node;
 }
 
-// A block whose body is markdown, laid as HTML wherever it stands.
-function prose(block) {
-  const said = block.content || block.text || "";
-  return unit(proseBox(said, block), { copy: said, turn: block.turn, block: block.id });
-}
-
-// A thinking block, rendered in muted prose and folded to one line.
-function thinking(block) {
-  const said = block.content || block.text || "";
-  return unit(thinkBox(said, block), { copy: said, turn: block.turn, block: block.id });
+// A block whose body is markdown, laid as HTML by the box its kind wears.
+function bodyUnit(box, block) {
+  const said = blockText(block);
+  return unit(box(said, block), { copy: said, turn: block.turn, block: block.id });
 }
 
 // One tool call, as the shape its own name takes, and the result that answered it when the call has landed. The card is
@@ -78,9 +72,9 @@ function blockView(block, paired) {
     case "wake":
       return noteLine("notice", "wake", block.text || block.content);
     case "assistant":
-      return prose(block);
+      return bodyUnit(proseBox, block);
     case "reasoning":
-      return thinking(block);
+      return bodyUnit(thinkBox, block);
     case "todo":
       return null;
     case "tool_request":
@@ -89,7 +83,7 @@ function blockView(block, paired) {
       // The result stands inside the card its own request lays.
       return null;
     default:
-      return unit(proseBox(String(block.content || block.text || ""), block), { turn: block.turn, block: block.id });
+      return unit(proseBox(blockText(block), block), { turn: block.turn, block: block.id });
   }
 }
 
@@ -133,7 +127,7 @@ function youSaid(held, round) {
 export function said(held, round) {
   const block = youSaid(held, round);
   if (!block) return "";
-  return String(block.prefix || "") + String(block.content || block.text || "");
+  return spokenText(block);
 }
 
 // One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
@@ -150,17 +144,23 @@ function turnNode(held, round) {
   return turn;
 }
 
+// The shell every compaction round wears: a turn of the compaction class with its opening banner already in place.
+function compactTurn(round) {
+  const turn = build("tpl-turn");
+  if (round) turn.dataset.turn = String(round.turn);
+  turn.classList.add("compaction");
+  turn.append(banner("compaction started"));
+  return turn;
+}
+
 // A compaction round: an opening banner, the summary folded to one bar, then the closing banner with the figures.
 function compactNode(held, round) {
-  const turn = build("tpl-turn");
-  turn.dataset.turn = String(round.turn);
-  turn.classList.add("compaction");
+  const turn = compactTurn(round);
   const mark = held.marks.get(round.turn) || {};
-  const top = banner("compaction started");
-  top.hidden = !mark.before;
+  turn.firstElementChild.hidden = !mark.before;
   const bottom = banner(closeLabel(mark));
   bottom.classList.add("closing");
-  turn.append(top, summaryOf(held, round), bottom);
+  turn.append(summaryOf(held, round), bottom);
   numberPills(turn);
   return turn;
 }
@@ -180,6 +180,25 @@ function closeLabel(mark) {
   return "compacted";
 }
 
+// The summary's own words: the round's assistant block, its user block being the instruction that drew it.
+function textOf(round, held) {
+  for (const { block } of blocksOf(held, round)) {
+    if (block.kind === "assistant") return blockText(block);
+  }
+  return "";
+}
+
+// A summary's markdown laid in its own `.compact-body`, its figures mounted, whether the round has closed or is still arriving.
+function compactBody(source) {
+  const said = document.createElement("div");
+  said.className = "compact-body md";
+  const box = document.createElement("div");
+  box.innerHTML = body(source);
+  mountFigures(box);
+  said.append(box);
+  return said;
+}
+
 // The summary: one horizontal bar when folded, the markdown laid under it when opened.
 function summaryOf(held, round) {
   const fold = document.createElement("div");
@@ -189,48 +208,25 @@ function summaryOf(held, round) {
   bar.type = "button";
   bar.className = "compact-bar";
   bar.textContent = "summary";
-  const said = document.createElement("div");
-  said.className = "compact-body md";
-  said.append(textOf(round, held));
   bar.addEventListener("click", () => {
     fold.dataset.open = fold.dataset.open === "1" ? "0" : "1";
   });
-  fold.append(bar, said);
+  fold.append(bar, compactBody(textOf(round, held)));
   return fold;
-}
-
-// The summary's own words: the round's assistant block, its user block being the instruction that drew it.
-function textOf(round, held) {
-  let said = "";
-  for (const { block } of blocksOf(held, round)) {
-    if (block.kind === "assistant") {
-      said = block.content || block.text || "";
-      break;
-    }
-  }
-  const box = document.createElement("div");
-  box.innerHTML = body(said);
-  mountFigures(box);
-  return box;
 }
 
 // The running compaction's strip: an opening banner and the summary as it arrives, no figures until it closes.
 function liveCompact(held) {
-  const turn = build("tpl-turn");
-  turn.classList.add("compaction", "live");
-  turn.append(banner("compaction started"));
-  const said = document.createElement("div");
-  said.className = "compact-body md";
-  const box = document.createElement("div");
-  box.innerHTML = body(
-    held.live
-      .filter((item) => item.type === "text")
-      .map((item) => item.text)
-      .join(""),
+  const turn = compactTurn();
+  turn.classList.add("live");
+  turn.append(
+    compactBody(
+      held.live
+        .filter((item) => item.type === "text")
+        .map((item) => item.text)
+        .join(""),
+    ),
   );
-  mountFigures(box);
-  said.append(box);
-  turn.append(said);
   numberPills(turn);
   return turn;
 }

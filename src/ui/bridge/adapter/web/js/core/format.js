@@ -1,5 +1,5 @@
-// The numbers and the one-line cuts the page prints: what a bill says, how long a call took, and how much of a word
-// a row has room for. Nothing here knows a region or builds a node.
+// The numbers, the one-line cuts, and the words a block says: what a bill prints, how long a call took, how much of a
+// word a row has room for, and where a block keeps its text. Nothing here knows a region or builds a node.
 
 export const oneLine = (text) =>
   String(text ?? "")
@@ -77,3 +77,9 @@ export function resultText(result) {
     return "";
   }
 }
+
+// A block's own words: the body, whichever field the row put it in.
+export const blockText = (block) => block.content || block.text || "";
+
+// A block's words with whatever a wrapper set before them: what a jump list and a round's echo repeat.
+export const spokenText = (block) => String(block.prefix || "") + blockText(block);

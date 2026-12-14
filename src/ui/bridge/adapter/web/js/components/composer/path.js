@@ -32,7 +32,7 @@ function here(field) {
   return { text: box.value.slice(0, edge), at: 0 };
 }
 
-export async function refresh(field) {
+async function refresh(field) {
   clearTimeout(timer);
   target = field && field.id === "cwd" ? "cwd" : "say";
   const found = here(field);
@@ -189,4 +189,3 @@ export function complete(field) {
   timer = setTimeout(() => refresh(field), 120);
 }
 
-export { replace };

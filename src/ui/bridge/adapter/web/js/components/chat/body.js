@@ -3,6 +3,7 @@
 
 import { build } from "../../core/template.js";
 import { body, paintCodes } from "../../render/markdown.js";
+import { blockText } from "../../core/format.js";
 import { mount as mountFigures } from "../../render/figures.js";
 import { memo as readMemo, plain as spansOf } from "../../render/spans.js";
 import { state } from "../../core/store.js";
@@ -146,7 +147,7 @@ export function youBox(block) {
   const node = build("tpl-you");
   mountWrap(node, "prefix", block.prefix);
   mountWrap(node, "suffix", block.suffix);
-  node.querySelector('[data-ref="body"]').innerHTML = body(block.content || block.text || "");
+  node.querySelector('[data-ref="body"]').innerHTML = body(blockText(block));
   mountFigures(node);
   return node;
 }

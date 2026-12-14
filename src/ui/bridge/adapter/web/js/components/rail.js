@@ -53,12 +53,12 @@ function ask(word, label, danger, value) {
   });
 }
 
-export function confirm(word, label, danger = true) {
+function confirm(word, label, danger = true) {
   return ask(word, label, danger, null);
 }
 
 // One line of text, held as the modal's own field: an empty answer is no answer.
-export function typed(word, label, value = "") {
+function typed(word, label, value = "") {
   return ask(word, label, false, value);
 }
 

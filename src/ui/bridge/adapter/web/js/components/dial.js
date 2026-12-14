@@ -1,6 +1,7 @@
 // The dial: a half ring of the session's rounds at the right edge of the transcript, folded until a pointer wakes it.
 
 import { at, clear } from "../core/template.js";
+import { spokenText } from "../core/format.js";
 import { words } from "../core/api.js";
 import { state } from "../core/store.js";
 import { jump } from "./chat/scroll.js";
@@ -189,7 +190,7 @@ function spokenOf(blocks, ranges) {
     return (ranges || []).some(([lo, hi]) => lo <= block.id && block.id <= hi);
   });
   if (!first) return "";
-  return String(first.prefix || "") + String(first.content || first.text || "");
+  return spokenText(first);
 }
 
 // A runway of rounds is read in one question, never one question a round.
@@ -222,7 +223,7 @@ const RUNWAY = 64;
 let inFlight = false;
 
 // Every line of the window on its own notch's line, all of one length. The runway runs the way the reader turns.
-export function label(box, held, items, again, direction = 0, here = -1) {
+function label(box, held, items, again, direction = 0, here = -1) {
   prepare();
   if (owner !== held.id) {
     owner = held.id;
