@@ -26,7 +26,13 @@ pub(crate) fn run(env: &mut Env, args: &Args) -> Result<ToolOutput> {
         .ok_or_else(|| anyhow::anyhow!("`kairos` is unavailable in this session"))?;
     let op = args.choice(TYPE)?;
     match op.as_str() {
-        "now" | "after" | "every" => start(env, jobs.as_ref(), args, &op),
+        "now" | "after" | "every" => {
+            anyhow::ensure!(
+                args.opt_str(ID)?.is_none(),
+                "`id` is not used with type={op}"
+            );
+            start(env, jobs.as_ref(), args, &op)
+        }
         _ => {
             // A read operation takes no tasks: the array belongs to the starting ones.
             anyhow::ensure!(
@@ -34,7 +40,13 @@ pub(crate) fn run(env: &mut Env, args: &Args) -> Result<ToolOutput> {
                 "`tasks` is only for type=now/after/every"
             );
             match op.as_str() {
-                "list" => Ok(list(jobs.as_ref())),
+                "list" => {
+                    anyhow::ensure!(
+                        args.opt_str(ID)?.is_none(),
+                        "`id` is not used with type=list"
+                    );
+                    Ok(list(jobs.as_ref()))
+                }
                 "status" => Ok(status(&jobs.status(&args.str(ID)?)?)),
                 "result" => Ok(ToolOutput::text(jobs.result(&args.str(ID)?)?)),
                 "cancel" => Ok(ToolOutput::text(jobs.cancel(&args.str(ID)?)?)),
@@ -53,9 +65,11 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     let mut receipts: Vec<Value> = Vec::new();
     let mut outcomes: Vec<ItemOk> = Vec::new();
     let mut failed = 0usize;
+    let mut started_command = false;
     for item in &items {
         match start_one(env, jobs, item, op) {
-            Ok(value) => {
+            Ok((value, is_command)) => {
+                started_command |= is_command;
                 text.push_str(&serde_json::to_string_pretty(&value)?);
                 text.push('\n');
                 receipts.push(value);
@@ -79,26 +93,39 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     if failed > 0 {
         produced = produced.failure(format!("{failed} of {} tasks not started", items.len()));
     }
-    // A command job is a shell by another name: nothing this batch read of the tree answers for it once one may run.
-    env.lang.clear();
+    if started_command {
+        // A command job is a shell by another name: nothing this batch read of the tree answers for it once one may run.
+        env.lang.clear();
+    }
     Ok(produced)
 }
 
-fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<Value> {
+fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Value, bool)> {
     let kind = item.choice("kind")?;
     if op == "now" && kind != "command" {
         bail!("`text` runs on `after` or `every` only; `now` has nothing to wait for");
     }
     let schedule = match op {
-        "now" => Schedule::Now,
-        "after" => Schedule::After(parse_duration(&item.text("delay")?)?),
-        _ => Schedule::Every {
-            expr: item.text("expr")?,
-            count: count(item)?,
-        },
+        "now" => {
+            reject_item_field(item, "delay", "type=now")?;
+            reject_item_field(item, "expr", "type=now")?;
+            Schedule::Now
+        }
+        "after" => {
+            reject_item_field(item, "expr", "type=after")?;
+            Schedule::After(parse_duration(&item.text("delay")?)?)
+        }
+        _ => {
+            reject_item_field(item, "delay", "type=every")?;
+            Schedule::Every {
+                expr: item.text("expr")?,
+                count: count(item)?,
+            }
+        }
     };
 
     let mut coords = None;
+    let is_command = kind == "command";
     let spec = match kind.as_str() {
         "command" => {
             let content = item.text("content")?;
@@ -118,19 +145,22 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<Val
                 label: None,
             }
         }
-        "text" => JobSpec {
-            runner: Arc::new(TextRunner {
-                text: item.text("content")?,
-            }),
-            schedule,
-            timeout: None,
-            output: false,
-            needs_slot: false,
-            kind: "text",
-            wake_on_done: true,
-            target: None,
-            label: None,
-        },
+        "text" => {
+            reject_item_field(item, "timeout", "kind=text")?;
+            JobSpec {
+                runner: Arc::new(TextRunner {
+                    text: item.text("content")?,
+                }),
+                schedule,
+                timeout: None,
+                output: false,
+                needs_slot: false,
+                kind: "text",
+                wake_on_done: true,
+                target: None,
+                label: None,
+            }
+        }
         _ => unreachable!("Item::choice validates kind"),
     };
     let receipt = jobs.start(spec)?;
@@ -142,7 +172,16 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<Val
     if let Some(coords) = coords {
         value["memo"] = serde_json::from_str(&coords)?;
     }
-    Ok(value)
+    Ok((value, is_command))
+}
+
+fn reject_item_field(item: &Item, field: &str, context: &str) -> Result<()> {
+    anyhow::ensure!(
+        item.opt_str(field)?.is_none(),
+        "`{}.{field}` is not used with {context}",
+        item.label()
+    );
+    Ok(())
 }
 
 fn timeout(item: &Item) -> Result<Option<std::time::Duration>> {

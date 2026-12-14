@@ -60,10 +60,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let draft = child.draft();
     match args.choice(TYPE)?.as_str() {
         "write" => {
+            reject_extra(args, "write", &[OLD, NEW, RANGE])?;
             draft.write(&args.str(CONTENT)?)?;
             Ok(ToolOutput::text("draft written"))
         }
         "edit" => {
+            reject_extra(args, "edit", &[CONTENT])?;
             let range = args.opt_str(RANGE)?;
             anyhow::ensure!(
                 range.is_none() || args.opt_str(OLD)?.is_none(),
@@ -86,6 +88,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             Ok(ToolOutput::text(message))
         }
         "read" => {
+            reject_extra(args, "read", &[CONTENT, OLD, NEW, RANGE])?;
             let text = draft.read()?;
             if text.is_empty() {
                 Ok(ToolOutput::text("(empty draft)"))
@@ -94,6 +97,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             }
         }
         "submit" => {
+            reject_extra(args, "submit", &[CONTENT, OLD, NEW, RANGE])?;
             anyhow::ensure!(
                 env.batch_len == 1,
                 "`submit` must be the only call in its message"
@@ -106,6 +110,18 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
         }
         _ => unreachable!(),
     }
+}
+
+// Reject fields that do not apply to the chosen operation.
+fn reject_extra(args: &Args, op: &str, forbidden: &[usize]) -> Result<()> {
+    for &idx in forbidden {
+        anyhow::ensure!(
+            args.opt_str(idx)?.is_none(),
+            "`{}` is not used with type={op}",
+            PARAMS[idx].name
+        );
+    }
+    Ok(())
 }
 
 // A draft has no file of its own, so nothing stains what an edit of it carries.

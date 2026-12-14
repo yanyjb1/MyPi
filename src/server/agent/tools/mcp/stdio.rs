@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -14,19 +15,22 @@ use serde_json::{Value, json};
 use super::setup::ServerConfig;
 use crate::platform::proc;
 
+type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value>>>>>;
+
 pub(crate) struct Server {
     name: String,
     process: proc::Process,
     stdin: Arc<Mutex<ChildStdin>>,
-    pending: Arc<Mutex<HashMap<u64, Sender<Result<Value>>>>>,
+    pending: Pending,
     stderr: Arc<Mutex<VecDeque<String>>>,
     next_id: u64,
     timeout: Duration,
     closed: Arc<AtomicBool>,
     initialized: bool,
+    stopped: bool,
 }
 
-pub(crate) fn spawn(name: &str, cfg: &ServerConfig) -> Result<Server> {
+pub(crate) fn spawn(name: &str, cfg: &ServerConfig, cwd: &Path) -> Result<Server> {
     let mut command = Command::new(cfg.command.as_str());
     command
         .args(cfg.args.iter().map(String::as_str))
@@ -35,12 +39,10 @@ pub(crate) fn spawn(name: &str, cfg: &ServerConfig) -> Result<Server> {
                 .iter()
                 .map(|(key, value)| (key.as_str(), value.as_str())),
         )
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(cwd) = &cfg.cwd {
-        command.current_dir(cwd.as_path());
-    }
     let process = proc::Process::spawn(proc::Origin::Mcp, &mut command)
         .with_context(|| format!("failed to start MCP server `{name}`"))?;
     let stdin = process
@@ -74,6 +76,7 @@ pub(crate) fn spawn(name: &str, cfg: &ServerConfig) -> Result<Server> {
         timeout: Duration::from_secs(cfg.timeout_secs.max(1)),
         closed,
         initialized: false,
+        stopped: false,
     })
 }
 
@@ -94,7 +97,7 @@ fn spawn_reader(
     name: String,
     stdout: ChildStdout,
     stdin: Arc<Mutex<ChildStdin>>,
-    pending: Arc<Mutex<HashMap<u64, Sender<Result<Value>>>>>,
+    pending: Pending,
     closed: Arc<AtomicBool>,
 ) {
     std::thread::spawn(move || {
@@ -111,7 +114,7 @@ fn spawn_reader(
                     return;
                 }
             };
-            let id = value.get("id").and_then(Value::as_u64);
+            let id = value.get("id").filter(|v| !v.is_null());
             let method = value.get("method").and_then(Value::as_str);
             match (id, method) {
                 (Some(id), Some(_)) => {
@@ -123,6 +126,7 @@ fn spawn_reader(
                     let _ = write_line(&stdin, &response);
                 }
                 (Some(id), None) => {
+                    let Some(id) = id.as_u64() else { continue };
                     let sender = pending
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -143,7 +147,7 @@ fn spawn_reader(
     });
 }
 
-fn fail_all(pending: &Arc<Mutex<HashMap<u64, Sender<Result<Value>>>>>, name: &str, reason: &str) {
+fn fail_all(pending: &Pending, name: &str, reason: &str) {
     let mut pending = pending.lock().unwrap_or_else(|e| e.into_inner());
     for (_, sender) in pending.drain() {
         let _ = sender.send(Err(anyhow!("MCP server `{name}` {reason}")));
@@ -248,6 +252,10 @@ impl Server {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
         self.closed.store(true, Ordering::SeqCst);
         fail_all(&self.pending, &self.name, "shut down");
         self.process.stop();
@@ -261,5 +269,11 @@ impl Server {
         }
         let lines: Vec<&str> = tail.iter().map(String::as_str).collect();
         format!("\nstderr:\n{}", lines.join("\n"))
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }

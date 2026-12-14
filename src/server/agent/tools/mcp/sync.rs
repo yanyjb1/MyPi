@@ -21,6 +21,7 @@ pub struct SyncMcpBridge {
 struct Standing {
     cwd: std::path::PathBuf,
     config: BTreeMap<String, ServerConfig>,
+    generation: u64,
 }
 
 impl SyncMcpBridge {
@@ -30,7 +31,11 @@ impl SyncMcpBridge {
         config: BTreeMap<String, ServerConfig>,
     ) -> Self {
         Self {
-            standing: Mutex::new(Standing { cwd, config }),
+            standing: Mutex::new(Standing {
+                cwd,
+                config,
+                generation: 0,
+            }),
             global,
             servers: Mutex::new(HashMap::new()),
         }
@@ -69,7 +74,7 @@ impl SyncMcpBridge {
                 stale.shutdown();
             }
         }
-        let (mut config, cwd) = {
+        let (config, cwd, generation) = {
             let standing = self
                 .standing
                 .lock()
@@ -79,11 +84,10 @@ impl SyncMcpBridge {
                 .get(name)
                 .cloned()
                 .ok_or_else(|| anyhow!("unknown MCP server `{name}`"))?;
-            (config, standing.cwd.clone())
+            (config, standing.cwd.clone(), standing.generation)
         };
         // Relative paths anchor where the session stands, not where the process launched.
-        config.cwd = Some(cwd);
-        let spawned = stdio::spawn(name, &config)?;
+        let spawned = stdio::spawn(name, &config, &cwd)?;
         // The handshake blocks on the same pipe a call does: the stop kills the server it is starting.
         let server = Arc::new(Mutex::new(spawned));
         let hook = kill_on_stop(&server, stop);
@@ -97,11 +101,40 @@ impl SyncMcpBridge {
             return Err(anyhow!("MCP server `{name}` handshake failed: {e:#}"));
         }
         drop(hook);
-        self.servers
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(name.to_string(), server.clone());
-        Ok(server)
+        let winner = {
+            let standing = self
+                .standing
+                .lock()
+                .map_err(|_| anyhow!("MCP server table is poisoned"))?;
+            if standing.generation != generation {
+                None
+            } else {
+                let mut map = self.servers.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(live) = map.get(name) {
+                    let closed = live.lock().unwrap_or_else(|e| e.into_inner()).is_closed();
+                    if !closed {
+                        Some(live.clone())
+                    } else {
+                        map.insert(name.to_string(), server.clone());
+                        Some(server.clone())
+                    }
+                } else {
+                    map.insert(name.to_string(), server.clone());
+                    Some(server.clone())
+                }
+            }
+        };
+        match winner {
+            Some(chosen) if Arc::ptr_eq(&chosen, &server) => Ok(chosen),
+            Some(chosen) => {
+                server.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+                Ok(chosen)
+            }
+            None => {
+                server.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+                Err(anyhow!("MCP server table changed while starting `{name}`"))
+            }
+        }
     }
 
     fn tools_of(&self, name: &str, stop: &Arc<Stop>) -> Result<Vec<ToolInfo>> {
@@ -263,7 +296,7 @@ fn content_of(server: &str, value: &Value) -> Result<McpContent> {
 impl McpBridge for SyncMcpBridge {
     fn rescan(&self, cwd: &Path) -> Result<()> {
         let table = super::setup::table(cwd, &self.global)?;
-        {
+        let drained: Vec<Arc<Mutex<Server>>> = {
             let mut standing = self
                 .standing
                 .lock()
@@ -273,9 +306,11 @@ impl McpBridge for SyncMcpBridge {
             }
             standing.cwd = cwd.to_path_buf();
             standing.config = table;
-        }
-        let mut servers = self.servers.lock().unwrap_or_else(|e| e.into_inner());
-        for (_, server) in servers.drain() {
+            standing.generation = standing.generation.wrapping_add(1);
+            let mut servers = self.servers.lock().unwrap_or_else(|e| e.into_inner());
+            servers.drain().map(|(_, server)| server).collect()
+        };
+        for server in drained {
             let mut server = server.lock().unwrap_or_else(|e| e.into_inner());
             server.shutdown();
         }

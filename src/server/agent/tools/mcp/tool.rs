@@ -164,8 +164,16 @@ fn call(bridge: &dyn McpBridge, args: &Args, stop: &Arc<Stop>) -> Result<ToolOut
         }
         out.push_str(&body);
     }
-    while outcomes.len() < total {
-        outcomes.push(ItemOk::failed(INTERRUPTED));
+    let skipped = total.saturating_sub(outcomes.len());
+    if skipped > 0 {
+        failed += skipped;
+        for _ in 0..skipped {
+            outcomes.push(ItemOk::failed(INTERRUPTED));
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("[interrupted]");
     }
 
     let mut produced = ToolOutput::text(out);

@@ -1,10 +1,10 @@
-//! A text job: nothing to run, so it only ever becomes due on the clock.
+// A text job: nothing to run, so it only ever becomes due on the clock.
 
 use anyhow::Result;
 
 use crate::server::agent::tools::contract::job::{JobCtx, JobOutcome, JobRunner};
 
-/// Wakes the session with the text it was handed.
+// Wakes the session with the text it was handed.
 pub(crate) struct TextRunner {
     pub(crate) text: String,
 }

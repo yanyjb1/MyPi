@@ -1,4 +1,4 @@
-//! Find a template, read its YAML tool list, and render its `{{...}}` variables.
+// Find a template, read its YAML tool list, and render its `{{...}}` variables.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ pub(crate) struct Template {
     pub(crate) tools: Vec<String>,
 }
 
-/// The name an answer file takes when the call gives none: the template's own file stem.
+// The name an answer file takes when the call gives none: the template's own file stem.
 pub(crate) fn stem(name: &str) -> String {
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
     file.strip_suffix(".md").unwrap_or(file).to_string()
@@ -86,43 +86,47 @@ fn find(env: &Env, project: &Path, name: &str) -> Result<PathBuf> {
 
 fn split_front(text: &str) -> Result<(&str, &str)> {
     let rest = text
-        .strip_prefix("---\n")
+        .strip_prefix("---\r\n")
+        .or_else(|| text.strip_prefix("---\n"))
         .context("the template must start with a `---` YAML block")?;
-    let (front, body) = rest
-        .split_once("\n---\n")
-        .context("the template's YAML block is not closed")?;
-    Ok((front, body))
+    let mut offset = 0usize;
+    for chunk in rest.split_inclusive('\n') {
+        let line = chunk.trim_end_matches(['\r', '\n']);
+        if line == "---" {
+            let front = rest[..offset].trim_end_matches(['\r', '\n']);
+            let body = &rest[offset + chunk.len()..];
+            return Ok((front, body));
+        }
+        offset += chunk.len();
+    }
+    bail!("the template's YAML block is not closed")
 }
 
 fn render(body: &str, vars: &BTreeMap<String, String>) -> Result<String> {
     let mut found = BTreeSet::new();
+    let mut out = String::with_capacity(body.len());
     let mut rest = body;
     while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let Some(end) = after.find("}}") else {
             bail!("unclosed `{{{{` in the template");
         };
         let name = after[..end].trim();
         anyhow::ensure!(!name.is_empty(), "empty variable name in the template");
-        found.insert(name.to_string());
+        let value = vars
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("the template needs a value for `{name}`"))?;
+        found.insert(name);
+        out.push_str(value);
         rest = &after[end + 2..];
     }
-    for name in &found {
-        anyhow::ensure!(
-            vars.contains_key(name),
-            "the template needs a value for `{name}`"
-        );
-    }
+    out.push_str(rest);
     for name in vars.keys() {
         anyhow::ensure!(
-            found.contains(name),
+            found.contains(name.as_str()),
             "variable `{name}` is not used by the template"
         );
-    }
-    let mut out = body.to_string();
-    for name in found {
-        let value = vars.get(&name).expect("checked above");
-        out = out.replace(&format!("{{{{{name}}}}}"), value);
     }
     Ok(out)
 }

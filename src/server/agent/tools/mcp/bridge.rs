@@ -1,4 +1,4 @@
-//! The MCP backend seam: no rmcp or stdio types cross this boundary.
+// The MCP backend seam: no rmcp or stdio types cross this boundary.
 
 use std::path::Path;
 use std::sync::Arc;

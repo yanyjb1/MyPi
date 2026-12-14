@@ -1,34 +1,42 @@
-//! The answer file: the one name a sub-session's final text lands under, and its one write.
+// The answer file: the one name a sub-session's final text lands under, and its one write.
 
-use std::collections::BTreeSet;
+use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 use crate::server::agent::tools::workspace::write_atomic;
 
-/// The first free name: the plain stem, then `-1`, `-2` and on. Names the same call has already
-/// handed out are taken too, so two children of one call never share a file.
-pub(crate) fn free_avoiding(dir: &Path, stem: &str, taken: &BTreeSet<String>) -> Result<String> {
+// Reserve the first free name atomically on disk: the plain stem, then `-1`, `-2` and on.
+pub(crate) fn reserve(dir: &Path, stem: &str) -> Result<String> {
     let stem = clean(stem)?;
-    if !taken.contains(&stem) && !file(dir, &stem).exists() {
+    if claim(&file(dir, &stem))? {
         return Ok(stem);
     }
     for n in 1..=999u32 {
         let candidate = format!("{stem}-{n}");
-        if !taken.contains(&candidate) && !file(dir, &candidate).exists() {
+        if claim(&file(dir, &candidate))? {
             return Ok(candidate);
         }
     }
     anyhow::bail!("`{stem}` already has a thousand answers")
 }
 
-/// The file one name lands in.
+fn claim(path: &Path) -> Result<bool> {
+    match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e).with_context(|| format!("cannot reserve answer file {}", path.display())),
+    }
+}
+
+// The file one name lands in.
 pub(crate) fn file(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.md"))
 }
 
-/// Write the answer, stamped: a draft that carries an older stamp loses it.
+// Write the answer, stamped: a draft that carries an older stamp loses it.
 pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     write_atomic(
         path,
@@ -36,9 +44,10 @@ pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     )
 }
 
-/// One plain stem: no separators, no hidden file.
+// One plain stem: no separators, no hidden file, no redundant `.md` suffix.
 fn clean(stem: &str) -> Result<String> {
     let stem = stem.trim();
+    let stem = stem.strip_suffix(".md").unwrap_or(stem);
     anyhow::ensure!(!stem.is_empty(), "the answer name is empty");
     anyhow::ensure!(
         !stem.contains('/') && !stem.contains('\\'),

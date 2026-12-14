@@ -1,6 +1,6 @@
-//! The `task` tool: templates in, children out, one answer file each.
+// The `task` tool: templates in, children out, one answer file each.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -17,10 +17,10 @@ use super::answer;
 use super::template;
 
 const TASKS: usize = 0;
-/// The roster switch.
+// The roster switch.
 const LIST: usize = 1;
 
-/// One child a call asks for.
+// One child a call asks for.
 const TASK_FIELDS: &[Param] = &[
     Param::new(
         "template",
@@ -83,12 +83,16 @@ pub(crate) const TOOL: Tool = Tool {
     summary,
 };
 
-/// What every child is told before its template body.
+// What every child is told before its template body.
 const CONTRACT: &str = "You are a subagent. You cannot ask the user anything, you cannot spawn \
                         another subagent, and only `final submit` ends your task.";
 
 fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
     if args.flag(LIST)? {
+        anyhow::ensure!(
+            args.objects(TASKS)?.is_empty(),
+            "`tasks` is not used with `list=true`"
+        );
         return Ok(ToolOutput::text(roster(env)));
     }
     let items = args.objects(TASKS)?;
@@ -96,13 +100,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
 
     // The project folder is where this call is made, not where the server started.
     let project = project_dir(&env.workspace.cwd());
-    let mut taken: BTreeSet<String> = BTreeSet::new();
     let mut text = String::new();
     let mut effects = Vec::new();
     let mut outcomes: Vec<ItemOk> = Vec::new();
     let mut failed = 0usize;
     for item in &items {
-        match spawn(env, &project, item, &mut taken) {
+        match spawn(env, &project, item) {
             Ok((name, effect)) => {
                 text.push_str(&format!("{name} created\n"));
                 effects.push(effect);
@@ -130,13 +133,8 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     Ok(produced)
 }
 
-/// One child's effect: its tools, its start text, and the answer file it was given.
-fn spawn(
-    env: &Env,
-    project: &std::path::Path,
-    item: &Item,
-    taken: &mut BTreeSet<String>,
-) -> Result<(String, Effect)> {
+// One child's effect: its tools, its start text, and the answer file it was given.
+fn spawn(env: &Env, project: &std::path::Path, item: &Item) -> Result<(String, Effect)> {
     let template_name = item.text("template")?;
     let vars = vars(item)?;
     let template = template::load(env, project, &template_name, &vars, &env.tools)?;
@@ -153,12 +151,19 @@ fn spawn(
     let model = match item.opt_str("model")? {
         Some(raw) => {
             let address = raw.trim().to_string();
-            anyhow::ensure!(
-                env.models.contains_key(&address),
-                "`{}` names no model `{address}`; the roster holds {}",
-                item.label(),
-                env.models.keys().cloned().collect::<Vec<_>>().join(", ")
-            );
+            if !env.models.contains_key(&address) {
+                if env.models.is_empty() {
+                    bail!(
+                        "`{}` names no model `{address}`; the roster is empty",
+                        item.label()
+                    );
+                }
+                bail!(
+                    "`{}` names no model `{address}`; the roster holds {}",
+                    item.label(),
+                    env.models.keys().cloned().collect::<Vec<_>>().join(", ")
+                );
+            }
             Some(address)
         }
         None => None,
@@ -166,8 +171,7 @@ fn spawn(
     let answers = project.join("answers");
     std::fs::create_dir_all(&answers)
         .with_context(|| format!("cannot create the answers folder {}", answers.display()))?;
-    let name = answer::free_avoiding(&answers, &stem, taken)?;
-    taken.insert(name.clone());
+    let name = answer::reserve(&answers, &stem)?;
     let path = answer::file(&answers, &name);
     let effect = Effect::Child {
         tools: template.tools,
@@ -180,7 +184,7 @@ fn spawn(
     Ok((name, effect))
 }
 
-/// The roster `list` prints: one `address — name` line per model.
+// The roster `list` prints: one `address — name` line per model.
 fn roster(env: &Env) -> String {
     let mut out = String::new();
     for (address, name) in &env.models {
@@ -208,7 +212,7 @@ fn cwd(env: &Env, item: &Item) -> Result<PathBuf> {
     };
     let path = path
         .canonicalize()
-        .map(|real| crate::server::agent::tools::workspace::unverbatim(real))
+        .map(crate::server::agent::tools::workspace::unverbatim)
         .map_err(|e| anyhow::anyhow!("cannot resolve cwd `{raw}`: {e}"))?;
     anyhow::ensure!(path.is_dir(), "cwd `{raw}` is not a directory");
     Ok(path)
@@ -228,7 +232,7 @@ fn vars(item: &Item) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 
-/// One line for a history listing: the first template and its answer file's name.
+// One line for a history listing: the first template and its answer file's name.
 fn summary(call: &CallRecord) -> String {
     let items = summary::array(call, "tasks");
     let first = items

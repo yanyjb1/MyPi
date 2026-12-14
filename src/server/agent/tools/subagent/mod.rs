@@ -1,4 +1,4 @@
-//! The subagent tools: one spawns a child, one lets that child finish.
+// The subagent tools: one spawns a child, one lets that child finish.
 
 mod answer;
 mod r#final;

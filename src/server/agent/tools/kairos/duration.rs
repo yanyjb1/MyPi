@@ -1,8 +1,8 @@
-//! Relative durations for background jobs (`10min`, `2h`, `1d`, `1h30m`).
+// Relative durations for background jobs (`10min`, `2h`, `1d`, `1h30m`).
 
 use anyhow::{Result, bail};
 
-/// Parse one relative duration. No absolute timestamps, no signs.
+// Parse one relative duration. No absolute timestamps, no signs.
 pub(crate) fn parse(text: &str) -> Result<std::time::Duration> {
     let text = text.trim();
     anyhow::ensure!(!text.is_empty(), "empty duration");
@@ -30,5 +30,6 @@ pub(crate) fn parse(text: &str) -> Result<std::time::Duration> {
         total = total.saturating_add(number.saturating_mul(seconds));
         rest = &rest[unit_len..];
     }
+    anyhow::ensure!(total > 0, "duration must be greater than zero");
     Ok(std::time::Duration::from_secs(total))
 }

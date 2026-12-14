@@ -1,4 +1,4 @@
-//! The `kairos` tool and its service.
+// The `kairos` tool and its service.
 
 pub(crate) mod command;
 pub(crate) mod duration;
