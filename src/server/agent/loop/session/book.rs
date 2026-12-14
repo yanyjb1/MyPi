@@ -493,6 +493,10 @@ fn start_turn(
                         };
                         let queued = next.queued();
                         let start = next.start();
+                        let wake = match &start {
+                            pen::turn::Start::Wake { text } => Some(text.clone()),
+                            _ => None,
+                        };
                         let user = match &start {
                             pen::turn::Start::User { text, .. } => Some(text.clone()),
                             _ => None,
@@ -508,6 +512,12 @@ fn start_turn(
                                 }
                                 if queued {
                                     announce(&inner, thread_handle.id, next, user);
+                                }
+                                if let Some(text) = wake {
+                                    let _ = inner.out.send(Event {
+                                        session: thread_handle.id,
+                                        element: Element::Stream(Stream::Wake(text)),
+                                    });
                                 }
                                 current = next;
                             }
