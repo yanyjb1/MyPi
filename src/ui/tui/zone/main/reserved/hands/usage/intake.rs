@@ -134,8 +134,8 @@ impl UsagePanel {
         self.align = align;
     }
 
-    pub fn display(&mut self, entry: &Value) {
-        let (Some(address), Some(name)) = (entry.opt_str("address"), entry.opt_str("name")) else {
+    pub fn display(&mut self, address: &str, entry: &Value) {
+        let Some(name) = entry.opt_str("name") else {
             return;
         };
         let provider = entry.str("provider");

@@ -13,7 +13,7 @@ use crate::ui::tui::zone::main::desk::{Hire, MemoAsk, Reply};
 use crate::ui::tui::zone::main::input::Currency;
 use crate::ui::tui::zone::main::pane::Pane;
 use crate::ui::tui::zone::main::val::Val;
-use crate::ui::tui::zone::{Claim, Frame, Kind, Local, Shared, TermSize, name};
+use crate::ui::tui::zone::{Claim, Frame, Kind, Local, Shared, TermSize};
 
 const KINDS: &[Kind] = &[Kind::Call, Kind::Post];
 
@@ -259,16 +259,7 @@ impl ReservedZone {
                 self.memo.wrote(&frame.payload);
                 self.drain_memo();
             }
-            ("call", "config") => {
-                if frame.payload.opt_str("key") == Some(hands::usage::ALIGN_KEY)
-                    && let Some(align) = frame
-                        .payload
-                        .opt_str("value")
-                        .and_then(hands::render::Align::parse)
-                {
-                    self.usage.set_align(align);
-                }
-            }
+            ("call", "config") => self.read_config(&frame.payload),
             _ => {}
         }
         self.bump();
@@ -292,43 +283,64 @@ impl ReservedZone {
         self.reset_session(None);
     }
 
-    pub(in crate::ui::tui::zone::main) fn hear(&mut self, event: &str, content: &Value) {
-        match event {
-            name::QUEUE => self.queued = content.u64("count").unwrap_or_default() as usize,
-            name::CWD => {
-                if let Some(path) = content.opt_str("path") {
-                    self.cwd.clear();
-                    self.cwd.push_str(path);
-                    let cwd = self.cwd.clone();
-                    if let Some(hand) = self.active() {
-                        hand.place(&cwd);
-                    }
+    fn read_config(&mut self, content: &Value) {
+        let Some(key) = content.opt_str("key") else {
+            return;
+        };
+        let value = content.get("value");
+        let text = value.and_then(Value::as_str);
+        match key {
+            hands::usage::ALIGN_KEY => {
+                if let Some(align) = text.and_then(hands::render::Align::parse) {
+                    self.usage.set_align(align);
                 }
             }
-            name::LANG => {
-                if let Some(lang) = content.opt_str("lang").and_then(Lang::parse) {
+            Lang::KEY => {
+                if let Some(lang) = text.and_then(Lang::parse) {
                     self.usage.set_lang(lang);
                     self.completion.set_lang(lang);
                     self.memo.set_lang(lang);
                 }
             }
-            name::CURRENCY => {
-                if let Some(currency) = content.opt_str("currency").and_then(Currency::parse) {
+            "config.ui.tui.fx.currency" => {
+                if let Some(currency) = text.and_then(Currency::parse) {
                     self.usage.set_currency(currency);
                 }
             }
-            name::HOME => {
-                if let Some(path) = content.opt_str("path") {
+            "config.server.platform.home" => {
+                if let Some(path) = text {
                     self.completion.set_home(path);
                 }
             }
-            name::MODEL_ENTRY => {
-                self.usage.display(content);
-                self.completion.set_model_entry(content);
+            _ => {
+                if let Some(address) = key.strip_prefix("models.model.")
+                    && let Some(entry) = value
+                {
+                    self.usage.display(address, entry);
+                    self.completion.set_model_entry(entry);
+                }
             }
-            _ => {}
+        }
+    }
+
+    pub(in crate::ui::tui::zone::main) fn set_cwd(&mut self, path: &str) {
+        if self.cwd == path {
+            return;
+        }
+        self.cwd.clear();
+        self.cwd.push_str(path);
+        let cwd = self.cwd.clone();
+        if let Some(hand) = self.active() {
+            hand.place(&cwd);
         }
         self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn set_queued(&mut self, count: usize) {
+        if self.queued != count {
+            self.queued = count;
+            self.bump();
+        }
     }
 
     pub(in crate::ui::tui::zone::main) fn bind(&mut self, shared: Shared) {

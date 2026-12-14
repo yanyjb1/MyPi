@@ -2,14 +2,14 @@
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::ctx::{Context, Currency};
 use super::notice::Notice;
 use super::zone::InputZone;
 use crate::ui::tui::lang::Lang;
+use crate::ui::tui::zone::Frame;
 use crate::ui::tui::zone::main::val::Val;
-use crate::ui::tui::zone::{Frame, Shout, name};
 
 const GIT_SCAN_KEY: &str = "config.ui.tui.zone.main.input.deco.gitScanInterval";
 const AUTO_PREPARE_KEY: &str = "config.ui.tui.zone.main.input.autoPrepare";
@@ -122,8 +122,6 @@ impl InputZone {
                     && let Some(currency) = Currency::parse(name)
                 {
                     self.data.money.currency = currency;
-                    self.shouts
-                        .push(Shout::new(name::CURRENCY, json!({"currency": name})));
                 }
             }
             LANG_KEY => {
@@ -131,8 +129,6 @@ impl InputZone {
                     && let Some(lang) = Lang::parse(name)
                 {
                     self.data.lang = lang;
-                    self.shouts
-                        .push(Shout::new(name::LANG, json!({"lang": name})));
                 }
             }
             GIT_SCAN_KEY => {
@@ -146,20 +142,11 @@ impl InputZone {
             HOME_KEY => {
                 if let Some(home) = value.and_then(Value::as_str) {
                     self.data.home = home.to_string();
-                    self.shouts
-                        .push(Shout::new(name::HOME, json!({"path": home})));
                 }
             }
             _ => {
                 if let Some(address) = key.strip_prefix("models.model.") {
                     self.read_model(address, value);
-                    if let Some(entry) = value {
-                        let mut body = entry.clone();
-                        if let Some(map) = body.as_object_mut() {
-                            map.insert("address".to_string(), json!(address));
-                        }
-                        self.shouts.push(Shout::new(name::MODEL_ENTRY, body));
-                    }
                 }
             }
         }

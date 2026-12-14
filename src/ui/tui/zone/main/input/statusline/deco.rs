@@ -12,7 +12,6 @@ use crate::git::GitStatus;
 use crate::ui::tui::text::glyphs::SPINNER;
 use crate::ui::tui::text::short;
 use crate::ui::tui::zone::main::input::Ctx;
-use crate::ui::tui::zone::name;
 
 const DEFAULT_SCAN: Duration = Duration::from_secs(3);
 const NAMELESS: &str = "MyPi";
@@ -98,11 +97,15 @@ pub(super) fn row() -> Vec<(Entry, Deco)> {
 }
 
 impl Deco {
-    pub(super) fn on_event(&mut self, event: &str) {
-        match self {
-            Deco::Activity(frame) if event == name::TICK => *frame = (*frame + 1) % SPINNER.len(),
-            Deco::Git(g) if event == name::BUSY => g.dirty = true,
-            _ => {}
+    pub(super) fn step_spinner(&mut self) {
+        if let Deco::Activity(frame) = self {
+            *frame = (*frame + 1) % SPINNER.len();
+        }
+    }
+
+    pub(super) fn mark_git_dirty(&mut self) {
+        if let Deco::Git(g) = self {
+            g.dirty = true;
         }
     }
 

@@ -14,11 +14,12 @@ use super::prefetch::Start;
 use super::product::{Task, grow};
 use super::zone::HistoryZone;
 
+use super::super::cue::FromHistory;
 use crate::ui::session::ranges_of;
 use crate::ui::tui::TodoFold;
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Syntax;
-use crate::ui::tui::zone::{Frame, Shout, Structure, name};
+use crate::ui::tui::zone::{Frame, Structure};
 
 // The block this text or thought keeps appending to; a new one takes the newest end.
 pub(super) fn open_block(seq: &mut Seq, kind: Kind) -> i64 {
@@ -174,7 +175,7 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
             if let Some(num) = read_piece(zone, content) {
                 zone.mark(num);
             }
-            zone.shouts.push(Shout::new(name::TICK, json!({})));
+            zone.cues.push(FromHistory::Tick);
         }
     }
 }
@@ -193,10 +194,9 @@ fn read_signal(zone: &mut HistoryZone, content: &Value) {
         match content.opt_str("text") {
             Some(text) => zone.echo(text, content.opt_str("prefix"), content.opt_str("suffix")),
             // No words: the api read this front end as the writer, so the words are its own.
-            None => zone.shouts.push(Shout::new(name::MAILBOX, json!({}))),
+            None => zone.cues.push(FromHistory::Mailbox),
         }
     }
-    zone.shouts.push(Shout::new(name::SIGNAL, content.clone()));
 }
 
 // One piece: the model grows by an append, and the position it touched is marked.
@@ -204,8 +204,7 @@ fn read_piece(zone: &mut HistoryZone, content: &Value) -> Option<i64> {
     zone.tick += 1;
     if !zone.busy {
         zone.busy = true;
-        zone.shouts
-            .push(Shout::new(name::BUSY, json!({"on": true})));
+        zone.cues.push(FromHistory::Busy(true));
     }
     let kind = content.str("kind");
     let text = content.str("text");
@@ -213,7 +212,7 @@ fn read_piece(zone: &mut HistoryZone, content: &Value) -> Option<i64> {
     if let Some(usage) = content.get("usage").filter(|value| !value.is_null())
         && usage.u64("prompt").unwrap_or(0) > 0
     {
-        zone.shouts.push(Shout::new(name::USAGE, json!({})));
+        zone.cues.push(FromHistory::Usage);
     }
     if matches!(
         kind,
@@ -334,10 +333,10 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     };
     zone.cwd.clear();
     zone.cwd.push_str(path);
-    zone.shouts.push(Shout::new(
-        name::CWD,
-        json!({"path": path, "temporary": true}),
-    ));
+    zone.cues.push(FromHistory::Cwd {
+        path: path.to_string(),
+        temporary: true,
+    });
 }
 
 // One receipt of the running turn: `ended` closes the round, otherwise a batch only takes its ids.
@@ -378,8 +377,7 @@ fn receipt(zone: &mut HistoryZone, content: &Value, ended: bool) {
     zone.compact_closed(compact, &ranges);
     // The receipt is the fact: the round is over, so the idle call goes out whether or not this zone ever saw a piece.
     zone.busy = false;
-    zone.shouts
-        .push(Shout::new(name::BUSY, json!({"on": false})));
+    zone.cues.push(FromHistory::Busy(false));
     // The round is over: what it held in the running region is content and cards, and this is the one wide moment a turn gives to hand the heap's idle pages back.
     crate::platform::mem::reclaim();
 }

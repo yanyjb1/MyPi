@@ -2,7 +2,6 @@
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
 use super::super::Ctx;
@@ -46,9 +45,15 @@ impl StatusLine {
         Self { rows }
     }
 
-    pub fn on_event(&mut self, event: &str, _content: &Value, _ctx: &Ctx) {
+    pub fn step_spinner(&mut self) {
         for (_, deco) in &mut self.rows {
-            deco.on_event(event);
+            deco.step_spinner();
+        }
+    }
+
+    pub fn mark_git_dirty(&mut self) {
+        for (_, deco) in &mut self.rows {
+            deco.mark_git_dirty();
         }
     }
 

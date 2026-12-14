@@ -7,7 +7,6 @@ mod mail;
 mod memo;
 mod outcome;
 mod shared;
-mod shout;
 mod size;
 mod zone;
 
@@ -18,7 +17,6 @@ pub use mail::Mail;
 pub use memo::Memo;
 pub use outcome::{Outcome, ZoneId};
 pub use shared::Shared;
-pub use shout::{Shout, name};
 pub use size::TermSize;
 pub use zone::Zone;
 

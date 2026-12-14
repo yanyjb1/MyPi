@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use ratatui::text::Line;
-use serde_json::Value;
 
-use super::Val;
 use super::focus::Target;
 use super::live::{Ask, Pin};
 use super::local::content::{Block, Kind as BlockKind};
@@ -17,12 +15,13 @@ use super::product::{Opts, Task, TodoPanel};
 use super::{banner, keys, wire};
 use crate::ui::tui::lang::Lang;
 
+use super::super::cue::FromHistory;
 use super::super::pane::Pane;
 use crate::ui::tui::TodoFold;
 use crate::ui::tui::action::Action;
 use crate::ui::tui::theme::Accent;
 use crate::ui::tui::theme::Syntax;
-use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Shout, Structure, TermSize, name};
+use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Structure, TermSize};
 
 // The classes the zone reads.
 const KINDS: &[Kind] = &[Kind::Call, Kind::Stream, Kind::Notice];
@@ -137,8 +136,8 @@ pub struct HistoryZone {
     // The conversation this zone follows; `None` = a draft.
     pub(super) session: Option<i64>,
 
-    // What this frame owes the other zones.
-    pub(super) shouts: Vec<Shout>,
+    // What this frame owes the input pane.
+    pub(super) cues: Vec<FromHistory>,
 
     // Bumped whenever this zone's rows would differ.
     rev: u64,
@@ -182,7 +181,7 @@ impl Default for HistoryZone {
             shared: Shared::default(),
             session: None,
             banner: true,
-            shouts: Vec::new(),
+            cues: Vec::new(),
             rev: 0,
         }
     }
@@ -368,8 +367,7 @@ impl HistoryZone {
         block.suffix = suffix.map(str::to_string);
         let num = self.seq.append_running(block);
         self.mark(num);
-        self.shouts
-            .push(Shout::new(name::TICK, serde_json::json!({})));
+        self.cues.push(FromHistory::Tick);
     }
 
     // The three shared handles arrive once, at boot.
@@ -467,45 +465,47 @@ impl HistoryZone {
         self.bump();
     }
 
-    pub(in crate::ui::tui::zone::main) fn take_shouts(&mut self) -> Vec<Shout> {
-        std::mem::take(&mut self.shouts)
+    pub(in crate::ui::tui::zone::main) fn take_cues(&mut self) -> Vec<FromHistory> {
+        std::mem::take(&mut self.cues)
     }
 
-    pub(in crate::ui::tui::zone::main) fn hear(&mut self, event: &str, content: &Value) {
-        match event {
-            name::COMPACT_START => self.compact_started(),
-            name::CWD => {
-                if let Some(path) = content.opt_str("path")
-                    && self.cwd != path
-                {
-                    self.cwd.clear();
-                    self.cwd.push_str(path);
-                    // Cards name directories: the paths they drew are stale now.
-                    self.reflow();
-                }
-            }
-            name::ECHO => {
-                // The draft is over the moment this front end puts a message out.
-                self.banner = false;
-                if let Some(text) = content.opt_str("text") {
-                    self.echo(text, content.opt_str("prefix"), content.opt_str("suffix"));
-                }
-            }
-            name::RETRACT => {
-                if let Some(num) = self.seq.retract() {
-                    self.mark(num);
-                }
-                let reason = content
-                    .opt_str("reason")
-                    .unwrap_or("the message never opened a round");
-                self.notice(reason.to_string(), Level::Warn, Life::Short);
-            }
-            name::NOTICE => {
-                let level = content.opt_str("level").map_or(Level::Info, Level::of);
-                self.notice(content.str("text").to_string(), level, Life::Short);
-            }
-            _ => {}
+    pub(in crate::ui::tui::zone::main) fn set_cwd(&mut self, path: &str) {
+        if self.cwd != path {
+            self.cwd.clear();
+            self.cwd.push_str(path);
+            // Cards name directories: the paths they drew are stale now.
+            self.reflow();
+            self.bump();
         }
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_compact_start(&mut self) {
+        self.compact_started();
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_echo(
+        &mut self,
+        text: &str,
+        prefix: Option<&str>,
+        suffix: Option<&str>,
+    ) {
+        // The draft is over the moment this front end puts a message out.
+        self.banner = false;
+        self.echo(text, prefix, suffix);
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_retract(&mut self, reason: &str) {
+        if let Some(num) = self.seq.retract() {
+            self.mark(num);
+        }
+        self.notice(reason.to_string(), Level::Warn, Life::Short);
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_notice(&mut self, level: &str, text: String) {
+        self.notice(text, Level::of(level), Life::Short);
         self.bump();
     }
 }

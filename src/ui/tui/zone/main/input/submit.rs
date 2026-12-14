@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::super::cue::FromInput;
 use super::command::{self, Call, CommandMeta, Done};
 use super::notice::Notice;
 use super::queue::Outgoing;
 use super::zone::InputZone;
+use crate::ui::tui::zone::Frame;
 use crate::ui::tui::zone::main::desk::Effect;
-use crate::ui::tui::zone::{Frame, Shout, name};
 
 const ENTER_WINDOW: Duration = Duration::from_millis(600);
 
@@ -83,10 +84,7 @@ impl InputZone {
                 self.model(&address);
             }
             if self.data.cwd != was_cwd {
-                self.shouts.push(Shout::new(
-                    name::CWD,
-                    json!({"path": self.data.cwd, "temporary": false}),
-                ));
+                self.cues.push(FromInput::Cwd(self.data.cwd.clone()));
             }
         }
         if !opens {
@@ -129,10 +127,10 @@ impl InputZone {
 
     pub(super) fn say(&mut self, notice: &Notice) {
         let text = notice.text(self.data.lang);
-        self.shouts.push(Shout::new(
-            name::NOTICE,
-            json!({"level": notice.level(), "text": text}),
-        ));
+        self.cues.push(FromInput::Notice {
+            level: notice.level(),
+            text,
+        });
     }
 
     pub(super) fn receipt(&mut self, door: &str, content: &Value) {
@@ -147,7 +145,7 @@ impl InputZone {
             return;
         }
         if door == "compact" {
-            self.shouts.push(Shout::new(name::COMPACT_START, json!({})));
+            self.cues.push(FromInput::CompactStart);
         }
         if let Notice::Default(id) = &wait.notice
             && self.session.is_none()
@@ -170,8 +168,6 @@ impl InputZone {
         if let Some(letter) = self.queue.push(msg, session) {
             self.shared.mail.send(letter);
         }
-        self.shouts
-            .push(Shout::new(name::QUEUE, json!({"count": self.queue.len()})));
         self.enter_armed = Some(Instant::now());
     }
 
@@ -184,8 +180,11 @@ impl InputZone {
         effort: String,
     ) {
         self.in_flight = Some(text.clone());
-        self.shouts
-            .push(Shout::new(name::ECHO, json!({"text": text})));
+        self.cues.push(FromInput::Echo {
+            text: text.clone(),
+            prefix: None,
+            suffix: None,
+        });
         let mut frame = json!({"session": session, "prefix": prefix, "skill": skill, "text": text});
         if !effort.is_empty() {
             frame["effort"] = json!(effort);
@@ -194,8 +193,6 @@ impl InputZone {
             .mail
             .send(Frame::new("subscribe", "submit", frame));
         self.data.busy = true;
-        self.shouts
-            .push(Shout::new(name::BUSY, json!({"on": true})));
     }
 
     fn send(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
@@ -204,8 +201,11 @@ impl InputZone {
         let effort = self.data.effort.clone();
         let Some(session) = self.session else {
             self.in_flight = Some(text.clone());
-            self.shouts
-                .push(Shout::new(name::ECHO, json!({"text": text})));
+            self.cues.push(FromInput::Echo {
+                text: text.clone(),
+                prefix: None,
+                suffix: None,
+            });
             self.pending_open = Some((prefix, skill, text, effort));
             self.shared.mail.send(self.data.opening());
             return;
@@ -224,8 +224,7 @@ impl InputZone {
     pub(super) fn refused(&mut self, content: &Value) {
         let reason = crate::ui::tui::lang::refused(self.data.lang, content)
             .unwrap_or_else(|| "the session is still in a turn".to_string());
-        self.shouts
-            .push(Shout::new(name::RETRACT, json!({"reason": reason})));
+        self.cues.push(FromInput::Retract(reason));
         self.data.busy = false;
         if let Some(text) = self.in_flight.take() {
             self.prefill(&text);
@@ -254,8 +253,6 @@ impl InputZone {
 
     pub(super) fn opened(&mut self) {
         self.data.busy = true;
-        self.shouts
-            .push(Shout::new(name::BUSY, json!({"on": true})));
         let Some(session) = self.session else {
             return;
         };
@@ -263,13 +260,12 @@ impl InputZone {
         if let Some(letter) = letter {
             self.shared.mail.send(letter);
         }
-        self.shouts
-            .push(Shout::new(name::QUEUE, json!({"count": self.queue.len()})));
         if let Some(msg) = taken {
-            self.shouts.push(Shout::new(
-                name::ECHO,
-                json!({"text": msg.text, "prefix": msg.prefix}),
-            ));
+            self.cues.push(FromInput::Echo {
+                text: msg.text,
+                prefix: msg.prefix,
+                suffix: None,
+            });
         }
     }
 }

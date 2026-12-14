@@ -1,11 +1,12 @@
 // The chat zone: the host of history, input and reserved.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::cue::{FromHistory, FromInput};
 use super::input::ExitRequest;
 use super::{arbitrate, history, input, keys, reserved};
 use crate::ui::tui::zone::{
-    Claim, Frame, Kind, Local, Memo, Outcome, Shared, Shout, TermSize, Zone, ZoneId, name,
+    Claim, Frame, Kind, Local, Memo, Outcome, Shared, TermSize, Zone, ZoneId,
 };
 
 // The fallback size before the first resize arrives.
@@ -30,9 +31,6 @@ pub struct MainZone {
     pub(super) heights: super::arbitrate::Heights,
     pub(super) shared: Shared,
 
-    // Events this zone itself put out, not yet on the bus.
-    shouts: Vec<Shout>,
-
     // The directory the conversation row last named; a temporary `cd` never touches it.
     session_cwd: Option<String>,
 
@@ -53,32 +51,48 @@ impl MainZone {
         self.size.unwrap_or(GUESS)
     }
 
-    // Put one event of this zone's own on the bus.
-    fn shout(&mut self, name: &'static str, content: Value) {
-        self.shouts.push(Shout::new(name, content));
+    // Sync the working directory across all three panes at once.
+    fn apply_cwd(&mut self, path: &str, temporary: bool, fallback: bool) {
+        self.history.set_cwd(path);
+        self.input.set_cwd(path, temporary, fallback);
+        self.reserved.set_cwd(path);
     }
 
-    // Hand every pending event to whoever did not put it out, then drain what that provoked; a shout during delivery lands on the same queue, never in a nested call.
+    // Drain every pending typed cue between history and input until both queues empty.
     fn flush(&mut self) {
         loop {
-            let own = std::mem::take(&mut self.shouts);
-            let from_history = self.history.take_shouts();
-            let from_input = self.input.take_shouts();
-            if own.is_empty() && from_history.is_empty() && from_input.is_empty() {
+            let from_history = self.history.take_cues();
+            let from_input = self.input.take_cues();
+            if from_history.is_empty() && from_input.is_empty() {
+                self.reserved.set_queued(self.input.queue_len());
                 return;
             }
-            for event in own {
-                self.history.hear(event.name, &event.content);
-                self.input.hear(event.name, &event.content);
-                self.reserved.hear(event.name, &event.content);
+            for cue in from_history {
+                match cue {
+                    FromHistory::Tick => self.input.on_tick(),
+                    FromHistory::Usage => self.input.on_usage(),
+                    FromHistory::Busy(on) => self.input.on_busy(on),
+                    FromHistory::Mailbox => self.input.on_mailbox(),
+                    FromHistory::Cwd { path, temporary } => {
+                        self.apply_cwd(&path, temporary, false);
+                    }
+                }
             }
-            for event in from_history {
-                self.input.hear(event.name, &event.content);
-                self.reserved.hear(event.name, &event.content);
-            }
-            for event in from_input {
-                self.history.hear(event.name, &event.content);
-                self.reserved.hear(event.name, &event.content);
+            for cue in from_input {
+                match cue {
+                    FromInput::Echo {
+                        text,
+                        prefix,
+                        suffix,
+                    } => {
+                        self.history
+                            .on_echo(&text, prefix.as_deref(), suffix.as_deref());
+                    }
+                    FromInput::Retract(reason) => self.history.on_retract(&reason),
+                    FromInput::Notice { level, text } => self.history.on_notice(level, text),
+                    FromInput::CompactStart => self.history.on_compact_start(),
+                    FromInput::Cwd(path) => self.apply_cwd(&path, false, false),
+                }
             }
         }
     }
@@ -104,10 +118,7 @@ impl MainZone {
             return;
         }
         self.session_cwd = Some(path.to_string());
-        self.shout(
-            name::CWD,
-            json!({"path": path, "temporary": false, "fallback": fallback}),
-        );
+        self.apply_cwd(path, false, fallback);
     }
 }
 
@@ -121,7 +132,7 @@ impl Zone for MainZone {
     }
 
     fn draft_moved(&mut self, cwd: &str) {
-        self.input.draft_moved(cwd);
+        self.apply_cwd(cwd, false, false);
     }
 
     fn draft_cleared(&mut self) {
@@ -164,7 +175,7 @@ impl Zone for MainZone {
     fn start(&mut self, size: TermSize, memo: &Memo) -> Vec<Local> {
         self.size = Some(size);
         if let Some(cwd) = memo.read("cwd") {
-            self.input.draft_moved(&cwd);
+            self.apply_cwd(&cwd, false, false);
         }
         if let Some(model) = memo.read("model") {
             self.input.draft_set_model(&model);
@@ -215,12 +226,15 @@ impl Zone for MainZone {
             return vec![Local::Quit];
         }
         self.read_cwd(frame);
-        // A message the app put out: the transcript hears it on the bus.
+        // A message the app put out: the transcript takes it directly.
         if frame.kind == "local"
             && frame.name == "echo"
             && let Some(text) = frame.payload.get("text").and_then(Value::as_str)
         {
-            self.shout(name::ECHO, json!({"text": text}));
+            self.history.on_echo(text, None, None);
+        }
+        if frame.kind == "stream" && frame.name == "signal" {
+            self.input.on_signal(&frame.payload);
         }
         let kind = Kind::of(&frame.kind, &frame.name);
         let size = self.term();

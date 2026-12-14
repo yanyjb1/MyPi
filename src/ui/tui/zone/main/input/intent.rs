@@ -12,7 +12,7 @@ use super::exit::ExitRequest;
 use super::semantics;
 use super::zone::InputZone;
 use crate::ui::tui::text::Wrapped;
-use crate::ui::tui::zone::{Frame, Shout, name};
+use crate::ui::tui::zone::Frame;
 
 const ESC_DOUBLE: Duration = Duration::from_millis(400);
 
@@ -83,8 +83,6 @@ impl InputZone {
                 if let Some(letter) = letter {
                     self.shared.mail.send(letter);
                 }
-                self.shouts
-                    .push(Shout::new(name::QUEUE, json!({"count": self.queue.len()})));
                 match taken {
                     Some(msg) => {
                         let sep = if self.editor.is_empty() { "" } else { "\n" };

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::super::cue::FromInput;
 use super::super::desk::Hire;
 use super::super::geometry;
 use super::super::pane::Pane;
@@ -23,7 +24,7 @@ use crate::ui::tui::action::Action;
 use crate::ui::tui::text::{self, Wrapped};
 use crate::ui::tui::theme::Accent;
 use crate::ui::tui::zone::main::val::Val;
-use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Shout, TermSize, name};
+use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, TermSize};
 
 pub struct InputZone {
     pub(super) shared: Shared,
@@ -52,7 +53,7 @@ pub struct InputZone {
     pub(super) data: Data,
     pub(super) focused: bool,
     pub(super) hook: Hook,
-    pub(super) shouts: Vec<Shout>,
+    pub(super) cues: Vec<FromInput>,
     rev: u64,
     view: Wrapped,
     view_key: (usize, u64),
@@ -88,7 +89,7 @@ impl Default for InputZone {
             data: Data::default(),
             focused: true,
             hook: Hook::new(),
-            shouts: Vec::new(),
+            cues: Vec::new(),
             rev: 0,
             view: Wrapped::default(),
             view_key: (0, 0),
@@ -112,17 +113,23 @@ impl InputZone {
         self.shared = shared;
     }
 
-    pub fn draft_moved(&mut self, cwd: &str) {
-        let shown = self.data.cwd == cwd && !self.data.temporary;
+    pub(in crate::ui::tui::zone::main) fn set_cwd(
+        &mut self,
+        path: &str,
+        temporary: bool,
+        fallback: bool,
+    ) {
         self.data.cwd.clear();
-        self.data.cwd.push_str(cwd);
-        self.data.temporary = false;
-        if !shown {
-            self.shouts.push(Shout::new(
-                name::CWD,
-                json!({"path": cwd, "temporary": false}),
-            ));
+        self.data.cwd.push_str(path);
+        self.data.temporary = temporary;
+        if fallback {
+            self.say(&Notice::CwdFallback);
         }
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn queue_len(&self) -> usize {
+        self.queue.len()
     }
 
     pub fn draft_cleared(&mut self) {
@@ -202,11 +209,6 @@ impl InputZone {
         }
     }
 
-    fn notify(&mut self, event: &str, content: &Value) {
-        let ctx = Ctx { data: &self.data };
-        self.statusline.on_event(event, content, &ctx);
-    }
-
     pub(in crate::ui::tui::zone::main) fn claims(&self) -> &'static [Claim] {
         Self::CLAIMS
     }
@@ -271,45 +273,41 @@ impl InputZone {
         self.pending_notice.clear();
     }
 
-    pub(in crate::ui::tui::zone::main) fn take_shouts(&mut self) -> Vec<Shout> {
-        std::mem::take(&mut self.shouts)
+    pub(in crate::ui::tui::zone::main) fn take_cues(&mut self) -> Vec<FromInput> {
+        std::mem::take(&mut self.cues)
     }
 
-    pub(in crate::ui::tui::zone::main) fn hear(&mut self, event: &str, content: &Value) {
-        match event {
-            name::CWD => {
-                if let Some(path) = content.opt_str("path") {
-                    self.data.cwd.clear();
-                    self.data.cwd.push_str(path);
-                    if let Some(temporary) = content.get("temporary").and_then(Value::as_bool) {
-                        self.data.temporary = temporary;
-                    }
-                    if content.bool("fallback") {
-                        self.say(&Notice::CwdFallback);
-                    }
-                    self.notify(event, content);
-                }
-            }
-            name::USAGE => self.ask_session("usage"),
-            name::TICK => self.notify(event, content),
-            name::BUSY => {
-                self.data.busy = content.bool("on");
-                if !self.data.busy {
-                    self.enter_armed = None;
-                    self.ask_session("usage");
-                }
-                self.notify(event, content);
-            }
-            name::MAILBOX => self.opened(),
-            name::SIGNAL => {
-                if let Some(address) = content.opt_str("model") {
-                    self.model(address);
-                }
-                if let Some(name) = content.get("name") {
-                    self.data.name = name.as_str().map(str::to_string);
-                }
-            }
-            _ => {}
+    pub(in crate::ui::tui::zone::main) fn on_tick(&mut self) {
+        self.statusline.step_spinner();
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_usage(&mut self) {
+        self.ask_session("usage");
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_busy(&mut self, on: bool) {
+        self.data.busy = on;
+        if !on {
+            self.enter_armed = None;
+            self.ask_session("usage");
+        }
+        self.statusline.mark_git_dirty();
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_mailbox(&mut self) {
+        self.opened();
+        self.bump();
+    }
+
+    pub(in crate::ui::tui::zone::main) fn on_signal(&mut self, content: &Value) {
+        if let Some(address) = content.opt_str("model") {
+            self.model(address);
+        }
+        if let Some(name) = content.get("name") {
+            self.data.name = name.as_str().map(str::to_string);
         }
         self.bump();
     }

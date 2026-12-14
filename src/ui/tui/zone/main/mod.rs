@@ -1,6 +1,7 @@
 // The chat zone: the host of history, input and reserved.
 
 mod arbitrate;
+mod cue;
 mod desk;
 mod geometry;
 mod history;
