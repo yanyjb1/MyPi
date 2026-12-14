@@ -68,12 +68,12 @@ const PARAMS: &[Param] = &[Param::new(
 
 pub(crate) const TOOL: Tool = Tool {
     name: "read",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Batch-reads an array of files or directories and grants edit/delete authorization for every file read. Actively use `:!skeleton` to outline unfamiliar or large files and `:!item` to extract exact line-numbered blocks by header—do NOT guess line ranges or fall back to shell `cat`/`sed`/`awk`/`grep`.",
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structure-aware batch reader for files and directories that grants edit/delete authorization for every file read. Unlike plain `cat`/`ls`, it attaches module dependency maps (`exports`, dependencies, callers) and provides `:!skeleton` outlines and `:!item` block extraction so you grasp architecture and exact line coordinates quickly without burning context.",
     fields: "Input `files` is an array of target objects—always batch multiple reads into one call. Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
-             - `:!skeleton` mode (USE ACTIVELY for large/unfamiliar files): Append `:!skeleton` to `path` (e.g. `path: \"src/lib.rs:!skeleton\"`) before reading a large or unfamiliar file in full. Built specifically for large-file optimization: instead of burning context on hundreds of lines of implementation bodies, `:!skeleton` strips the noise and gives you the whole file's structural layout, function/control flow, and exact 1-based line numbers at a glance—then follow up with `:!item` (or a targeted range) on only the parts you need.\n\
-             - `:!item` mode (USE ACTIVELY for targeted reading): Append `:!item` to `path` and set `start` to the block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`) whenever you know the symbol/function/heading you want (from `:!skeleton`, `grep`, or module exports). It returns every matching block whole with every line numbered, ready for `splice`—no manual line-range guessing needed.\n\
-             - Window / File mode: Programming/script source and structured data/config files default to an 800-line / 256 KiB cap with structural parsing (key line numbers under `splice`); structured prose documents (e.g. Markdown) and unparsed plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). Files with module or reference graphs append a neighbourhood view (`exports`, dependencies, callers) once per module or on entry files. Images return raw image data only (<= 4 MiB, requires vision).\n\
-             - Directory mode: Lists immediate children (files with line counts) plus one level deeper, at the session's directory or at the top-level directory of the temp dir the target sits in, and inside its source tree; collapsing folders with 10+ files into counts. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.",
+             - `:!skeleton` mode (USE ACTIVELY for large/unfamiliar files): Append `:!skeleton` to `path` (e.g. `path: \"src/lib.rs:!skeleton\"`). Designed to save context on large files: strips implementation bodies and shows the file's structural layout, signatures, control flow, and exact 1-based line numbers so you can jump straight to what matters.\n\
+             - `:!item` mode (USE ACTIVELY for targeted reading): Append `:!item` to `path` and set `start` to the block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`) once you know the symbol/function/heading from `:!skeleton`, `grep`, or module exports. Returns every matching block whole with every line numbered, ready for `splice` or `edit`—no manual line-range guessing.\n\
+             - Window / File mode: Source and structured config/data files default to 800 lines / 256 KiB with structural key line numbers; Markdown and plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). For languages with module graphs, reading a module's file automatically appends a neighbourhood view (`exports`, outgoing dependencies, incoming callers) once per module or on entry files so you immediately see how the module connects to the codebase. Images return raw image data (<= 4 MiB, requires vision).\n\
+             - Directory mode: Lists immediate children (files with line counts) plus one level deeper inside the source tree, collapsing folders with 10+ files into counts so you can orient quickly. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.",
     params: PARAMS,
     run,
     summary,
@@ -272,7 +272,7 @@ fn block(
     if env.lang.is_dir(path) {
         anyhow::ensure!(
             !key_only,
-            "`:!skeleton` names one file; a directory answers its own listing"
+            "`:!skeleton` only applies to a single file; omit `:!skeleton` to list the directory"
         );
         let (counts, body) =
             dir::listing(path, &env.workspace.cwd(), &env.persistent_docs, &env.lang)?;

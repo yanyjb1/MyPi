@@ -30,23 +30,25 @@ const PARAMS: &[Param] = &[
     Param::new(
         "scope",
         Kind::TextList,
-        "Optional paths inside the session's source tree, or under a top-level directory of the temp dir: a directory, a file a sorter claims, or a pattern over a directory's remaining segments (`*` within one, `?` one character, `[...]` a set, `**` across several). A pattern with no directory before it starts at the session's directory. Omitted, the session's tree alone.",
+        "Optional list of paths inside the session's source tree or under a top-level temp dir: a directory, an indexed file, or a glob pattern (`*`, `?`, `[...]`, `**`). A pattern without a leading directory starts at the workspace root. Omit to search the whole workspace tree.",
     ),
     Param::df(
         "lavish",
         Kind::Flag,
-        "Raise output detail by one tier to reduce folding.",
+        "Raise output detail by one tier (e.g. tier 2 -> full tier 1 blocks, tier 3 -> outlined tier 2) when results are downshifted.",
         "false",
     ),
 ];
 
 pub(crate) const TOOL: Tool = Tool {
     name: "grep",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural and text search across indexed source, config, and document trees in the workspace. Returns exact 1-based hit line numbers inside enclosing item hierarchies and authorizes displayed files for editing.",
-    fields: "- Scope & capability: Searches programming/script sources, structured configs/data, and structured documents (e.g. Markdown) inside detected project/document trees. Unindexed files (such as root configs outside a tree, `.txt`, `.log`, or unsupported formats) are skipped—use `read` for those.\n\
-             - Relation queries: For languages with symbol indexing, `query` also triggers cross-file symbol/declaration lookup (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or bare symbol name).\n\
-             - Output & tiers: Header reports hit/item/file counts, density tier (`1`-`3`), and active `scope` paths. Tier 3 prints each matched file's item count along with its hit lines and enclosing item header lines (for open/close blocks) within a 500-row budget. If the footer reports `DOWNSHIFTED` (tier 2 or 3), pass `lavish: true` for denser output, narrow `scope`, or use `read` with `:!item` on any item header you care about. When tier 3 exceeds its row budget, omitted file counts appear as `[+N more files]` at the bottom.\n\
-             - Follow-up reading: To inspect the full line-numbered source of a folded item, call `read` with `path: \"<file>:!item\"` and `start` set to that item's header.",
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural code/doc search and cross-file relation radar across indexed workspace trees. Unlike plain `grep`/`rg` that only prints isolated matching lines, this tool groups hits by their enclosing function/struct/section so you immediately get usable context and exact 1-based line numbers, and authorizes displayed files for editing.",
+    fields: "- Why it differs from plain `grep`: Designed to give you complete, actionable context in one shot without extra file reads. Matches are automatically grouped into density tiers by item count:\n\
+             - Tier 1 (few items): Expands each enclosing function/block in full with key and hit line numbers.\n\
+             - Tier 2 (moderate items): Shows each matched item's structural outline plus hit lines.\n\
+             - Tier 3 (many items): Lists per-file item counts with hit lines and enclosing item headers within a 500-row budget (`[+N more files]` if truncated). When the footer says `DOWNSHIFTED`, pass `lavish: true` to upgrade one tier, narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header.\n\
+             - Cross-file relation radar: For languages with symbol indexing, `query` also resolves declarations and references (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or bare symbol names) across files.\n\
+             - Indexed scope: Searches source, structured config/data, and structured docs (e.g. Markdown) inside detected project trees. Unindexed files (`.txt`, `.log`, or files outside the source tree) are skipped—use `read` for those.",
     params: PARAMS,
     run,
     summary,

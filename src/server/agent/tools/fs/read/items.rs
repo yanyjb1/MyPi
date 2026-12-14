@@ -157,11 +157,12 @@ fn block(doc: &Doc<'_>, table: &Table, hit: Item<'_>) -> String {
 fn empty(path: &Path, needle: &str, cwd: &Path, loader: &Loader) -> String {
     let named = view::rel(&lang::root(cwd, path), path);
     if loader.is_file(path) && lang::owner(path).is_none() {
-        format!("`:!item` finds nothing: no sorter reads `{named}`\n")
+        format!(
+            "`:!item` is unavailable for `{named}`: this file type has no structural parser (use a window read without `:!item` instead)\n"
+        )
     } else {
         format!(
-            "`:!item` finds nothing: no piece under `{named}` opens with the header `{needle}`; copy \
-             a header from an earlier answer, it is not cut short\n"
+            "`:!item` found no block under `{named}` starting with `{needle}`; copy the exact header from `:!skeleton` or `grep`, or use a window read\n"
         )
     }
 }

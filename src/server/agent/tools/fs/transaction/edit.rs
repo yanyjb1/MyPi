@@ -241,8 +241,9 @@ fn miss_at(idx: usize, expect: &str, base: &[impl AsRef<str>]) -> Option<String>
         if shown.is_empty() {
             return None;
         }
+        let hint: String = shown.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
         return Some(format!(
-            "MISMATCH: line {} reads `{shown}`; name it as `{} {shown}`",
+            "MISMATCH: line {} is non-blank (`{shown}`); bare line numbers are only for blank lines, name it with its opening words (e.g. `{} {hint}`)",
             idx + 1,
             idx + 1
         ));

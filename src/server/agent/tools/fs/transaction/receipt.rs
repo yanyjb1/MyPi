@@ -125,7 +125,7 @@ pub(crate) fn build(sheet: &Sheet<'_>, rows: &[Row]) -> (String, Value, Vec<usiz
             }
             State::Unparsed { sent, why } => {
                 out.push(format!(
-                    "{}; the block does not parse, left out and nothing written",
+                    "{}; syntax gate rejected this edit, left out",
                     text::span(sent.0, sent.1)
                 ));
                 out.push(format!("!ERROR: {why}"));

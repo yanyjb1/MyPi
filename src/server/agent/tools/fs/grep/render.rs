@@ -50,26 +50,18 @@ pub(crate) fn answer(
     if !scope.named {
         let _ = writeln!(out, "==> . in ./");
     } else {
-        let label = scope
-            .picked
-            .iter()
-            .map(|one| {
-                let root = scan::base(zone, &one.base);
-                if root == zone.roots[0] {
-                    format!("{} in ./", one.raw)
-                } else {
-                    format!("{} in {}", one.raw, root.display())
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let label = scope_label(zone, &scope.picked);
         let named = scope.picked.len() + scope.misses.len();
-        let _ = writeln!(
-            out,
-            "==> {}, {} used: {label}",
-            view::plural(named, "path"),
-            scope.picked.len()
-        );
+        if label.is_empty() {
+            let _ = writeln!(out, "==> {}, 0 used", view::plural(named, "path"));
+        } else {
+            let _ = writeln!(
+                out,
+                "==> {}, {} used: {label}",
+                view::plural(named, "path"),
+                scope.picked.len()
+            );
+        }
     }
 
     let mut shown: BTreeSet<usize> = BTreeSet::new();
@@ -124,6 +116,29 @@ pub(crate) fn answer(
     (out, shown, stained)
 }
 
+fn scope_label(zone: &scan::Zone, picked: &[scan::Picked]) -> String {
+    let mut grouped: Vec<(&std::path::Path, Vec<&str>)> = Vec::new();
+    for one in picked {
+        let root = scan::base(zone, &one.base);
+        match grouped.iter_mut().find(|(held, _)| *held == root) {
+            Some((_, names)) => names.push(&one.raw),
+            None => grouped.push((root, vec![&one.raw])),
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(root, names)| {
+            let joined = names.join(", ");
+            if root == zone.roots[0] {
+                format!("{joined} in ./")
+            } else {
+                format!("{joined} in {}", root.display())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 fn groups(files: &[scan::File]) -> Vec<(&'static SymbolIndex, Vec<usize>)> {
     let mut out: Vec<(&'static SymbolIndex, Vec<usize>)> = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -146,14 +161,16 @@ fn footer(tier: usize, lavish: bool, omitted: usize, misses: &[String]) -> Strin
     if tier > 1 {
         let hint = match (tier, lavish) {
             (3, true) => {
-                "DOWNSHIFTED: narrow down the `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header you care about.\n"
+                "DOWNSHIFTED (tier 3, many matching items): narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header to inspect full blocks.\n"
             }
             (3, false) => {
-                "DOWNSHIFTED: set `lavish` true to raise the answer tier, narrow down the `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header you care about.\n"
+                "DOWNSHIFTED (tier 3, many matching items): set `lavish: true` to raise detail to tier 2, narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header.\n"
             }
-            (_, true) => "DOWNSHIFTED: narrow down the `scope`.\n",
+            (_, true) => {
+                "DOWNSHIFTED (tier 2, outlined items): narrow `scope` for full tier 1 blocks, or call `read` with `path: \"<file>:!item\"` on a specific header.\n"
+            }
             (_, false) => {
-                "DOWNSHIFTED: set `lavish` true to raise the answer tier, or narrow down the `scope`.\n"
+                "DOWNSHIFTED (tier 2, outlined items): set `lavish: true` to expand full tier 1 blocks, or narrow `scope`.\n"
             }
         };
         out.push_str(hint);

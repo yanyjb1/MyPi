@@ -35,10 +35,10 @@ const PARAMS: &[Param] = &[
 
 pub(crate) const TOOL: Tool = Tool {
     name: "write",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Creates a new file or **overwrites** an existing one verbatim (prefer `edit`/`splice` for targeted changes). Joins the batch's shared static check and targeted test audit reported at the end of the last file-modifying call in the message.",
-    fields: "Parent directory must already exist. Preserves existing `CRLF`/`LF` line endings when overwriting. If the file's language has a parser, syntax errors are reported as `[unparsed]` with line details while still writing the file; wait for the batch's check output for the full compiler/linter verdict.\n\
-             - Macros: `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@` reach another file this batch may read; a bare `@@COPY(a..b)@@` is literal text here, since a whole-file write has no file of its own to name.\n\
-             - No-shell sessions only (treated as literal text when a shell tool is available): writing `.commitmessage` at the workspace root formats all modified files with their language formatters (revoking read authorization for reformatted files) and creates a git commit; writing `content: \"__DELETE_FILE__\"` deletes an already-read, unmodified file.",
+    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Creates a new file or overwrites an existing one verbatim (prefer `splice` or `edit` for targeted changes). Joins the batch's shared file transaction and, when language support is enabled, its static check and targeted test audit on the last modifying call.",
+    fields: "- Requirements & behavior: Parent directory must already exist. Overwriting an existing file requires prior `read` or `grep` authorization and preserves existing `CRLF`/`LF` line endings. When language support is enabled and the language has a parser, syntax errors are reported as `[i] fmt · not parsed: ...` with line details while still writing the file.\n\
+             - Cross-file macros: `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@` pull lines from another authorized file in this batch without re-generating them; a bare `@@COPY(a..b)@@` stays literal here because a whole-file write replaces the file.\n\
+             - No-shell sessions only (literal text when a shell tool is available): Designed to complete the edit-format-commit loop without shell access—writing `.commitmessage` at the workspace root formats modified files (when language support is enabled, revoking authorization for reformatted files) and creates a git commit; writing `content: \"__DELETE_FILE__\"` deletes an already-read, unmodified file.",
     params: PARAMS,
     run,
     summary: summary::path,
