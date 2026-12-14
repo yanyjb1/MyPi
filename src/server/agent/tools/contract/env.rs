@@ -32,6 +32,8 @@ pub struct Env {
     pub default_budget: u32,
     // Documents the user keeps current: `.md` stems, upper-cased; a listing never dates them.
     pub persistent_docs: Arc<[String]>,
+    // Whether FS writes run external language tools (parse gates, static checks, targeted tests, commit-time formatting).
+    pub lang_support: bool,
     // Whether the session's model takes image parts on the wire.
     pub vision: bool,
     pub export: Arc<dyn Export>,
@@ -351,6 +353,7 @@ pub struct Defaults {
     pub models: Models,
     pub default_budget: u32,
     pub persistent_docs: Arc<[String]>,
+    pub lang_support: bool,
     pub export: Arc<dyn Export>,
     pub paths: Paths,
     pub source: Arc<dyn Source>,
@@ -384,6 +387,7 @@ impl Defaults {
             aliases: Aliases::new(self.aliases.clone(), self.source.aliases(session)?),
             default_budget: self.default_budget,
             persistent_docs: Arc::clone(&self.persistent_docs),
+            lang_support: self.lang_support,
             vision,
             export: self.export.clone(),
             paths: self.paths.clone(),

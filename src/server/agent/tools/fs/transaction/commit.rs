@@ -86,7 +86,9 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
             }
             continue;
         }
-        if let Some(text) = lay_out(&file.path, stop) {
+        if env.lang_support
+            && let Some(text) = lay_out(&file.path, stop)
+        {
             match write(&file.path, &text) {
                 Ok(()) => {
                     env.lang.forget(&file.path);

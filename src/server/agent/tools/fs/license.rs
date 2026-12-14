@@ -32,7 +32,7 @@ pub(crate) fn push_shell(
     seam: bool,
     slots: Vec<Slot>,
 ) {
-    if slots.is_empty() {
+    if !env.lang_support || slots.is_empty() {
         return;
     }
     let Some((root, shown)) = audit_home(path) else {

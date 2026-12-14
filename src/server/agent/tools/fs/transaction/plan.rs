@@ -175,6 +175,7 @@ pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
                 eol: file.eol,
                 changes: &file.changes,
                 stop: &env.stop,
+                lang_support: env.lang_support,
             }),
         }
     });

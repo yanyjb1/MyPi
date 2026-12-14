@@ -25,6 +25,7 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS = "config", "server.agent.tools.read", "persistentDocs", List, DefaultValue::List(&["DESIGN"]), "Documents the user keeps current: `.md` stems, upper-cased; no listing dates them.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX = "config", "server.agent.tools.grep", "deepMax", Int, DefaultValue::Int(6), "Items a grep answer expands whole, every line of them.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX = "config", "server.agent.tools.grep", "foldMax", Int, DefaultValue::Int(25), "Items grep sketches; more than this folds to per-file counts.", true;
+    KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT = "config", "server.agent.tools.fs", "langSupport", Bool, DefaultValue::Bool(true), "Run external language tools (syntax parse gates, static checks, targeted tests, and commit-time formatting) on FS writes; false skips them.", true;
 
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN = "config", "server.agent.tools.browser", "bin", Text, DefaultValue::Null, "The browser executable; required before the browser tool can launch one.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR = "config", "server.agent.tools.browser", "profileDir", Text, DefaultValue::Null, "Persistent browser profile directory; empty = a directory under the data dir.", true;

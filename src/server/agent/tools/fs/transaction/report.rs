@@ -243,7 +243,9 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 held.path.display(),
                 bytes = landed.shown.len()
             );
-            if let Some(parse) = lang::parse(&held.path) {
+            if env.lang_support
+                && let Some(parse) = lang::parse(&held.path)
+            {
                 match parse(written, &held.path, &env.stop) {
                     Outcome::Parsed | Outcome::Stopped => {}
                     Outcome::Unparsed(why) => {

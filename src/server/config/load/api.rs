@@ -22,7 +22,8 @@ use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_LOOP_TOOLS_MEMO_FOLDER,
     KEY_CONFIG_SERVER_AGENT_LOOP_TOOLS_TASK_TIMEOUT_SECS,
     KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION, KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX, KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES,
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
     KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS, KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL,
@@ -141,6 +142,15 @@ impl Config {
             .map(|doc| doc.trim().to_ascii_uppercase())
             .filter(|doc| !doc.is_empty())
             .collect()
+    }
+
+    // Whether FS writes run external language tools: parse gates, static checks, targeted tests, and commit-time formatting.
+    pub fn fs_lang_support(&self) -> bool {
+        self.effective(None)
+            .values
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT)
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     }
     #[cfg(feature = "browser")]
     // What the web tool launches with.

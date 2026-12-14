@@ -33,7 +33,7 @@ pub(crate) fn unparsed(why: &Unparsed) -> String {
 pub(crate) fn settle(env: &mut Env, results: &mut [ToolResult]) {
     let stop = env.stop.clone();
     let shells = std::mem::take(&mut env.shells);
-    if shells.is_empty() {
+    if !env.lang_support || shells.is_empty() {
         settle_commit(env, results, &[], &[]);
         return;
     }

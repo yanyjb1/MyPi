@@ -20,6 +20,7 @@ pub(crate) struct Draft<'a> {
     pub(crate) eol: Eol,
     pub(crate) changes: &'a [Change],
     pub(crate) stop: &'a Arc<Stop>,
+    pub(crate) lang_support: bool,
 }
 
 // Every change judged and the survivors written once; `Ok(None)` = the turn was stopped before the write.
@@ -56,7 +57,8 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
     for (at, said) in dropped {
         landed.why[order[at]] = Some(said);
     }
-    if let Some(parse) = lang::parse(draft.path)
+    if draft.lang_support
+        && let Some(parse) = lang::parse(draft.path)
         && !kept.is_empty()
     {
         let picked: Vec<Edit> = kept.iter().map(|at| edits[*at].clone()).collect();
