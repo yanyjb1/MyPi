@@ -1,4 +1,4 @@
-//! The display range: where the screen starts, and the rows it takes.
+// The display range: where the screen starts, and the rows it takes.
 
 use super::super::local::section::Local;
 use super::super::product::Opts;
@@ -6,26 +6,29 @@ use super::super::row::{Ink, Lead, Row};
 use super::segment::SegId;
 use super::{Head, Placed, Run};
 
-/// Where the screen starts.
+// Where the screen starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// The newest rows: whatever grows lands on screen by itself.
+    // The newest rows: whatever grows lands on screen by itself.
     Latest,
-    /// One fixed place: this segment, this row inside it.
+
+    // One fixed place: this segment, this row inside it.
     At(SegId, usize),
-    /// Inside the pinned rows, this one at the top.
+
+    // Inside the pinned rows, this one at the top.
     Pin(usize),
 }
 
-/// What one spend produced.
+// What one spend produced.
 pub enum Spend {
-    /// The newest screenful: a contiguous tail of the run; the caller paints `run` rows `top..top+shown`.
+    // The newest screenful: a contiguous tail of the run; the caller paints `run` rows `top..top+shown`.
     Contiguous {
         top: usize,
         shown: usize,
         missing: Vec<i64>,
     },
-    /// A fixed place: the rows, already built.
+
+    // A fixed place: the rows, already built.
     Built {
         rows: Vec<Row>,
         missing: Vec<i64>,
@@ -33,20 +36,22 @@ pub enum Spend {
     },
 }
 
-/// What one focus attempt found.
+// What one focus attempt found.
 pub enum Aim {
-    /// The position draws nothing.
+    // The position draws nothing.
     Empty,
-    /// The position's content is not in hand.
+
+    // The position's content is not in hand.
     Missing(Vec<i64>),
-    /// The window top, and the content missing from the rows above it.
+
+    // The window top, and the content missing from the rows above it.
     Top {
         top: (SegId, usize),
         missing: Vec<i64>,
     },
 }
 
-/// The display range.
+// The display range.
 #[derive(Default)]
 pub struct Range {
     start: Option<Start>,
@@ -61,7 +66,7 @@ impl Range {
         self.start.unwrap_or(Start::Latest)
     }
 
-    /// One screen: the rows, and the block ids the run lacks.
+    // One screen: the rows, and the block ids the run lacks.
     pub fn rows(
         &mut self,
         run: &mut Run,
@@ -93,7 +98,7 @@ impl Range {
         }
     }
 
-    /// Move the start `count` rows; a move past the newest follows again.
+    // Move the start `count` rows; a move past the newest follows again.
     pub fn scroll(
         &mut self,
         run: &mut Run,
@@ -132,8 +137,7 @@ impl Range {
                         None => None,
                     }
                 }
-                // A move made while the start follows the newest still has to land on a place:
-                // answering with `Latest` again leaves the screen deaf to its own scroll.
+                // A move made while the start follows the newest still has to land on a place: answering with `Latest` again leaves the screen deaf to its own scroll.
                 (Start::Latest, _) => latest_head(local),
             };
             match moved {
@@ -149,16 +153,16 @@ impl Range {
         missing
     }
 
-    /// Where a focus would put the window, and what it still needs before landing.
+    // Where a focus would put the window, and what it still needs before landing.
     pub fn aim(
         &mut self,
         run: &mut Run,
         local: &mut Local,
         opts: &Opts<'_>,
-        idx: super::super::local::section::Idx,
+        num: i64,
         focus_line: usize,
     ) -> Aim {
-        match run.head(local, opts, idx) {
+        match run.head(local, opts, num) {
             Head::Missing(block) => Aim::Missing(vec![block]),
             Head::Empty => Aim::Empty,
             Head::Laid(id) => {
@@ -168,19 +172,19 @@ impl Range {
         }
     }
 
-    /// Anchor the window at an aim's top.
+    // Anchor the window at an aim's top.
     pub fn anchor(&mut self, top: (SegId, usize)) {
         self.start = Some(Start::At(top.0, top.1));
     }
 
-    /// The position `rows` below the window top; the sight line's address.
+    // The position `rows` below the window top; the sight line's address.
     pub fn sight(
         &mut self,
         run: &mut Run,
         local: &mut Local,
         opts: &Opts<'_>,
         rows: usize,
-    ) -> Option<super::super::local::section::Idx> {
+    ) -> Option<i64> {
         let (mut id, mut row) = match self.start() {
             Start::Latest | Start::Pin(_) => return None,
             Start::At(id, row) => (id, row),
@@ -195,7 +199,7 @@ impl Range {
                 None => break,
             }
         }
-        Some(id.idx)
+        Some(id.num)
     }
 
     fn top(
@@ -224,7 +228,7 @@ impl Range {
     }
 }
 
-/// The newest screenful: fill towards the old side, then take the last rows.
+// The newest screenful: fill towards the old side, then take the last rows.
 fn latest(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -> Spend {
     let missing = fill_tail(run, local, opts, height);
     let len = run.len();
@@ -237,7 +241,7 @@ fn latest(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -> S
     }
 }
 
-/// A screen that starts inside the pinned rows.
+// A screen that starts inside the pinned rows.
 fn pinned(run: &Run, at: usize, height: usize) -> Spend {
     let mut rows: Vec<Row> = Vec::with_capacity(height);
     for index in at..run.pin_len() {
@@ -256,7 +260,7 @@ fn pinned(run: &Run, at: usize, height: usize) -> Spend {
     }
 }
 
-/// One fixed place: lay forward from it until the screen is full.
+// One fixed place: lay forward from it until the screen is full.
 #[allow(clippy::too_many_arguments)]
 fn at(
     run: &mut Run,
@@ -304,7 +308,7 @@ fn at(
     (rows, missing, cursor.is_none() && at_pin == run.pin_len())
 }
 
-/// The rows a screen needs, laid towards the old side; and the block ids the run lacks.
+// The rows a screen needs, laid towards the old side; and the block ids the run lacks.
 fn fill_tail(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -> Vec<i64> {
     let mut missing = Vec::new();
     let mut need = height.saturating_sub(run.pin_len());
@@ -330,7 +334,7 @@ fn fill_tail(run: &mut Run, local: &mut Local, opts: &Opts<'_>, height: usize) -
     }
 }
 
-/// One row up from the pin's head: the newest segment's last row.
+// One row up from the pin's head: the newest segment's last row.
 fn pin_up(
     run: &mut Run,
     local: &mut Local,
@@ -412,11 +416,10 @@ fn step_up(
     None
 }
 
-/// The place a move away from `Latest` anchors on: the newest position's head. `None` = the
-/// conversation holds no position at all, so there is nowhere to move to.
+// The place a move away from `Latest` anchors on: the newest position's head; `None` = no position to move to.
 fn latest_head(local: &Local) -> Option<Start> {
-    let idx = super::run::last_index(local)?;
-    Some(Start::At(SegId { idx, piece: 0 }, 0))
+    let num = super::run::last_index(local)?;
+    Some(Start::At(SegId { num, piece: 0 }, 0))
 }
 
 fn mark() -> Row {

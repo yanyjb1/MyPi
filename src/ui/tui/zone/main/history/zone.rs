@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::focus::Target;
 use super::live::{Ask, Pin};
-use super::local::section::{Idx, Local};
+use super::local::section::Local;
 use super::local::slot::{Level, Life};
 use super::prefetch::{Range, Run, Spend, Start};
 use super::product::{Opts, Task, TodoPanel};
@@ -56,28 +56,39 @@ pub(super) const CONFIG_KEYS: &[&str] = &[
 pub struct HistoryZone {
     // The local section: render order and the content behind it.
     pub(super) local: Local,
+
     // The laid segments around the screen.
     pub(super) run: Run,
+
     // Where the screen starts.
     pub(super) range: Range,
+
     // How many blocks may keep their content and product.
     pub(super) margin: usize,
+
     // Positions whose content changed since the last draw.
-    pub(super) dirty: BTreeSet<Idx>,
+    pub(super) dirty: BTreeSet<i64>,
+
     // Positions whose text grew in place: the piece the run lays again, and everything after it.
-    pub(super) grown: BTreeMap<Idx, usize>,
+    pub(super) grown: BTreeMap<i64, usize>,
+
     // Blocks the last draw lacked; the next tick asks for their rounds.
     pub(super) missing: Vec<i64>,
+
     // The checklist's own product.
     pub(super) todo_panel: TodoPanel,
     pub(super) todo: Vec<Task>,
     pub(super) todo_fold: TodoFold,
+
     // What is still running, in the order it started; only the first one shows.
     pub(super) pin: Vec<Pin>,
+
     // The phase the spinner reads.
     pub(super) tick: usize,
+
     // The last width the layout was built at.
     pub(super) width: usize,
+
     // The rows the host granted.
     pub(super) height: u16,
     pub(super) focus_line: usize,
@@ -89,12 +100,16 @@ pub struct HistoryZone {
     pub(super) overscan: usize,
     pub(super) placeholder: String,
     pub(super) cwd: String,
+
     // The structural window as it last stood.
     pub(super) structure: Structure,
+
     // The language the banners and the numbers read in.
     pub(super) lang: Lang,
+
     // The inks code is painted with; titanium until the configured palette answers.
     pub(super) syntax: Syntax,
+
     // The compaction the server took: its clock, while it runs.
     pub(super) compacting: Option<Instant>,
     // The context as it stood before this compaction.
@@ -105,18 +120,19 @@ pub struct HistoryZone {
     pub(super) ask: Option<Ask>,
     // The blocks of a round whose aftermath has not arrived yet.
     pub(super) awaiting: Vec<i64>,
+
     // The id ranges asked for and not yet answered.
     pub(super) asking: HashSet<[i64; 2]>,
-    // Echoes that arrived while the running region was owed a refetch: they belong to the next round, and drawing them now would let the refetch's wipe take them.
-    pub(super) held_echo: Vec<(String, Option<String>, Option<String>)>,
-    // A closed turn whose receipt does not line up: the ranges its own rows must come from.
-    pub(super) pending: Option<Vec<[i64; 2]>>,
+
     // A fresh attach lays the structure out again.
     pub(super) needs_layout: bool,
+
     // A round is running: the statusline's busy glyph is on.
     pub(super) busy: bool,
+
     // The place the window is waiting to point at, once its content is here.
     pub(super) pending_focus: Option<Target>,
+
     // The post box, the palette and the draft every zone shares.
     pub(super) shared: Shared,
     pub(super) banner: bool,
@@ -126,6 +142,7 @@ pub struct HistoryZone {
 
     // What this frame owes the other zones.
     pub(super) shouts: Vec<Shout>,
+
     // Bumped whenever this zone's rows would differ.
     rev: u64,
 }
@@ -164,8 +181,6 @@ impl Default for HistoryZone {
             ask: None,
             awaiting: Vec::new(),
             asking: HashSet::new(),
-            held_echo: Vec::new(),
-            pending: None,
             needs_layout: false,
             busy: false,
             pending_focus: None,
@@ -210,11 +225,7 @@ impl HistoryZone {
     }
 
     // The screen: the transcript, the checklist and the running label, in one run.
-    pub fn render_rows(
-        &mut self,
-        term_w: u16,
-        accent: Accent,
-    ) -> Vec<ratatui::text::Line<'static>> {
+    pub fn render_rows(&mut self, term_w: u16, accent: Accent) -> Vec<ratatui::text::Line<'static>> {
         let width = usize::from(term_w.max(1));
         let height = usize::from(self.height).max(1);
         let pin = self.pin_rows(width);
@@ -278,20 +289,19 @@ impl HistoryZone {
     // Positions whose content changed lose their rows once; content past the budget leaves.
     pub(super) fn settle_dirty(&mut self) {
         let dirty = std::mem::take(&mut self.dirty);
-        for idx in dirty {
-            self.run.forget(idx);
-            self.local.drop_product(idx);
+        for num in dirty {
+            self.run.forget(num);
+            self.local.drop_product(num);
         }
         let grown = std::mem::take(&mut self.grown);
-        for (idx, from) in grown {
-            self.run.forget_pieces(idx, from);
+        for (num, from) in grown {
+            self.run.forget_pieces(num, from);
         }
         // The reader's window: the places the run laid, the place the range starts, and one overscan on either side; without it a fetch is dropped before the draw can lay it.
         let window = {
             let mut span = self.run.reach();
-            if let Start::At(id, _) = self.range.start()
-                && let Idx::Fixed(num) = id.idx
-            {
+            if let Start::At(id, _) = self.range.start() {
+                let num = id.num;
                 span = Some(match span {
                     Some((lo, hi)) => (lo.min(num), hi.max(num)),
                     None => (num, num),
@@ -305,43 +315,39 @@ impl HistoryZone {
             run,
             margin,
             asking,
-            pending,
             missing,
             ..
         } = self;
         let evicted = local.evict(*margin, |id, num| {
-            run.holds(Idx::Fixed(num))
+            run.holds(num)
                 || missing.contains(&id)
                 || window.is_some_and(|(lo, hi)| (lo..=hi).contains(&num))
                 || asking.iter().any(|[lo, hi]| (*lo..=*hi).contains(&id))
-                || pending
-                    .as_ref()
-                    .is_some_and(|ranges| ranges.iter().any(|[lo, hi]| (*lo..=*hi).contains(&id)))
         });
         for num in evicted {
-            run.forget(Idx::Fixed(num));
+            run.forget(num);
         }
     }
 
     // One position's text grew in place: the run lays its tail again, the product stays.
-    pub(super) fn grow(&mut self, idx: Idx, from: usize) {
+    pub(super) fn grow(&mut self, num: i64, from: usize) {
         self.grown
-            .entry(idx)
+            .entry(num)
             .and_modify(|at| *at = (*at).min(from))
             .or_insert(from);
     }
 
     // One position's content changed: its rows are laid again at the next draw.
-    pub(super) fn mark(&mut self, idx: Idx) {
-        self.dirty.insert(idx);
-        if let Some(card) = self.local.card_at(idx) {
+    pub(super) fn mark(&mut self, num: i64) {
+        self.dirty.insert(num);
+        if let Some(card) = self.local.card_at(num) {
             self.dirty.insert(card);
         }
     }
 
-    // One fixed position's content changed: its rows go.
+    // One position's content changed: its rows go, and its card's rows with them.
     pub(super) fn forget(&mut self, num: i64) {
-        self.mark(Idx::Fixed(num));
+        self.mark(num);
     }
 
     // A line this front end has to say: content moved, so a lasting line retires first.
@@ -350,19 +356,15 @@ impl HistoryZone {
         if life == Life::Long && self.local.has_notice(&text) {
             return;
         }
-        let idx = self.local.notice(text, level, life);
-        self.mark(idx);
+        let num = self.local.notice(text, level, life);
+        self.mark(num);
     }
 
     // Every short line leaves once new content lands.
     pub(super) fn retire_short(&mut self) {
-        let (fixed_gone, running_gone) = self.local.kill_short();
-        for num in fixed_gone {
+        let gone = self.local.kill_short();
+        for num in gone {
             self.forget(num);
-        }
-        if running_gone {
-            self.run.clear();
-            self.bump();
         }
     }
 
@@ -386,7 +388,6 @@ impl HistoryZone {
         self.pin.clear();
         self.tick = 0;
         self.pending_focus = None;
-        self.pending = None;
         self.needs_layout = false;
         self.busy = false;
         self.compacting = None;
@@ -394,31 +395,15 @@ impl HistoryZone {
         self.after = None;
         self.ask = None;
         self.awaiting.clear();
-        self.held_echo.clear();
     }
 
-    // One user line this front end or another wrote: it draws at once, unless the running region is still owed a refetch — that wipe would take it, so it waits for the next round.
+    // One user line this front end or another wrote: it takes its place at the newest end.
     pub(super) fn echo(&mut self, text: &str, prefix: Option<&str>, suffix: Option<&str>) {
-        if self.pending.is_some() {
-            self.held_echo.push((
-                text.to_string(),
-                prefix.map(str::to_string),
-                suffix.map(str::to_string),
-            ));
-            return;
-        }
         self.retire_short();
-        let at = self.local.running_mut().echo(text, prefix, suffix);
-        self.mark(Idx::Turn(at as u32));
+        let num = self.local.echo(text, prefix, suffix);
+        self.mark(num);
         self.shouts
             .push(Shout::new(name::TICK, serde_json::json!({})));
-    }
-
-    // The refetch wiped the running region: the lines held back take their places in the empty round now.
-    pub(super) fn release_echo(&mut self) {
-        for (text, prefix, suffix) in std::mem::take(&mut self.held_echo) {
-            self.echo(&text, prefix.as_deref(), suffix.as_deref());
-        }
     }
 
     // The three shared handles arrive once, at boot.
@@ -591,10 +576,8 @@ impl HistoryZone {
                 }
             }
             name::RETRACT => {
-                if self.held_echo.pop().is_none()
-                    && let Some(at) = self.local.running_mut().retract()
-                {
-                    self.mark(Idx::Turn(at as u32));
+                if let Some(num) = self.local.retract() {
+                    self.mark(num);
                 }
                 let reason = content
                     .get("reason")

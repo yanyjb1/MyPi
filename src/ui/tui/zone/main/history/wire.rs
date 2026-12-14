@@ -6,11 +6,8 @@ use serde_json::{Value, json};
 
 use super::focus::Target;
 use super::live::Ask;
-use super::local::content::{Block, Kind as BlockKind, Truncation, items_of};
-use super::local::mutable::Entry;
-use super::local::section::Idx;
+use super::local::content::{Block, Truncation, items_of};
 use super::local::slot::{Level, Life};
-use super::prefetch::Start;
 use super::product::Task;
 use super::zone::HistoryZone;
 
@@ -89,7 +86,6 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
                 zone.pin.clear();
                 zone.tick = 0;
                 // The cut rewrote the rounds: whatever a round was waiting on names rows the session no longer has, and nothing may stay exempt from the budget for them.
-                zone.pending = None;
                 zone.asking.clear();
                 zone.ask_init();
             }
@@ -166,18 +162,18 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
         // A text piece grows its block in place: the product keeps its closed segments.
         "text" => {
             zone.thinking_ended();
-            let at = zone.local.running_mut().text(text);
+            let num = zone.local.text(text);
             // A compaction summary is laid as rows, not segments, so every piece re-lays it.
             if zone.local.compacting() {
-                zone.local.drop_product(Idx::Turn(at as u32));
-                Some(at)
+                zone.local.drop_product(num);
+                Some(num)
             } else {
                 None
             }
         }
         "thinking" => {
             zone.thinking_started();
-            zone.local.running_mut().thinking(text);
+            zone.local.thinking(text);
             None
         }
         "arguments" => {
@@ -185,11 +181,11 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            Some(zone.local.running_mut().arguments(call, name, text))
+            Some(zone.local.arguments(call, name, text))
         }
         "boundary" => {
             zone.thinking_ended();
-            zone.local.running_mut().boundary();
+            zone.local.boundary();
             None
         }
         "tool_start" => {
@@ -203,14 +199,10 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
                 .unwrap_or_default();
             let intent = content.get("intent").and_then(Value::as_str);
             zone.call_started(call, intent);
-            Some(
-                zone.local
-                    .running_mut()
-                    .tool_start(call, name, args, intent),
-            )
+            Some(zone.local.tool_start(call, name, args, intent))
         }
-        "tool_progress" => Some(zone.local.running_mut().tool_progress(call, text)),
-        "wake" => Some(zone.local.running_mut().wake(text)),
+        "tool_progress" => Some(zone.local.tool_progress(call, text)),
+        "wake" => Some(zone.local.wake(text)),
         "tool_end" => {
             let items = content.get("ok").and_then(items_of).unwrap_or_default();
             let ok = items.iter().all(|item| item.ok);
@@ -231,19 +223,15 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
             if let Some(memo) = memo {
                 take_todo_memo(zone, call, memo);
             }
-            Some(
-                zone.local
-                    .running_mut()
-                    .tool_end(call, items, result, memo, took, truncated),
-            )
+            Some(zone.local.tool_end(call, items, result, memo, took, truncated))
         }
         _ => None,
     };
-    if let Some(at) = touched {
-        zone.mark(Idx::Turn(at as u32));
+    if let Some(num) = touched {
+        zone.mark(num);
     }
-    for (at, from) in zone.local.running_mut().take_grown() {
-        zone.grow(Idx::Turn(at as u32), from);
+    for (num, from) in zone.local.take_grown() {
+        zone.grow(num, from);
     }
     zone.shouts.push(Shout::new(name::TICK, json!({})));
 }
@@ -252,9 +240,8 @@ fn piece(zone: &mut HistoryZone, content: &Value) {
 fn take_todo_memo(zone: &mut HistoryZone, call: &str, memo: &str) {
     let name = zone
         .local
-        .running()
-        .request_at(call)
-        .and_then(|at| zone.local.running().block(at))
+        .request_num(call)
+        .and_then(|num| zone.local.block(num))
         .and_then(|block| block.name.clone());
     if name.as_deref() != Some("todo") {
         return;
@@ -287,8 +274,9 @@ fn moved(zone: &mut HistoryZone, memo: Option<&str>) {
     ));
 }
 
-// One batch of a running turn is stored: its rows leave the running region for the fixed one, and nothing else about the round changes until the receipt that ends it.
+// One batch of a running turn is stored: the running blocks take the receipt's ids in place, and nothing else about the round changes until the receipt that ends it.
 fn batch(zone: &mut HistoryZone, content: &Value) {
+    zone.retire_short();
     let ranges = content
         .get("ranges")
         .and_then(ranges_of)
@@ -299,27 +287,20 @@ fn batch(zone: &mut HistoryZone, content: &Value) {
     if let Some(turn) = content.get("turn").and_then(Value::as_i64) {
         zone.structure.update(Some(turn), &ranges, false);
     }
-    // A reader standing on a running position keeps it: that position is about to move to the fixed side under it.
-    if let Start::At(id, _) = zone.range.start()
-        && matches!(id.idx, Idx::Turn(_))
-    {
-        return;
-    }
-    // A call that did not finish cleanly states why in the stored row, not in the stream, so the rows are read back once the handover has emptied the region.
-    let failed = has_failure(zone);
     // A batch the running region does not line up with is left for the receipt that ends the round, which owns the refetch.
-    if !zone.local.handover(&ranges) {
+    let failed = zone.local.has_running_failure();
+    if !zone.local.adopt(&ranges) {
         return;
     }
-    // The rows the handover just filled are the ones the run held under `Idx::Turn`, so every laid segment goes: the next draw lays the fixed side again.
-    zone.run.clear();
+    // A call that did not finish cleanly states why in the stored row, not in the stream, so the rows are read back once the running blocks have their ids.
     if failed {
         ask_blocks(zone, &ranges);
     }
 }
 
-// A round closed: the running turn's blocks take their numbers.
+// A round closed: the running blocks take their numbers in place, or the receipt renumbers the round.
 fn closed(zone: &mut HistoryZone, content: &Value) {
+    zone.retire_short();
     let ranges = content
         .get("ranges")
         .and_then(ranges_of)
@@ -332,63 +313,34 @@ fn closed(zone: &mut HistoryZone, content: &Value) {
             .unwrap_or(false);
         zone.structure.update(Some(turn), &ranges, marked);
     }
-    if ranges.is_empty() {
-        zone.local.drop_turn();
-        zone.run.clear();
-        zone.release_echo();
-        zone.ask_init();
-    } else {
-        // A call that did not finish cleanly states why in the row the turn kept, not in the stream.
-        let failed = has_failure(zone);
-        if zone.local.handover(&ranges) {
-            zone.run.clear();
-            if failed {
-                ask_blocks(zone, &ranges);
-            }
-            zone.ask_init();
-        } else {
-            // The running turn does not line up with the receipt: the receipt is the truth, so its rows are fetched and handed over once they are all in hand.
-            zone.pending = Some(ranges.clone());
-            zone.local.reserve(&ranges);
+    let failed = zone.local.has_running_failure();
+    if zone.local.adopt(&ranges) {
+        if failed {
             ask_blocks(zone, &ranges);
-            settle_pending(zone);
         }
+    } else {
+        // The running round does not line up with the receipt: the running blocks become tombstones, the receipt's rows are reserved at the newest end and fetched.
+        zone.local.discard_running();
+        zone.run.clear();
+        zone.local.reserve(&ranges);
+        ask_blocks(zone, &ranges);
     }
+    zone.ask_init();
     let compact = content
         .get("compact")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     zone.pin.clear();
     zone.compact_closed(compact, &ranges);
-    // The receipt is the fact: the round is over, so the idle call goes out whether or not this zone ever saw a piece — a front end that opened the round never told this zone it was busy.
-    if zone.pending.is_none() {
-        zone.busy = false;
-        zone.shouts
-            .push(Shout::new(name::BUSY, json!({"on": false})));
-    }
+    // The receipt is the fact: the round is over, so the idle call goes out whether or not this zone ever saw a piece.
+    zone.busy = false;
+    zone.shouts
+        .push(Shout::new(name::BUSY, json!({"on": false})));
     // The round is over: what it held in the running region is content and cards, and this is the one wide moment a turn gives to hand the heap's idle pages back.
     crate::platform::mem::reclaim();
 }
 
-// Whether this turn holds a call that failed: its reason lives in the stored row alone.
-fn has_failure(zone: &HistoryZone) -> bool {
-    zone.local
-        .running()
-        .entries()
-        .iter()
-        .any(|entry| match entry {
-            Entry::Block(block) => {
-                block.kind == BlockKind::ToolResult
-                    && block
-                        .ok
-                        .as_ref()
-                        .is_some_and(|items| items.iter().any(|item| !item.ok))
-            }
-            Entry::Notice { .. } => false,
-        })
-}
-
-// Ask for a receipt's rows. One round is one request: its rows arrive together, so the handover it feeds is one event. Every range asked for is noted so the draw does not ask again.
+// Ask for a receipt's rows. One round is one request: its rows arrive together, so the adopt it feeds is one event. Every range asked for is noted so the draw does not ask again.
 fn ask_blocks(zone: &mut HistoryZone, ranges: &[[i64; 2]]) {
     if ranges.is_empty() {
         return;
@@ -397,25 +349,6 @@ fn ask_blocks(zone: &mut HistoryZone, ranges: &[[i64; 2]]) {
         zone.asking.insert(*range);
     }
     zone.want_blocks(ranges);
-}
-
-// Finish a waiting close once the receipt's rows are all in hand. `asking` is the one record of what is still owed: `take_blocks` drops a range from it the moment every id of that range has its content, so the round is done when none of its ranges is left there.
-fn settle_pending(zone: &mut HistoryZone) {
-    let ready = zone
-        .pending
-        .as_ref()
-        .is_some_and(|ranges| ranges.iter().all(|range| !zone.asking.contains(range)));
-    if !ready {
-        return;
-    }
-    zone.pending = None;
-    zone.local.drop_turn();
-    zone.run.clear();
-    zone.release_echo();
-    zone.busy = false;
-    zone.shouts
-        .push(Shout::new(name::BUSY, json!({"on": false})));
-    zone.ask_init();
 }
 
 // Decode a `blocks` array: every row carries its id and takes the slot that id owns.
@@ -432,18 +365,15 @@ fn take_blocks(zone: &mut HistoryZone, rows: &Value) {
         let differs = zone.local.differs(&block);
         zone.local.put(block);
         if absent || differs {
-            for side in zone.local.exchange(id).into_iter().flatten() {
-                if let Some(num) = zone.local.num_of(side) {
-                    zone.local.drop_product(Idx::Fixed(num));
-                    zone.forget(num);
-                }
+            for num in zone.local.exchange(id).into_iter().flatten() {
+                zone.local.drop_product(num);
+                zone.forget(num);
             }
         }
     }
-    // A range whose blocks are all in hand is no longer waiting: it stops exempting content. This runs before the wait is judged, because `asking` is what judges it.
+    // A range whose blocks are all in hand is no longer waiting: it stops exempting content.
     zone.asking
         .retain(|[lo, hi]| !(*lo..=*hi).all(|id| zone.local.has(id)));
-    settle_pending(zone);
     zone.settle_focus();
 }
 
@@ -590,10 +520,7 @@ fn drop_stale_focus(zone: &mut HistoryZone) {
     let stale = match zone.pending_focus {
         Some(Target::Block { id, .. }) => !zone.structure.owns(id),
         Some(Target::Round(turn)) => !zone.structure.turns().any(|round| round.id == turn),
-        Some(Target::Position { idx, .. }) => match idx {
-            Idx::Fixed(_) => zone.local.slot(idx).is_none(),
-            Idx::Turn(at) => at as usize >= zone.local.running().len(),
-        },
+        Some(Target::Position { num, .. }) => zone.local.slot(num).is_none(),
         Some(Target::Running) | None => false,
     };
     if stale {
@@ -614,8 +541,8 @@ fn lay_out(zone: &mut HistoryZone) {
     }
     zone.local.clear();
     zone.run.clear();
-    for id in ids.iter().rev() {
-        zone.local.append_older(*id);
+    for id in ids {
+        zone.local.append_older(id);
     }
     zone.range.follow();
 }
@@ -623,8 +550,8 @@ fn lay_out(zone: &mut HistoryZone) {
 // Slots whose blocks the conversation no longer owns go dark, and their content with them.
 fn drop_unowned(zone: &mut HistoryZone) {
     let gone = zone.local.unowned(|id| zone.structure.owns(id));
-    for idx in &gone {
-        zone.local.dead(*idx);
+    for num in &gone {
+        zone.local.dead(*num);
     }
     if gone.is_empty() {
         return;

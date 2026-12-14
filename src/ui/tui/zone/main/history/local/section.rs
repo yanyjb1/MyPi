@@ -1,31 +1,19 @@
-// The local section: render order and the content each position holds.
+// The local section: the one numbered sequence, its products, and the in-place numbering.
 
 use std::collections::BTreeMap;
 
 use super::content::{Block, Kind as BlockKind};
-use super::immutable::Immutable;
-use super::mutable::{Entry, Mutable};
-use super::slot::{Held, Level, Life, Slot, SlotKind};
+use super::sequence::Seq;
+use super::slot::{Level, Life, Slot, SlotKind};
 use crate::ui::tui::zone::main::history::product::compact;
 use crate::ui::tui::zone::main::history::product::{self, Opts, Phase, Product, Shape};
 
-// Where one render position sits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Idx {
-    // A block of the finished conversation: -N..-1, then 0..M.
-    Fixed(i64),
-
-    // A block of the running turn, by position; it moves as the turn grows.
-    Turn(u32),
-}
-
-// The whole conversation, in render order, and the content behind it.
+// The whole transcript, in render order, with the content and product behind each slot.
 #[derive(Default)]
 pub struct Local {
-    fixed: Immutable,
-    running: Mutable,
+    seq: Seq,
 
-    // The oldest and newest finished positions the prefetch layer still holds rows for.
+    // The oldest and newest positions the prefetch layer still holds rows for.
     reach: Option<(i64, i64)>,
 
     // A compaction is in flight: its summary lays as rows, not segments.
@@ -37,8 +25,7 @@ pub struct Local {
 
 impl Local {
     pub fn clear(&mut self) {
-        self.fixed.clear();
-        self.running.clear();
+        self.seq.clear();
         self.reach = None;
         self.compacting = false;
         self.marks.clear();
@@ -77,79 +64,49 @@ impl Local {
         self.marks.get(&block).copied()
     }
 
-    // One finished block, appended above zero.
-    pub fn append(&mut self, block: Block) -> Idx {
-        self.note_pair(&block);
-        let id = block.id;
-        let at = self.fixed.stamp();
-        Idx::Fixed(self.fixed.append(SlotKind::Block {
-            id,
-            held: Some(Box::new(Held {
-                block,
-                product: None,
-                at,
-            })),
-        }))
+
+    // One block of the restored history: its content comes later.
+    pub fn append_older(&mut self, id: i64) -> i64 {
+        self.seq.append(SlotKind::Block { id: Some(id), held: None })
     }
 
-    // The exchange index follows the content: a request or a result names its half.
-    fn note_pair(&mut self, block: &Block) {
-        let Some(call) = block.call_id.clone() else {
-            return;
-        };
-        let pair = self.fixed.pair_mut(&call);
-        match block.kind {
-            BlockKind::ToolRequest => pair.request = Some(block.id),
-            BlockKind::ToolResult => pair.result = Some(block.id),
-            _ => {}
-        }
+    // A line only this front end has to say: it enters the sequence like everything else.
+    pub fn notice(&mut self, text: String, level: Level, life: Life) -> i64 {
+        self.seq.notice(text, level, life)
     }
 
-    // One block of the restored history: newest is -1. Its content comes later.
-    pub fn append_older(&mut self, id: i64) -> Idx {
-        Idx::Fixed(self.fixed.append_older(SlotKind::Block { id, held: None }))
+
+    pub fn kill_short(&mut self) -> Vec<i64> {
+        self.seq.kill_short()
     }
 
-    // A line only this front end has to say: it enters the mutable region like everything else.
-    pub fn notice(&mut self, text: String, level: Level, life: Life) -> Idx {
-        Idx::Turn(self.running.notice(text, level, life) as u32)
-    }
-
-    // A notice that waits past the turn it arrived in; a lasting line already on screen is not said twice.
-    pub fn append_notice(&mut self, text: String, level: Level, life: Life) -> Idx {
-        if life == Life::Long && self.has_notice(&text) {
-            return Idx::Fixed(-1);
-        }
-        Idx::Fixed(self.fixed.append(SlotKind::Notice { text, level, life }))
-    }
-
-    pub fn kill_short(&mut self) -> (Vec<i64>, bool) {
-        (self.fixed.kill_short(), self.running.kill_short())
-    }
-
-    // Whether a lasting line with this text already holds a finished position.
+    // Whether a lasting line with this text already holds a position.
     pub fn has_notice(&self, text: &str) -> bool {
-        self.fixed
+        self.seq
             .iter()
             .any(|slot| matches!(&slot.kind, SlotKind::Notice { text: held, .. } if held == text))
     }
 
     // A rewind: the position keeps its number and draws nothing.
-    pub fn dead(&mut self, idx: Idx) {
-        let Idx::Fixed(num) = idx else { return };
-        self.fixed.dead(num);
+    pub fn dead(&mut self, num: i64) {
+        self.seq.dead(num);
     }
 
-    pub fn slot(&self, idx: Idx) -> Option<&Slot> {
-        match idx {
-            Idx::Fixed(num) => self.fixed.at(num),
-            Idx::Turn(_) => None,
-        }
+    pub fn slot(&self, num: i64) -> Option<&Slot> {
+        self.seq.at(num)
     }
 
-    // One slot by number.
-    pub fn at(&self, num: i64) -> Option<&Slot> {
-        self.fixed.at(num)
+
+    // The number after this one, if it holds anything.
+    pub fn newer(&self, num: i64) -> Option<i64> {
+        let next = num + 1;
+        (next < self.seq.len()).then_some(next)
+    }
+
+    // The number before this one, if it holds anything.
+    pub fn older(&self, num: i64) -> Option<i64> {
+        let prev = num - 1;
+        (prev >= 0).then_some(prev)
     }
 
     // The prefetch layer's reach moved: it is what tells the walk where the screen stops.
@@ -157,7 +114,7 @@ impl Local {
         self.reach = reach;
     }
 
-    // The blocks past the prefetch layer's reach in one direction that hold no content: the slot itself says it, so nothing here needs an index. A walk that runs into the running region stops there, because a running block has no id to ask for.
+    // The blocks past the prefetch layer's reach in one direction that hold no content: the slot itself says it, so nothing here needs an index.
     pub fn dry(&self, older: bool, count: usize) -> Vec<i64> {
         let Some((far, near)) = self.reach else {
             return Vec::new();
@@ -168,10 +125,10 @@ impl Local {
         let mut seen = 0usize;
         while seen < count {
             num += step;
-            let Some(slot) = self.fixed.at(num) else {
+            let Some(slot) = self.seq.at(num) else {
                 break;
             };
-            if let SlotKind::Block { id, held } = &slot.kind {
+            if let SlotKind::Block { id: Some(id), held } = &slot.kind {
                 seen += 1;
                 if held.is_none() {
                     out.push(*id);
@@ -181,33 +138,37 @@ impl Local {
         out
     }
 
-    // Where a result's card is drawn: its request's position, while both sit in the running turn.
-    pub fn card_at(&self, idx: Idx) -> Option<Idx> {
-        let Idx::Turn(at) = idx else { return None };
-        let block = self.running.block(at as usize)?;
+    // Where a result's card is drawn: its request's position, when both halves are in the sequence.
+    pub fn card_at(&self, num: i64) -> Option<i64> {
+        let block = self.seq.block(num)?;
         if block.kind != BlockKind::ToolResult {
             return None;
         }
         let call = block.call_id.as_deref()?;
-        self.running.request_at(call).map(|at| Idx::Turn(at as u32))
+        let request = self.seq.request_num(call)?;
+        (request != num).then_some(request)
     }
 
-    // The ids of the exchange this block belongs to, its own included.
+    // The slot numbers of the exchange this block belongs to, its own included.
     pub fn exchange(&self, block: i64) -> [Option<i64>; 2] {
         let call = self
             .num_of(block)
-            .and_then(|num| self.fixed.block(num))
+            .and_then(|num| self.seq.block(num))
             .and_then(|held| held.call_id.as_deref());
-        match call.and_then(|call| self.fixed.pair(call)) {
+        match call.and_then(|call| self.seq.pair(call)) {
             Some(pair) => [pair.request, pair.result],
-            None => [Some(block), None],
+            None => [self.num_of(block), None],
         }
     }
 
     // A block's content: it takes the slot its id already has.
     pub fn put(&mut self, block: Block) {
-        self.note_pair(&block);
-        self.fixed.bind(block.id, block);
+        let id = block.id;
+        let num = self.num_of(id);
+        self.seq.bind(id, block);
+        if let Some(num) = num {
+            self.seq.note_pair_at(num);
+        }
     }
 
     // The receipt's own numbering: a position per id, in range order, content still to come.
@@ -215,7 +176,7 @@ impl Local {
         for [lo, hi] in ranges {
             for id in *lo..=*hi {
                 if self.num_of(id).is_none() {
-                    self.fixed.append(SlotKind::Block { id, held: None });
+                    self.seq.append(SlotKind::Block { id: Some(id), held: None });
                 }
             }
         }
@@ -224,148 +185,103 @@ impl Local {
     // Whether this block's content is in hand.
     pub fn has(&self, id: i64) -> bool {
         self.num_of(id)
-            .is_some_and(|num| self.fixed.block(num).is_some())
+            .is_some_and(|num| self.seq.block(num).is_some())
     }
 
     // Whether this position holds a block, content or not.
-    pub fn holds_block(&self, idx: Idx) -> bool {
-        match idx {
-            Idx::Fixed(num) => matches!(
-                self.fixed.at(num).map(|slot| &slot.kind),
-                Some(SlotKind::Block { .. })
-            ),
-            Idx::Turn(at) => self.running.block(at as usize).is_some(),
-        }
+    pub fn holds_block(&self, num: i64) -> bool {
+        matches!(
+            self.seq.at(num).map(|slot| &slot.kind),
+            Some(SlotKind::Block { .. })
+        )
     }
 
     // Whether the held copy of this block differs from the new one.
     pub fn differs(&self, block: &Block) -> bool {
         self.num_of(block.id)
-            .and_then(|num| self.fixed.block(num))
+            .and_then(|num| self.seq.block(num))
             .is_some_and(|old| old != block)
     }
 
     // Numbers of the slots whose block the conversation no longer owns.
-    pub fn unowned(&self, owns: impl Fn(i64) -> bool) -> Vec<Idx> {
-        self.fixed
+    pub fn unowned(&self, owns: impl Fn(i64) -> bool) -> Vec<i64> {
+        self.seq
             .iter()
             .filter_map(|slot| match &slot.kind {
-                SlotKind::Block { id, .. } if !owns(*id) => Some(Idx::Fixed(slot.num)),
+                SlotKind::Block { id: Some(id), .. } if !owns(*id) => Some(slot.num),
                 _ => None,
             })
             .collect()
     }
 
     // The position this block id sits on, if it has one.
-    pub fn idx_of(&self, block: i64) -> Option<Idx> {
-        self.fixed.num_of(block).map(Idx::Fixed)
-    }
-
     pub fn num_of(&self, block: i64) -> Option<i64> {
-        self.fixed.num_of(block)
+        self.seq.num_of(block)
     }
 
     // The newest finished position.
     pub fn newest(&self) -> Option<i64> {
-        self.fixed.newest()
+        self.seq.newest()
     }
 
-    // The oldest finished position.
-    pub fn oldest(&self) -> Option<i64> {
-        self.fixed.oldest()
-    }
 
-    // Whether this session's own blocks have positions already.
+    // Whether this session's own blocks have been numbered already.
     pub fn has_now(&self) -> bool {
-        self.fixed.has_now()
+        self.seq.has_now()
     }
 
-    pub fn running(&self) -> &Mutable {
-        &self.running
+    pub fn len(&self) -> i64 {
+        self.seq.len()
     }
 
-    pub fn running_mut(&mut self) -> &mut Mutable {
-        &mut self.running
+    // The first running position: the running round is the contiguous tail of id-less blocks.
+    pub fn run_floor(&self) -> i64 {
+        self.seq
+            .iter()
+            .position(|slot| matches!(&slot.kind, SlotKind::Block { id: None, held: Some(_) }))
+            .map(|at| at as i64)
+            .unwrap_or_else(|| self.seq.len())
     }
 
     // Build the product this position hands over, once per change.
-    pub fn prepare(&mut self, idx: Idx, opts: &Opts<'_>, width: usize) {
-        match idx {
-            Idx::Turn(at) => {
-                let at = at as usize;
-                if self.running.product(at).is_some() {
-                    return;
-                }
-                let Some(product) = self.turn_product(at, opts, width) else {
-                    return;
-                };
-                if !product.is_empty() {
-                    self.running.set_product(at, product);
-                }
-            }
-            Idx::Fixed(num) => {
-                if self.fixed.product(num).is_some() {
-                    return;
-                }
-                let Some(product) = self.fixed_product(num, opts, width) else {
-                    return;
-                };
-                if !product.is_empty() {
-                    self.fixed.set_product(num, product);
-                }
-            }
+    pub fn prepare(&mut self, num: i64, opts: &Opts<'_>, width: usize) {
+        if self.seq.product(num).is_some() {
+            return;
+        }
+        if let Some(product) = self.product_of(num, opts, width)
+            && !product.is_empty()
+        {
+            self.seq.set_product(num, product);
         }
     }
 
     // What this position draws, as the run takes it.
-    pub fn shape(&self, idx: Idx, width: usize) -> Shape<'_> {
-        match idx {
-            Idx::Turn(at) => {
-                let at = at as usize;
-                let Some(entry) = self.running.get(at) else {
-                    return Shape::Dead;
-                };
-                match entry {
-                    Entry::Notice { text, level, .. } => {
-                        Shape::Rows(product::notice_rows(text, *level, width))
-                    }
-                    Entry::Block(block) => match self.running.product(at) {
-                        Some(Product::Text(text)) => {
-                            Shape::Segs(text.segs(), block.kind == BlockKind::Reasoning)
-                        }
-                        Some(Product::Fixed(rows)) => Shape::Fixed(rows),
-                        None => Shape::Dead,
-                    },
-                }
+    pub fn shape(&self, num: i64, width: usize) -> Shape<'_> {
+        let Some(slot) = self.seq.at(num) else {
+            return Shape::Dead;
+        };
+        match &slot.kind {
+            SlotKind::Next => Shape::Dead,
+            SlotKind::Notice { text, level, .. } => {
+                Shape::Rows(product::notice_rows(text, *level, width))
             }
-            Idx::Fixed(num) => {
-                let Some(slot) = self.fixed.at(num) else {
-                    return Shape::Dead;
-                };
-                match &slot.kind {
-                    SlotKind::Next => Shape::Dead,
-                    SlotKind::Notice { text, level, .. } => {
-                        Shape::Rows(product::notice_rows(text, *level, width))
+            SlotKind::Block { id, held } => match held {
+                None => Shape::Missing(id.unwrap_or(0)),
+                Some(held) => match &held.product {
+                    Some(Product::Text(text)) => {
+                        Shape::Segs(text.segs(), held.block.kind == BlockKind::Reasoning)
                     }
-                    SlotKind::Block { id, held } => match held {
-                        None => Shape::Missing(*id),
-                        Some(held) => match &held.product {
-                            Some(Product::Text(text)) => {
-                                Shape::Segs(text.segs(), held.block.kind == BlockKind::Reasoning)
-                            }
-                            Some(Product::Fixed(rows)) => Shape::Fixed(rows),
-                            None => Shape::Dead,
-                        },
-                    },
-                }
-            }
+                    Some(Product::Fixed(rows)) => Shape::Fixed(rows),
+                    None => Shape::Dead,
+                },
+            },
         }
     }
 
     // How many segments this position takes; `1` while its content is missing.
-    pub fn count(&mut self, idx: Idx, opts: &Opts<'_>, width: usize) -> usize {
-        self.prepare(idx, opts, width);
-        match self.shape(idx, width) {
+    pub fn count(&mut self, num: i64, opts: &Opts<'_>, width: usize) -> usize {
+        self.prepare(num, opts, width);
+        match self.shape(num, width) {
             Shape::Segs(segs, _) => segs.len(),
             Shape::Fixed(rows) => usize::from(!rows.is_empty()),
             Shape::Rows(rows) => usize::from(!rows.is_empty()),
@@ -375,49 +291,159 @@ impl Local {
     }
 
     // The product this position handed over goes; the content stays.
-    pub fn drop_product(&mut self, idx: Idx) {
-        match idx {
-            Idx::Fixed(num) => self.fixed.drop_product(num),
-            Idx::Turn(at) => self.running.drop_product(at as usize),
-        }
+    pub fn drop_product(&mut self, num: i64) {
+        self.seq.drop_product(num);
     }
 
     // Every built product goes: the options or the width moved.
     pub fn drop_products(&mut self) {
-        self.fixed.drop_products();
-        self.running.drop_products();
+        self.seq.drop_products();
+    }
+
+    // The text positions whose product grew in place: the run lays their tails again.
+    pub fn take_grown(&mut self) -> Vec<(i64, usize)> {
+        self.seq.take_grown()
+    }
+
+    pub fn text(&mut self, piece: &str) -> i64 {
+        self.seq.text(piece)
+    }
+
+    pub fn thinking(&mut self, piece: &str) -> i64 {
+        self.seq.thinking(piece)
+    }
+
+    pub fn boundary(&mut self) {
+        self.seq.boundary();
+    }
+
+    pub fn wake(&mut self, text: &str) -> i64 {
+        self.seq.wake(text)
+    }
+
+    pub fn echo(&mut self, text: &str, prefix: Option<&str>, suffix: Option<&str>) -> i64 {
+        self.seq.echo(text, prefix, suffix)
+    }
+
+    pub fn retract(&mut self) -> Option<i64> {
+        self.seq.retract()
+    }
+
+    pub fn arguments(&mut self, call: &str, name: &str, piece: &str) -> i64 {
+        self.seq.arguments(call, name, piece)
+    }
+
+    pub fn tool_start(&mut self, call: &str, name: &str, args: &str, intent: Option<&str>) -> i64 {
+        self.seq.tool_start(call, name, args, intent)
+    }
+
+    pub fn tool_progress(&mut self, call: &str, piece: &str) -> i64 {
+        self.seq.tool_progress(call, piece)
+    }
+
+    pub fn tool_end(
+        &mut self,
+        call: &str,
+        items: Vec<super::content::ItemOk>,
+        result: &str,
+        memo: Option<&str>,
+        duration_ms: i64,
+        truncated: Option<super::content::Truncation>,
+    ) -> i64 {
+        self.seq
+            .tool_end(call, items, result, memo, duration_ms, truncated)
+    }
+
+    // The request position of this call, when it is already in the sequence.
+    pub fn request_num(&self, call: &str) -> Option<i64> {
+        self.seq.request_num(call)
     }
 
     // Drop content past the region's budget; the returned numbers lost theirs.
     pub fn evict(&mut self, budget: usize, keep: impl Fn(i64, i64) -> bool) -> Vec<i64> {
-        self.fixed.evict(budget, keep)
+        self.seq.evict(budget, keep)
+    }
+    // The content on this slot, when it is in hand.
+    pub fn block(&self, num: i64) -> Option<&Block> {
+        self.seq.block(num)
     }
 
-    fn turn_product(&self, at: usize, opts: &Opts<'_>, width: usize) -> Option<Product> {
-        let block = self.running.block(at)?;
+    // Whether any running block carries a failed result: its reason lives in the stored row alone.
+    pub fn has_running_failure(&self) -> bool {
+        self.seq.iter().any(|slot| {
+            matches!(
+                &slot.kind,
+                SlotKind::Block { id: None, held: Some(held), .. }
+                    if held.block.kind == BlockKind::ToolResult
+                        && held
+                            .block
+                            .ok
+                            .as_ref()
+                            .is_some_and(|items| items.iter().any(|item| !item.ok))
+            )
+        })
+    }
+
+    // The receipt's ids line up with the running blocks: give each running block its id in place. `false` = it does not line up.
+    pub fn adopt(&mut self, ranges: &[[i64; 2]]) -> bool {
+        let ids: Vec<i64> = ranges
+            .iter()
+            .flat_map(|[lo, hi]| *lo..=*hi)
+            .filter(|id| self.seq.num_of(*id).is_none())
+            .collect();
+        let run: Vec<i64> = self
+            .seq
+            .iter()
+            .filter_map(|slot| match &slot.kind {
+                SlotKind::Block {
+                    id: None,
+                    held: Some(_),
+                } => Some(slot.num),
+                _ => None,
+            })
+            .collect();
+        if ids.len() != run.len() {
+            return false;
+        }
+        for (num, id) in run.into_iter().zip(ids) {
+            self.seq.assign_id(num, id);
+        }
+        true
+    }
+
+    // The running round lines up with nothing: turn each running block into a tombstone, keeping the numbers and any notice in place.
+    pub fn discard_running(&mut self) {
+        let run: Vec<i64> = self
+            .seq
+            .iter()
+            .filter_map(|slot| match &slot.kind {
+                SlotKind::Block { id: None, .. } => Some(slot.num),
+                _ => None,
+            })
+            .collect();
+        for num in run {
+            self.dead(num);
+        }
+        self.seq.boundary();
+    }
+    fn product_of(&self, num: i64, opts: &Opts<'_>, width: usize) -> Option<Product> {
+        let block = self.seq.block(num)?;
         let paired = block
             .call_id
             .as_deref()
-            .and_then(|call| self.running.result_of(call));
-        let phase = if self.compacting {
-            Phase::Running
-        } else {
-            Phase::Off
-        };
-        Some(product::of(block, paired, opts, width, phase))
-    }
-
-    fn fixed_product(&self, num: i64, opts: &Opts<'_>, width: usize) -> Option<Product> {
-        let block = self.fixed.block(num)?;
-        let paired = block
-            .call_id
-            .as_deref()
-            .and_then(|call| self.fixed.pair(call))
+            .filter(|_| block.kind == BlockKind::ToolRequest)
+            .and_then(|call| self.seq.pair(call))
             .and_then(|pair| pair.result)
-            .and_then(|id| self.num_of(id))
-            .and_then(|num| self.fixed.block(num));
+            .and_then(|other| self.seq.block(other));
+        let running = matches!(
+            self.seq.at(num).map(|slot| &slot.kind),
+            Some(SlotKind::Block { id: None, .. })
+        );
         let phase = match self.mark_of(block.id) {
             Some(mark) => Phase::Done(mark),
+            None if self.compacting && running && block.kind == BlockKind::Assistant => {
+                Phase::Running
+            }
             None => Phase::Off,
         };
         Some(product::of(block, paired, opts, width, phase))
