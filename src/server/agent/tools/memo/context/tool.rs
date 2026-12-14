@@ -71,6 +71,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
 }
 
 fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
+    anyhow::ensure!(
+        args.opt_any(IDS).is_none(),
+        "`ids` is only for type=show"
+    );
     let anchor = args
         .opt_str(ANCHOR)?
         .map(|anchor| anchor.trim().to_string())
@@ -84,7 +88,7 @@ fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
     };
     let limit = args.int(LIMIT)?.max(1) as usize;
     let tool = args.str(TOOL_PARAM)?;
-    let scope = (tool != "all").then(|| tool.as_str());
+    let scope = (tool != "all").then_some(tool.as_str());
 
     let records = env
         .source
@@ -124,6 +128,10 @@ fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
 }
 
 fn show(env: &Env, args: &Args) -> Result<ToolOutput> {
+    anyhow::ensure!(
+        args.opt_str(ANCHOR)?.is_none(),
+        "`anchor` is only for type=query"
+    );
     let ids = block_ids(args)?;
     anyhow::ensure!(!ids.is_empty(), "missing argument `ids` for type=show");
 
@@ -145,7 +153,7 @@ fn show(env: &Env, args: &Args) -> Result<ToolOutput> {
         return Ok(ToolOutput::with_memo(text, memo));
     }
     let session = env.session.to_string();
-    let joined = ids.iter().map(i64::to_string).collect::<Vec<_>>().join("-");
+    let joined = ids_slug(&ids);
     let path = spill(env, &name(&[&session, "show", &joined]), &text)?;
     Ok(ToolOutput::with_memo(
         format!("written: {} ({} blocks)", path.display(), ids.len()),
@@ -212,6 +220,26 @@ fn block_ids(args: &Args) -> Result<Vec<i64>> {
         ids.push(id);
     }
     Ok(ids)
+}
+
+// Compact filename slug for `show` ids: readable for short lists, bounded by a hash for long ones.
+fn ids_slug(ids: &[i64]) -> String {
+    let joined = ids.iter().map(i64::to_string).collect::<Vec<_>>().join("-");
+    if joined.len() <= 64 {
+        return joined;
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in joined.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!(
+        "{}-{}-n{}-{:08x}",
+        ids.first().copied().unwrap_or(0),
+        ids.last().copied().unwrap_or(0),
+        ids.len(),
+        (hash as u32)
+    )
 }
 
 // A deterministic file name: same arguments, same file, overwritten each time.

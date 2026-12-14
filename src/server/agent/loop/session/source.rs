@@ -122,23 +122,41 @@ impl Source for Db {
         query_calls(&reader, ranges, Some(tool), Order::Asc, None)
     }
 
-    fn last_memo(&self, session: i64, marker: &str) -> Result<Option<(i64, String)>> {
+    fn last_memo(&self, session: i64, tool: &str, marker: &str) -> Result<Option<(i64, String)>> {
         let reader = self.reader()?;
         let ranges = reader.ranges(session)?;
+        let requests = reader.query(
+            &Query::new(Sheet::Blocks)
+                .columns(&["call_id"])
+                .filter(vec![
+                    Cond::Eq("kind", Val::Text("tool_request".to_string())),
+                    Cond::Eq("name", Val::Text(tool.to_string())),
+                    Cond::Within("id", ranges.clone()),
+                ]),
+        )?;
+        let owned: std::collections::HashSet<&str> = requests
+            .iter()
+            .filter_map(|row| row["call_id"].as_str())
+            .collect();
+        if owned.is_empty() {
+            return Ok(None);
+        }
         let rows = reader.query(
             &Query::new(Sheet::Blocks)
-                .columns(&["id", "memo"])
+                .columns(&["id", "call_id", "memo"])
                 .filter(vec![
                     Cond::Eq("kind", Val::Text("tool_result".to_string())),
                     Cond::Contains("memo", marker.to_string()),
                     Cond::Within("id", ranges),
                 ])
-                .order("id", Order::Desc)
-                .limit(1),
+                .order("id", Order::Desc),
         )?;
-        Ok(rows
-            .first()
-            .and_then(|row| Some((row["id"].as_i64()?, row["memo"].as_str()?.to_string()))))
+        Ok(rows.into_iter().find_map(|row| {
+            let call_id = row["call_id"].as_str()?;
+            owned.contains(call_id).then(|| {
+                Some((row["id"].as_i64()?, row["memo"].as_str()?.to_string()))
+            })?
+        }))
     }
 
     fn block(&self, session: i64, id: i64) -> Result<Option<BlockPair>> {

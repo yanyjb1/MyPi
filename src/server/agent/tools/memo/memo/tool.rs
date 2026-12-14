@@ -1,4 +1,4 @@
-//! The `memo` tool: named notes. Reads both scopes; writes current only.
+// The `memo` tool: named notes. Reads both scopes; writes current only.
 
 use std::path::Path;
 
@@ -61,7 +61,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     }
 }
 
-/// A write never touches the store: it hands the loop one effect, landed with the result block.
+// A write never touches the store: it hands the loop one effect, landed with the result block.
 fn write(scope: MemoScope, op: &str, args: &Args, has_content: bool) -> Result<ToolOutput> {
     if scope != MemoScope::Current {
         return Err(anyhow!("memo writes are current only"));
@@ -95,13 +95,16 @@ fn write(scope: MemoScope, op: &str, args: &Args, has_content: bool) -> Result<T
     Ok(out)
 }
 
-/// A read goes through the loop's port; the tool never opens the store.
+// A read goes through the loop's port; the tool never opens the store.
 fn read(env: &Env, scope: MemoScope, op: &str, args: &Args) -> Result<ToolOutput> {
+    if args.opt_any(CONTENT).is_some() {
+        return Err(anyhow!("`{op}` does not take `content`"));
+    }
     let (read_op, name) = match op {
         "show" => (MemoReadOp::Show, Some(name(args.str(NAME)?)?)),
         "history" => (MemoReadOp::History, Some(name(args.str(NAME)?)?)),
         "list" => {
-            if args.opt_any(NAME).is_some() || args.opt_any(CONTENT).is_some() {
+            if args.opt_any(NAME).is_some() {
                 return Err(anyhow!("`list` takes only `scope`"));
             }
             (MemoReadOp::List, None)
@@ -135,7 +138,7 @@ fn name(raw: String) -> Result<String> {
     Ok(name.to_string())
 }
 
-/// A read answers compact JSON; the text is that JSON, pretty-printed.
+// A read answers compact JSON; the text is that JSON, pretty-printed.
 fn render(memo: MemoView) -> (String, Value) {
     let value = match memo {
         MemoView::Names(names) => json!(names),
@@ -153,7 +156,7 @@ fn render(memo: MemoView) -> (String, Value) {
     (text, value)
 }
 
-/// One line for a history listing: the operation only.
+// One line for a history listing: the operation only.
 fn summary(call: &CallRecord) -> String {
     summary::flat(&summary::field(call, "type").unwrap_or_default())
 }

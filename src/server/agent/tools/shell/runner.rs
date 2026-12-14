@@ -320,7 +320,7 @@ fn escape_done(tail: &[u8]) -> bool {
                     return true;
                 }
                 if body[at] == 0x1b {
-                    return at + 1 >= body.len() || body[at + 1] == b'\\';
+                    return at + 1 < body.len() && body[at + 1] == b'\\';
                 }
                 at += 1;
             }

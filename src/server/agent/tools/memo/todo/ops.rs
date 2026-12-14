@@ -1,4 +1,4 @@
-//! The three ops: replace the list, tick item numbers, look at it.
+// The three ops: replace the list, tick item numbers, look at it.
 
 use anyhow::{Result, anyhow};
 
@@ -11,19 +11,19 @@ pub(super) const ITEMS: usize = 1;
 pub(super) const IDS: usize = 2;
 pub(super) const DONE: usize = 3;
 
-/// One op.
+// One op.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
-    /// Replace the whole list; empty clears it.
+    // Replace the whole list; empty clears it.
     Set,
-    /// Mark the given item numbers done, or not done.
+    // Mark the given item numbers done, or not done.
     Tick,
-    /// Report the list, change nothing.
+    // Report the list, change nothing.
     View,
 }
 
 impl Op {
-    /// The allowed values, for the manual.
+    // The allowed values, for the manual.
     pub const ALL: &'static [&'static str] = &["set", "tick", "view"];
 
     pub fn parse(s: &str) -> Option<Op> {
@@ -43,28 +43,28 @@ impl Op {
         }
     }
 
-    /// Look, change nothing.
+    // Look, change nothing.
     pub fn is_read_only(self) -> bool {
         matches!(self, Op::View)
     }
 }
 
-/// One call, decoded.
+// One call, decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
     pub op: Op,
-    /// `set`: the whole list, in order.
+    // `set`: the whole list, in order.
     pub items: Vec<String>,
-    /// `set`: whether `items` was given at all; an omitted list is not an empty one.
+    // `set`: whether `items` was given at all; an omitted list is not an empty one.
     pub items_given: bool,
-    /// `tick`: the item numbers to change, 1-based.
+    // `tick`: the item numbers to change, 1-based.
     pub ids: Vec<i64>,
-    /// `tick`: mark done (true) or clear the tick (false).
+    // `tick`: mark done (true) or clear the tick (false).
     pub done: bool,
 }
 
 impl Call {
-    /// Read from the parameter table, then shape-checked.
+    // Read from the parameter table, then shape-checked.
     pub fn read(args: &Args) -> Result<Call> {
         let name = args.choice(TYPE)?;
         let op = Op::parse(&name)
@@ -80,7 +80,7 @@ impl Call {
         Ok(call)
     }
 
-    /// Check the shape per op — errors the model can act on.
+    // Check the shape per op — errors the model can act on.
     fn validate(&self) -> Result<()> {
         match self.op {
             Op::Set => {
@@ -90,12 +90,15 @@ impl Call {
                 );
                 anyhow::ensure!(self.ids.is_empty(), "`set` takes `items` only");
             }
-            Op::Tick => anyhow::ensure!(
-                !self.ids.is_empty(),
-                "missing argument `ids` for type=tick: the item numbers `view` printed, from 1"
-            ),
+            Op::Tick => {
+                anyhow::ensure!(!self.items_given, "`tick` does not take `items`");
+                anyhow::ensure!(
+                    !self.ids.is_empty(),
+                    "missing argument `ids` for type=tick: the item numbers `view` printed, from 1"
+                );
+            }
             Op::View => anyhow::ensure!(
-                self.items.is_empty() && self.ids.is_empty(),
+                !self.items_given && self.ids.is_empty(),
                 "`view` takes nothing"
             ),
         }
@@ -103,7 +106,7 @@ impl Call {
     }
 }
 
-/// The item numbers as given: integers, or their decimal spelling.
+// The item numbers as given: integers, or their decimal spelling.
 fn numbers(args: &Args) -> Result<Vec<i64>> {
     let Some(value) = args.opt_any(IDS) else {
         return Ok(Vec::new());
@@ -124,8 +127,7 @@ fn numbers(args: &Args) -> Result<Vec<i64>> {
     Ok(out)
 }
 
-/// Apply one call; returns the new list. Errors are **collected**, not fatal: the caller drops the
-/// whole batch and every problem comes back in one pass.
+// Apply one call; returns the new list. Errors are collected, not fatal: the caller drops the whole batch and every problem comes back in one pass.
 pub fn apply(items: &[TodoItem], call: &Call) -> (Vec<TodoItem>, Vec<String>) {
     match call.op {
         Op::View => (items.to_vec(), Vec::new()),
@@ -151,7 +153,7 @@ pub fn apply(items: &[TodoItem], call: &Call) -> (Vec<TodoItem>, Vec<String>) {
     }
 }
 
-/// The list a `set` installs: every entry fresh, nothing kept from before.
+// The list a `set` installs: every entry fresh, nothing kept from before.
 pub fn installed(call: &Call) -> Vec<TodoItem> {
     call.items
         .iter()
@@ -162,7 +164,7 @@ pub fn installed(call: &Call) -> Vec<TodoItem> {
         .collect()
 }
 
-/// One item number → its index. A number outside the list is no position at all.
+// One item number -> its index. A number outside the list is no position at all.
 fn position(id: i64, len: usize) -> Option<usize> {
     usize::try_from(id)
         .ok()
@@ -170,8 +172,7 @@ fn position(id: i64, len: usize) -> Option<usize> {
         .filter(|i| *i < len)
 }
 
-/// The **view** reply: the whole list with the numbers `tick` takes. An empty list gets a
-/// placeholder, not an empty string.
+// The view reply: the whole list with the numbers `tick` takes. An empty list gets a placeholder, not an empty string.
 pub fn rendered(items: &[TodoItem]) -> String {
     if items.is_empty() {
         return "(the list is empty)".to_string();
@@ -186,8 +187,7 @@ pub fn rendered(items: &[TodoItem]) -> String {
     out
 }
 
-/// The **write** reply: what happened, how much is left. No list attached — a wrong write means the
-/// model reads it again.
+// The write reply: what happened, how much is left. No list attached — a wrong write means the model reads it again.
 pub fn confirm(call: &Call, after: &[TodoItem]) -> String {
     let (done, total) = counts(after);
     let head = match call.op {

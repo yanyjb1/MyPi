@@ -1,5 +1,4 @@
-//! The `todo` tool: a short checklist kept outside the model's head. It never fails the turn by
-//! bookkeeping: writing replaces the list, ticking takes the numbers `view` prints.
+// The `todo` tool: a short checklist kept outside the model's head. It never fails the turn by bookkeeping: writing replaces the list, ticking takes the numbers `view` prints.
 
 use anyhow::{Result, anyhow};
 
@@ -73,7 +72,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     Ok(ToolOutput::with_memo(text, memo))
 }
 
-/// One line for a history listing: the operation only.
+// One line for a history listing: the operation only.
 fn summary(call: &CallRecord) -> String {
     summary::flat(&summary::field(call, "type").unwrap_or_default())
 }
