@@ -63,17 +63,17 @@ impl<'a> Painter<'a> {
                 self.eat(len);
                 self.until('"', hashes);
                 self.end();
-            } else if ch == '/' && self.take(1) == Some('/') {
+            } else if ch == '/' && self.peek(1) == Some('/') {
                 self.begin(Ink::Comment);
                 while self.at < self.text.len() && self.cur() != '\n' {
                     self.eat(1);
                 }
                 self.end();
-            } else if ch == '/' && self.take(1) == Some('*') {
+            } else if ch == '/' && self.peek(1) == Some('*') {
                 self.begin(Ink::Comment);
                 self.block();
                 self.end();
-            } else if ch == '"' || (ch == 'b' && self.take(1) == Some('"')) {
+            } else if ch == '"' || (ch == 'b' && self.peek(1) == Some('"')) {
                 let lead = usize::from(ch == 'b');
                 self.begin(Ink::String);
                 self.eat(lead + 1);
@@ -125,7 +125,7 @@ impl<'a> Painter<'a> {
     // A literal char, or a lifetime's tick, which names nothing to paint.
     fn character(&mut self) {
         let quoted =
-            self.take(1) == Some('\\') || (self.peek(1).is_some() && self.peek(2) == Some('\''));
+            self.peek(1) == Some('\\') || (self.peek(1).is_some() && self.peek(2) == Some('\''));
         if !quoted {
             self.eat(1);
             while self.at < self.text.len() && (self.cur().is_alphanumeric() || self.cur() == '_') {
@@ -157,13 +157,8 @@ impl<'a> Painter<'a> {
         } else {
             return;
         };
-        if self.line == line && self.col > from {
-            self.out.push(Stained {
-                line,
-                from,
-                to: self.col,
-                ink,
-            });
+        if self.line == line {
+            self.emit(line, from, self.col, ink);
         }
     }
 
@@ -195,10 +190,10 @@ impl<'a> Painter<'a> {
         self.eat(2);
         let mut depth = 1usize;
         while self.at < self.text.len() && depth > 0 {
-            if self.cur() == '/' && self.take(1) == Some('*') {
+            if self.cur() == '/' && self.peek(1) == Some('*') {
                 depth += 1;
                 self.eat(2);
-            } else if self.cur() == '*' && self.take(1) == Some('/') {
+            } else if self.cur() == '*' && self.peek(1) == Some('/') {
                 depth -= 1;
                 self.eat(2);
             } else {
@@ -239,8 +234,15 @@ impl<'a> Painter<'a> {
         self.text[self.at..].chars().nth(k)
     }
 
-    fn take(&self, k: usize) -> Option<char> {
-        self.peek(k)
+    fn emit(&mut self, line: usize, from: usize, to: usize, ink: Ink) {
+        if to > from {
+            self.out.push(Stained {
+                line,
+                from,
+                to,
+                ink,
+            });
+        }
     }
 
     fn begin(&mut self, ink: Ink) {
@@ -255,13 +257,8 @@ impl<'a> Painter<'a> {
         let Some(open) = self.open.take() else {
             return;
         };
-        if self.line == open.line && self.col > open.from {
-            self.out.push(Stained {
-                line: open.line,
-                from: open.from,
-                to: self.col,
-                ink: open.ink,
-            });
+        if self.line == open.line {
+            self.emit(open.line, open.from, self.col, open.ink);
         }
     }
 
@@ -282,14 +279,7 @@ impl<'a> Painter<'a> {
     // A token still open ends its segment here and resumes at the next line's first column.
     fn break_line(&mut self) {
         if let Some(open) = self.open {
-            if self.col > open.from {
-                self.out.push(Stained {
-                    line: open.line,
-                    from: open.from,
-                    to: self.col,
-                    ink: open.ink,
-                });
-            }
+            self.emit(open.line, open.from, self.col, open.ink);
             self.open = Some(Open {
                 line: open.line + 1,
                 from: 0,

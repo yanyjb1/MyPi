@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::eol;
-use super::lang;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::contract::env::Env;
+use crate::server::agent::tools::fs::lang;
+use crate::server::agent::tools::fs::lang::graph::view::plural;
+use crate::server::agent::tools::fs::text::Eol;
 
 // What one commit has to say: every line the committing answer prints, in order.
 pub(crate) fn commit(env: &mut Env) -> Vec<String> {
@@ -20,13 +21,11 @@ pub(crate) fn commit(env: &mut Env) -> Vec<String> {
     let stop = env.stop.clone();
     let mut plan = set(env, &root, &stop);
     if plan.paths.is_empty() {
-        // A refusal keeps the ledger: the model clears what stopped it, writes `.commitmessage` again, and the same files are named.
         if !plan.refused {
             env.ledger.files.clear();
         }
         return plan.lines;
     }
-    // A file git never held must enter the index before a commit can name it; only these paths are added, so the user's own staged work stays theirs.
     let fresh: Vec<String> = plan
         .paths
         .iter()
@@ -38,16 +37,14 @@ pub(crate) fn commit(env: &mut Env) -> Vec<String> {
     match result {
         Ok(()) => plan.lines.push(format!(
             "committed {}: {}",
-            plural(plan.paths.len()),
+            plural(plan.paths.len(), "file"),
             subject(&message)
         )),
-        // A refused commit keeps the ledger: the model fixes whatever git objected to, writes `.commitmessage` again, and the same files are named.
         Err(why) => {
             plan.lines.push(format!("commit refused: {why}"));
             return plan.lines;
         }
     }
-    // A file the layout rewrote on disk no longer holds what the model read: its licence goes with the old text.
     for path in &plan.laid {
         env.seen.revoke(path);
     }
@@ -55,20 +52,13 @@ pub(crate) fn commit(env: &mut Env) -> Vec<String> {
     plan.lines
 }
 
-// What a commit hands git, and what it says about the rest.
 struct Plan {
-    // The files git may be told about, named against the repository root.
     paths: Vec<String>,
-    // The files whose text a layout rewrote on disk.
     laid: Vec<PathBuf>,
-    // What the answer says besides the commit itself.
     lines: Vec<String>,
-
-    // The commit stopped for a reason the model can clear: the ledger stays, so a second `.commitmessage` names the same files.
     refused: bool,
 }
 
-// Lay out, compare, and sort the session's files into what a commit may name and what it must say instead.
 fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
     let mut plan = Plan {
         paths: Vec::new(),
@@ -96,7 +86,6 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
             }
             continue;
         }
-        // The layout runs before the check: what lands is what the check then reads, line numbers and all.
         if let Some(text) = lay_out(&file.path, stop) {
             match write(&file.path, &text) {
                 Ok(()) => {
@@ -110,7 +99,6 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
                 }
             }
         }
-        // The user's own uncommitted work on this file would ride under the model's message, so the commit stops instead of taking it.
         if file.dirty {
             collided.push(name);
             continue;
@@ -143,7 +131,6 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
     plan
 }
 
-// One file's text as its own formatter sets it. `None` = no formatter, a refusal, a stop, or a text that already reads that way.
 fn lay_out(path: &Path, stop: &Arc<Stop>) -> Option<String> {
     let formatter = lang::format(path)?;
     let current = std::fs::read_to_string(path).ok()?;
@@ -151,21 +138,10 @@ fn lay_out(path: &Path, stop: &Arc<Stop>) -> Option<String> {
     (text != current).then_some(text)
 }
 
-// A laid-out text back on disk, in the line ending the file already used.
 fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, eol::Eol::of(text).write(text))
+    std::fs::write(path, Eol::of(text).write(text))
 }
 
-// The count and its word: `1 file`, `3 files`.
-fn plural(count: usize) -> String {
-    if count == 1 {
-        "1 file".to_string()
-    } else {
-        format!("{count} files")
-    }
-}
-
-// The message's first line, cut short: what a one-line receipt says the commit was about.
 fn subject(message: &str) -> String {
     let line = message.lines().next().unwrap_or("").trim();
     if line.is_empty() {

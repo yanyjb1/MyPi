@@ -2,14 +2,15 @@
 
 use anyhow::Result;
 
-use super::super::change;
-use super::super::fault;
 use super::super::lang;
 use super::super::lang::verdict::Outcome;
-use super::super::splice::receipt::{self, Fate, Sheet};
+use super::super::license;
+use super::super::text;
 use super::super::write;
+use super::fault;
+use super::receipt::{self, Fate, Sheet};
 use super::{Asked, Change, Foreign, Kind, drain};
-use crate::server::agent::tools::contract::env::{Answer, Env, Shell, Slot};
+use crate::server::agent::tools::contract::env::{Answer, Env, Slot};
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::spec::Args;
 
@@ -30,7 +31,6 @@ impl Answer {
 
 // The one entry point both writing tools share: this batch's file transaction, landed, answered, and handed to its siblings.
 pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> {
-    // A merged run already answered for this call, or the one before it did.
     if let Some(answer) = env.handed.get(&env.current).cloned() {
         return Ok(answer.output());
     }
@@ -47,7 +47,6 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
             return write::delete(env, &p);
         }
     }
-    // A whole file may only land where its parent already stands.
     if kind == Kind::Write
         && let Some(parent) = env.workspace.resolve(&raw, false)?.parent()
     {
@@ -74,7 +73,6 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
         .failure(said));
     };
 
-    // The batch's whole file transaction lands in order: a file first, the files it cuts lines out of second.
     match drain(env) {
         Some(Ok(())) => {}
         Some(Err(e)) => return Err(e),
@@ -108,12 +106,28 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
             continue;
         }
         let (answer, slots) = build(env, &call_id, &answered, at);
-        push_shell(env, &call_id, &answered, at, slots);
+        let path = env.plan.files[at].path.clone();
+        license::push_shell(
+            env,
+            &call_id,
+            &path,
+            answered.unfold,
+            answered.kind == Kind::Write,
+            slots,
+        );
         env.handed.insert(call_id, answer);
     }
 
     let (answer, slots) = build(env, &current, &asked, file);
-    push_shell(env, &current, &asked, file, slots);
+    let path = env.plan.files[file].path.clone();
+    license::push_shell(
+        env,
+        &current,
+        &path,
+        asked.unfold,
+        asked.kind == Kind::Write,
+        slots,
+    );
     Ok(answer.output())
 }
 
@@ -141,7 +155,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
     match asked.kind {
         Kind::Splice => {
             let lines: Vec<&str> = landed.shown.lines().collect();
-            let base = change::lines_of(&landed.base);
+            let base = text::lines_of(&landed.base);
             let table = lang::table(&held.path, &landed.shown);
             let base_table = lang::table(&held.path, &landed.base);
             let mut rows = Vec::new();
@@ -204,7 +218,6 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                     slot.insert_at = mark;
                 }
             }
-            // This call's own failed ranges, plus any cut it took from another file that did not land.
             if asked
                 .items
                 .iter()
@@ -220,7 +233,6 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
             }
         }
         Kind::Write => {
-            // The text this call itself sent, not an earlier call's: the file's last write may belong to a later one.
             let at = asked.items.first().map_or(0, |slice| slice.from);
             let Change::Write { text: written } = &held.changes[at] else {
                 unreachable!("a write call's own change is a write")
@@ -231,10 +243,9 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 held.path.display(),
                 bytes = landed.shown.len()
             );
-            // The parser reads the text as it landed and says its word; a write withholds nothing.
             if let Some(parse) = lang::parse(&held.path) {
                 match parse(written, &held.path, &env.stop) {
-                    Outcome::Parsed => {}
+                    Outcome::Parsed | Outcome::Stopped => {}
                     Outcome::Unparsed(why) => {
                         let said = fault::unparsed(&why);
                         text.push('\n');
@@ -246,12 +257,10 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                         text.push_str("!WARN ");
                         text.push_str(&why);
                     }
-                    Outcome::Stopped => {}
                 }
             }
             memo = lang::code_memo(&held.path, written)
                 .and_then(|painted| serde_json::from_str(&painted).ok());
-            // This call's own write may have lost to a later one, or to the whole file being refused: then nothing of it landed.
             if let Some(why) = landed.why[at].as_ref() {
                 let reason = super::reason(why);
                 text = format!(
@@ -269,13 +278,11 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
         }
     }
 
-    // The cuts this call took from other files are said here, in the answer of the call that asked for them.
     for cut in env.plan.foreign.get(call_id).into_iter().flatten() {
         text.push('\n');
         text.push_str(&foreign_block(env, cut));
     }
 
-    // A file refused whole has one answer, and it replaces whatever the landing would have said.
     if let Some(why) = &asked.why {
         text = format!(
             "{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}",
@@ -299,10 +306,9 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
     )
 }
 
-// One cut this call took from another file, as this answer shows it.
 fn foreign_block(env: &Env, cut: &Foreign) -> String {
     let where_from = rel(env, &cut.path);
-    let mut out = format!("{where_from}:{}", span(cut.first, cut.last));
+    let mut out = format!("{where_from}:{}", text::span(cut.first, cut.last));
     match &cut.why {
         None => {
             for line in &cut.taken {
@@ -316,53 +322,10 @@ fn foreign_block(env: &Env, cut: &Foreign) -> String {
     out
 }
 
-// `first-last`, or the one line when both are the same.
-fn span(first: usize, last: usize) -> String {
-    if last > first {
-        format!("{first}-{last}")
-    } else {
-        first.to_string()
-    }
-}
-
-// A path as an answer names it: relative to where the session stands.
 fn rel(env: &Env, path: &std::path::Path) -> String {
     let cwd = env.workspace.cwd();
     match path.strip_prefix(&cwd) {
         Ok(rest) => rest.display().to_string(),
         Err(_) => path.display().to_string(),
     }
-}
-
-// One call's audit shell: its slots, and whether a whole file replaced the text.
-fn push_shell(env: &mut Env, call_id: &str, asked: &Asked, file: usize, slots: Vec<Slot>) {
-    let held = &env.plan.files[file];
-    if slots.is_empty() {
-        return;
-    }
-    let Some((root, shown)) = home(held) else {
-        return;
-    };
-    env.shells.push(Shell {
-        call_id: call_id.to_string(),
-        mine: shown,
-        root,
-        file: held.path.clone(),
-        unfold: asked.unfold,
-        seam: asked.kind == Kind::Write,
-        slots,
-    });
-}
-
-// The crate a written file belongs to, and the name that crate calls it.
-fn home(file: &super::File) -> Option<(std::path::PathBuf, String)> {
-    if let Some(checker) = lang::checker(&file.path) {
-        let root = (checker.unit)(&file.path)?;
-        let shown = (checker.shown)(&root, &file.path);
-        return Some((root, shown));
-    }
-    let support = lang::tests(&file.path)?;
-    let root = (support.unit)(&file.path)?;
-    let shown = crate::server::agent::tools::fs::lang::graph::view::rel(&root, &file.path);
-    Some((root, shown))
 }

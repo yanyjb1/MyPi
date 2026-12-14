@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
+use crate::server::agent::tools::fs::item::{self, HitItem};
 use crate::server::agent::tools::fs::lang::graph::Loader;
 use crate::server::agent::tools::fs::lang::{self, Table};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
@@ -214,58 +215,25 @@ impl Matcher {
 pub(crate) struct File {
     pub(crate) path: PathBuf,
     pub(crate) text: Arc<String>,
-    pub(crate) items: Vec<Item>,
+    pub(crate) items: Vec<HitItem>,
     pub(crate) table: Arc<Table>,
 }
 
-// One drawn unit: the smallest piece holding a run of nested hits, and those hits.
-pub(crate) struct Item {
-    pub(crate) open: usize,
-    pub(crate) close: usize,
-    // Hit lines, 0-based, ascending.
-    pub(crate) hits: Vec<usize>,
-}
-
-// The items a file's hits make: each hit takes its nearest enclosing piece, a span that lands inside an item joins it, and a later span that swallows items absorbs them into one.
-fn items(table: &Table, hits: &[usize]) -> Vec<Item> {
-    let mut out: Vec<Item> = Vec::new();
-    for &line in hits {
-        let (open, close) = match table.innermost(line) {
-            Some((open, piece)) => (open, piece.mate.unwrap_or(open)),
-            None => (line, line),
-        };
-        let mut held: Vec<usize> = Vec::new();
-        while out
-            .last()
-            .is_some_and(|last| open <= last.open && close >= last.close)
-        {
-            let last = out.pop().expect("the guard just read it");
-            held.extend(last.hits);
-        }
-        if held.is_empty()
-            && let Some(item) = out.last_mut()
-            && open >= item.open
-            && close <= item.close
-        {
-            item.hits.push(line);
-            continue;
-        }
-        held.push(line);
-        held.sort_unstable();
-        out.push(Item {
-            open,
-            close,
-            hits: held,
-        });
-    }
-    out
-}
-
-// Every file these entries name, read in parallel. A directory entry reads what the sorter already walked under it; its pattern only filters that list.
+// Every file these entries name, read in parallel. A single unglobbed directory reuses the loader's cached `Arc<[PathBuf]>` directly without cloning into a `Vec`.
 pub(crate) fn collect(picked: &[Picked], matcher: &Matcher, loader: &Loader) -> Vec<File> {
+    if let [one] = picked
+        && !one.file
+        && one.glob.is_none()
+    {
+        if loader.stopped() {
+            return Vec::new();
+        }
+        let paths = loader.files(&one.base);
+        return scan_paths(&paths, matcher, loader);
+    }
+
     let mut named: BTreeSet<PathBuf> = BTreeSet::new();
     for one in picked {
-        // The walk itself answers a stop: a large tree is left where it stands, and what was read before stands.
         if loader.stopped() {
             break;
         }
@@ -281,7 +249,10 @@ pub(crate) fn collect(picked: &[Picked], matcher: &Matcher, loader: &Loader) -> 
         }
     }
     let paths: Vec<PathBuf> = named.into_iter().collect();
+    scan_paths(&paths, matcher, loader)
+}
 
+fn scan_paths(paths: &[PathBuf], matcher: &Matcher, loader: &Loader) -> Vec<File> {
     if paths.len() <= 1 {
         return paths
             .iter()
@@ -311,14 +282,15 @@ fn under(base: &Path, file: &Path, pattern: &[String]) -> bool {
         .split(std::path::is_separator)
         .filter(|step| !step.is_empty())
         .collect();
-    let pattern: Vec<&str> = pattern.iter().map(String::as_str).collect();
-    path_matches(&pattern, &steps)
+    path_matches(pattern, &steps)
 }
 
-fn path_matches(pattern: &[&str], steps: &[&str]) -> bool {
+fn path_matches(pattern: &[String], steps: &[&str]) -> bool {
     match pattern.first() {
         None => steps.is_empty(),
-        Some(&"**") => (0..=steps.len()).any(|skip| path_matches(&pattern[1..], &steps[skip..])),
+        Some(one) if one == "**" => {
+            (0..=steps.len()).any(|skip| path_matches(&pattern[1..], &steps[skip..]))
+        }
         Some(one) => match steps.split_first() {
             Some((head, rest)) if segment(one, head) => path_matches(&pattern[1..], rest),
             _ => false,
@@ -326,10 +298,99 @@ fn path_matches(pattern: &[&str], steps: &[&str]) -> bool {
     }
 }
 
-// Whether one name matches one pattern segment: `*` any run, `?` one character, `[...]` one of a set.
+// Whether one name matches one pattern segment: `*` any run, `?` one character, `[...]` one of a set. ASCII paths run zero-allocation on byte slices.
 fn segment(pattern: &str, name: &str) -> bool {
+    if pattern.is_ascii() && name.is_ascii() {
+        return segment_bytes(pattern.as_bytes(), name.as_bytes());
+    }
     let pattern: Vec<char> = pattern.chars().collect();
     let name: Vec<char> = name.chars().collect();
+    segment_chars(&pattern, &name)
+}
+
+fn segment_bytes(pattern: &[u8], name: &[u8]) -> bool {
+    let mut at = 0;
+    let mut step = 0;
+    let mut star: Option<(usize, usize)> = None;
+    while step < name.len() {
+        match pattern.get(at) {
+            Some(b'*') => {
+                star = Some((at, step));
+                at += 1;
+            }
+            Some(b'?') => {
+                at += 1;
+                step += 1;
+            }
+            Some(b'[') => {
+                let width = class_bytes(&pattern[at..], name[step]);
+                match width {
+                    Some(width) => {
+                        at += width;
+                        step += 1;
+                    }
+                    None => match star {
+                        Some((back, from)) => {
+                            at = back + 1;
+                            step = from + 1;
+                            star = Some((back, from + 1));
+                        }
+                        None => return false,
+                    },
+                }
+            }
+            Some(&literal) if literal == name[step] => {
+                at += 1;
+                step += 1;
+            }
+            _ => match star {
+                Some((back, from)) => {
+                    at = back + 1;
+                    step = from + 1;
+                    star = Some((back, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    while pattern.get(at) == Some(&b'*') {
+        at += 1;
+    }
+    at == pattern.len()
+}
+
+fn class_bytes(pattern: &[u8], target: u8) -> Option<usize> {
+    let mut at = 1;
+    let negated = matches!(pattern.get(at), Some(b'!'));
+    if negated {
+        at += 1;
+    }
+    let mut matched = false;
+    let mut any = false;
+    while let Some(&c) = pattern.get(at) {
+        if c == b']' {
+            if !any {
+                return None;
+            }
+            return (matched != negated).then_some(at + 1);
+        }
+        any = true;
+        let high = match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some(b'-'), Some(&end)) if end != b']' => {
+                at += 2;
+                end
+            }
+            _ => c,
+        };
+        if c <= target && target <= high {
+            matched = true;
+        }
+        at += 1;
+    }
+    None
+}
+
+fn segment_chars(pattern: &[char], name: &[char]) -> bool {
     let mut at = 0;
     let mut step = 0;
     // The last `*` stands aside as the one backtrack point, so a greedy run costs no recursion.
@@ -443,7 +504,7 @@ fn read(path: &Path, matcher: &Matcher, loader: &Loader) -> Option<File> {
         .map(|(at, _)| at)
         .collect();
     let table = loader.table(path, &text);
-    let items = items(&table, &hits);
+    let items = item::group_hits(&table, &hits);
     Some(File {
         path: path.to_path_buf(),
         text,

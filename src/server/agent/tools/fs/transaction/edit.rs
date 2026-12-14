@@ -3,9 +3,9 @@
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
-use super::super::change;
-use super::super::expand::{self, Library};
 use super::super::lang::Table;
+use super::super::text;
+use super::expand::{self, Library};
 use crate::server::agent::tools::spec::Item;
 use crate::server::agent::tools::summary;
 
@@ -84,7 +84,7 @@ pub(crate) fn read(
             index,
             start: start - 1,
             end,
-            block: change::lines_of(&piece.text),
+            block: text::lines_of(&piece.text),
             cut: false,
             expect_start,
             expect_end,
@@ -166,7 +166,7 @@ pub(crate) fn collide(a: &Edit, b: &Edit) -> bool {
 
 // The snapshot with every change in place, applied from the bottom up so the lines above keep their numbers while they are still being used.
 pub(crate) fn spliced(text: &str, edits: &[&Edit]) -> String {
-    let mut out = change::lines_of(text);
+    let mut out = text::lines_of(text);
     let mut ordered: Vec<&&Edit> = edits.iter().collect();
     ordered.sort_by_key(|edit| edit.start);
     for edit in ordered.iter().rev() {
@@ -294,20 +294,20 @@ pub(crate) fn mass_text(
         index: 1,
         start: from - 1,
         end: to,
-        block: change::lines_of(new),
+        block: text::lines_of(new),
         cut: false,
         expect_start: String::new(),
         expect_end: String::new(),
     };
     let updated = spliced(text, &[&one]);
     let old_text = lines[from - 1..to].join("\n");
-    let mut memo = change::context(table, text, from, to - from + 1, path);
+    let mut memo = text::context(table, text, from, to - from + 1, path);
     memo["atLine"] = json!(from);
     memo["old"] = json!(old_text);
     Ok((
         updated,
         memo,
-        change::receipt(
+        text::receipt(
             from,
             to - from + 1,
             one.block.len(),

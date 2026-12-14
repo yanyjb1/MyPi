@@ -1,19 +1,17 @@
-// The `write` tool: overwrite a whole file. The batch's audit checks it after the batch's last write; this call judges the text, writes it as it came, and hands the file's shell to the audit.
+// The `write` tool: overwrite a whole file, delete a file, or queue a no-shell `.commitmessage`.
 
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
+use super::license;
+use super::transaction::{self, Kind};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
-use crate::server::agent::tools::fs::transaction::{self, Kind};
 use crate::server::agent::tools::spec::{Args, Kind as ArgKind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 
-// What `content` says instead of a file's text: the file is deleted.
 const DELETE_FILE: &str = "__DELETE_FILE__";
-
-// The name a commit message is written to, at the workspace root.
 const COMMIT_MESSAGE: &str = ".commitmessage";
 
 const PARAMS: &[Param] = &[
@@ -50,14 +48,12 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     transaction::run(env, Kind::Write, args)
 }
 
-// The commit message is the workspace root's own name and nothing else, and only where no shell could have committed on its own.
 pub(crate) fn is_commit_message(env: &Env, path: &Path) -> bool {
     env.bare_hands()
         && path.file_name().is_some_and(|name| name == COMMIT_MESSAGE)
         && path.parent() == Some(env.workspace.cwd().as_path())
 }
 
-// Hand the message to the audit, which commits once its check has passed. Two writes in one batch keep the last word, and nothing lands on disk.
 pub(crate) fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolOutput {
     env.pending = Some(message.to_string());
     ToolOutput::text(format!(
@@ -67,21 +63,9 @@ pub(crate) fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolO
     ))
 }
 
-// Delete one file the model asked to remove. The file must have been read, and must still hold what was read: a file the user changed since is theirs again, and the model reads it first.
 pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
-    let Some(license) = env
-        .seen
-        .files
-        .get(path)
-        .cloned()
-        .filter(|held| held.approval)
-    else {
-        env.seen.revoke(path);
-        anyhow::bail!(
-            "`{}` is unauthorized: read it before deleting it",
-            path.display()
-        );
-    };
+    let license =
+        license::require_approved(env, path, "is unauthorized: read it before deleting it")?;
     let text = std::fs::read_to_string(path).context("failed to read file")?;
     anyhow::ensure!(
         license.matches(&text),
@@ -109,7 +93,6 @@ pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
     )))
 }
 
-// The two content words that mean something other than a file's own text.
 pub(crate) fn content_words() -> (&'static str, &'static str) {
     (DELETE_FILE, COMMIT_MESSAGE)
 }

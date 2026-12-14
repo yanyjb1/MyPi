@@ -1,14 +1,13 @@
 // The `edit` tool: replace one unique run of text.
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 
-use crate::server::agent::tools::contract::env::{Env, Shell, Slot};
+use super::lang;
+use super::license;
+use super::text::{self, Eol};
+use crate::server::agent::tools::contract::env::{Env, Slot};
 use crate::server::agent::tools::contract::output::ToolOutput;
-
-use crate::server::agent::tools::fs::change;
-use crate::server::agent::tools::fs::eol;
-use crate::server::agent::tools::fs::lang;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 use crate::server::agent::tools::workspace::write_atomic;
@@ -58,57 +57,40 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let new = args.str(NEW)?;
     let unfold = args.flag(UNFOLD)?;
 
-    // A write needs a read: the conversation holds the licence, and a refused one is taken away.
-    let licensed = env
-        .seen
-        .files
-        .get(&p)
-        .is_some_and(|license| license.approval);
-    if !licensed {
-        env.seen.revoke(&p);
-        bail!(
-            "`{}` is unauthorized: it has not been read in this conversation",
-            p.display()
-        );
-    }
+    license::require_approved(
+        env,
+        &p,
+        "is unauthorized: it has not been read in this conversation",
+    )?;
 
+    let git_facts = crate::git::facts(&p);
     let edited = env.workspace.with_write(&p, || {
-        // Blocking: the whole file is read and written inside the per-path lock, so every other writer waits.
         let raw = std::fs::read_to_string(&p).context("failed to read file")?;
-        // The file's own line ending, kept: the tools match and splice on plain lines and write the ending back.
-        let ending = eol::Eol::of(&raw);
-        let text = ending.plain(&raw);
-        let table = lang::table(&p, &text);
-        let mut edited = exact_text(&text, &table, &p, &old, &new)?;
+        let ending = Eol::of(&raw);
+        let plain = ending.plain(&raw);
+        let table = lang::table(&p, &plain);
+        let mut edited = exact_text(&plain, &table, &p, &old, &new)?;
         edited.text = ending.write(&edited.text);
         write_atomic(&p, &edited.text)?;
         Ok(edited)
     })?;
-    env.lang.forget(&p);
-    env.seen.stamp(p.clone(), &edited.text);
-    // What git knew of the file before this call touched it: the ledger keeps it for a commit that follows.
-    env.ledger.note(p.clone(), crate::git::facts(&p));
-    let last = (edited.at + edited.lines).saturating_sub(1);
-    let text = format!("{}: {}", edited.receipt, p.display());
+    license::note_written(env, &p, &edited.text, git_facts);
 
-    // The compiler answers for the file after the batch's last write; its faults hang under the changed lines.
-    if let Some(checker) = lang::checker(&p)
-        && let Some(root) = (checker.unit)(&p)
-    {
-        env.shells.push(Shell {
-            call_id: env.current.clone(),
-            mine: (checker.shown)(&root, &p),
-            root,
-            file: p.clone(),
-            unfold,
-            seam: false,
-            slots: vec![Slot {
-                landing: Some((edited.at, last)),
-                insert_at: text.lines().count(),
-            }],
-        });
-    }
-    Ok(ToolOutput::with_memo(text, edited.memo))
+    let last = (edited.at + edited.lines).saturating_sub(1);
+    let out = format!("{}: {}", edited.receipt, p.display());
+    let call_id = env.current.clone();
+    license::push_shell(
+        env,
+        &call_id,
+        &p,
+        unfold,
+        false,
+        vec![Slot {
+            landing: Some((edited.at, last)),
+            insert_at: out.lines().count(),
+        }],
+    );
+    Ok(ToolOutput::with_memo(out, edited.memo))
 }
 
 // One exact replacement: the new text, the item around it, the receipt, and where it landed.
@@ -134,14 +116,14 @@ pub(crate) fn exact_text(
         0 => Err(anyhow!("`old` not found in the file")),
         1 => {
             let pos = text.find(old).expect("count == 1 checked above");
-            let at = change::line_of(text, pos);
-            let old_lines = change::lines_of(old).len();
-            let new_lines = change::lines_of(new).len();
+            let at = text::line_of(text, pos);
+            let old_lines = text::lines_of(old).len();
+            let new_lines = text::lines_of(new).len();
             let total = text.lines().count() + new_lines - old_lines;
             Ok(Edited {
                 text: text.replacen(old, new, 1),
-                memo: change::context(table, text, at, old_lines, path),
-                receipt: change::receipt(at, old_lines, new_lines, total),
+                memo: text::context(table, text, at, old_lines, path),
+                receipt: text::receipt(at, old_lines, new_lines, total),
                 at,
                 lines: new_lines,
             })

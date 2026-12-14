@@ -8,6 +8,7 @@ use super::check::{cargo, diagnostics, title, unit};
 use super::outline::shape;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
+use crate::server::agent::tools::fs::item;
 use crate::server::agent::tools::fs::lang::graph::view;
 use crate::server::agent::tools::fs::lang::verdict::{Fault, Verdict};
 use crate::server::agent::tools::fs::lang::{Table, Tests};
@@ -24,16 +25,14 @@ pub(crate) const TESTS: Tests = Tests {
 fn find(_path: &Path, text: &str, table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
     let raw: Vec<&str> = text.lines().collect();
     let mut names: Vec<String> = Vec::new();
-    for at in 0..raw.len() {
-        let Some(name) = test_at(table, &raw, at) else {
+    for one in item::all(table) {
+        let Some(name) = test_at(table, &raw, one.open) else {
             continue;
         };
-        // A test's own lines reach from its first attribute to its closing brace.
-        let first = block_start(&raw, at);
-        let last = table.end(at).unwrap_or(at);
+        let first = block_start(&raw, one.open);
         let hit = ranges
             .iter()
-            .any(|(from, to)| first < *to && *from <= last + 1);
+            .any(|(from, to)| first < *to && *from <= one.last());
         if hit && !names.contains(&name) {
             names.push(name);
         }
@@ -162,18 +161,10 @@ fn one(
     stop: &Arc<Stop>,
     hit: &mut Vec<String>,
 ) -> Verdict {
-    let mut cmd = Command::new(cargo());
-    cmd.arg("test")
-        .args(target)
-        .arg("--message-format=json")
-        .arg("--")
-        .arg("--list")
-        .current_dir(root);
-    // The list step compiles the test target, so a test that does not compile fails here.
-    let listed = match gate::run(cmd, None, stop) {
-        Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
+    let listed = match run_cargo_test(root, target, &["--message-format=json", "--", "--list"], stop)
+    {
         Ok(ran) => ran.out,
-        Err(_) => return Verdict::Unchecked("cargo did not run".to_string()),
+        Err(verdict) => return verdict,
     };
 
     let mut fulls: Vec<String> = Vec::new();
@@ -209,19 +200,29 @@ fn one(
         }
     }
 
-    let mut cmd = Command::new(cargo());
-    cmd.arg("test")
-        .args(target)
-        .arg("--")
-        .arg("--exact")
-        .args(&fulls)
-        .current_dir(root);
-    let run = match gate::run(cmd, None, stop) {
-        Ok(ran) if ran.stopped => return Verdict::Unchecked("the turn was stopped".to_string()),
+    let mut extra: Vec<&str> = Vec::with_capacity(fulls.len() + 2);
+    extra.extend(["--", "--exact"]);
+    extra.extend(fulls.iter().map(String::as_str));
+    let run = match run_cargo_test(root, target, &extra, stop) {
         Ok(ran) => ran,
-        Err(_) => return Verdict::Unchecked("cargo did not run".to_string()),
+        Err(verdict) => return verdict,
     };
     outcome(root, files, &run.out)
+}
+
+fn run_cargo_test(
+    root: &Path,
+    target: &[String],
+    extra: &[&str],
+    stop: &Arc<Stop>,
+) -> Result<gate::Ran, Verdict> {
+    let mut cmd = Command::new(cargo());
+    cmd.arg("test").args(target).args(extra).current_dir(root);
+    match gate::run(cmd, None, stop) {
+        Ok(ran) if ran.stopped => Err(Verdict::Unchecked("the turn was stopped".to_string())),
+        Ok(ran) => Ok(ran),
+        Err(_) => Err(Verdict::Unchecked("cargo did not run".to_string())),
+    }
 }
 
 // What one `cargo test` said: how many passed, and one fault per test that panicked.

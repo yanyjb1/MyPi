@@ -1,6 +1,7 @@
-// The Rust parser: rustfmt, with the edition the nearest manifest names. It judges a text and never rewrites it.
+// Rust syntax gate and commit-time formatter, sharing one `rustfmt` invocation and edition lookup.
 
 use std::collections::HashMap;
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -9,28 +10,43 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
 
-// How many verdicts this process remembers.
 const CACHE: usize = 32;
-
-// The edition an older manifest still accepts.
 const DEFAULT_EDITION: &str = "2021";
 
-// Whether one text parses. A verdict rustfmt reached is remembered; a missing binary says nothing about the text and must not outlive the moment.
-pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+// Dry-run syntax gate: judges whether `text` parses without rewriting it. Verdicts are cached by `(edition, hash)`.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let edition = edition(path);
     let key = (edition.clone(), hash(text));
     if let Some(hit) = remembered(&key) {
         return hit;
     }
-    let outcome = judge(text, &edition, stop);
+    let outcome = match run_rustfmt(text, &edition, stop) {
+        Ok(ran) if ran.stopped => Outcome::Stopped,
+        Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
+        Ok(ran) => Outcome::Unparsed(parse_stderr(&ran.err)),
+        Err(_) => Outcome::Parsed,
+    };
     if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
         remember(key, &outcome);
     }
     outcome
 }
 
-// The crate's edition, from the nearest `Cargo.toml` above the file. Read once per directory.
-pub(super) fn edition(path: &Path) -> String {
+// Commit-time formatter: returns formatted text when `rustfmt` succeeds, `None` otherwise.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let edition = edition(path);
+    let ran = run_rustfmt(text, &edition, stop).ok()?;
+    (ran.code == Some(0)).then_some(ran.out)
+}
+
+fn run_rustfmt(text: &str, edition: &str, stop: &Arc<Stop>) -> std::io::Result<gate::Ran> {
+    let mut cmd = Command::new(gate::beside("rustfmt"));
+    cmd.args(["--edition", edition, "--emit", "stdout", "--quiet"]);
+    gate::run(cmd, Some(text.as_bytes()), stop)
+}
+
+// Crate edition from the nearest `Cargo.toml` above `path`, cached per directory.
+fn edition(path: &Path) -> String {
     static EDITIONS: LazyLock<Mutex<HashMap<PathBuf, String>>> =
         LazyLock::new(|| Mutex::new(HashMap::new()));
     let Some(dir) = path.parent() else {
@@ -44,7 +60,6 @@ pub(super) fn edition(path: &Path) -> String {
     found
 }
 
-// The edition of the crate rooted at `dir`: the nearest manifest that names one, following an inherited `edition.workspace` up to the workspace root.
 fn edition_at(dir: &Path) -> String {
     for at in dir.ancestors() {
         let manifest = at.join("Cargo.toml");
@@ -61,7 +76,6 @@ fn edition_at(dir: &Path) -> String {
     DEFAULT_EDITION.to_string()
 }
 
-// The edition a manifest names, or none when it inherits one from the workspace (`edition.workspace = true`).
 fn edition_of(manifest: &str) -> Option<String> {
     for line in manifest.lines() {
         let line = line.trim();
@@ -73,7 +87,6 @@ fn edition_of(manifest: &str) -> Option<String> {
         };
         let rest = rest.trim_start();
         if let Some(after) = rest.strip_prefix('.') {
-            // `edition.workspace = true`: the value lives in the workspace root, not here.
             if after.trim_start().starts_with("workspace") {
                 return None;
             }
@@ -82,7 +95,7 @@ fn edition_of(manifest: &str) -> Option<String> {
         let Some(value) = rest.strip_prefix('=') else {
             continue;
         };
-        let value = value.trim().trim_matches('"').trim_matches('\'');
+        let value = value.trim().trim_matches(['"', '\'']);
         if matches!(value, "2015" | "2018" | "2021" | "2024") {
             return Some(value.to_string());
         }
@@ -90,21 +103,7 @@ fn edition_of(manifest: &str) -> Option<String> {
     None
 }
 
-// One parser round trip. What it lays out is thrown away: only its verdict is read.
-fn judge(text: &str, edition: &str, stop: &Arc<Stop>) -> Outcome {
-    let bin = gate::beside("rustfmt");
-    let mut cmd = Command::new(&bin);
-    cmd.args(["--edition", edition, "--emit", "stdout", "--quiet"]);
-    match gate::run(cmd, Some(text.as_bytes()), stop) {
-        Ok(ran) if ran.stopped => Outcome::Stopped,
-        Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
-        Ok(ran) => Outcome::Unparsed(parse(&ran.err)),
-        Err(_) => Outcome::Parsed,
-    }
-}
-
-// rustfmt's stderr, cut to the position a model can act on. Its `--> a.rs:3:14` names both.
-fn parse(stderr: &str) -> Unparsed {
+fn parse_stderr(stderr: &str) -> Unparsed {
     let mut message: Option<String> = None;
     let mut place = None;
     for raw in stderr.lines() {
@@ -132,7 +131,6 @@ fn parse(stderr: &str) -> Unparsed {
     }
 }
 
-// The line and the column of one `a.rs:3:14` position; a position closing at the line keeps no column.
 fn position(rest: &str) -> Option<(usize, Option<usize>)> {
     let mut parts = rest.split(':');
     parts.next()?;
@@ -143,7 +141,6 @@ fn position(rest: &str) -> Option<(usize, Option<usize>)> {
 
 type Key = (String, u64);
 
-// The verdicts this process has already reached, oldest first.
 static MEMO: LazyLock<Mutex<Vec<(Key, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn remembered(key: &Key) -> Option<Outcome> {
@@ -161,15 +158,12 @@ fn remember(key: Key, outcome: &Outcome) {
     held.push((key, outcome.clone()));
 }
 
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
 fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     held.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-// A text's content hash.
 fn hash(text: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()

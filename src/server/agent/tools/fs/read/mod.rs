@@ -1,4 +1,4 @@
-// read: files by line numbers, directories by name.
+// The `read` tool: window reads, `:!skeleton` outlines, `:!item` lookups, and directory listings.
 
 mod dir;
 mod items;

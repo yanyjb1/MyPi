@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use super::super::expand;
-use super::super::splice::edit;
+use super::edit;
+use super::expand;
 use super::{Asked, Change, Kind, Plan, Slice, snapshot};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::registry;

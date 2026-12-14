@@ -1,46 +1,35 @@
-// The Rust relations: `A::b` as a module member or a type member, and a name's own declarations.
+// Rust relations: `A::b` as a type member or module member, and a bare name's x-ray declarations and impls.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::graph::{strip_attrs, strip_vis};
+use crate::server::agent::tools::fs::item;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
 };
 
-// How Rust's relations read: a namespace or a type, indexed by `::`.
 pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 
-// Members one block lists, and impl blocks one type's x-ray lists.
 const MEMBERS: usize = 12;
 const IMPLS: usize = 8;
 
-// The rows a query answers: `A::b` a module or type member, a lone name its declarations and impls.
 fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();
         let mine = type_rows(sources, root, &a, &b, MEMBERS, &mut used);
         if mine.is_empty() {
-            rows.push(Row {
-                heading: None,
-                text: format!(
-                    "[type] {a}::{b}: no `{a}` in this crate declares `{b}`; this is not a \
-                     crate-defined type member"
-                ),
-            });
+            rows.push(plain(format!(
+                "[type] {a}::{b}: no `{a}` in this crate declares `{b}`; this is not a \
+                 crate-defined type member"
+            )));
         } else {
-            rows.push(Row {
-                heading: Some(format!("[type] {a}::{b}")),
-                text: String::new(),
-            });
+            rows.push(heading(format!("[type] {a}::{b}")));
             rows.extend(mine);
         }
-        rows.push(Row {
-            heading: None,
-            text: String::new(),
-        });
+        rows.push(plain(String::new()));
         let (module, known) = module_rows(sources, root, &a, &b, &mut used, loader);
         if module.is_empty() {
             let text = if known {
@@ -48,28 +37,18 @@ fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relati
             } else {
                 format!("[module] {a}::{b}: no module `{a}` in this crate")
             };
-            rows.push(Row {
-                heading: None,
-                text,
-            });
+            rows.push(plain(text));
         } else {
-            rows.push(Row {
-                heading: Some(format!("[module] {a}::{b}")),
-                text: String::new(),
-            });
+            rows.push(heading(format!("[module] {a}::{b}")));
             rows.extend(module);
         }
         return Relation { rows, used };
     }
     if let Some(name) = single_name(query) {
         let rows = x_ray_rows(sources, root, name, MEMBERS, IMPLS, &mut used);
-        if rows.is_empty() {
-            return Relation {
-                rows: Vec::new(),
-                used: Vec::new(),
-            };
+        if !rows.is_empty() {
+            return Relation { rows, used };
         }
-        return Relation { rows, used };
     }
     Relation {
         rows: Vec::new(),
@@ -77,13 +56,12 @@ fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relati
     }
 }
 
-// `A::b` where `b` is declared on the type `A`: its `impl`, `trait`, `enum` or `struct` bodies.
 fn type_rows(
     sources: &[Source],
     root: &Path,
     a: &str,
     b: &str,
-    items: usize,
+    cap: usize,
     used: &mut Vec<usize>,
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
@@ -91,18 +69,26 @@ fn type_rows(
         let raw: Vec<&str> = src.text.lines().collect();
         let label = view::rel(root, src.path);
         for (index, piece) in src.table.pieces() {
-            if !bears(src.table, piece) || !names(src.table, piece, a) {
+            let shape = lang::shape(src.table, piece);
+            if !matches!(shape, Some("impl" | "trait" | "struct" | "enum" | "union"))
+                || !binds(src.table, piece, a)
+            {
                 continue;
             }
             let mut mine: Vec<String> = Vec::new();
-            if is_impl(src.table, piece) || lang::shape(src.table, piece) == Some("trait") {
+            if matches!(shape, Some("impl" | "trait")) {
                 for (member_at, member) in src.table.inner(index) {
-                    if names(src.table, member, b) && declared(src.table, member) {
+                    if binds(src.table, member, b)
+                        && matches!(
+                            lang::shape(src.table, member),
+                            Some("fn" | "const" | "type" | "static")
+                        )
+                    {
                         mine.push(member_row(src.table, member_at));
                     }
                 }
             }
-            if matches!(lang::shape(src.table, piece), Some("enum" | "struct")) {
+            if matches!(shape, Some("enum" | "struct")) {
                 let end = src.table.end(index).unwrap_or(index);
                 for line in members(&raw, index + 1, end, b) {
                     mine.push(format!("{}  {}", line + 1, raw[line]));
@@ -112,28 +98,13 @@ fn type_rows(
                 continue;
             }
             used.push(at);
-            rows.push(Row {
-                heading: None,
-                text: format!("  {label}:{}  {}", index + 1, exact(piece)),
-            });
-            for row in mine.iter().take(items) {
-                rows.push(Row {
-                    heading: None,
-                    text: format!("    {row}"),
-                });
-            }
-            if mine.len() > items {
-                rows.push(Row {
-                    heading: None,
-                    text: format!("    [+{} more]", mine.len() - items),
-                });
-            }
+            rows.push(plain(format!("  {label}:{}  {}", index + 1, exact(piece))));
+            push_capped(&mut rows, &mine, cap);
         }
     }
     rows
 }
 
-// `A::b` where `A` is a module: the item `b` that module declares.
 fn module_rows(
     sources: &[Source],
     root: &Path,
@@ -151,11 +122,10 @@ fn module_rows(
         };
         for (index, declaration) in src.table.pieces() {
             if lang::shape(src.table, declaration) != Some("mod")
-                || !names(src.table, declaration, a)
+                || !binds(src.table, declaration, a)
             {
                 continue;
             }
-            // `mod a { … }` lives in this file; `mod a;` names a sibling file or directory.
             let end = src.table.end(index).unwrap_or(index);
             let inline = end > index;
             let mut roots: Vec<PathBuf> = Vec::new();
@@ -181,9 +151,9 @@ fn module_rows(
                     continue;
                 }
                 let label = view::rel(root, target.path);
-                for (item_at, item) in target.table.pieces() {
-                    if !names(target.table, item, b)
-                        || lang::shape(target.table, item) == Some("use")
+                for (item_at, piece) in target.table.pieces() {
+                    if !binds(target.table, piece, b)
+                        || lang::shape(target.table, piece) == Some("use")
                     {
                         continue;
                     }
@@ -193,17 +163,15 @@ fn module_rows(
                     if !seen.insert((label.clone(), item_at)) {
                         continue;
                     }
+                    let one = item::Item::from_line(item_at, piece);
                     used.push(other);
-                    rows.push(Row {
-                        heading: None,
-                        text: format!(
-                            "  {label}:{}  {}  ({}..{})",
-                            item_at + 1,
-                            exact(item),
-                            item_at + 1,
-                            target.table.end(item_at).unwrap_or(item_at) + 1
-                        ),
-                    });
+                    rows.push(plain(format!(
+                        "  {label}:{}  {}  ({}..{})",
+                        one.first(),
+                        one.exact_str(),
+                        one.first(),
+                        one.last()
+                    )));
                 }
             }
         }
@@ -211,12 +179,11 @@ fn module_rows(
     (rows, known)
 }
 
-// The type's own declaration, and every `impl` block for it, with their items' spans.
 fn x_ray_rows(
     sources: &[Source],
     root: &Path,
     name: &str,
-    items: usize,
+    cap: usize,
     impls: usize,
     used: &mut Vec<usize>,
 ) -> Vec<Row> {
@@ -224,7 +191,7 @@ fn x_ray_rows(
         matches!(
             lang::shape(src.table, line),
             Some("struct" | "enum" | "trait" | "union")
-        ) && names(src.table, line, name)
+        ) && binds(src.table, line, name)
     };
     if !sources.iter().any(|src| {
         src.table
@@ -234,27 +201,22 @@ fn x_ray_rows(
     }) {
         return Vec::new();
     }
-    let mut rows: Vec<Row> = vec![Row {
-        heading: Some(format!("[x-ray] {name}")),
-        text: String::new(),
-    }];
+    let mut rows: Vec<Row> = vec![heading(format!("[x-ray] {name}"))];
     for (at, src) in sources.iter().enumerate() {
         let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
             if !declares(src, line) {
                 continue;
             }
+            let one = item::Item::from_line(index, line);
             used.push(at);
-            rows.push(Row {
-                heading: None,
-                text: format!(
-                    "  {label}:{}  {}  ({}..{})",
-                    index + 1,
-                    exact(line),
-                    index + 1,
-                    src.table.end(index).unwrap_or(index) + 1
-                ),
-            });
+            rows.push(plain(format!(
+                "  {label}:{}  {}  ({}..{})",
+                one.first(),
+                one.exact_str(),
+                one.first(),
+                one.last()
+            )));
         }
     }
     let mut blocks = 0usize;
@@ -262,7 +224,7 @@ fn x_ray_rows(
     for (at, src) in sources.iter().enumerate() {
         let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
-            if !is_impl(src.table, line) || !names(src.table, line, name) {
+            if lang::shape(src.table, line) != Some("impl") || !binds(src.table, line, name) {
                 continue;
             }
             blocks += 1;
@@ -270,77 +232,58 @@ fn x_ray_rows(
                 continue;
             }
             listed += 1;
+            let one = item::Item::from_line(index, line);
             used.push(at);
-            rows.push(Row {
-                heading: None,
-                text: format!(
-                    "  {label}:{}..{}  {}",
-                    index + 1,
-                    src.table.end(index).unwrap_or(index) + 1,
-                    exact(line)
-                ),
-            });
-            let mine = src.table.inner(index);
-            for (member_at, _) in mine.iter().take(items) {
-                rows.push(Row {
-                    heading: None,
-                    text: format!("    {}", member_row(src.table, *member_at)),
-                });
-            }
-            if mine.len() > items {
-                rows.push(Row {
-                    heading: None,
-                    text: format!("    [+{} more]", mine.len() - items),
-                });
-            }
+            rows.push(plain(format!(
+                "  {label}:{}..{}  {}",
+                one.first(),
+                one.last(),
+                one.exact_str()
+            )));
+            let mine: Vec<String> = src
+                .table
+                .inner(index)
+                .into_iter()
+                .map(|(member_at, _)| member_row(src.table, member_at))
+                .collect();
+            push_capped(&mut rows, &mine, cap);
         }
     }
     if blocks == 0 {
-        rows.push(Row {
-            heading: None,
-            text: "  [no impl blocks in this crate]".to_string(),
-        });
+        rows.push(plain("  [no impl blocks in this crate]".to_string()));
     } else if blocks > listed {
-        rows.push(Row {
-            heading: None,
-            text: format!("  [+{} more impl blocks]", blocks - listed),
-        });
+        rows.push(plain(format!("  [+{} more impl blocks]", blocks - listed)));
     }
     rows
 }
 
-// Whether this piece is an impl block, of either shape.
-fn is_impl(table: &Table, line: &Line) -> bool {
-    matches!(lang::shape(table, line), Some("impl"))
+fn plain(text: String) -> Row {
+    Row {
+        heading: None,
+        text,
+    }
 }
 
-// Whether this piece is one of the kinds `A::b` asks about.
-fn bears(table: &Table, line: &Line) -> bool {
-    matches!(
-        lang::shape(table, line),
-        Some("impl" | "trait" | "struct" | "enum" | "union")
-    )
+fn heading(text: String) -> Row {
+    Row {
+        heading: Some(text),
+        text: String::new(),
+    }
 }
 
-// Whether this piece's body declares functions, consts, types or statics by name.
-fn declared(table: &Table, line: &Line) -> bool {
-    matches!(
-        lang::shape(table, line),
-        Some("fn" | "const" | "type" | "static")
-    )
+fn push_capped(rows: &mut Vec<Row>, items: &[String], cap: usize) {
+    for row in items.iter().take(cap) {
+        rows.push(plain(format!("    {row}")));
+    }
+    if items.len() > cap {
+        rows.push(plain(format!("    [+{} more]", items.len() - cap)));
+    }
 }
 
-// Whether this piece binds `word`: its own name, or the trait and target of an `impl`.
-fn names(table: &Table, line: &Line, word: &str) -> bool {
-    binds(table, line, word)
-}
-
-// The line a row shows: the piece's own header, never the shape.
 fn exact(line: &Line) -> &str {
     line.exact.as_deref().unwrap_or("")
 }
 
-// One member as a row: its span, and its own name.
 fn member_row(table: &Table, at: usize) -> String {
     let end = table.end(at).unwrap_or(at);
     format!(
@@ -351,7 +294,6 @@ fn member_row(table: &Table, at: usize) -> String {
     )
 }
 
-// Lines inside one piece's body whose own line binds `name`: a variant, a field, a const.
 fn members(raw: &[&str], from: usize, to: usize, name: &str) -> Vec<usize> {
     let mut out = Vec::new();
     for (at, text) in raw.iter().enumerate().take(to.min(raw.len())).skip(from) {
@@ -359,9 +301,8 @@ fn members(raw: &[&str], from: usize, to: usize, name: &str) -> Vec<usize> {
         let Some(rest) = line.strip_prefix(name) else {
             continue;
         };
-        let next = rest.chars().next();
         if matches!(
-            next,
+            rest.chars().next(),
             None | Some(' ' | ',' | '{' | '(' | '=' | ':' | ';' | '<')
         ) {
             out.push(at);
@@ -370,7 +311,6 @@ fn members(raw: &[&str], from: usize, to: usize, name: &str) -> Vec<usize> {
     out
 }
 
-// Whether this piece binds `word`: its own name, or the trait and target of an `impl`.
 fn binds(table: &Table, line: &Line, word: &str) -> bool {
     let (Some(kind), Some(exact)) = (lang::shape(table, line), line.exact.as_deref()) else {
         return false;
@@ -385,7 +325,6 @@ fn binds(table: &Table, line: &Line, word: &str) -> bool {
     }
 }
 
-// `impl Tr for A` → `(A, Tr)`; `impl A` → `(A, None)`. A higher-ranked bound writes `for<'a>`, with no space before its angle, so only the spaced `for` splits a header.
 fn impl_names(header: &str) -> (Option<String>, Option<String>) {
     match header.rfind(" for ") {
         Some(at) => (type_name(&header[at + 5..]), own_target(&header[..at])),
@@ -393,27 +332,20 @@ fn impl_names(header: &str) -> (Option<String>, Option<String>) {
     }
 }
 
-// The text after the head word, once its modifiers are behind it.
 fn after_word<'a>(header: &'a str, word: &str) -> Option<&'a str> {
     let at = header.find(word)?;
     Some(&header[at + word.len()..])
 }
 
-// `impl A` → `A`; `impl<T> A<T>` → `A`.
 fn own_target(header: &str) -> Option<String> {
     type_name(after_word(header, "impl")?)
 }
 
-// The bare type a header names: references, `!`, `mut`, `dyn`, lifetimes and generics all go.
 fn type_name(text: &str) -> Option<String> {
     let mut rest = text.trim();
     loop {
         let trimmed = rest.trim_start();
-        if let Some(next) = trimmed.strip_prefix('&') {
-            rest = next;
-            continue;
-        }
-        if let Some(next) = trimmed.strip_prefix('!') {
+        if let Some(next) = trimmed.strip_prefix('&').or_else(|| trimmed.strip_prefix('!')) {
             rest = next;
             continue;
         }
@@ -421,15 +353,11 @@ fn type_name(text: &str) -> Option<String> {
             rest = skip_angle(next)?;
             continue;
         }
-        if let Some(next) = trimmed.strip_prefix("mut ") {
-            rest = next;
-            continue;
-        }
-        if let Some(next) = trimmed.strip_prefix("dyn ") {
-            rest = next;
-            continue;
-        }
-        if let Some(next) = trimmed.strip_prefix("for ") {
+        if let Some(next) = trimmed
+            .strip_prefix("mut ")
+            .or_else(|| trimmed.strip_prefix("dyn "))
+            .or_else(|| trimmed.strip_prefix("for "))
+        {
             rest = next;
             continue;
         }
@@ -449,14 +377,12 @@ fn type_name(text: &str) -> Option<String> {
         .unwrap_or("")
         .trim();
     let segment = head.rsplit("::").next().unwrap_or("").trim();
-    let mut chars = segment.chars();
-    match chars.next() {
+    match segment.chars().next() {
         Some(c) if c.is_alphabetic() || c == '_' => Some(segment.to_string()),
         _ => None,
     }
 }
 
-// Past a generic list: the text after its matching `>`.
 fn skip_angle(text: &str) -> Option<&str> {
     let mut depth = 1i64;
     let mut prev = '\0';
@@ -478,7 +404,6 @@ fn skip_angle(text: &str) -> Option<&str> {
     None
 }
 
-// The first identifier word of a header's tail: `MyStruct<T>` → `MyStruct`, `a;` → `a`.
 fn bare_name(tail: &str) -> Option<String> {
     let word: String = tail
         .trim_start()
@@ -488,17 +413,11 @@ fn bare_name(tail: &str) -> Option<String> {
     (!word.is_empty()).then_some(word)
 }
 
-// `A::b`, exactly two identifiers.
 fn two_segments(query: &str) -> Option<(String, String)> {
-    let query = query.trim();
-    let (a, b) = query.split_once("::")?;
-    if b.contains("::") {
-        return None;
-    }
-    (ident(a) && ident(b)).then(|| (a.to_string(), b.to_string()))
+    let (a, b) = query.trim().split_once("::")?;
+    (!b.contains("::") && ident(a) && ident(b)).then(|| (a.to_string(), b.to_string()))
 }
 
-// A lone identifier.
 fn single_name(query: &str) -> Option<&str> {
     let query = query.trim();
     ident(query).then_some(query)

@@ -1,15 +1,13 @@
-// One file's landing: every change on it judged in the snapshot's own coordinates, then written once.
+// One file's landing: every change on it judged in the snapshot's own coordinates, syntax-gated via the language's parser, then written once.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
 
-use super::super::change;
-use super::super::eol::Eol;
-use super::super::lang;
-use super::super::splice::edit::{Edit, Why, settle_overlaps, shifted, spliced};
-use super::super::splice::fmt;
+use super::super::lang::{self, Parser, verdict::Outcome};
+use super::super::text::{self, Eol};
+use super::edit::{Edit, Why, settle_overlaps, shifted, spliced};
 use super::{Change, Landed};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::workspace::write_atomic;
@@ -42,7 +40,6 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
         whole(draft, winner, &mut landed)?;
         return Ok(Some(landed));
     }
-    // Every line change, in the order the batch sent it.
     let mut order: Vec<usize> = Vec::new();
     let mut edits: Vec<Edit> = Vec::new();
     for (at, change) in draft.changes.iter().enumerate() {
@@ -63,16 +60,16 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
         && !kept.is_empty()
     {
         let picked: Vec<Edit> = kept.iter().map(|at| edits[*at].clone()).collect();
-        let Some(settled) = fmt::settle(draft.text, &picked, parse, draft.path, draft.stop) else {
+        let Some(blamed) = syntax_gate(draft.text, &picked, parse, draft.path, draft.stop) else {
             return Ok(None);
         };
-        if !settled.blamed.is_empty() {
-            let mut blamed: Vec<Option<String>> = vec![None; picked.len()];
-            for (at, said) in settled.blamed {
-                blamed[at] = Some(said);
+        if !blamed.is_empty() {
+            let mut faulted: Vec<Option<String>> = vec![None; picked.len()];
+            for (at, said) in blamed {
+                faulted[at] = Some(said);
             }
             let mut survivors: Vec<usize> = Vec::with_capacity(picked.len());
-            for (at, said) in blamed.into_iter().enumerate() {
+            for (at, said) in faulted.into_iter().enumerate() {
                 match said {
                     Some(said) => landed.why[order[kept[at]]] = Some(Why::Unparsed(said)),
                     None => survivors.push(kept[at]),
@@ -100,12 +97,43 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
     Ok(Some(landed))
 }
 
+// Dry-run syntax gate: try the merged text once; if it fails to parse, isolate the offending block(s). `None` = stopped.
+fn syntax_gate(
+    base: &str,
+    edits: &[Edit],
+    parser: Parser,
+    path: &Path,
+    stop: &Arc<Stop>,
+) -> Option<Vec<(usize, String)>> {
+    let refs: Vec<&Edit> = edits.iter().collect();
+    let drafted = spliced(base, &refs);
+    match parser(&drafted, path, stop) {
+        Outcome::Parsed | Outcome::Skipped(_) => Some(Vec::new()),
+        Outcome::Stopped => None,
+        Outcome::Unparsed(why) => {
+            if edits.len() == 1 {
+                return Some(vec![(0, why.message)]);
+            }
+            let mut out = Vec::new();
+            for (at, change) in edits.iter().enumerate() {
+                let trial = spliced(base, &[change]);
+                match parser(&trial, path, stop) {
+                    Outcome::Unparsed(why) => out.push((at, why.message)),
+                    Outcome::Stopped => return None,
+                    Outcome::Parsed | Outcome::Skipped(_) => {}
+                }
+            }
+            Some(out)
+        }
+    }
+}
+
 // The one change that replaces a file whole: it lands as it came, whatever the parser says.
 fn whole(draft: &Draft<'_>, winner: usize, landed: &mut Landed) -> Result<()> {
     let Change::Write { text, .. } = &draft.changes[winner] else {
         unreachable!("the position was found by its own kind");
     };
-    landed.spots[winner] = Some((1, change::lines_of(text).len().max(1)));
+    landed.spots[winner] = Some((1, text::lines_of(text).len().max(1)));
     for (at, change) in draft.changes.iter().enumerate() {
         if at == winner {
             continue;

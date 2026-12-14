@@ -1,12 +1,14 @@
-// The `grep` tool: hits inside the source tree a call stands in, each with the piece around it.
+// The `grep` tool: hits inside the source tree a call stands in, each with the item around it.
+
+use anyhow::Result;
 
 use super::{render, scan};
+
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
-use anyhow::Result;
 
 const QUERY: usize = 0;
 const REGEX: usize = 1;
@@ -76,7 +78,6 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     Ok(produced)
 }
 
-// One line for a history listing: the query.
 fn summary(call: &CallRecord) -> String {
     summary::flat(&summary::field(call, "query").unwrap_or_default())
 }

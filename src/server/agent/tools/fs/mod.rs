@@ -1,4 +1,4 @@
-// The fs family: files read and written by line number, and the language rules they lean on.
+// The fs family: files read, searched, and edited through unified `item` and `skeleton` concepts, backed by language plugins.
 // Line numbers and byte offsets stay far below integer limits; these casts are intentional.
 #![allow(
     clippy::cast_possible_wrap,
@@ -6,19 +6,22 @@
     clippy::cast_possible_truncation
 )]
 
-pub(crate) mod change;
-pub(crate) mod commit;
-pub(crate) mod edit;
-pub(crate) mod eol;
-pub(crate) mod expand;
-pub(crate) mod fault;
+// Language plugins & process gate.
 pub(crate) mod gate;
-pub(crate) mod grep;
 pub(crate) mod lang;
-pub(crate) mod mask;
-pub(crate) mod read;
+
+// Shared semantic core: structural items, skeleton/source projection, text primitives, and write licensing.
+pub(crate) mod item;
+pub(crate) mod license;
 pub(crate) mod skeleton;
-pub(crate) mod sniff;
-pub(crate) mod splice;
+pub(crate) mod text;
+
+// Shared write transaction & batch audit engine.
 pub(crate) mod transaction;
+
+// Tool entry points (FS family).
+pub(crate) mod edit;
+pub(crate) mod grep;
+pub(crate) mod read;
+pub(crate) mod splice;
 pub(crate) mod write;

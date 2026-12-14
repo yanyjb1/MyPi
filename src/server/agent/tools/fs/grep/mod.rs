@@ -1,4 +1,4 @@
-// grep: a word's hits, with the structure around each one.
+// The `grep` tool: structural and text search across indexed trees.
 
 mod render;
 mod scan;

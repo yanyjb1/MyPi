@@ -3,20 +3,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
-use serde_json::{Value, json};
-
-use crate::server::agent::tools::fs::lang::graph::{Loader, view};
-use crate::server::agent::tools::fs::lang::{self, Relation, Source, SymbolIndex};
-use crate::server::agent::tools::fs::mask;
-use crate::server::agent::tools::fs::skeleton;
+use serde_json::Value;
 
 use super::scan;
+use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
+use crate::server::agent::tools::fs::item;
+use crate::server::agent::tools::fs::lang::graph::{Loader, view};
+use crate::server::agent::tools::fs::lang::{Relation, Source, SymbolIndex};
+use crate::server::agent::tools::fs::skeleton::{self, Doc};
 
 // The census's own room: its rows alone, the header and the relation block never charge it.
 const LEDGER_MAX: usize = 500;
 
-// One answered call's text, and the files whose lines it showed.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub(crate) fn answer(
     query: &str,
@@ -31,7 +29,7 @@ pub(crate) fn answer(
     let hits: usize = files
         .iter()
         .flat_map(|file| &file.items)
-        .map(|item| item.hits.len())
+        .map(|one| one.hits.len())
         .sum();
     let items: usize = files.iter().map(|file| file.items.len()).sum();
     let touched = files.iter().filter(|file| !file.items.is_empty()).count();
@@ -42,7 +40,6 @@ pub(crate) fn answer(
     } else {
         3
     };
-    // Lavish raises the whole answer one tier: no front, no mixture of two densities.
     let tier = if lavish { counted.max(2) - 1 } else { counted };
     let mut out = format!(
         "grep \"{query}\": {}, {}, {}, {mode}, tier {tier}\n",
@@ -76,11 +73,8 @@ pub(crate) fn answer(
     }
 
     let mut shown: BTreeSet<usize> = BTreeSet::new();
-
-    // Every source line this answer printed, per file: a stain rides only where its own line stands.
     let mut drawn: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
 
-    // The three sections ask each language's own relation index, over the files that language owns: a workspace mixing Rust, Python and the web answers all of them, never the first one alone.
     let groups = groups(files);
     let many = groups.len() > 1;
     for (relations, members) in groups {
@@ -98,7 +92,6 @@ pub(crate) fn answer(
             query,
             loader,
         );
-        // One language alone keeps its own way of saying nothing was found; several together only speak when one of them has something to show.
         if many && relation.used.is_empty() {
             continue;
         }
@@ -131,7 +124,6 @@ pub(crate) fn answer(
     (out, shown, stained)
 }
 
-// The relations of each language this batch holds, with the indices of the files that language owns. One entry per language that names a relation index, in the languages' own order.
 fn groups(files: &[scan::File]) -> Vec<(&'static SymbolIndex, Vec<usize>)> {
     let mut out: Vec<(&'static SymbolIndex, Vec<usize>)> = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -149,7 +141,6 @@ fn groups(files: &[scan::File]) -> Vec<(&'static SymbolIndex, Vec<usize>)> {
     out
 }
 
-// What the answer did not give, then the one move that would give more of it.
 fn footer(tier: usize, lavish: bool, omitted: usize, misses: &[String]) -> String {
     let mut out = String::new();
     if tier > 1 {
@@ -177,7 +168,6 @@ fn footer(tier: usize, lavish: bool, omitted: usize, misses: &[String]) -> Strin
     out
 }
 
-// A relation's rows as one block: each heading, then its lines, in the language's own order.
 fn paint(relation: &Relation) -> String {
     let mut out = String::new();
     for row in &relation.rows {
@@ -190,25 +180,19 @@ fn paint(relation: &Relation) -> String {
     out
 }
 
-// Every line this answer drew, stained by each file's own language: the header, the relations, the census and the footer print no line of a file.
 fn stains(files: &[scan::File], drawn: &BTreeMap<usize, BTreeSet<usize>>) -> Value {
-    let mut out: Vec<Value> = Vec::new();
-    for (at, lines) in drawn {
-        let file = &files[*at];
-        let spans: Vec<lang::Stained> = lang::stains(&file.path, &file.text)
-            .into_iter()
-            .filter(|one| lines.contains(&one.line.saturating_sub(1)))
-            .collect();
-        if !spans.is_empty() {
-            out.push(
-                json!({ "path": file.path.display().to_string(), "spans": lang::spans(&spans) }),
-            );
-        }
-    }
+    let out: Vec<Value> = drawn
+        .iter()
+        .filter_map(|(at, lines)| {
+            let file = &files[*at];
+            skeleton::stains_entry(&file.path, &file.text, |line| {
+                lines.contains(&line.saturating_sub(1))
+            })
+        })
+        .collect();
     Value::Array(out)
 }
 
-// The hits at tier 1 or 2: whole items, then outlines.
 fn draw(
     files: &[scan::File],
     zone: &scan::Zone,
@@ -221,17 +205,14 @@ fn draw(
         if file.items.is_empty() {
             continue;
         }
-        // Masked before drawing, never in the stamp: a base64 image payload would otherwise ride into a tier-1 answer whole.
-        let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
-        let width = skeleton::width(raw.len());
+        let doc = Doc::new(&file.path, &file.text);
         let label = view::rel(scan::base(zone, &file.path), &file.path);
         let mut lines = drawn_lines(file, tier);
-        // A folded run draws its first line alone, so the lines it spent carry no stain.
-        lines.retain(|at| matches!(raw.get(*at), Some(mask::Shown::Line(_))));
+        lines.retain(|at| doc.visible(*at));
         let block = if tier == 1 {
-            whole(file, &raw, width, &label)
+            whole(file, &doc, &label)
         } else {
-            outline(file, &raw, width, &label)
+            outline(file, &doc, &label)
         };
         out.push_str(&block);
         shown.insert(at);
@@ -239,17 +220,16 @@ fn draw(
     }
 }
 
-// The 0-based lines one file's block stands for: every line of an item at tier 1; its ancestors' heads and its key and hit lines below.
 fn drawn_lines(file: &scan::File, tier: usize) -> BTreeSet<usize> {
     let mut lines: BTreeSet<usize> = BTreeSet::new();
-    for item in &file.items {
+    for one in &file.items {
         if tier == 1 {
-            lines.extend(item.open..=item.close);
+            lines.extend(one.item.open..=one.item.close);
         } else {
-            lines.extend(file.table.around(item.open).iter().map(|(at, _)| *at));
+            lines.extend(file.table.around(one.item.open).iter().map(|(at, _)| *at));
             lines.extend(
-                (item.open..=item.close)
-                    .filter(|index| item.hits.contains(index) || file.table.key(*index)),
+                (one.item.open..=one.item.close)
+                    .filter(|index| one.hits.contains(index) || file.table.key(*index)),
             );
         }
     }
@@ -257,65 +237,55 @@ fn drawn_lines(file: &scan::File, tier: usize) -> BTreeSet<usize> {
 }
 
 // Tier 1: every line of every item; only key lines and hit lines carry a number.
-fn whole(file: &scan::File, raw: &[mask::Shown<'_>], width: usize, label: &str) -> String {
+fn whole(file: &scan::File, doc: &Doc<'_>, label: &str) -> String {
     let mut out = String::new();
-    for item in &file.items {
-        let _ = writeln!(out, "{label}:{}", item.open + 1);
-        let above: Vec<String> = file
-            .table
-            .around(item.open)
-            .iter()
-            .filter(|(at, _)| *at != item.open)
-            .filter_map(|(at, piece)| {
-                let exact = piece.exact.as_deref()?;
-                let close = piece.mate.unwrap_or(*at) + 1;
-                Some(format!("{exact} ({}..{close})", at + 1))
-            })
-            .collect();
+    for one in &file.items {
+        let _ = writeln!(out, "{label}:{}", one.item.first());
+        let above = item::ancestor_labels(&file.table, one.item.open);
         if !above.is_empty() {
             let _ = writeln!(out, "  in: {}", above.join(" > "));
         }
-        for index in item.open..=item.close {
-            let Some(mask::Shown::Line(text)) = raw.get(index) else {
+        for index in one.item.open..=one.item.close {
+            let Some(text) = doc.line(index) else {
                 continue;
             };
-            let mark = (item.hits.contains(&index) || file.table.key(index)).then_some(index + 1);
-            out.push_str(&skeleton::numbered(width, mark, text.as_ref()));
+            let mark = (one.hits.contains(&index) || file.table.key(index)).then_some(index + 1);
+            out.push_str(&skeleton::numbered(doc.width, mark, text));
             out.push('\n');
         }
     }
     out
 }
 
-// Tier 2: the outline of every item — its ancestors' head lines once per file, then its key lines and hit lines, the item's own head row carrying where the piece closes.
-fn outline(file: &scan::File, raw: &[mask::Shown<'_>], width: usize, label: &str) -> String {
+// Tier 2: the outline of every item — its ancestors' head lines once per file, then its key lines and hit lines.
+fn outline(file: &scan::File, doc: &Doc<'_>, label: &str) -> String {
     let mut out = format!("{label}\n");
     let mut heads: BTreeSet<usize> = BTreeSet::new();
-    for item in &file.items {
-        for (at, _) in file.table.around(item.open) {
-            if at != item.open && heads.insert(at) {
-                if let Some(mask::Shown::Line(text)) = raw.get(at) {
-                    out.push_str(&skeleton::numbered(width, Some(at + 1), text.as_ref()));
+    for one in &file.items {
+        for (at, _) in file.table.around(one.item.open) {
+            if at != one.item.open && heads.insert(at) {
+                if let Some(text) = doc.line(at) {
+                    out.push_str(&skeleton::numbered(doc.width, Some(at + 1), text));
                     out.push('\n');
                 }
                 out.push('\n');
             }
         }
-        for index in item.open..=item.close {
-            if !file.table.key(index) && !item.hits.contains(&index) {
+        for index in one.item.open..=one.item.close {
+            if !file.table.key(index) && !one.hits.contains(&index) {
                 continue;
             }
-            let Some(mask::Shown::Line(text)) = raw.get(index) else {
+            let Some(text) = doc.line(index) else {
                 continue;
             };
-            out.push_str(&skeleton::numbered(width, Some(index + 1), text.as_ref()));
+            out.push_str(&skeleton::numbered(doc.width, Some(index + 1), text));
             out.push('\n');
         }
     }
     out
 }
 
-// Tier 3: per-file summary (widest first) with each hit line and its enclosing item header (for open/close blocks), within the row room.
+// Tier 3: per-file summary (widest first) with each hit line and its enclosing item header (for open/close blocks).
 fn census(
     files: &[scan::File],
     zone: &scan::Zone,
@@ -347,40 +317,29 @@ fn census(
         shown.insert(at);
 
         let file = &files[at];
-        let raw = mask::block(&file.text.lines().collect::<Vec<_>>());
-        let width = skeleton::width(raw.len());
+        let doc = Doc::new(&file.path, &file.text);
         let mut lines: BTreeSet<usize> = BTreeSet::new();
-        for item in &file.items {
+        for one in &file.items {
             if used >= room {
                 break;
             }
-            // Only emit the enclosing item header when the item is an open/close block.
-            let has_envelope = item.open < item.close
-                || file
-                    .table
-                    .line(item.open)
-                    .is_some_and(|line| line.mate.is_some());
-            if has_envelope
-                && !item.hits.contains(&item.open)
-                && let Some(mask::Shown::Line(text)) = raw.get(item.open)
+            if one.item.enveloped
+                && !one.hits.contains(&one.item.open)
+                && let Some(text) = doc.line(one.item.open)
             {
-                out.push_str(&skeleton::numbered(
-                    width,
-                    Some(item.open + 1),
-                    text.as_ref(),
-                ));
+                out.push_str(&skeleton::numbered(doc.width, Some(one.item.first()), text));
                 out.push('\n');
-                lines.insert(item.open);
+                lines.insert(one.item.open);
                 used += 1;
             }
-            for &hit in &item.hits {
+            for &hit in &one.hits {
                 if used >= room {
                     break;
                 }
-                let Some(mask::Shown::Line(text)) = raw.get(hit) else {
+                let Some(text) = doc.line(hit) else {
                     continue;
                 };
-                out.push_str(&skeleton::numbered(width, Some(hit + 1), text.as_ref()));
+                out.push_str(&skeleton::numbered(doc.width, Some(hit + 1), text));
                 out.push('\n');
                 lines.insert(hit);
                 used += 1;
@@ -393,7 +352,6 @@ fn census(
     (out, total.saturating_sub(listed))
 }
 
-// One answered call's stamp: the files whose lines an answer showed, into `seen`.
 pub(crate) fn stamp(seen: &mut Seen, files: &[scan::File], shown: &BTreeSet<usize>) {
     for at in shown {
         let file = &files[*at];

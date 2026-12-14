@@ -5,7 +5,7 @@ use anyhow::Result;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
-use crate::server::agent::tools::fs::{edit, lang, splice};
+use crate::server::agent::tools::fs::{edit, lang, transaction};
 use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 
@@ -73,9 +73,9 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             let table = lang::Table::plain(&text);
             let (updated, _, message) = match range {
                 Some(range) => {
-                    let (from, to) = splice::parse_range(&range)?;
+                    let (from, to) = transaction::edit::parse_range(&range)?;
                     let block = args.str(NEW)?;
-                    splice::mass_text(&text, &table, nowhere(), from, to, &block)?
+                    transaction::edit::mass_text(&text, &table, nowhere(), from, to, &block)?
                 }
                 None => {
                     edit::exact_text(&text, &table, nowhere(), &args.str(OLD)?, &args.str(NEW)?)
