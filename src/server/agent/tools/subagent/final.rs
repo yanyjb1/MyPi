@@ -112,7 +112,9 @@ fn replace_exact(text: &str, old: &str, new: &str) -> Result<(String, String)> {
             );
             Ok((updated, receipt))
         }
-        n => bail!("`old` appears {n} times in draft; include more surrounding lines to make it unique"),
+        n => bail!(
+            "`old` appears {n} times in draft; include more surrounding lines to make it unique"
+        ),
     }
 }
 

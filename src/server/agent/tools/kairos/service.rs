@@ -132,8 +132,10 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Va
             let content = item.text("content")?;
             coords = code_memo(Path::new("command.sh"), &content);
             let command = Command::prepare(env, &content)?;
-            let runner: Arc<dyn JobRunner> =
-                Arc::new(CommandRunner::new(command, env.defaults.shell.backend.clone()));
+            let runner: Arc<dyn JobRunner> = Arc::new(CommandRunner::new(
+                command,
+                env.defaults.shell.backend.clone(),
+            ));
             JobSpec {
                 runner,
                 schedule,

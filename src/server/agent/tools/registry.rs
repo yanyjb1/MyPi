@@ -3,13 +3,13 @@
 use std::collections::BTreeSet;
 
 use super::cd;
-use super::docs;
 use super::fs::{edit, grep, read, splice, write};
 use super::kairos::tool;
 use super::mcp;
 use super::memo::{context, memo as memo_tool, todo};
 use super::search;
 use super::shell::{alias, tool as shell_tool};
+use super::skill;
 use super::spec::Tool;
 use super::subagent;
 use crate::server::agent::request::message::ToolDef;
@@ -37,7 +37,7 @@ pub const TOOLS: &[Tool] = &[
     memo_tool::TOOL,
     todo::TOOL,
     context::TOOL,
-    docs::TOOL,
+    skill::TOOL,
 ];
 
 // Look one up by name.

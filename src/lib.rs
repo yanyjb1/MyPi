@@ -182,8 +182,7 @@ mod architecture {
             if let Some(group) = after.strip_prefix('{') {
                 if let Some(close) = group.find('}') {
                     for item in group[..close].split(',') {
-                        let compact: String =
-                            item.chars().filter(|c| !c.is_whitespace()).collect();
+                        let compact: String = item.chars().filter(|c| !c.is_whitespace()).collect();
                         if !compact.is_empty() {
                             out.insert(compact);
                         }
@@ -350,7 +349,8 @@ mod architecture {
         );
         assert_eq!(ident_chain("ansi"), Some("ansi".into()));
         assert_eq!(ident_chain("::x"), None);
-        let multiline = "use crate::{\n    server::api::Api,\n    // ui::tui::App,\n    platform::log,\n};\n";
+        let multiline =
+            "use crate::{\n    server::api::Api,\n    // ui::tui::App,\n    platform::log,\n};\n";
         let found = refs(multiline);
         assert!(found.contains("server::api::Api"), "{found:?}");
         assert!(found.contains("platform::log"), "{found:?}");

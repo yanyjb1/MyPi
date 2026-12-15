@@ -68,13 +68,13 @@ impl Skill {
         std::fs::read_to_string(self.dir.join(rel)).ok()
     }
 
-    // The reading guide appended to every body: the reference documents docs can read, then the scripts shell can run.
+    // The reading guide appended to every body: the reference documents the skill tool can read, then the scripts shell can run.
     fn appendix(&self) -> String {
         let docs = self.doc_paths();
         let scripts = self.script_paths();
         let mut out = String::new();
         if !docs.is_empty() {
-            out.push_str("Reference documents (read with the docs tool, type \"skill\", name set to one of):\n");
+            out.push_str("Reference documents (read with the skill tool, name set to one of):\n");
             for doc in &docs {
                 out.push_str("- ");
                 out.push_str(doc);
@@ -103,7 +103,7 @@ impl Skill {
         }
     }
 
-    // Every markdown reference beside SKILL.md, as `docs` addresses it; SKILL.md itself is the body, not a reference.
+    // Every markdown reference beside SKILL.md, as the skill tool addresses it; SKILL.md itself is the body, not a reference.
     fn doc_paths(&self) -> Vec<String> {
         let skill_md = self.dir.join("SKILL.md");
         all_files(&self.dir)

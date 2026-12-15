@@ -44,11 +44,7 @@ pub(crate) fn push_line(
 }
 
 // Filter a file's syntax stains to lines matching `keep` (1-based line numbers).
-fn stains_where(
-    path: &Path,
-    text: &str,
-    keep: impl Fn(usize) -> bool,
-) -> Vec<lang::Stained> {
+fn stains_where(path: &Path, text: &str, keep: impl Fn(usize) -> bool) -> Vec<lang::Stained> {
     lang::stains(path, text)
         .into_iter()
         .filter(|one| keep(one.line))

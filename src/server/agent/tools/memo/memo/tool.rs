@@ -111,11 +111,11 @@ fn read(env: &Env, scope: MemoScope, op: &str, args: &Args) -> Result<ToolOutput
         }
         _ => unreachable!(),
     };
-    let view = env
-        .defaults
-        .source
-        .memo(env.session)
-        .read(env.session, scope, read_op, name.as_deref())?;
+    let view =
+        env.defaults
+            .source
+            .memo(env.session)
+            .read(env.session, scope, read_op, name.as_deref())?;
     let (text, mut memo) = render(view);
     // A single note's answer carries its body: the spans join that same object.
     let body = memo

@@ -216,9 +216,7 @@ pub(crate) fn drain(env: &mut Env) -> Option<anyhow::Result<()>> {
                 Change::Patch {
                     cut_by: Some(call), ..
                 } => match env.run.plan.asked.get(call).and_then(|asked| asked.file) {
-                    Some(target) if target != index => {
-                        env.run.plan.files[target].landed.is_some()
-                    }
+                    Some(target) if target != index => env.run.plan.files[target].landed.is_some(),
                     _ => true,
                 },
                 _ => true,
