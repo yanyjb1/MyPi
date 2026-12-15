@@ -135,13 +135,13 @@ impl Hand for AuditHand {
             KeyCode::Char('Y') | KeyCode::Char('3') if has_pattern => {
                 self.decide("allow_project");
             }
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('4') | KeyCode::Esc => {
+            KeyCode::Char('n') | KeyCode::Char('4') | KeyCode::Esc => {
                 self.decide("deny");
             }
-            KeyCode::Char('d') | KeyCode::Char('5') if has_pattern => {
+            KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('5') if has_pattern => {
                 self.decide("deny_session");
             }
-            KeyCode::Char('D') | KeyCode::Char('6') if has_pattern => {
+            KeyCode::Char('N') | KeyCode::Char('6') if has_pattern => {
                 self.decide("deny_project");
             }
             _ => {}
@@ -167,7 +167,7 @@ impl Hand for AuditHand {
         pairs.push(("allow this time (y/1)", "deny this time (n/4/esc)"));
         if !ask.patterns.is_empty() {
             pairs.push(("allow this session (s/2)", "deny this session (d/5)"));
-            pairs.push(("allow in project (Y/3)", "deny in project (D/6)"));
+            pairs.push(("allow in project (Y/3)", "deny in project (N/6)"));
         }
         const COL_GAP: usize = 4;
         let min_two_col_w = pairs
