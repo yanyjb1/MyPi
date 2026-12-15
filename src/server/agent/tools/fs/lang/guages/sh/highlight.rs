@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::outline::{self, Lit};
-use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
+use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, stain_line, units};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
@@ -69,7 +69,7 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                 .map(|lit| (lit.from, lit.to, lit.ink)),
         );
         marks.sort_by_key(|(from, _, _)| *from);
-        out.extend(frames(at + 1, text, marks));
+        out.extend(stain_line(at + 1, text, marks));
     }
     for sub in &read.subs {
         let base = {
@@ -109,15 +109,7 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
     let mut i = 0usize;
     while let Some(ch) = code[b..].chars().next() {
         if let Some(to) = lit_to(lits, i) {
-            while i < to {
-                match code[b..].chars().next() {
-                    Some(c) => {
-                        b += c.len_utf8();
-                        i += 1;
-                    }
-                    None => break,
-                }
-            }
+            advance_to(code, &mut b, &mut i, to);
             mood.head = false;
             continue;
         }
@@ -127,17 +119,11 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
             continue;
         }
         if ch == '$' {
-            let (from, to) = variable(code, i);
-            out.push((from, to, Ink::Variable));
-            while i < to {
-                match code[b..].chars().next() {
-                    Some(c) => {
-                        b += c.len_utf8();
-                        i += 1;
-                    }
-                    None => break,
-                }
-            }
+            let from = i;
+            let (next_b, next_i) = scan_variable(code, b, i);
+            out.push((from, next_i, Ink::Variable));
+            b = next_b;
+            i = next_i;
             mood.head = false;
             continue;
         }
@@ -232,41 +218,37 @@ fn name(ch: char) -> bool {
     ch.is_alphanumeric() || "_-.:+@/".contains(ch)
 }
 
-// One line's marks, in its own UTF-16 columns.
-fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Stained> {
-    let (at, _) = units(raw);
-    let last = at.len() - 1;
-    marks
-        .into_iter()
-        .filter_map(|(from, to, ink)| {
-            let (from, to) = (at[from.min(last)], at[to.min(last)]);
-            (to > from).then_some(Stained {
-                line,
-                from,
-                to,
-                ink,
-            })
-        })
-        .collect()
+fn advance_to(code: &str, b: &mut usize, i: &mut usize, to: usize) {
+    while *i < to {
+        match code[*b..].chars().next() {
+            Some(c) => {
+                *b += c.len_utf8();
+                *i += 1;
+            }
+            None => break,
+        }
+    }
 }
 
-// One variable reference, its `$` included: a name runs to its last name char, `$@`, `$?` and their kin are one char wider, and a lone `$` names nothing.
-fn variable(code: &str, start: usize) -> (usize, usize) {
-    let mut at = start + 1;
-    let mut rest = code.chars().skip(at);
-    match rest.next() {
-        Some(c) if c.is_alphanumeric() || c == '_' => {
-            at += 1;
-            while let Some(c) = rest.next() {
-                if c.is_alphanumeric() || c == '_' {
-                    at += 1;
-                } else {
-                    break;
-                }
+// One variable reference starting at `$`: `$name`, `$@`, `$?` and their kin, scanned directly from byte offset `start_b`.
+fn scan_variable(code: &str, start_b: usize, start_i: usize) -> (usize, usize) {
+    let mut b = start_b + 1;
+    let mut i = start_i + 1;
+    let Some(first) = code[b..].chars().next() else {
+        return (b, i);
+    };
+    if first.is_alphanumeric() || first == '_' {
+        while let Some(c) = code[b..].chars().next() {
+            if c.is_alphanumeric() || c == '_' {
+                b += c.len_utf8();
+                i += 1;
+            } else {
+                break;
             }
         }
-        Some(_) => at += 1,
-        None => {}
+    } else {
+        b += first.len_utf8();
+        i += 1;
     }
-    (start, at)
+    (b, i)
 }

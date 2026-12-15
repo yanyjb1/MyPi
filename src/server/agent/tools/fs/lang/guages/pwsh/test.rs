@@ -81,10 +81,7 @@ fn close_of(before: &[i64], code: &super::outline::Code, at: usize, start: i64) 
 
 // Whether a line of blanked code still spells an `It` head: a commented-out `It` leaves no letters behind.
 fn code_head(code: &str) -> bool {
-    let text = code.trim_start();
-    text.len() >= 2
-        && text[..2].eq_ignore_ascii_case("it")
-        && text[2..].starts_with([' ', '\t', '('])
+    strip_word(code.trim_start(), "it").is_some()
 }
 
 // The name an `It` head carries, when the line opens one: `It 'name' { … }`, `It "name" -TestCases …`.

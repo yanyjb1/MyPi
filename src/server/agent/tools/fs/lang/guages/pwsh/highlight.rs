@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::outline::{self, Lit};
-use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
+use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, stain_line, units};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
@@ -79,7 +79,7 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
         let mut marks = words(read.code.at(at), lits, &mut mood);
         marks.extend(lits.iter().map(|lit| (lit.from, lit.to, lit.ink)));
         marks.sort_by_key(|(from, _, _)| *from);
-        out.extend(frames(at + 1, text, marks));
+        out.extend(stain_line(at + 1, text, marks));
     }
     for sub in &read.subs {
         let base = {
@@ -260,22 +260,4 @@ fn scan_variable(code: &str, start_b: usize, start_i: usize) -> (usize, usize) {
         i += 1;
     }
     (b, i)
-}
-
-// One line's marks, in its own UTF-16 columns.
-fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Stained> {
-    let (at, _) = units(raw);
-    let last = at.len() - 1;
-    marks
-        .into_iter()
-        .filter_map(|(from, to, ink)| {
-            let (from, to) = (at[from.min(last)], at[to.min(last)]);
-            (to > from).then_some(Stained {
-                line,
-                from,
-                to,
-                ink,
-            })
-        })
-        .collect()
 }

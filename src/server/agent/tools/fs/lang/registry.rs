@@ -207,6 +207,28 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
     (at, width)
 }
 
+// Convert one 1-based line's char-indexed `(from, to, ink)` marks into UTF-16 column `Stained` spans.
+pub(crate) fn stain_line(
+    line: usize,
+    raw: &str,
+    marks: Vec<(usize, usize, Ink)>,
+) -> Vec<Stained> {
+    let (at, _) = units(raw);
+    let last = at.len() - 1;
+    marks
+        .into_iter()
+        .filter_map(|(from, to, ink)| {
+            let (from, to) = (at[from.min(last)], at[to.min(last)]);
+            (to > from).then_some(Stained {
+                line,
+                from,
+                to,
+                ink,
+            })
+        })
+        .collect()
+}
+
 // Every sorted language, in the order a suffix meets them.
 static LANGUAGES: &[&Language] = &[
     &super::guages::rust::LANGUAGE,

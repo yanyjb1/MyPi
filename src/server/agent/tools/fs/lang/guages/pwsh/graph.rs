@@ -147,7 +147,7 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
             continue;
         };
         // A path the script computes at run time lands nowhere a reader can follow, unless it is the script's own folder.
-        let expanded = wrote.replace("$PSScriptRoot", &dir.to_string_lossy());
+        let expanded = replace_ci(&wrote, "$PSScriptRoot", &dir.to_string_lossy());
         if expanded.contains(['$', '`', '*']) {
             out.push(RawEdge {
                 symbols: leaf_of(&wrote),
@@ -253,6 +253,22 @@ fn resolve(dir: &Path, root: &Path, token: &str, loader: &Loader) -> Vec<PathBuf
             break;
         }
     }
+    out
+}
+
+// Replace every ASCII case-insensitive occurrence of `needle` with `replacement`.
+fn replace_ci(text: &str, needle: &str, replacement: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let target = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0usize;
+    while let Some(pos) = lower[at..].find(&target) {
+        let hit = at + pos;
+        out.push_str(&text[at..hit]);
+        out.push_str(replacement);
+        at = hit + target.len();
+    }
+    out.push_str(&text[at..]);
     out
 }
 

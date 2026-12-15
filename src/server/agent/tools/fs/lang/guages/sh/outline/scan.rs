@@ -534,6 +534,14 @@ fn heredoc(blank: &mut Blank) {
             k += 1;
             break;
         }
+        if quote.is_none() && c == '\\' {
+            if let Some(next) = blank.peek(k + 1) {
+                word.push(next);
+                k += 2;
+                continue;
+            }
+            break;
+        }
         if quote.is_none() && !(c.is_alphanumeric() || "_-.".contains(c)) {
             break;
         }

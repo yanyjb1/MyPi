@@ -48,7 +48,7 @@ fn parse_stderr(stderr: &str) -> Unparsed {
             continue;
         }
         if line.is_none()
-            && let Some((_, number, _)) = spot(trimmed)
+            && let Some(number) = spot(trimmed)
         {
             line = Some(number);
         }
@@ -71,12 +71,10 @@ fn parse_stderr(stderr: &str) -> Unparsed {
     }
 }
 
-fn spot(text: &str) -> Option<(String, usize, String)> {
-    let (before, after) = text.split_once("line ")?;
-    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return None;
-    }
-    let rest = after[digits.len()..].to_string();
-    Some((before.trim().to_string(), digits.parse().ok()?, rest))
+fn spot(text: &str) -> Option<usize> {
+    let (_, after) = text.split_once("line ")?;
+    let end = after
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after.len());
+    (end > 0).then(|| after[..end].parse().ok()).flatten()
 }
