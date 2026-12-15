@@ -1,10 +1,11 @@
 // The process gate: every external tool the file tools run goes through here. A child leads its own process group, so a stuck child dies with its whole tree instead of holding the call it belongs to.
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::platform::proc;
 use crate::platform::stop::Stop;
@@ -20,6 +21,28 @@ pub(crate) struct Ran {
     pub(crate) err: String,
     // Whether the turn's stop killed it.
     pub(crate) stopped: bool,
+}
+
+impl Ran {
+    // First non-empty diagnostic line from stderr, falling back to stdout.
+    pub(crate) fn first_line(&self) -> Option<String> {
+        self.err
+            .lines()
+            .chain(self.out.lines())
+            .find(|line| !line.trim().is_empty())
+            .map(|line| line.trim().to_string())
+    }
+
+    // Human-readable failure summary for a child that exited without producing a structured report.
+    pub(crate) fn failure(&self, tool: &str) -> String {
+        let code = self
+            .code
+            .map_or_else(|| "a signal".to_string(), |c| c.to_string());
+        match self.first_line() {
+            Some(line) => format!("{tool} exited with {code}: {line}"),
+            None => format!("{tool} exited with {code}"),
+        }
+    }
 }
 
 // Run one child to its end, or kill its whole group when the turn is stopped. The caller blocks on the child's exit alone; the stop ends that wait by killing the tree, so nothing here looks twice.
@@ -117,4 +140,36 @@ pub(crate) fn beside(name: &str) -> PathBuf {
         }
     }
     PathBuf::from(named)
+}
+
+// Cached executable lookup: next to this binary first, then walking PATH.
+pub(crate) fn program(name: &str) -> Option<PathBuf> {
+    static FOUND: LazyLock<Mutex<HashMap<String, Option<PathBuf>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = FOUND
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(name)
+    {
+        return hit.clone();
+    }
+    let near = beside(name);
+    let found = near.is_file().then_some(near).or_else(|| on_path(name));
+    FOUND
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(name.to_string(), found.clone());
+    found
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    let named = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    let dirs = std::env::var_os("PATH")?;
+    std::env::split_paths(&dirs)
+        .map(|dir| dir.join(&named))
+        .find(|candidate| candidate.is_file())
 }

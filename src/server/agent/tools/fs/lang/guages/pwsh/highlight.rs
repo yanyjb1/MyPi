@@ -54,17 +54,14 @@ const HEADS: &[&str] = &[
     "throw", "try", "until", "while", "workflow",
 ];
 
-// What the next word of a line stands in: where a command would, or an argument's place.
 #[derive(Clone, Copy)]
 struct Mood {
-    // Whether the next word stands where a command would.
     head: bool,
 }
 
 impl Mood {
-    // What one word leaves behind it: a head word keeps the next word at a command's place.
-    fn word(&mut self, lower: &str) {
-        self.head = HEADS.contains(&lower);
+    fn word(&mut self, word: &str) {
+        self.head = HEADS.iter().any(|kw| kw.eq_ignore_ascii_case(word));
     }
 }
 
@@ -77,16 +74,10 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
         let Some(text) = raw.get(at) else {
             continue;
         };
-        // A newline ends the statement, so a new line's first word stands where a command would.
         mood.head = true;
-        let covered = covered(at, text, &read.lits);
-        let mut marks = words(read.code.at(at), &covered, &mut mood);
-        marks.extend(
-            read.lits
-                .iter()
-                .filter(|lit| lit.line == at)
-                .map(|lit| (lit.from, lit.to, lit.ink)),
-        );
+        let lits = read.lit_slice(at);
+        let mut marks = words(read.code.at(at), lits, &mut mood);
+        marks.extend(lits.iter().map(|lit| (lit.from, lit.to, lit.ink)));
         marks.sort_by_key(|(from, _, _)| *from);
         out.extend(frames(at + 1, text, marks));
     }
@@ -114,116 +105,161 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     out
 }
 
-// Which chars of one line stand inside a literal, and are read no further.
-fn covered(line: usize, raw: &str, lits: &[Lit]) -> Vec<bool> {
-    let mut out = vec![false; raw.chars().count()];
-    for lit in lits.iter().filter(|lit| lit.line == line) {
-        for at in lit.from..lit.to.min(out.len()) {
-            out[at] = true;
-        }
-    }
-    out
+fn lit_to(lits: &[Lit], i: usize) -> Option<usize> {
+    lits.iter()
+        .find(|lit| lit.from <= i && i < lit.to)
+        .map(|lit| lit.to)
 }
 
-// One line's code, cut into the spans a reader sees; `mood` carries what its first word stands in from the line before.
-fn words(code: &str, covered: &[bool], mood: &mut Mood) -> Vec<(usize, usize, Ink)> {
-    let chars: Vec<char> = code.chars().collect();
+// One line's code cut into stained spans via a zero-copy `&str` cursor.
+fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> {
     let mut out: Vec<(usize, usize, Ink)> = Vec::new();
-    let mut at = 0usize;
+    let mut b = 0usize;
+    let mut i = 0usize;
 
-    while at < chars.len() {
-        let ch = chars[at];
-
-        if covered.get(at).copied().unwrap_or(false) {
-            while covered.get(at).copied().unwrap_or(false) {
-                at += 1;
-            }
+    while let Some(ch) = code[b..].chars().next() {
+        if let Some(to) = lit_to(lits, i) {
+            advance_to(code, &mut b, &mut i, to);
             mood.head = false;
             continue;
         }
         if ch.is_whitespace() {
-            at += 1;
+            b += ch.len_utf8();
+            i += 1;
             continue;
         }
         if ch == '$' {
-            let (from, to) = variable(&chars, at);
-            out.push((from, to, Ink::Keyword));
-            at = to;
+            let from = i;
+            let (next_b, next_i) = scan_variable(code, b, i);
+            out.push((from, next_i, Ink::Keyword));
+            b = next_b;
+            i = next_i;
             mood.head = false;
             continue;
         }
         if ch.is_ascii_digit() {
-            let from = at;
-            while at < chars.len() && (chars[at].is_ascii_digit() || chars[at] == '.') {
-                at += 1;
+            let from = i;
+            while let Some(c) = code[b..].chars().next() {
+                if c.is_ascii_digit() || c == '.' {
+                    b += c.len_utf8();
+                    i += 1;
+                } else {
+                    break;
+                }
             }
-            out.push((from, at, Ink::Number));
+            out.push((from, i, Ink::Number));
             mood.head = false;
             continue;
         }
-        if is_name_start(ch) {
-            let from = at;
-            while at < chars.len() && is_name_char(&chars, at) {
-                at += 1;
+        if is_word_char(ch) {
+            let from = i;
+            let word_at = b;
+            let mut prev_word = true;
+            b += ch.len_utf8();
+            i += 1;
+            while let Some(c) = code[b..].chars().next() {
+                if is_word_char(c) {
+                    b += c.len_utf8();
+                    i += 1;
+                    prev_word = true;
+                } else if c == '-' && prev_word && code[b + 1..].chars().next().is_some_and(is_word_char) {
+                    b += 1;
+                    i += 1;
+                    prev_word = false;
+                } else {
+                    break;
+                }
             }
-            let word: String = chars[from..at].iter().collect();
-            let lower = word.to_ascii_lowercase();
-            if KEYWORDS.contains(&lower.as_str()) {
-                out.push((from, at, Ink::Keyword));
-            // A word where a command stands is the cmdlet; its arguments are plain.
+            let word = &code[word_at..b];
+            if KEYWORDS.iter().any(|kw| kw.eq_ignore_ascii_case(word)) {
+                out.push((from, i, Ink::Keyword));
             } else if mood.head {
-                out.push((from, at, Ink::Function));
+                out.push((from, i, Ink::Function));
             }
-            mood.word(&lower);
+            mood.word(word);
             continue;
         }
-        // A cast or a type name at a command's place reads as one type literal, its brackets included.
+        // A cast or type name at a command's place reads as one type literal, its brackets included.
         if ch == '['
             && mood.head
-            && let Some(gap) = chars[at..].iter().position(|c| *c == ']')
+            && let Some(gap) = code[b..].chars().position(|c| c == ']')
         {
-            out.push((at, at + gap + 1, Ink::Type));
-            at += gap + 1;
+            let target = i + gap + 1;
+            out.push((i, target, Ink::Type));
+            advance_to(code, &mut b, &mut i, target);
             mood.head = false;
             continue;
         }
         if "(){}[],=".contains(ch) {
-            out.push((at, at + 1, Ink::Punctuation));
-            at += 1;
+            out.push((i, i + 1, Ink::Punctuation));
+            b += ch.len_utf8();
+            i += 1;
             mood.head = matches!(ch, '(' | '{' | '[' | ',' | '=');
             continue;
         }
         if ";|&!<>+-*/%?:".contains(ch) {
-            out.push((at, at + 1, Ink::Operator));
-            at += 1;
+            out.push((i, i + 1, Ink::Operator));
+            b += ch.len_utf8();
+            i += 1;
             mood.head = matches!(ch, '|' | ';' | '&');
             continue;
         }
-        at += 1;
+        b += ch.len_utf8();
+        i += 1;
         mood.head = false;
     }
     out
 }
 
-// Whether a char may open a name: a letter, a digit or an underscore.
-fn is_name_start(ch: char) -> bool {
+fn advance_to(code: &str, b: &mut usize, i: &mut usize, to: usize) {
+    while *i < to {
+        match code[*b..].chars().next() {
+            Some(c) => {
+                *b += c.len_utf8();
+                *i += 1;
+            }
+            None => break,
+        }
+    }
+}
+
+fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
-// Whether the char at `at` continues a name: a letter, a digit, an underscore, or a hyphen standing between two name chars so `Get-ChildItem` reads whole.
-fn is_name_char(chars: &[char], at: usize) -> bool {
-    let c = chars[at];
-    if c.is_alphanumeric() || c == '_' {
-        return true;
+// One variable reference starting at `$`: `$name`, `$scope:name`, or automatic `$?`/`$$`/`$^`.
+fn scan_variable(code: &str, start_b: usize, start_i: usize) -> (usize, usize) {
+    let mut b = start_b + 1;
+    let mut i = start_i + 1;
+    let Some(first) = code[b..].chars().next() else {
+        return (b, i);
+    };
+    if is_word_char(first) {
+        while let Some(c) = code[b..].chars().next() {
+            if is_word_char(c) {
+                b += c.len_utf8();
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        if code[b..].starts_with(':') && code[b + 1..].chars().next().is_some_and(is_word_char) {
+            b += 1;
+            i += 1;
+            while let Some(c) = code[b..].chars().next() {
+                if is_word_char(c) {
+                    b += c.len_utf8();
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+    } else {
+        b += first.len_utf8();
+        i += 1;
     }
-    if c == '-' {
-        let before = at > 0 && (chars[at - 1].is_alphanumeric() || chars[at - 1] == '_');
-        let after = chars
-            .get(at + 1)
-            .is_some_and(|next| next.is_alphanumeric() || *next == '_');
-        return before && after;
-    }
-    false
+    (b, i)
 }
 
 // One line's marks, in its own UTF-16 columns.
@@ -242,29 +278,4 @@ fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Staine
             })
         })
         .collect()
-}
-
-// One variable reference, its `$` included: a name runs to its last name char, a `$scope:name` keeps the colon, and a lone `$` names nothing.
-fn variable(chars: &[char], start: usize) -> (usize, usize) {
-    let mut at = start + 1;
-    match chars.get(at) {
-        Some(c) if c.is_alphanumeric() || *c == '_' || "$?^".contains(*c) => {
-            while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
-                at += 1;
-            }
-            if chars.get(at) == Some(&':')
-                && chars
-                    .get(at + 1)
-                    .is_some_and(|next| next.is_alphanumeric() || *next == '_')
-            {
-                at += 1;
-                while at < chars.len() && (chars[at].is_alphanumeric() || chars[at] == '_') {
-                    at += 1;
-                }
-            }
-        }
-        Some(_) => at += 1,
-        None => {}
-    }
-    (start, at.min(chars.len()))
 }

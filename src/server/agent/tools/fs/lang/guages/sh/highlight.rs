@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::outline::{self, Lit};
-use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained};
+use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained, units};
 
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
@@ -74,7 +74,8 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
     for sub in &read.subs {
         let base = {
             let line = raw.get(sub.line).copied().unwrap_or("");
-            col_at(line, sub.col)
+            let (at, _) = units(line);
+            at.get(sub.col).copied().unwrap_or(0)
         };
         for stain in scan(&sub.body, _path) {
             let line = sub.line + stain.line;
@@ -226,59 +227,22 @@ fn name(ch: char) -> bool {
     ch.is_alphanumeric() || "_-.:+@/".contains(ch)
 }
 
-// One line's marks, in its own UTF-16 columns: the char edges of each span walked once, left to right.
+// One line's marks, in its own UTF-16 columns.
 fn frames(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Stained> {
-    let mut out: Vec<Stained> = Vec::new();
-    let mut chars = raw.chars();
-    let mut idx = 0usize;
-    let mut col = 0usize;
-    let mut cur = chars.next();
-    for (from, to, ink) in marks {
-        while idx < from {
-            let Some(c) = cur else {
-                break;
-            };
-            col += c.len_utf16();
-            idx += 1;
-            cur = chars.next();
-        }
-        let begin = col;
-        while idx < to {
-            let Some(c) = cur else {
-                break;
-            };
-            col += c.len_utf16();
-            idx += 1;
-            cur = chars.next();
-        }
-        let end = col;
-        if end > begin {
-            out.push(Stained {
+    let (at, _) = units(raw);
+    let last = at.len() - 1;
+    marks
+        .into_iter()
+        .filter_map(|(from, to, ink)| {
+            let (from, to) = (at[from.min(last)], at[to.min(last)]);
+            (to > from).then_some(Stained {
                 line,
-                from: begin,
-                to: end,
+                from,
+                to,
                 ink,
-            });
-        }
-    }
-    out
-}
-
-// The UTF-16 column of a char index on a line, or 0 when the index reaches past its end.
-fn col_at(line: &str, index: usize) -> usize {
-    let mut col = 0usize;
-    let mut chars = line.chars();
-    let mut i = 0usize;
-    while i < index {
-        match chars.next() {
-            Some(c) => {
-                col += c.len_utf16();
-                i += 1;
-            }
-            None => return 0,
-        }
-    }
-    col
+            })
+        })
+        .collect()
 }
 
 // One variable reference, its `$` included: a name runs to its last name char, `$@`, `$?` and their kin are one char wider, and a lone `$` names nothing.

@@ -1,5 +1,11 @@
 // What a language's parser, checker and test run answer: the neutral shapes every tool reads.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash as _, Hasher as _};
+use std::sync::Mutex;
+
+const PARSE_CACHE_CAP: usize = 32;
+
 // What a parser said about a text it could not parse.
 #[derive(Debug, Clone)]
 pub(crate) struct Unparsed {
@@ -72,4 +78,49 @@ pub(crate) struct Fault {
 
     // What the checker suggests, its own words.
     pub helps: Vec<String>,
+}
+
+// Bounded process-wide cache for parser verdicts, keyed by text hash or `(context, hash)`.
+pub(crate) struct ParseMemo<K = u64> {
+    held: Mutex<Vec<(K, Outcome)>>,
+}
+
+impl<K: Eq> ParseMemo<K> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            held: Mutex::new(Vec::new()),
+        }
+    }
+
+    // Return a cached verdict or compute it; only `Parsed` and `Unparsed` verdicts are remembered.
+    pub(crate) fn get_or(&self, key: K, judge: impl FnOnce() -> Outcome) -> Outcome {
+        {
+            let guard = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((_, outcome)) = guard.iter().find(|(held, _)| *held == key) {
+                return outcome.clone();
+            }
+        }
+        let outcome = judge();
+        if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
+            let mut guard = self
+                .held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            while guard.len() >= PARSE_CACHE_CAP {
+                guard.remove(0);
+            }
+            guard.push((key, outcome.clone()));
+        }
+        outcome
+    }
+}
+
+// Content hash of a source text, used as a parse cache key.
+pub(crate) fn hash_text(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }

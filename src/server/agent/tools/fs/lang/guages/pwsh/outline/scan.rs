@@ -46,6 +46,15 @@ pub(crate) struct Read {
     pub(crate) subs: Vec<Sub>,
 }
 
+impl Read {
+    // The literals of one line, left to right.
+    pub(crate) fn lit_slice(&self, i: usize) -> &[Lit] {
+        let lo = self.lits.partition_point(|lit| lit.line < i);
+        let hi = self.lits.partition_point(|lit| lit.line <= i);
+        &self.lits[lo..hi]
+    }
+}
+
 // One text being blanked: a `&str` cursor over the source, and one running buffer of its code.
 struct Blank<'a> {
     text: &'a str,

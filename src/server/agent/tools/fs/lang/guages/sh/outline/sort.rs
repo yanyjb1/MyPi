@@ -1,8 +1,35 @@
 // The shell sorter: which lines are key, what each piece is, and where its body ends.
 
-use crate::server::agent::tools::fs::lang::{Ink, Table};
+use std::path::Path;
 
-use super::{Code, Read, shape};
+use crate::server::agent::tools::fs::lang::{Ink, Line, Table};
+
+use super::{Code, Read, read};
+
+// One file's line table.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let raw: Vec<&str> = text.lines().collect();
+    let read = read(text);
+    let blocks = blocks(&read.code);
+    let mut table = Table::new(raw.len(), &super::super::LANGUAGE);
+    pieces(&raw, &read.code, &blocks, &mut table);
+    hats(&raw, &read, &mut table);
+    control(&blocks, &mut table);
+    table
+}
+
+// The kind of piece a line opens: a function, in this language's own word for it.
+pub(crate) fn shape(line: &Line) -> Option<&str> {
+    let label = line.label.as_deref()?;
+    label.split_whitespace().find(|word| *word == "fn")
+}
+
+// The name a piece binds, read back from the label `shape` was handed.
+pub(crate) fn named(line: &Line) -> Option<&str> {
+    let label = line.label.as_deref()?;
+    let name = label.rsplit_once(' ')?.0;
+    (!name.is_empty()).then_some(name)
+}
 
 // One block of a file: the word that opened it, the line it opened on, and the line that closed it.
 #[derive(Clone, Copy)]
@@ -151,9 +178,9 @@ pub(super) fn pieces(raw: &[&str], code: &Code, blocks: &[Block], table: &mut Ta
 pub(super) fn hats(raw: &[&str], read: &Read, table: &mut Table) {
     let n = raw.len();
     let note = |at: usize| {
-        read.lits
+        read.lit_slice(at)
             .iter()
-            .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
+            .any(|lit| matches!(lit.ink, Ink::Comment))
             && read.code.at(at).trim().is_empty()
             && raw
                 .get(at)

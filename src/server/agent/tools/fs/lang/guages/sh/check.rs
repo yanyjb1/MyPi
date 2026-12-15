@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
@@ -34,7 +34,7 @@ pub(super) fn title(root: &Path) -> String {
 
 // One directory's turn: shellcheck over every script this batch wrote into it, one pass per dialect the texts ask for. A batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
-    let Some(bin) = program("shellcheck") else {
+    let Some(bin) = gate::program("shellcheck") else {
         return Check::Unchecked(
             "shellcheck was found neither beside this executable nor on PATH".to_string(),
         );
@@ -64,7 +64,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         }
         // An answer shellcheck could not put into its own report is one it never reached.
         if answer.code != Some(0) && answer.out.trim().is_empty() {
-            return Check::Unchecked(failure(&answer));
+            return Check::Unchecked(answer.failure("shellcheck"));
         }
         let (found, said) = reported(root, &answer.out);
         faults.extend(found);
@@ -94,25 +94,6 @@ fn groups(touched: &[PathBuf], loader: &Loader) -> Vec<(Dialect, Vec<PathBuf>)> 
         }
     }
     out
-}
-
-// What a shellcheck that reported nothing said about itself.
-fn failure(ran: &gate::Ran) -> String {
-    let said = ran
-        .err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string());
-    match said {
-        Some(line) => format!("shellcheck exited with {}: {line}", code(ran)),
-        None => format!("shellcheck exited with {}", code(ran)),
-    }
-}
-
-fn code(ran: &gate::Ran) -> String {
-    ran.code
-        .map_or_else(|| "a signal".to_string(), |code| code.to_string())
 }
 
 // The errors and the warnings of one report: every finding, at the position it names.
@@ -178,36 +159,4 @@ fn helps(one: &serde_json::Value) -> Vec<String> {
     }
     out.truncate(2);
     out
-}
-
-// A program of the toolchain: beside this executable first, then whatever PATH holds.
-pub(super) fn program(name: &str) -> Option<PathBuf> {
-    static FOUND: LazyLock<Mutex<std::collections::HashMap<String, Option<PathBuf>>>> =
-        LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
-    if let Some(hit) = lock(&FOUND).get(name) {
-        return hit.clone();
-    }
-    let beside = gate::beside(name);
-    let found = beside.is_file().then_some(beside).or_else(|| on_path(name));
-    lock(&FOUND).insert(name.to_string(), found.clone());
-    found
-}
-
-// The one a shell would find first, walking the search path's own directories.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let named = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs)
-        .map(|dir| dir.join(&named))
-        .find(|candidate| candidate.is_file())
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

@@ -1,8 +1,33 @@
 // The PowerShell sorter: which lines are key, what each piece is, and where its brace body ends.
 
+use std::path::Path;
+
 use crate::server::agent::tools::fs::lang::{Ink, Line, Table};
 
-use super::{Code, Read};
+use super::{Code, Read, read};
+
+// The suffixes this sorter answers to: a script, a module body, and a module manifest.
+pub(crate) const SUFFIXES: &[&str] = &["ps1", "psm1", "psd1"];
+
+// One file's line table.
+pub(crate) fn table(_path: &Path, text: &str) -> Table {
+    let raw: Vec<&str> = text.lines().collect();
+    let read = read(text);
+    let pairs = braces(&read.code);
+    let blocks = blocks(&read.code, &pairs);
+    let mut table = Table::new(raw.len(), &super::super::LANGUAGE);
+    pieces(&raw, &read.code, &pairs, &mut table);
+    hats(&raw, &read, &mut table);
+    control(&blocks, &mut table);
+    table
+}
+
+// The name a piece binds, read back from the label `shape` was handed.
+pub(crate) fn named(line: &Line) -> Option<&str> {
+    let label = line.label.as_deref()?;
+    let name = label.rsplit_once(' ')?.0;
+    (!name.is_empty()).then_some(name)
+}
 
 // One control block of a file: the word that opened it, the line it opened on, and the line its brace closed on.
 #[derive(Clone, Copy)]
@@ -64,17 +89,16 @@ fn body_brace(code: &Code, head: usize) -> Option<(usize, usize)> {
 }
 
 // Every control block a text opens, in the order it closes.
-pub(super) fn blocks(code: &Code) -> Vec<Block> {
-    let pairs = braces(code);
+fn blocks(code: &Code, pairs: &[(usize, usize, usize)]) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     for at in 0..code.len() {
-        if control_word(code.at(at)).is_none() {
+        if !has_control_word(code.at(at)) {
             continue;
-        };
+        }
         let Some((open, col)) = body_brace(code, at) else {
             continue;
         };
-        let Some(close) = close_at(&pairs, open, col) else {
+        let Some(close) = close_at(pairs, open, col) else {
             continue;
         };
         out.push(Block { open: at, close });
@@ -82,39 +106,26 @@ pub(super) fn blocks(code: &Code) -> Vec<Block> {
     out
 }
 
-// The control word a line opens with, when it opens one.
-fn control_word(line: &str) -> Option<&'static str> {
+const CONTROL_WORDS: &[&str] = &[
+    "if", "elseif", "else", "foreach", "for", "while", "do", "switch", "try", "catch", "finally",
+    "trap", "begin", "process", "end",
+];
+
+// Whether a line opens with a PowerShell control keyword (case-insensitive).
+fn has_control_word(line: &str) -> bool {
     let text = line.trim_start();
-    let word: String = text
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    match word.as_str() {
-        "if" => Some("if"),
-        "elseif" => Some("elseif"),
-        "else" => Some("else"),
-        "foreach" => Some("foreach"),
-        "for" => Some("for"),
-        "while" => Some("while"),
-        "do" => Some("do"),
-        "switch" => Some("switch"),
-        "try" => Some("try"),
-        "catch" => Some("catch"),
-        "finally" => Some("finally"),
-        "trap" => Some("trap"),
-        "begin" => Some("begin"),
-        "process" => Some("process"),
-        "end" => Some("end"),
-        _ => None,
-    }
+    let end = text
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(text.len());
+    let word = &text[..end];
+    CONTROL_WORDS.iter().any(|kw| kw.eq_ignore_ascii_case(word))
 }
 
 // A function at least this long hands out key lines inside its body.
 const LONG: usize = 15;
 
 // Every function, filter, workflow, class and enum: the line it opens on, the line its body closes on, and the name it binds.
-pub(super) fn pieces(raw: &[&str], code: &Code, table: &mut Table) {
-    let pairs = braces(code);
+fn pieces(raw: &[&str], code: &Code, pairs: &[(usize, usize, usize)], table: &mut Table) {
     for at in 0..code.len() {
         let Some((kind, name)) = head_of(code.at(at)) else {
             continue;
@@ -124,7 +135,7 @@ pub(super) fn pieces(raw: &[&str], code: &Code, table: &mut Table) {
             table.span(at, at, label, Some(name));
             continue;
         };
-        let Some(close) = close_at(&pairs, open, col) else {
+        let Some(close) = close_at(pairs, open, col) else {
             table.span(at, at, label, Some(name));
             continue;
         };
@@ -134,12 +145,12 @@ pub(super) fn pieces(raw: &[&str], code: &Code, table: &mut Table) {
 }
 
 // Comment runs: their first and last lines are key, whatever they hold. A line whose code is blank and whose text carries a comment is one.
-pub(super) fn hats(raw: &[&str], read: &Read, table: &mut Table) {
+fn hats(raw: &[&str], read: &Read, table: &mut Table) {
     let n = raw.len();
     let note = |at: usize| {
-        read.lits
+        read.lit_slice(at)
             .iter()
-            .any(|lit| lit.line == at && matches!(lit.ink, Ink::Comment))
+            .any(|lit| matches!(lit.ink, Ink::Comment))
             && read.code.at(at).trim().is_empty()
     };
     let mut at = 0;
@@ -211,10 +222,12 @@ fn head_of(line: &str) -> Option<(&'static str, String)> {
     Some((kind, name))
 }
 
-// The text after one leading keyword, when the keyword stands whole at the head of the line.
+// The text after one leading keyword (case-insensitive), when the keyword stands whole at the head of the line.
 fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
-    let rest = text.strip_prefix(word)?;
-    rest.starts_with([' ', '\t', '(']).then_some(rest)
+    let head = text.get(..word.len())?;
+    head.eq_ignore_ascii_case(word)
+        .then(|| &text[word.len()..])
+        .filter(|rest| rest.starts_with([' ', '\t', '(']))
 }
 
 // A function's own header, folded over the lines it continues onto, the body's opener behind it.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::check::{program, title, unit};
+use super::check::{title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::view;
@@ -111,7 +111,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
     if names.is_empty() {
         return Verdict::Unchecked("no test was named".to_string());
     }
-    let Some(bin) = program("pwsh") else {
+    let Some(bin) = gate::program("pwsh") else {
         return Verdict::Unchecked(
             "pwsh was found neither beside this executable nor on PATH".to_string(),
         );
@@ -156,7 +156,10 @@ fn one(bin: &Path, root: &Path, file: &Path, names: &[String], stop: &Arc<Stop>)
         Err(_) => return Verdict::Unchecked("pwsh did not run".to_string()),
     };
     if ran.code != Some(0) && ran.out.trim().is_empty() {
-        return Verdict::Unchecked(said(&ran));
+        return Verdict::Unchecked(
+            ran.first_line()
+                .unwrap_or_else(|| "pwsh exited without a report".to_string()),
+        );
     }
     outcome(root, file, &ran.out)
 }
@@ -202,14 +205,4 @@ fn outcome(root: &Path, file: &Path, out: &str) -> Verdict {
         };
     }
     Verdict::Unchecked("nothing ran".to_string())
-}
-
-// What a pwsh that reported nothing said about itself.
-fn said(ran: &gate::Ran) -> String {
-    ran.err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string())
-        .unwrap_or_else(|| "pwsh exited without a report".to_string())
 }
