@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::check::module_path;
 use super::outline;
 use crate::server::agent::tools::fs::lang::ModuleGraph;
 use crate::server::agent::tools::fs::lang::graph::{Decl, Domain, Loader, RawEdge, Unit};
@@ -90,28 +91,6 @@ fn import_path(root: &Path, rel: &Path, loader: &Loader) -> String {
     parts.join("/")
 }
 
-// The module path a `go.mod` declares.
-pub(super) fn module_path(manifest: &str) -> Option<String> {
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with("//") {
-            continue;
-        }
-        let Some(rest) = line.strip_prefix("module") else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        if rest.is_empty() {
-            continue;
-        }
-        let value = rest.trim().trim_matches('"').trim_matches('`');
-        if !value.is_empty() {
-            return Some(value.to_string());
-        }
-    }
-    None
-}
-
 // The packages a directory declares: every subdirectory holding a Go file, and the directory itself when it holds one. Go has no module statement to point at, so a child's line is its own directory entry and carries none.
 fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
     let mut out: Vec<Decl> = Vec::new();
@@ -144,23 +123,18 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 fn interface(path: &Path, loader: &Loader) -> Vec<String> {
     let text = loader.read(path).unwrap_or_default();
     let table = loader.table(path, &text);
-    let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
-    for (at, line) in table.pieces() {
+    for (_, line) in table.pieces() {
         let Some(kind) = crate::server::agent::tools::fs::lang::shape(&table, line) else {
             continue;
         };
         let Some(exact) = line.exact.as_deref() else {
             continue;
         };
-        if exact.trim() == kind || kind == "package" {
+        if exact.trim() == kind || matches!(kind, "package" | "import") {
             continue;
         }
-        let declared = match raw.get(at) {
-            Some(text) => exported(text.trim(), kind),
-            None => None,
-        };
-        if let Some(declared) = declared
+        if let Some(declared) = exported(exact.trim(), kind)
             && !out.contains(&declared)
         {
             out.push(declared);
@@ -249,15 +223,16 @@ pub(super) fn imports(code: &outline::Code, raw: &[&str]) -> Vec<(usize, String)
     let (lines, _) = code.lines();
     for (at, line) in lines.enumerate() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("import") {
-            let rest = rest.trim_start();
-            if rest.starts_with('(') {
-                inside = true;
-                continue;
-            }
-            // The blanked text says where the import is; the file's own line holds the path the scan cut out.
+        if let Some(after) = trimmed.strip_prefix("import")
+            && (after.is_empty()
+                || after.starts_with(|c: char| c.is_whitespace() || c == '(' || c == '"'))
+        {
+            let rest = after.trim_start();
             if let Some(wrote) = quoted(raw.get(at).copied().unwrap_or("")) {
                 out.push((at, wrote));
+            }
+            if rest.starts_with('(') && !rest.contains(')') {
+                inside = true;
             }
             continue;
         }
@@ -295,9 +270,13 @@ fn entry_file(dir: &Path, loader: &Loader) -> Option<PathBuf> {
         .map(|entry| entry.path.clone())
 }
 
-// The path a quoted literal stands for, once an alias or a trailing comment is behind it.
+// The path a quoted literal stands for, ignoring anything commented out before it.
 fn quoted(line: &str) -> Option<String> {
     let start = line.find('"')?;
+    let before = &line[..start];
+    if before.contains("//") || before.contains("/*") {
+        return None;
+    }
     let rest = &line[start + 1..];
     let end = rest.find('"')?;
     let wrote = rest[..end].trim();

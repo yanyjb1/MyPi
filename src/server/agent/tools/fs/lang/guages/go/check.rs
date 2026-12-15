@@ -39,11 +39,15 @@ pub(super) fn title(root: &Path) -> String {
 
 // Build every package this batch wrote, and only vet what compiled. A batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
+    let dirs = packages(root, touched);
+    if dirs.is_empty() {
+        return Check::Clean;
+    }
     let mut built: Vec<Fault> = Vec::new();
     let mut warns: Vec<Fault> = Vec::new();
     let mut ran = false;
-    for dir in packages(root, touched) {
-        match build(root, &dir, stop) {
+    for dir in &dirs {
+        match build(root, dir, stop) {
             Ran::Quit => return Check::Unchecked("the turn was stopped".to_string()),
             Ran::Gone => return Check::Unchecked(missing()),
             Ran::Done(faults) => {
@@ -56,20 +60,20 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         return Check::Unchecked("go build did not run".to_string());
     }
     if !built.is_empty() {
-        built.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
+        dedup_faults(&mut built);
         return Check::Faults {
             faults: built,
             warns: Vec::new(),
         };
     }
-    for dir in packages(root, touched) {
-        match vet(root, &dir, stop) {
+    for dir in &dirs {
+        match vet(root, dir, stop) {
             Ran::Quit => return Check::Unchecked("the turn was stopped".to_string()),
             Ran::Gone => break,
             Ran::Done(faults) => warns.extend(faults),
         }
     }
-    warns.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
+    dedup_faults(&mut warns);
     if warns.is_empty() {
         return Check::Clean;
     }
@@ -77,6 +81,19 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         faults: Vec::new(),
         warns,
     }
+}
+
+fn dedup_faults(faults: &mut Vec<Fault>) {
+    let mut seen: Vec<(String, usize, String)> = Vec::new();
+    faults.retain(|f| {
+        let key = (f.file.clone(), f.line, f.message.clone());
+        if seen.contains(&key) {
+            false
+        } else {
+            seen.push(key);
+            true
+        }
+    });
 }
 
 // What one toolchain call answered: its diagnostics, a turn that was stopped, or no program at all.
@@ -100,7 +117,7 @@ fn packages(root: &Path, touched: &[PathBuf]) -> Vec<PathBuf> {
             out.push(dir.to_path_buf());
         }
     }
-    if out.is_empty() {
+    if out.is_empty() && builds(root) {
         out.push(root.to_path_buf());
     }
     out
@@ -158,33 +175,33 @@ fn vet(root: &Path, dir: &Path, stop: &Arc<Stop>) -> Ran {
     Ran::Done(out)
 }
 
-// What a vetter said in its own report: every finding, at the position it names.
+// What a vetter said in its own report: every finding across all emitted JSON objects, at the position it names.
 fn reported(root: &Path, dir: &Path, out: &str) -> Vec<Fault> {
     let mut faults = Vec::new();
-    let Ok(report) = serde_json::from_str::<serde_json::Value>(out.trim()) else {
-        return faults;
-    };
-    let Some(packages) = report.as_object() else {
-        return faults;
-    };
-    for checks in packages.values().filter_map(serde_json::Value::as_object) {
-        for found in checks.values().filter_map(serde_json::Value::as_array) {
-            for one in found {
-                let Some(place) = one.get("posn").and_then(|p| p.as_str()) else {
-                    continue;
-                };
-                let Some((file, line)) = position(place) else {
-                    continue;
-                };
-                let Some(message) = one.get("message").and_then(|m| m.as_str()) else {
-                    continue;
-                };
-                faults.push(Fault {
-                    file: named(root, dir, &file),
-                    line,
-                    message: message.trim().to_string(),
-                    helps: Vec::new(),
-                });
+    let stream = serde_json::Deserializer::from_str(out).into_iter::<serde_json::Value>();
+    for report in stream.flatten() {
+        let Some(packages) = report.as_object() else {
+            continue;
+        };
+        for checks in packages.values().filter_map(serde_json::Value::as_object) {
+            for found in checks.values().filter_map(serde_json::Value::as_array) {
+                for one in found {
+                    let Some(place) = one.get("posn").and_then(|p| p.as_str()) else {
+                        continue;
+                    };
+                    let Some((file, line)) = position(place) else {
+                        continue;
+                    };
+                    let Some(message) = one.get("message").and_then(|m| m.as_str()) else {
+                        continue;
+                    };
+                    faults.push(Fault {
+                        file: named(root, dir, &file),
+                        line,
+                        message: message.trim().to_string(),
+                        helps: Vec::new(),
+                    });
+                }
             }
         }
     }
@@ -195,7 +212,6 @@ fn reported(root: &Path, dir: &Path, out: &str) -> Vec<Fault> {
 pub(super) fn spoken(root: &Path, dir: &Path, err: &str) -> Vec<Fault> {
     let mut out = Vec::new();
     for line in err.lines() {
-        let line = line.trim();
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -216,12 +232,20 @@ pub(super) fn spoken(root: &Path, dir: &Path, err: &str) -> Vec<Fault> {
     out
 }
 
-// The file and the line a `path:line:column: words` row names.
+// The file and the line a `path:line:column: words` row names, tolerating a Windows drive prefix.
 pub(super) fn position(text: &str) -> Option<(String, usize)> {
-    let mut parts = text.splitn(3, ':');
-    let file = parts.next()?.trim();
-    let line = parts.next()?.trim();
-    let Ok(line) = line.parse::<usize>() else {
+    let bytes = text.as_bytes();
+    let offset = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        2
+    } else {
+        0
+    };
+    let rest = &text[offset..];
+    let sep = rest.find(':')?;
+    let file = text[..offset + sep].trim();
+    let after = &rest[sep + 1..];
+    let line_str = after.split(':').next()?.trim();
+    let Ok(line) = line_str.parse::<usize>() else {
         return None;
     };
     if file.is_empty() || !file.contains('.') {
@@ -241,17 +265,13 @@ pub(super) fn named(root: &Path, dir: &Path, file: &str) -> String {
 }
 
 // The module path a `go.mod` declares.
-fn module_path(manifest: &str) -> Option<String> {
+pub(super) fn module_path(manifest: &str) -> Option<String> {
     for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with("//") {
-            continue;
-        }
+        let line = line.split("//").next().unwrap_or(line).trim();
         let Some(rest) = line.strip_prefix("module") else {
             continue;
         };
-        let rest = rest.trim_start();
-        if rest.is_empty() {
+        if !rest.starts_with(char::is_whitespace) {
             continue;
         }
         let value = rest.trim().trim_matches('"').trim_matches('`');

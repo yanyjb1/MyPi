@@ -1,5 +1,6 @@
 // The Go test support: the tests a batch just wrote, run by name in the package that holds them.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -21,7 +22,14 @@ pub(crate) const TESTS: Tests = Tests {
 };
 
 // The tests this text declares on the given 1-based line ranges, by function name.
-fn find(_path: &Path, _text: &str, table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
+fn find(path: &Path, _text: &str, table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
+    let is_test_file = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with("_test.go"));
+    if !is_test_file {
+        return Vec::new();
+    }
     let mut names: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
         let Some(name) = test_of(table, at, line) else {
@@ -52,7 +60,7 @@ fn test_of(table: &Table, at: usize, line: &Line) -> Option<String> {
     let test = name.strip_prefix("Test").is_some_and(|tail| {
         tail.chars()
             .next()
-            .is_none_or(|first| first.is_uppercase() || first == '_')
+            .is_none_or(|first| !first.is_lowercase())
     });
     if !test {
         return None;
@@ -179,7 +187,7 @@ fn one(
         ));
     }
     let mut cmd = Command::new(&bin);
-    cmd.args(["test", "-run", &anchored(&known), "-v", "-count=1"])
+    cmd.args(["test", "-json", "-run", &anchored(&known), "-count=1"])
         .arg(".")
         .current_dir(dir);
     let ran = match gate::run(cmd, None, stop) {
@@ -195,7 +203,7 @@ fn anchored(names: &[String]) -> String {
     format!("^({})$", names.join("|"))
 }
 
-// What one `go test -v` run said: how many passed, and one fault per test that failed at the line its own output named.
+// What one `go test -json` run said: how many top-level tests passed, and one fault per failing leaf test at the line its own output named.
 fn outcome(root: &Path, dir: &Path, out: &str, err: &str) -> Verdict {
     let refuses = broken(root, dir, err);
     if !refuses.is_empty() {
@@ -205,48 +213,90 @@ fn outcome(root: &Path, dir: &Path, out: &str, err: &str) -> Verdict {
         };
     }
     let mut passed = 0usize;
-    let mut faults: Vec<Fault> = Vec::new();
-    let mut open: Option<Block> = None;
+    let mut build_err = String::new();
+    let mut blocks: BTreeMap<String, Block> = BTreeMap::new();
+    let mut failed: Vec<String> = Vec::new();
     for raw in out.lines() {
-        let line = raw.trim_end();
-        let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix("=== RUN ") {
-            open = Some(Block {
-                name: rest.trim().to_string(),
-                place: None,
-                body: Vec::new(),
-            });
+        let Ok(ev) = serde_json::from_str::<serde_json::Value>(raw) else {
             continue;
-        }
-        if let Some(rest) = trimmed.strip_prefix("--- PASS: ") {
-            let _ = rest;
-            if open.is_some() {
-                passed += 1;
-                open = None;
+        };
+        let Some(action) = ev.get("Action").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if action == "build-output" {
+            if let Some(text) = ev.get("Output").and_then(|v| v.as_str()) {
+                build_err.push_str(text);
             }
             continue;
         }
-        if trimmed.starts_with("--- FAIL: ") {
-            if let Some(block) = open.take() {
-                faults.push(block.fault(root, dir));
-            }
+        let Some(test) = ev.get("Test").and_then(|v| v.as_str()) else {
             continue;
-        }
-        if let Some(block) = open.as_mut() {
-            // The first place the test's own output names is the line the audit hangs on; the words after it are the message.
-            if block.place.is_none()
-                && let Some((file, line)) = position(trimmed)
-            {
-                block.place = Some((named(root, dir, &file), line));
-                if let Some((_, said)) = trimmed.split_once(": ") {
-                    block.body.push(said.trim().to_string());
+        };
+        match action {
+            "output" => {
+                let Some(text) = ev.get("Output").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let block = blocks.entry(test.to_string()).or_insert_with(|| Block {
+                    name: test.to_string(),
+                    place: None,
+                    body: Vec::new(),
+                });
+                for line in text.lines() {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() || is_frame_line(trimmed) {
+                        continue;
+                    }
+                    if block.place.is_none()
+                        && let Some((file, num)) = position(trimmed)
+                    {
+                        block.place = Some((named(root, dir, &file), num));
+                        if let Some((_, said)) = trimmed.split_once(": ") {
+                            block.body.push(said.trim().to_string());
+                        }
+                        continue;
+                    }
+                    block.body.push(trimmed.to_string());
                 }
-                continue;
             }
-            if !trimmed.is_empty() {
-                block.body.push(trimmed.to_string());
+            "pass" => {
+                if !test.contains('/') {
+                    passed += 1;
+                }
             }
+            "fail" => {
+                let name = test.to_string();
+                if !failed.contains(&name) {
+                    failed.push(name);
+                }
+            }
+            _ => {}
         }
+    }
+    if !build_err.is_empty() {
+        let refuses = broken(root, dir, &build_err);
+        if !refuses.is_empty() {
+            return Verdict::Failed {
+                faults: refuses,
+                summary: "the tests do not compile".to_string(),
+            };
+        }
+    }
+    let mut faults: Vec<Fault> = Vec::new();
+    for name in &failed {
+        let prefix = format!("{name}/");
+        let has_failed_sub = failed.iter().any(|other| other.starts_with(&prefix));
+        let block = blocks.get(name);
+        let has_own_output = block.is_some_and(|b| b.place.is_some() || !b.body.is_empty());
+        if has_failed_sub && !has_own_output {
+            continue;
+        }
+        let fallback = Block {
+            name: name.clone(),
+            place: None,
+            body: Vec::new(),
+        };
+        faults.push(block.unwrap_or(&fallback).fault(root, dir));
     }
     if !faults.is_empty() {
         let summary = format!("{} failed", faults.len());
@@ -259,6 +309,17 @@ fn outcome(root: &Path, dir: &Path, out: &str, err: &str) -> Verdict {
         };
     }
     Verdict::Unchecked("nothing ran".to_string())
+}
+
+// Frame lines emitted by `go test` itself around a test's own log lines.
+fn is_frame_line(trimmed: &str) -> bool {
+    trimmed.starts_with("=== RUN ")
+        || trimmed.starts_with("=== PAUSE ")
+        || trimmed.starts_with("=== CONT ")
+        || trimmed.starts_with("=== NAME ")
+        || trimmed.starts_with("--- PASS: ")
+        || trimmed.starts_with("--- FAIL: ")
+        || trimmed.starts_with("--- SKIP: ")
 }
 
 // One test's own output, between its run line and its verdict line.

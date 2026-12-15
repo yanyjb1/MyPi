@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use super::outline;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
@@ -15,7 +16,7 @@ pub(crate) const RELATIONS: SymbolIndex = SymbolIndex { scan };
 const MEMBERS: usize = 12;
 
 // The rows a query answers: `A.b` a package or type member, a lone name its declarations.
-fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relation {
+fn scan(sources: &[Source], root: &Path, query: &str, _loader: &Loader) -> Relation {
     let mut used = Vec::new();
     if let Some((a, b)) = two_segments(query) {
         let mut rows = Vec::new();
@@ -36,7 +37,7 @@ fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relati
             heading: None,
             text: String::new(),
         });
-        let (package, known) = package_rows(sources, root, &a, &b, &mut used, loader);
+        let (package, known) = package_rows(sources, root, &a, &b, &mut used);
         if package.is_empty() {
             let text = if known {
                 format!("[package] {a}.{b}: package `{a}` declares no `{b}`")
@@ -57,7 +58,7 @@ fn scan(sources: &[Source], root: &Path, query: &str, loader: &Loader) -> Relati
         return Relation { rows, used };
     }
     if let Some(name) = single_name(query) {
-        let rows = x_ray_rows(sources, root, name, MEMBERS, &mut used);
+        let rows = x_ray_rows(sources, root, name, &mut used);
         if rows.is_empty() {
             return Relation {
                 rows: Vec::new(),
@@ -92,7 +93,8 @@ fn type_rows(
                     mine.push(member_row(src.table, index))
                 }
                 Some("type") if names(src.table, line, a) => {
-                    for field in fields(&raw, index, b) {
+                    let end = src.table.end(index).unwrap_or(index);
+                    for field in fields(&raw, index, end, b) {
                         mine.push(format!("{}  {}", field + 1, raw[field].trim()));
                     }
                 }
@@ -130,13 +132,12 @@ fn package_rows(
     a: &str,
     b: &str,
     used: &mut Vec<usize>,
-    loader: &Loader,
 ) -> (Vec<Row>, bool) {
     let mut rows: Vec<Row> = Vec::new();
     let mut known = false;
     let mut seen: BTreeSet<(String, usize)> = BTreeSet::new();
     for (at, src) in sources.iter().enumerate() {
-        if !answers(src.path, a, loader) {
+        if !answers(src.text, a) {
             continue;
         }
         known = true;
@@ -167,13 +168,7 @@ fn package_rows(
 }
 
 // The name's own declaration, and where a type carries its methods.
-fn x_ray_rows(
-    sources: &[Source],
-    root: &Path,
-    name: &str,
-    items: usize,
-    used: &mut Vec<usize>,
-) -> Vec<Row> {
+fn x_ray_rows(sources: &[Source], root: &Path, name: &str, used: &mut Vec<usize>) -> Vec<Row> {
     let declares = |table: &Table, line: &Line| {
         matches!(
             lang::shape(table, line),
@@ -209,44 +204,30 @@ fn x_ray_rows(
                     src.table.end(index).unwrap_or(index) + 1
                 ),
             });
-            if lang::shape(src.table, line) == Some("type") {
-                let mine = src.table.inner(index);
-                for (member_at, _) in mine.iter().take(items) {
-                    rows.push(Row {
-                        heading: None,
-                        text: format!("    {}", member_row(src.table, *member_at)),
-                    });
-                }
-                if mine.len() > items {
-                    rows.push(Row {
-                        heading: None,
-                        text: format!("    [+{} more]", mine.len() - items),
-                    });
-                }
-            }
         }
     }
     rows
 }
 
-// The package name one file declares on its own first line.
-fn package_name(path: &Path, loader: &Loader) -> Option<String> {
-    let text = loader.read(path)?;
-    for line in text.lines() {
+// The package name one file declares on its own clause, ignoring comments.
+fn package_name(text: &str) -> Option<String> {
+    let code = outline::strip(text, outline::token);
+    let (lines, _) = code.lines();
+    for line in lines {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("package") {
-            let name = rest.trim();
-            if !name.is_empty() {
-                return Some(name.to_string());
-            }
+        if let Some(rest) = line.strip_prefix("package")
+            && rest.starts_with(char::is_whitespace)
+            && let Some(name) = first_word(rest)
+        {
+            return Some(name.to_string());
         }
     }
     None
 }
 
 // Whether `a` may name this file's package: the name its own files declare, which is the name every other file imports it by.
-fn answers(path: &Path, a: &str, loader: &Loader) -> bool {
-    package_name(path, loader).is_some_and(|name| name == a)
+fn answers(text: &str, a: &str) -> bool {
+    package_name(text).is_some_and(|name| name == a)
 }
 
 // The line a row shows: the piece's own header.
@@ -266,17 +247,14 @@ fn member_row(table: &Table, at: usize) -> String {
 }
 
 // Lines inside one block that declare `name` at its own level: a struct's field.
-fn fields(raw: &[&str], at: usize, name: &str) -> Vec<usize> {
+fn fields(raw: &[&str], at: usize, end: usize, name: &str) -> Vec<usize> {
     let mut out = Vec::new();
-    for (line, text) in raw.iter().enumerate().skip(at + 1) {
+    for (line, text) in raw.iter().enumerate().take(end).skip(at + 1) {
         let text = text.trim();
-        if text.starts_with('}') {
-            break;
-        }
         let Some(rest) = text.strip_prefix(name) else {
             continue;
         };
-        if rest.starts_with(' ') && !rest.trim().is_empty() {
+        if rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ',') {
             out.push(line);
         }
     }
@@ -334,16 +312,14 @@ fn receiver_named(line: &Line, a: &str, b: &str) -> bool {
     receiver == Some(a) && tail == b
 }
 
-// The type a receiver names, with a pointer and the receiver's own variable behind it: `v *Value ` reads `Value`.
+// The type a receiver names, with a pointer and the receiver's own variable behind it: `v *Value` reads `Value`.
 fn receiver_type(receiver: &str) -> Option<&str> {
-    let rest = receiver
-        .split_once(' ')
-        .map_or(receiver.trim(), |(_, tail)| tail.trim());
-    let rest = rest.trim_start_matches('*');
-    let name: &str = rest
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .next()?;
-    (!name.is_empty()).then_some(name)
+    let receiver = receiver.trim();
+    let ty = match receiver.split_once(char::is_whitespace) {
+        Some((head, tail)) if !head.starts_with('*') && !head.contains('[') => tail.trim(),
+        _ => receiver,
+    };
+    first_word(ty.trim_start_matches('*'))
 }
 
 // `A.b`, exactly two identifiers: Go's own separator is the dot.

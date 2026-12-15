@@ -7,7 +7,7 @@ use crate::server::agent::tools::fs::lang::{Highlight, Ink, Stained};
 // Where the registry finds this language's stains.
 pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
-// The words the language reserves.
+// The words the language reserves and its predeclared value constants.
 const KEYWORDS: &[&str] = &[
     "break",
     "case",
@@ -18,6 +18,7 @@ const KEYWORDS: &[&str] = &[
     "defer",
     "else",
     "fallthrough",
+    "false",
     "for",
     "func",
     "go",
@@ -25,13 +26,16 @@ const KEYWORDS: &[&str] = &[
     "if",
     "import",
     "interface",
+    "iota",
     "map",
+    "nil",
     "package",
     "range",
     "return",
     "select",
     "struct",
     "switch",
+    "true",
     "type",
     "var",
 ];
@@ -41,6 +45,7 @@ const TYPES: &[&str] = &[
     "any",
     "bool",
     "byte",
+    "comparable",
     "complex128",
     "complex64",
     "error",
@@ -141,7 +146,10 @@ impl<'a> Painter<'a> {
                 self.word();
             } else if "+-*/%=<>!&|^~:".contains(ch) {
                 self.begin(Ink::Operator);
-                while self.at < self.text.len() && "+-*/%=<>!&|^~:".contains(self.cur()) {
+                while self.at < self.text.len()
+                    && "+-*/%=<>!&|^~:".contains(self.cur())
+                    && !(self.cur() == '/' && matches!(self.peek(1), Some('/' | '*')))
+                {
                     self.eat(1);
                 }
                 self.end();
@@ -160,6 +168,10 @@ impl<'a> Painter<'a> {
         while self.at < self.text.len() {
             let ch = self.cur();
             if ch == '\\' {
+                if self.peek(1) == Some('\n') {
+                    self.eat(1);
+                    return;
+                }
                 self.eat(2);
                 continue;
             }
@@ -173,12 +185,14 @@ impl<'a> Painter<'a> {
 
     fn number(&mut self) {
         let mut last = '\0';
+        let mut dot = false;
         while self.at < self.text.len() {
             let ch = self.cur();
             if ch.is_alphanumeric() || ch == '_' {
                 last = ch;
                 self.eat(1);
-            } else if ch == '.' {
+            } else if ch == '.' && !dot {
+                dot = true;
                 self.eat(1);
                 last = ch;
             } else if (ch == '+' || ch == '-')

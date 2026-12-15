@@ -7,28 +7,35 @@ use super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
 // The code view of one text: comments and literals blanked, code kept, its lines as slices of one buffer.
-pub(crate) struct Code {
+pub(super) struct Code {
     code: String,
     spans: Vec<(usize, usize)>,
 }
 
 impl Code {
     // Every line in order, and how many there are.
-    pub(crate) fn lines(&self) -> (impl Iterator<Item = &str>, usize) {
+    pub(super) fn lines(&self) -> (impl Iterator<Item = &str>, usize) {
         (
             self.spans.iter().map(|&(a, b)| &self.code[a..b]),
             self.spans.len(),
         )
     }
 
+    // One line by 0-based index.
+    fn line(&self, at: usize) -> &str {
+        self.spans
+            .get(at)
+            .map_or("", |&(a, b)| &self.code[a..b])
+    }
+
     // How many lines the text holds.
-    pub(crate) fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.spans.len()
     }
 }
 
 // One text being blanked: a `&str` cursor over the source, and one running buffer of its code.
-pub(crate) struct Blank<'a> {
+pub(super) struct Blank<'a> {
     text: &'a str,
     at: usize,
     line: String,
@@ -99,11 +106,17 @@ impl<'a> Blank<'a> {
     }
 
     // Step past an interpreted string or a rune: a backslash holds the next character, and a literal left open at its line ends there.
-    pub(crate) fn skip_quote(&mut self, close: char) {
+    fn skip_quote(&mut self, close: char) {
         while self.at < self.text.len() {
             match self.peek(0) {
                 Some('\n') => return,
-                Some('\\') => self.skip(2),
+                Some('\\') => {
+                    if self.peek(1) == Some('\n') {
+                        self.skip(1);
+                        return;
+                    }
+                    self.skip(2);
+                }
                 Some(c) if c == close => {
                     self.skip(1);
                     return;
@@ -142,7 +155,7 @@ impl<'a> Blank<'a> {
 }
 
 // Blank one text; `token` consumes whatever Go calls a comment or a literal.
-pub(crate) fn strip(text: &str, token: fn(&mut Blank, char) -> bool) -> Code {
+pub(super) fn strip(text: &str, token: fn(&mut Blank, char) -> bool) -> Code {
     let mut blank = Blank {
         text,
         at: 0,
@@ -165,7 +178,7 @@ pub(crate) fn strip(text: &str, token: fn(&mut Blank, char) -> bool) -> Code {
 }
 
 // Every `open`-`close` pair, in the order the openers come.
-pub(crate) fn frames(code: &Code, open: char, close: char) -> Vec<(usize, usize)> {
+fn frames(code: &Code, open: char, close: char) -> Vec<(usize, usize)> {
     let mut stack: Vec<usize> = Vec::new();
     let mut out = Vec::new();
     let (lines, _) = code.lines();
@@ -184,7 +197,7 @@ pub(crate) fn frames(code: &Code, open: char, close: char) -> Vec<(usize, usize)
 }
 
 // Each opening line's closing line; a line that opens twice keeps the wider pair.
-pub(crate) fn ends(code: &Code, open: char, close: char) -> Vec<Option<usize>> {
+fn ends(code: &Code, open: char, close: char) -> Vec<Option<usize>> {
     let mut out: Vec<Option<usize>> = vec![None; code.len()];
     for (opened, closed) in frames(code, open, close) {
         if let Some(slot) = out.get_mut(opened) {
@@ -213,22 +226,27 @@ pub(crate) fn table(_path: &Path, text: &str) -> Table {
     let braces = ends(&code, '{', '}');
     let parens = frames(&code, '(', ')');
     let mut table = Table::new(raw.len(), &LANGUAGE);
-    pieces(&raw, &code, &braces, &parens, &mut table);
+    let funcs = pieces(&raw, &code, &braces, &parens, &mut table);
     hats(&raw, &mut table);
-    control(&code, &braces, &mut table);
+    control(&code, &braces, &funcs, &mut table);
     table
 }
 
-// Every declaration: the line it opens on, the line it ends on, and what it binds.
+// Every top-level declaration: the line it opens on, the line it ends on, and what it binds.
 fn pieces(
     raw: &[&str],
     code: &Code,
     braces: &[Option<usize>],
     parens: &[(usize, usize)],
     table: &mut Table,
-) {
+) -> Vec<(usize, usize, usize)> {
+    let mut funcs = Vec::new();
+    let mut skip_until: Option<usize> = None;
     let (lines, _) = code.lines();
     for (at, line) in lines.enumerate() {
+        if skip_until.is_some_and(|end| at <= end) {
+            continue;
+        }
         let trimmed = line.trim_start();
         let Some(kind) = head_of(trimmed) else {
             continue;
@@ -247,10 +265,14 @@ fn pieces(
                 None => continue,
             }
         };
+        skip_until = Some(close);
         let exact = body_text(raw, at, open, kind);
         let head = Some(kind.to_string());
         if !grouped {
             table.span(at, close, head, Some(exact));
+            if kind == "func" && close > open {
+                funcs.push((at, open, close));
+            }
             continue;
         }
         // A group binds no name on its own line: the rows inside it do, and the group is only the frame around them. A row that opens a body of its own keys that body's lines itself, so its interior is left alone. An import group stays one piece: what it names is a path, not a declaration.
@@ -259,8 +281,12 @@ fn pieces(
             continue;
         }
         let mut body = at;
-        for (row, text) in raw.iter().enumerate().take(close + 1).skip(at + 1) {
+        for (row, text) in raw.iter().enumerate().take(close).skip(at + 1) {
             if row <= body {
+                continue;
+            }
+            let code_line = code.line(row).trim();
+            if code_line.is_empty() {
                 continue;
             }
             if parens
@@ -269,7 +295,7 @@ fn pieces(
             {
                 continue;
             }
-            match row_head(text.trim()) {
+            match row_head(strip_line_comment(text.trim())) {
                 Some(named) => {
                     // A row that opens a body reaches to that body's own close, the way a top-level declaration does: `Group struct {` covers its fields.
                     let end = match braces.get(row).copied().flatten() {
@@ -283,6 +309,7 @@ fn pieces(
             }
         }
     }
+    funcs
 }
 
 // Comment blocks: their first and last lines are key, whatever they hold.
@@ -324,19 +351,18 @@ fn hats(raw: &[&str], table: &mut Table) {
 }
 
 // A long function's own control-flow blocks: the branches, loops and switches of its body.
-fn control(code: &Code, braces: &[Option<usize>], table: &mut Table) {
-    let long: Vec<(usize, usize)> = table
-        .pieces()
-        .into_iter()
-        .filter(|(_, line)| shape(line) == Some("func"))
-        .filter_map(|(at, _)| table.end(at).map(|end| (at, end)))
-        .collect();
-    for (head, close) in long {
+fn control(
+    code: &Code,
+    braces: &[Option<usize>],
+    funcs: &[(usize, usize, usize)],
+    table: &mut Table,
+) {
+    for &(head, open, close) in funcs {
         if close <= head + LONG {
             continue;
         }
         let (lines, _) = code.lines();
-        for (at, line) in lines.enumerate().take(close).skip(head + 1) {
+        for (at, line) in lines.enumerate().take(close).skip(open + 1) {
             if table.key(at) || !control_head(line.trim()) {
                 continue;
             }
@@ -377,7 +403,7 @@ fn span(code: &Code, start: usize) -> Option<(usize, bool)> {
             }
         }
         if paren <= 0 && square <= 0 {
-            return Some((start, false));
+            return Some((at, false));
         }
     }
     None
@@ -387,7 +413,7 @@ fn span(code: &Code, start: usize) -> Option<(usize, bool)> {
 fn body_text(raw: &[&str], head: usize, open: usize, kind: &str) -> String {
     let mut text = String::new();
     for line in raw.iter().take(open + 1).skip(head) {
-        let line = line.trim();
+        let line = strip_line_comment(line).trim();
         if line.is_empty() {
             continue;
         }
@@ -406,6 +432,37 @@ fn body_text(raw: &[&str], head: usize, open: usize, kind: &str) -> String {
         }
     }
     text.to_string()
+}
+
+// Strip a trailing `//` comment outside string or rune literals.
+fn strip_line_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' && q != b'`' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if matches!(b, b'"' | b'\'' | b'`') {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
 }
 
 // The kind of piece a line opens: the head word of its label.
@@ -435,7 +492,7 @@ fn control_head(line: &str) -> bool {
     let head = line.strip_prefix('}').map_or(line, str::trim_start);
     for word in ["if", "for", "switch", "select", "else"] {
         if let Some(rest) = head.strip_prefix(word)
-            && (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('{'))
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('{'))
         {
             return true;
         }
@@ -445,7 +502,7 @@ fn control_head(line: &str) -> bool {
 }
 
 // Go's delimiters: a line comment, a block comment, an interpreted literal, a raw literal and a rune.
-pub(crate) fn token(blank: &mut Blank, c: char) -> bool {
+pub(super) fn token(blank: &mut Blank, c: char) -> bool {
     match c {
         '/' if blank.peek(1) == Some('/') => {
             blank.skip(2);
