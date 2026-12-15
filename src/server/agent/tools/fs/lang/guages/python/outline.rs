@@ -101,7 +101,14 @@ impl<'a> Blank<'a> {
         while self.at < self.text.len() {
             match self.peek(0) {
                 Some('\n') => return,
-                Some('\\') => self.skip(2),
+                Some('\\') => {
+                    if self.peek(1) == Some('\n') {
+                        self.skip(1);
+                        self.eol();
+                    } else {
+                        self.skip(2);
+                    }
+                }
                 Some(c) if c == close => {
                     self.at += 1;
                     return;
@@ -118,6 +125,14 @@ impl<'a> Blank<'a> {
         while self.at < self.text.len() {
             match self.peek(0) {
                 Some('\n') => self.eol(),
+                Some('\\') => {
+                    if self.peek(1) == Some('\n') {
+                        self.skip(1);
+                        self.eol();
+                    } else {
+                        self.skip(2);
+                    }
+                }
                 Some(c)
                     if c == quote && self.peek(1) == Some(quote) && self.peek(2) == Some(quote) =>
                 {
@@ -269,7 +284,7 @@ fn pieces(code: &Code, indent: &[Option<usize>], table: &mut Table) {
                 k += 1;
                 last = sig[k];
             }
-            table.span(at, last, None, None);
+            table.span(at, extend_carried(code, last), None, None);
             k += 1;
             continue;
         }
@@ -278,11 +293,22 @@ fn pieces(code: &Code, indent: &[Option<usize>], table: &mut Table) {
             continue;
         };
         let depth = indent[at].unwrap_or(0);
-        let stop = end_of(&sig[k..], at, depth, indent);
+        if kind == "if" && depth > 0 {
+            k += 1;
+            continue;
+        }
+        let stop = extend_carried(code, end_of(&sig[k..], at, depth, indent));
         let header = header_text(code, at);
         table.span(at, stop, Some(label_of(text, kind)), Some(header));
         k += 1;
     }
+}
+
+fn extend_carried(code: &Code, mut last: usize) -> usize {
+    while last + 1 < code.len() && code.carried(last + 1) {
+        last += 1;
+    }
+    last
 }
 
 fn end_of(rest: &[usize], at: usize, depth: usize, indent: &[Option<usize>]) -> usize {
@@ -313,7 +339,7 @@ fn head_of(code: &str) -> Option<&'static str> {
 
 // The label a piece carries: the words in front of its head, then the head itself.
 fn label_of(code: &str, kind: &'static str) -> String {
-    if kind == "def" && code.starts_with("async ") {
+    if kind == "def" && code.split_whitespace().next() == Some("async") {
         return "async def".to_string();
     }
     kind.to_string()
@@ -367,7 +393,7 @@ fn control(code: &Code, indent: &[Option<usize>], table: &mut Table) {
             if !control_head(line.trim_start()) {
                 continue;
             }
-            let stop = end_of(&(n..=end).collect::<Vec<_>>(), n, body, indent);
+            let stop = extend_carried(code, end_of(&(n..=end).collect::<Vec<_>>(), n, body, indent));
             table.span(n, stop, None, None);
         }
     }
@@ -375,7 +401,11 @@ fn control(code: &Code, indent: &[Option<usize>], table: &mut Table) {
 
 // Whether a body line opens a block of its own.
 fn control_head(code: &str) -> bool {
-    let first = code.split_whitespace().next().unwrap_or("");
+    let mut words = code.split_whitespace();
+    let first = words.next().unwrap_or("");
+    if first == "async" {
+        return matches!(words.next().unwrap_or("").trim_end_matches(':'), "for" | "with");
+    }
     let word = first.trim_end_matches(':');
     CONTROL.contains(&word)
 }

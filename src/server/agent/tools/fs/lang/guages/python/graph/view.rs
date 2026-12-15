@@ -177,7 +177,11 @@ fn deps_of(around: &Around, child: &Child, loader: &Loader) -> Vec<String> {
         };
         let mut name = first.as_os_str().to_string_lossy().into_owned();
         if rest.components().count() == 1 {
-            name = name.strip_suffix(".py").map(str::to_string).unwrap_or(name);
+            name = name
+                .strip_suffix(".py")
+                .or_else(|| name.strip_suffix(".pyi"))
+                .map(str::to_string)
+                .unwrap_or(name);
         }
         let symbols = map.entry(name).or_default();
         for symbol in &edge.symbols {

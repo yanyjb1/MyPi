@@ -19,8 +19,25 @@ pub(crate) const TESTS: Tests = Tests {
     run,
 };
 
+// Whether this file follows pytest's default test file naming (`test_*.py` or `*_test.py`).
+fn is_test_file(path: &Path) -> bool {
+    if !path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext == "py")
+    {
+        return false;
+    }
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.starts_with("test_") || stem.ends_with("_test"))
+}
+
 // The tests this text declares on the given 1-based line ranges, by the node name pytest gives them.
-fn find(_path: &Path, _text: &str, table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
+fn find(path: &Path, _text: &str, table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
+    if !is_test_file(path) {
+        return Vec::new();
+    }
     let mut names: Vec<String> = Vec::new();
     for (at, line) in table.pieces() {
         let Some(called) = test_name(line, shape(table, line)) else {
@@ -60,28 +77,35 @@ fn test_name(
         .chars()
         .take_while(|c| c.is_alphanumeric() || *c == '_')
         .collect();
-    name.starts_with("test").then_some(name)
+    (name == "test" || name.starts_with("test_")).then_some(name)
 }
 
-// The test class this line sits in, when the class's own name begins with `Test`.
+// The innermost test class this line sits in, when that class's name begins with `Test`.
 fn class_of(table: &Table, at: usize) -> Option<String> {
+    let mut inner: Option<(usize, &str)> = None;
     for (open, line) in table.pieces() {
         if shape(table, line) != Some("class") || open >= at {
             continue;
         }
-        let end = table.end(open)?;
+        let Some(end) = table.end(open) else {
+            continue;
+        };
         if end < at {
             continue;
         }
-        let exact = line.exact.as_deref()?;
-        let rest = exact.strip_prefix("class ")?;
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        return name.starts_with("Test").then_some(name);
+        if let Some(exact) = line.exact.as_deref()
+            && inner.is_none_or(|(best, _)| open > best)
+        {
+            inner = Some((open, exact));
+        }
     }
-    None
+    let (_, exact) = inner?;
+    let rest = exact.strip_prefix("class ")?;
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    name.starts_with("Test").then_some(name)
 }
 
 // Run exactly these tests: pytest answers to a node path, and a parameterized function runs all of its own cases under one name.
@@ -146,12 +170,16 @@ fn outcome(root: &Path, files: &[PathBuf], out: &str, err: &str) -> Verdict {
     let places = spots(&body);
     for line in &body {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("FAILED ") {
+        if let Some(rest) = line
+            .strip_prefix("FAILED ")
+            .or_else(|| line.strip_prefix("ERROR "))
+        {
             faults.push(fault_of(root, files, rest, &places));
             continue;
         }
-        if line.starts_with("====") && line.contains(" in ") && line.contains('s') {
-            summary = line.trim_matches('=').trim().to_string();
+        let plain = line.trim_matches('=').trim();
+        if is_summary(plain) {
+            summary = plain.to_string();
         }
     }
     if let Some(at) = summary.find(" passed") {
@@ -181,6 +209,16 @@ fn outcome(root: &Path, files: &[PathBuf], out: &str, err: &str) -> Verdict {
     })
 }
 
+// Whether a line is pytest's final summary (works both with and without `====` under `-q`).
+fn is_summary(plain: &str) -> bool {
+    let has_count = plain.contains(" passed")
+        || plain.contains(" failed")
+        || plain.contains(" error")
+        || plain.contains(" skipped")
+        || plain.contains(" deselected");
+    has_count && plain.contains(" in ") && (plain.ends_with('s') || plain.ends_with(')'))
+}
+
 // Every failure's own line, from the `path:line: in name` rows a short traceback prints.
 fn spots(body: &[&str]) -> Vec<(String, String, usize)> {
     let mut out: Vec<(String, String, usize)> = Vec::new();
@@ -189,10 +227,7 @@ fn spots(body: &[&str]) -> Vec<(String, String, usize)> {
         let Some((place, said)) = line.rsplit_once(": in ") else {
             continue;
         };
-        let Some(rest) = place.strip_prefix('/').or(Some(place)) else {
-            continue;
-        };
-        let Some((file, number)) = rest.rsplit_once(':') else {
+        let Some((file, number)) = place.rsplit_once(':') else {
             continue;
         };
         let Ok(number) = number.parse::<usize>() else {
@@ -207,7 +242,7 @@ fn spots(body: &[&str]) -> Vec<(String, String, usize)> {
     out
 }
 
-// One `FAILED path::name - message` line as a fault, hung on the file the node names.
+// One `FAILED/ERROR path::name - message` line as a fault, hung on the file the node names.
 fn fault_of(
     root: &Path,
     files: &[PathBuf],
@@ -234,7 +269,13 @@ fn fault_of(
     let bare = short.split('[').next().unwrap_or(short);
     let line = places
         .iter()
-        .find(|(_, name, _)| name == bare)
+        .find(|(spot_file, name, _)| {
+            name == bare
+                && (spot_file == &file
+                    || spot_file.ends_with(&file)
+                    || file.ends_with(spot_file.as_str()))
+        })
+        .or_else(|| places.iter().find(|(_, name, _)| name == bare))
         .map_or(1, |(_, _, line)| *line);
     Fault {
         file,

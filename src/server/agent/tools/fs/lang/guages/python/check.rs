@@ -1,5 +1,6 @@
 // The Python check: ty types the project whole, and ruff lints only the files a batch just wrote.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -80,8 +81,8 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
                 Ran::Failed(why) => return Check::Unchecked(why),
                 Ran::Absent => {}
             }
-            faults.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
-            warns.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
+            dedup_faults(&mut faults);
+            dedup_faults(&mut warns);
             if faults.is_empty() && warns.is_empty() {
                 Check::Clean
             } else {
@@ -89,6 +90,11 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
             }
         }
     }
+}
+
+fn dedup_faults(items: &mut Vec<Fault>) {
+    let mut seen: HashSet<(String, usize, String)> = HashSet::new();
+    items.retain(|f| seen.insert((f.file.clone(), f.line, f.message.clone())));
 }
 
 // What one checker had to say: its errors and its warnings, a failure to start, or no program at all.
@@ -171,9 +177,17 @@ fn sarif_fault(root: &Path, result: &serde_json::Value) -> Option<Fault> {
     })
 }
 
-// A SARIF uri as a path: `file:///a/b.py` or a plain relative name.
+// A SARIF uri as a path: `file:///a/b.py`, `file:///C:/a/b.py` or a plain relative name.
 fn place_of(root: &Path, uri: &str) -> PathBuf {
-    let plain = uri.strip_prefix("file://").unwrap_or(uri);
+    let mut plain = uri.strip_prefix("file://").unwrap_or(uri);
+    let bytes = plain.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+    {
+        plain = &plain[1..];
+    }
     let decoded = plain.replace("%20", " ");
     let named = Path::new(&decoded);
     if named.is_absolute() {
@@ -188,9 +202,11 @@ fn linted(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Ran {
     let files: Vec<&PathBuf> = touched
         .iter()
         .filter(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| matches!(ext, "py" | "pyi"))
+            path.is_file()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| matches!(ext, "py" | "pyi"))
         })
         .collect();
     if files.is_empty() {
@@ -277,10 +293,21 @@ fn project_name(manifest: &str) -> Option<String> {
         let Some(value) = rest.trim_start().strip_prefix('=') else {
             continue;
         };
-        let value = value.trim().trim_matches('"').trim_matches('\'');
+        let value = unquote_toml(value.trim());
         if !value.is_empty() {
             return Some(value.to_string());
         }
     }
     None
+}
+
+fn unquote_toml(raw: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(rest) = raw.strip_prefix(quote)
+            && let Some(end) = rest.find(quote)
+        {
+            return &rest[..end];
+        }
+    }
+    raw.split('#').next().unwrap_or(raw).trim()
 }

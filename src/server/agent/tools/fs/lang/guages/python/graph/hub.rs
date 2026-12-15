@@ -209,7 +209,7 @@ fn territory(unit: &Unit, loader: &Loader) -> Vec<Decl> {
 fn interface(path: &Path, loader: &Loader) -> Vec<String> {
     let text = loader.read(path).unwrap_or_default();
     let scanned = outline::strip(&text);
-    if let Some(names) = all_names(&scanned) {
+    if let Some(names) = all_names(&text, &scanned) {
         return names;
     }
     let mut out: Vec<String> = Vec::new();
@@ -245,33 +245,82 @@ fn interface(path: &Path, loader: &Loader) -> Vec<String> {
 }
 
 // The names a top-level `__all__` lists, when its value is written out as string literals.
-pub(super) fn all_names(scanned: &outline::Code) -> Option<Vec<String>> {
+pub(super) fn all_names(text: &str, scanned: &outline::Code) -> Option<Vec<String>> {
     let at = top_statements(scanned).into_iter().find(|at| {
         let folded = fold(scanned, *at);
-        folded.starts_with("__all__")
-            && folded
-                .trim_start_matches("__all__")
-                .trim_start()
-                .starts_with('=')
+        let Some(rest) = folded.strip_prefix("__all__") else {
+            return false;
+        };
+        if rest
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            return false;
+        }
+        let Some((_, right)) = rest.split_once('=') else {
+            return false;
+        };
+        !right.starts_with('=')
     })?;
-    let body = fold(scanned, at).split_once('=')?.1.trim().to_string();
-    if !(body.starts_with('[') || body.starts_with('(')) || !body.ends_with([']', ')']) {
-        return None;
+    let mut end = at;
+    while end + 1 < scanned.len() && scanned.carried(end + 1) {
+        end += 1;
     }
-    let mut out: Vec<String> = Vec::new();
-    let mut rest = body.as_str();
-    while let Some(at) = rest.find(['"', '\'']) {
-        let quote = rest[at..].chars().next()?;
-        let tail = &rest[at + quote.len_utf8()..];
-        let end = tail.find(quote)?;
-        let name = &tail[..end];
-        out.push(name.to_string());
-        rest = &tail[end + quote.len_utf8()..];
-        if rest.contains(['+', '*', '[']) {
-            return None;
+    let raw: Vec<&str> = text.lines().collect();
+    let mut parts: Vec<String> = Vec::new();
+    for line in at..=end {
+        if let Some(src) = raw.get(line) {
+            parts.push(strip_comment(src).trim().to_string());
         }
     }
+    let joined = parts.join(" ");
+    let body = joined.split_once('=')?.1.trim();
+    let inner = body
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .or_else(|| body.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')))?;
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = inner;
+    while let Some(pos) = rest.find(['"', '\'']) {
+        if rest[..pos].contains(['+', '*', '[']) {
+            return None;
+        }
+        let quote = rest[pos..].chars().next()?;
+        let tail = &rest[pos + quote.len_utf8()..];
+        let close = tail.find(quote)?;
+        out.push(tail[..close].to_string());
+        rest = &tail[close + quote.len_utf8()..];
+    }
+    if rest.contains(['+', '*', '[']) {
+        return None;
+    }
     (!out.is_empty()).then_some(out)
+}
+
+fn strip_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == '#' {
+            return &line[..idx];
+        }
+    }
+    line
 }
 
 pub(super) fn top_statements(scanned: &outline::Code) -> Vec<usize> {
@@ -348,8 +397,8 @@ fn constant(folded: &str) -> Option<String> {
     if right.starts_with('=') {
         return None;
     }
-    let name = left.trim();
-    if name.is_empty() || name.contains([' ', ':', '.']) {
+    let name = left.split(':').next()?.trim();
+    if name.is_empty() || name.contains([' ', '.']) {
         return None;
     }
     let mut letters = name.chars().filter(char::is_ascii_alphabetic);

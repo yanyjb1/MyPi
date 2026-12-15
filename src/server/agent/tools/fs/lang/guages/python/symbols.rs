@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use super::outline;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{
     self, Line, Relation, Row, Source, SymbolIndex, Table,
@@ -86,6 +87,7 @@ fn class_rows(
         if !declares_class(src.table, a) {
             continue;
         }
+        let code = outline::strip(src.text);
         let raw: Vec<&str> = src.text.lines().collect();
         let label = view::rel(root, src.path);
         for (index, line) in src.table.pieces() {
@@ -99,8 +101,10 @@ fn class_rows(
                     mine.push(member_row(src.table, member_at));
                 }
             }
-            for line in members(&raw, index + 1, end, b) {
-                let text = raw[line].trim();
+            for line in members(&code, index, end, b) {
+                let Some(text) = raw.get(line).map(|s| s.trim()) else {
+                    continue;
+                };
                 if !mine.iter().any(|held| held.contains(text)) {
                     mine.push(format!("{}  {}", line + 1, text));
                 }
@@ -167,23 +171,27 @@ fn module_rows(
             });
         }
         // A top-level constant is no piece of its own: its own line is the whole of it.
+        let code = outline::strip(src.text);
         let raw: Vec<&str> = src.text.lines().collect();
-        for (line_at, text) in raw.iter().enumerate() {
-            let Some(rest) = text.strip_prefix(b) else {
-                continue;
-            };
-            if !matches!(rest.chars().next(), Some(' ' | ':' | '=') | None) {
+        for line_at in 0..code.len() {
+            if code.carried(line_at) {
                 continue;
             }
-            if text.starts_with(|c: char| c.is_whitespace()) {
+            let stripped = code.at(line_at);
+            if stripped.starts_with(|c: char| c.is_whitespace()) {
+                continue;
+            }
+            if !binds_name(stripped, b) {
                 continue;
             }
             if !seen.insert((label.clone(), line_at)) {
                 continue;
             }
+            used.push(at);
+            let shown = raw.get(line_at).map_or(stripped, |s| s.trim());
             rows.push(Row {
                 heading: None,
-                text: format!("  {label}:{}  {}", line_at + 1, text.trim()),
+                text: format!("  {label}:{}  {}", line_at + 1, shown),
             });
         }
     }
@@ -295,19 +303,60 @@ fn member_row(table: &Table, at: usize) -> String {
     )
 }
 
-// Lines inside one class body that bind `name` at its own level: a class variable, a folded annotation.
-fn members(raw: &[&str], from: usize, to: usize, name: &str) -> Vec<usize> {
+// Lines inside one class body that bind `name` at its own level: a class variable or annotation.
+fn members(code: &outline::Code, class_at: usize, to: usize, name: &str) -> Vec<usize> {
+    let class_line = code.at(class_at);
+    let class_indent = class_line.len() - class_line.trim_start().len();
+    let end = (to + 1).min(code.len());
+    let body_indent = ((class_at + 1)..end)
+        .filter(|&at| !code.carried(at))
+        .filter_map(|at| {
+            let line = code.at(at);
+            let trimmed = line.trim_start();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let indent = line.len() - trimmed.len();
+            (indent > class_indent).then_some(indent)
+        })
+        .min();
+    let Some(body_indent) = body_indent else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
-    for (at, text) in raw.iter().enumerate().take(to.min(raw.len())).skip(from) {
-        let Some(rest) = text.trim().strip_prefix(name) else {
+    for at in (class_at + 1)..end {
+        if code.carried(at) {
             continue;
-        };
-        let next = rest.trim_start().chars().next();
-        if matches!(next, Some(':' | '=' | ',')) {
+        }
+        let line = code.at(at);
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || line.len() - trimmed.len() != body_indent {
+            continue;
+        }
+        if binds_name(trimmed, name) {
             out.push(at);
         }
     }
     out
+}
+
+// Whether a statement line binds `name` via assignment or type annotation (excluding `==`).
+fn binds_name(trimmed: &str, name: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix(name) else {
+        return false;
+    };
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return false;
+    }
+    let after = rest.trim_start();
+    if after.starts_with(':') {
+        return true;
+    }
+    after.starts_with('=') && !after.starts_with("==")
 }
 
 // Whether this piece binds `word`: the name it declares, or the class it opens.
@@ -315,7 +364,7 @@ fn names(table: &Table, line: &Line, word: &str) -> bool {
     let Some(kind) = lang::shape(table, line) else {
         return false;
     };
-    if kind == "import" || kind == "from" {
+    if !matches!(kind, "class" | "def") {
         return false;
     }
     let Some(exact) = line.exact.as_deref() else {

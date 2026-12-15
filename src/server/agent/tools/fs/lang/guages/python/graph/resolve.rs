@@ -17,43 +17,47 @@ pub(super) fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
     };
     let scanned = outline::strip(&text);
     let init = path.file_name().is_some_and(|name| name == "__init__.py");
-    let listed = all_names(&scanned).unwrap_or_default();
+    let listed = all_names(&text, &scanned).unwrap_or_default();
     let roots = search_roots(path, &dom, loader);
     let mut out = Vec::new();
     for at in imports(&scanned) {
         let folded = fold(&scanned, at);
-        let Some((level, module, names)) = use_of(&folded) else {
-            continue;
-        };
-        for (name, wrote) in names {
+        for entry in use_of(&folded) {
             let mut targets: Vec<PathBuf> = Vec::new();
             let mut via: Vec<PathBuf> = Vec::new();
-            if level == 0 {
+            if entry.level == 0 {
                 for root in &roots {
-                    let found =
-                        resolve(root, &module, name.as_deref(), &dom.tree, loader, &mut via);
+                    let found = resolve(
+                        root,
+                        &entry.module,
+                        entry.symbol.as_deref(),
+                        &dom.tree,
+                        loader,
+                        &mut via,
+                    );
                     if !found.is_empty() {
                         targets = found;
                         break;
                     }
                 }
             } else if let Ok(package) = package_of(path, &dom.tree)
-                && let Some(base) = absolute(&package, level, &module)
+                && let Some(base) = absolute(&package, entry.level, &entry.module)
             {
                 targets = resolve(
                     &dom.tree,
                     &base,
-                    name.as_deref(),
+                    entry.symbol.as_deref(),
                     &dom.tree,
                     loader,
                     &mut via,
                 );
             }
-            let forwards = init || name.as_ref().is_some_and(|name| listed.contains(name));
+            let shown = entry.bound.or(entry.symbol);
+            let forwards = init || shown.as_ref().is_some_and(|name| listed.contains(name));
             out.push(RawEdge {
                 line: at,
-                wrote,
-                symbols: name.into_iter().collect(),
+                wrote: entry.wrote,
+                symbols: shown.into_iter().collect(),
                 targets,
                 via,
                 re_export: forwards,
@@ -128,9 +132,15 @@ fn resolve(
     targets
 }
 
-type Use = (usize, Vec<String>, Vec<(Option<String>, String)>);
+struct ImportEntry {
+    level: usize,
+    module: Vec<String>,
+    symbol: Option<String>,
+    bound: Option<String>,
+    wrote: String,
+}
 
-fn use_of(folded: &str) -> Option<Use> {
+fn use_of(folded: &str) -> Vec<ImportEntry> {
     let folded = folded.trim();
     if let Some(rest) = folded.strip_prefix("import ") {
         let mut out = Vec::new();
@@ -148,12 +158,22 @@ fn use_of(folded: &str) -> Option<Use> {
                 continue;
             }
             let bound = alias.or_else(|| segs.first().cloned());
-            out.push((bound, path.to_string()));
+            out.push(ImportEntry {
+                level: 0,
+                module: segs,
+                symbol: None,
+                bound,
+                wrote: path.to_string(),
+            });
         }
-        return Some((0, Vec::new(), out));
+        return out;
     }
-    let rest = folded.strip_prefix("from ")?;
-    let (head, tail) = rest.split_once(" import ")?;
+    let Some(rest) = folded.strip_prefix("from ") else {
+        return Vec::new();
+    };
+    let Some((head, tail)) = rest.split_once(" import ") else {
+        return Vec::new();
+    };
     let head = head.trim();
     let level = head.chars().take_while(|c| *c == '.').count();
     let module: Vec<String> = head
@@ -173,15 +193,22 @@ fn use_of(folded: &str) -> Option<Use> {
         if item.is_empty() || item == "*" {
             continue;
         }
-        let name = item
-            .rsplit_once(" as ")
-            .map_or(item, |(_, alias)| alias.trim());
-        if name.is_empty() || name == "*" {
+        let (orig, bound) = match item.rsplit_once(" as ") {
+            Some((orig, alias)) => (orig.trim(), alias.trim()),
+            None => (item, item),
+        };
+        if orig.is_empty() || orig == "*" || bound.is_empty() {
             continue;
         }
-        out.push((Some(name.to_string()), head.to_string()));
+        out.push(ImportEntry {
+            level,
+            module: module.clone(),
+            symbol: Some(orig.to_string()),
+            bound: Some(bound.to_string()),
+            wrote: head.to_string(),
+        });
     }
-    Some((level, module, out))
+    out
 }
 
 fn package_of(path: &Path, tree: &Path) -> std::result::Result<Vec<String>, ()> {
@@ -253,25 +280,22 @@ fn follow(
         if !folded.starts_with("from ") {
             continue;
         }
-        let Some((level, module, names)) = use_of(&folded) else {
-            continue;
-        };
-        if !names
-            .iter()
-            .any(|(name, _)| name.as_deref() == Some(symbol))
-        {
-            continue;
+        for entry in use_of(&folded) {
+            if entry.bound.as_deref() != Some(symbol) {
+                continue;
+            }
+            let orig = entry.symbol.as_deref().unwrap_or(symbol);
+            let Some(base) = absolute(&package, entry.level, &entry.module) else {
+                continue;
+            };
+            let targets =
+                submodule(&base, orig, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
+            let Some(land) = targets.into_iter().find(|path| path != file) else {
+                continue;
+            };
+            via.push(file.to_path_buf());
+            return follow(tree, &land, orig, loader, via);
         }
-        let Some(base) = absolute(&package, level, &module) else {
-            continue;
-        };
-        let targets =
-            submodule(&base, symbol, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
-        let Some(land) = targets.into_iter().find(|path| path != file) else {
-            continue;
-        };
-        via.push(file.to_path_buf());
-        return follow(tree, &land, symbol, loader, via);
     }
     Some(file.to_path_buf())
 }

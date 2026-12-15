@@ -9,10 +9,10 @@ pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 
 // The words the language reserves.
 const KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
-    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
-    "in", "is", "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-    "while", "with", "yield",
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "case", "class",
+    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
+    "import", "in", "is", "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return",
+    "try", "while", "with", "yield",
 ];
 
 // The string prefixes the language accepts before a quote.
@@ -78,10 +78,10 @@ impl<'a> Painter<'a> {
                     self.eat(1);
                 }
                 self.end();
-            } else if let Some((width, raw)) = self.prefix() {
-                self.string(width, raw);
+            } else if let Some(width) = self.prefix() {
+                self.string(width);
             } else if ch == '"' || ch == '\'' {
-                self.string(0, false);
+                self.string(0);
             } else if ch.is_ascii_digit() {
                 self.begin(Ink::Number);
                 self.number();
@@ -109,8 +109,8 @@ impl<'a> Painter<'a> {
         self.out
     }
 
-    // How many chars of a string prefix stand here, and whether it declares its escapes raw, when a quote follows.
-    fn prefix(&self) -> Option<(usize, bool)> {
+    // How many chars of a string prefix stand here, when a quote follows.
+    fn prefix(&self) -> Option<usize> {
         let mut text = String::new();
         for k in 0..3 {
             let ch = self.peek(k)?;
@@ -119,14 +119,14 @@ impl<'a> Painter<'a> {
             }
             text.push(ch.to_ascii_lowercase());
             if PREFIXES.contains(&text.as_str()) && matches!(self.peek(k + 1), Some('"' | '\'')) {
-                return Some((k + 1, text.contains('r')));
+                return Some(k + 1);
             }
         }
         None
     }
 
     // A string opening after `lead` prefix chars: its own quote, three of them when it is a triple.
-    fn string(&mut self, lead: usize, raw: bool) {
+    fn string(&mut self, lead: usize) {
         self.begin(Ink::String);
         self.eat(lead);
         let Some(quote) = self.peek(0) else {
@@ -137,7 +137,7 @@ impl<'a> Painter<'a> {
         self.eat(if triple { 3 } else { 1 });
         while self.at < self.text.len() {
             let ch = self.cur();
-            if ch == '\\' && !raw {
+            if ch == '\\' {
                 self.eat(2);
                 continue;
             }
@@ -162,10 +162,14 @@ impl<'a> Painter<'a> {
     }
 
     fn number(&mut self) {
+        let mut dot = false;
         while self.at < self.text.len() {
             let ch = self.cur();
-            let sign = (ch == '+' || ch == '-') && self.last() == Some('e');
-            if ch.is_alphanumeric() || ch == '_' || ch == '.' || sign {
+            let sign = (ch == '+' || ch == '-') && matches!(self.last(), Some('e' | 'E'));
+            if ch == '.' && !dot {
+                dot = true;
+                self.eat(1);
+            } else if ch.is_alphanumeric() || ch == '_' || sign {
                 self.eat(1);
             } else {
                 break;
