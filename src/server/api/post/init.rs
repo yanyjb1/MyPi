@@ -89,6 +89,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
                 name,
                 anchor: None,
                 meta: Some(Ref::Batch(0)),
+                parent: None,
             },
         ],
     })?;

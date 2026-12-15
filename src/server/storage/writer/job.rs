@@ -36,6 +36,9 @@ pub(crate) enum Answer {
     /// The job left nothing to hand back.
     Done,
 
+    /// The session id produced or retained by a rewind.
+    Session(i64),
+
     /// How many rows the delete removed.
     Rows(usize),
 
@@ -49,6 +52,7 @@ impl Answer {
         match self {
             Answer::Landed(_) => "landed",
             Answer::Done => "done",
+            Answer::Session(_) => "session",
             Answer::Rows(_) => "rows",
             Answer::Export(_) => "export",
         }

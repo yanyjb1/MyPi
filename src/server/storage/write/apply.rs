@@ -77,6 +77,7 @@ fn one(
             name,
             anchor,
             meta,
+            parent,
         } => {
             let anchor = match anchor {
                 Some(a) => Some(id_of(ids, a)?),
@@ -84,6 +85,10 @@ fn one(
             };
             let meta = match meta {
                 Some(m) => Some(id_of(ids, m)?),
+                None => None,
+            };
+            let parent = match parent {
+                Some(p) => Some(id_of(ids, p)?),
                 None => None,
             };
             sessions::insert(
@@ -94,6 +99,7 @@ fn one(
                 name.as_deref(),
                 anchor,
                 meta,
+                parent,
             )?
         }
         Row::Rename { session, name } => {

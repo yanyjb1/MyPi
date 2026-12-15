@@ -31,9 +31,9 @@ impl Reply {
         }
     }
 
-    fn signal(signal: Signal) -> Self {
+    fn signal(done: Value, signal: Signal) -> Self {
         Self {
-            done: json!({}),
+            done,
             signal: Some(signal),
             closed: Vec::new(),
         }
@@ -98,11 +98,14 @@ fn meta(api: &Api, viewer: &str, ask: &Value) -> Result<Reply, Refuse> {
         "rewind" => ("rewind", post::rewind::apply(api, viewer, content)?),
         other => return Err(Refuse::new("unknown_meta").args(json!({"name": other}))),
     };
-    Ok(Reply::signal(Signal {
-        session,
-        name: signal,
-        content: value,
-    }))
+    Ok(Reply::signal(
+        value.clone(),
+        Signal {
+            session,
+            name: signal,
+            content: value,
+        },
+    ))
 }
 
 pub(crate) fn subscribe(

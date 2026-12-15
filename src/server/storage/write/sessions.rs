@@ -11,15 +11,16 @@ pub(crate) fn insert(
     name: Option<&str>,
     anchor: Option<i64>,
     meta: Option<i64>,
+    parent: Option<i64>,
 ) -> Result<i64> {
     let (provider, id) = match model {
         Some((p, m)) => (Some(p.as_str()), Some(m.as_str())),
         None => (None, None),
     };
     tx.execute(
-        "INSERT INTO sessions (started_at, cwd, provider, model, name, anchor, meta)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        rusqlite::params![started_at, cwd, provider, id, name, anchor, meta],
+        "INSERT INTO sessions (started_at, cwd, provider, model, name, anchor, meta, parent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![started_at, cwd, provider, id, name, anchor, meta, parent],
     )?;
     Ok(tx.last_insert_rowid())
 }

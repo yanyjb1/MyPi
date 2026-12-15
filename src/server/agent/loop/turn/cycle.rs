@@ -440,6 +440,7 @@ fn effects(
                             name: Some(stem(answer)),
                             anchor: Some(anchor),
                             meta: Some(Ref::Batch(meta_at)),
+                            parent: None,
                         },
                     ]);
                     children.push((

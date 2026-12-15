@@ -1,6 +1,6 @@
 // `usage` — tokens per model, the cache-hit share, what it cost, and where the context stands: a session's bill is the union of stamped blocks, one lap, one stamp, nothing else counted.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -57,48 +57,79 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         .collect();
     let baseline = baseline_prompt(&reader, session);
 
-    let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
-    for turn in &turns {
-        let Some((provider, model)) = pair_of(turn) else {
-            continue;
-        };
-        groups
-            .entry(format!("{provider}:{model}"))
-            .or_default()
-            .rounds += 1;
-    }
-
-    // One stamped block bills one lap, priced at the turn found by interval coverage.
+    // Context estimation stays scoped to the active branch; spend and token totals aggregate the whole session tree without double-counting shared blocks.
     let mut stamps: Vec<estimate::Stamp> = Vec::new();
+    let mut active_seen: HashSet<i64> = HashSet::new();
     for (turn, span) in spans(&turns) {
-        // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
-        let Some((provider, model)) = pair_of(turn) else {
+        if pair_of(turn).is_none() {
             continue;
-        };
-        let address = format!("{provider}:{model}");
+        }
         for block in stamped(&reader, span)? {
+            let block_id = block["id"].as_i64().unwrap_or(0);
+            if !active_seen.insert(block_id) {
+                continue;
+            }
             let Some(prompt) = block["usage_prompt"].as_i64() else {
                 continue;
             };
-            let prompt = prompt.max(0) as u64;
-            let completion = block["usage_completion"].as_i64().unwrap_or(0).max(0) as u64;
             stamps.push(estimate::Stamp {
-                at: block["id"].as_i64().unwrap_or(0),
-                prompt,
-                completion,
+                at: block_id,
+                prompt: prompt.max(0) as u64,
+                completion: block["usage_completion"].as_i64().unwrap_or(0).max(0) as u64,
             });
-            let tally = groups.entry(address.clone()).or_default();
-            tally.prompt += prompt as i64;
-            tally.completion += completion as i64;
-            tally.cached += block["usage_cached"].as_i64().unwrap_or(0);
-            tally.written += block["usage_cache_write"].as_i64().unwrap_or(0);
         }
     }
     // Stamps in block order: a compaction's borrowed rounds sit after the summary in the list but carry older blocks, and the cut is a block id.
     stamps.sort_by_key(|stamp| stamp.at);
 
-    // The subagents: one pool, the sessions this conversation spawned, each billed at its own model.
-    let sub = collect_subagents(&reader, session)?;
+    let root = reader.tree_root(session)?;
+    let tree_sessions = reader.tree_descendants(root)?;
+
+    let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut seen_blocks: HashSet<i64> = HashSet::new();
+    let mut seen_turns: HashSet<(String, String)> = HashSet::new();
+    for &branch_id in &tree_sessions {
+        let branch_turns = if branch_id == session {
+            None
+        } else {
+            Some(reader.turns(branch_id)?)
+        };
+        let slice = branch_turns.as_deref().unwrap_or(&turns);
+        for turn in slice {
+            let Some((provider, model)) = pair_of(turn) else {
+                continue;
+            };
+            let address = format!("{provider}:{model}");
+            let key = (address.clone(), turn["ranges"].to_string());
+            if seen_turns.insert(key) {
+                groups.entry(address).or_default().rounds += 1;
+            }
+        }
+        for (turn, span) in spans(slice) {
+            // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
+            let Some((provider, model)) = pair_of(turn) else {
+                continue;
+            };
+            let address = format!("{provider}:{model}");
+            for block in stamped(&reader, span)? {
+                let block_id = block["id"].as_i64().unwrap_or(0);
+                if !seen_blocks.insert(block_id) {
+                    continue;
+                }
+                let Some(prompt) = block["usage_prompt"].as_i64() else {
+                    continue;
+                };
+                let tally = groups.entry(address.clone()).or_default();
+                tally.prompt += prompt.max(0);
+                tally.completion += block["usage_completion"].as_i64().unwrap_or(0).max(0);
+                tally.cached += block["usage_cached"].as_i64().unwrap_or(0);
+                tally.written += block["usage_cache_write"].as_i64().unwrap_or(0);
+            }
+        }
+    }
+
+    // The subagents: one pool, the sessions this conversation tree spawned, each billed at its own model.
+    let sub = collect_subagents(&reader, &tree_sessions)?;
 
     let cfg = api.cfg();
     let fx = cfg
@@ -245,9 +276,15 @@ fn stamped(reader: &Reader, span: [i64; 2]) -> Result<Vec<Value>> {
     )
 }
 
-// Every session this one spawned, its bill added into the pools by model address.
-fn collect_subagents(reader: &Reader, session: i64) -> Result<BTreeMap<String, Tally>> {
-    let ranges = reader.ranges(session)?;
+// Every session this conversation tree spawned, its bill added into the pools by model address.
+fn collect_subagents(reader: &Reader, sessions: &[i64]) -> Result<BTreeMap<String, Tally>> {
+    let mut ranges = Vec::new();
+    for &session in sessions {
+        ranges.extend(reader.ranges(session)?);
+    }
+    if ranges.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let rows = reader.query(
         &Query::new(Sheet::Sessions)
             .columns(&["id"])
@@ -255,10 +292,15 @@ fn collect_subagents(reader: &Reader, session: i64) -> Result<BTreeMap<String, T
             .order("id", Order::Asc),
     )?;
     let mut out: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut seen_blocks: HashSet<i64> = HashSet::new();
+    let mut seen_children: HashSet<i64> = HashSet::new();
     for row in &rows {
         let Some(child) = row["id"].as_i64() else {
             continue;
         };
+        if !seen_children.insert(child) {
+            continue;
+        }
         let turns = reader.turns(child)?;
         for turn in &turns {
             if let Some((provider, model)) = pair_of(turn) {
@@ -272,6 +314,10 @@ fn collect_subagents(reader: &Reader, session: i64) -> Result<BTreeMap<String, T
             };
             let address = format!("{provider}:{model}");
             for block in stamped(reader, span)? {
+                let block_id = block["id"].as_i64().unwrap_or(0);
+                if !seen_blocks.insert(block_id) {
+                    continue;
+                }
                 let Some(prompt) = block["usage_prompt"].as_i64() else {
                     continue;
                 };

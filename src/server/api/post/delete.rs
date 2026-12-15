@@ -1,4 +1,6 @@
-// `delete` — a child is refused; a parent takes its children with it.
+// `delete` — only root sessions may be deleted; deleting a root removes its whole branch tree and anchored subagents.
+
+use std::collections::HashSet;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -15,10 +17,6 @@ use super::emit;
 pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Vec<i64>, Refuse> {
     let session = i64_of(ask, "session")?;
     emit::require_writer(api, viewer, session)?;
-    if api.relay().busy(session) {
-        api.relay().notice(session, Text::warning("delete_busy"));
-        return Err(Refuse::new("delete_busy"));
-    }
 
     let reader = api.reader()?;
     let row = reader
@@ -27,19 +25,46 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Vec<i64>, Re
     if row["anchor"].is_i64() {
         return Err(Refuse::new("child_delete"));
     }
-    let children = reader.query(
-        &Query::new(Sheet::Sessions)
-            .columns(&["id"])
-            .filter(vec![Cond::Within("anchor", reader.ranges(session)?)])
-            .order("id", Order::Asc),
-    )?;
+    if row["parent"].is_i64() {
+        return Err(Refuse::new("branch_delete"));
+    }
+
+    let branches = reader.tree_descendants(session)?;
+    for id in &branches {
+        if api.relay().busy(*id) {
+            api.relay().notice(session, Text::warning("delete_busy"));
+            return Err(Refuse::new("delete_busy"));
+        }
+    }
+
+    let mut all_ranges = Vec::new();
+    for id in &branches {
+        all_ranges.extend(reader.ranges(*id)?);
+    }
+    let children = if all_ranges.is_empty() {
+        Vec::new()
+    } else {
+        reader.query(
+            &Query::new(Sheet::Sessions)
+                .columns(&["id"])
+                .filter(vec![Cond::Within("anchor", all_ranges)])
+                .order("id", Order::Asc),
+        )?
+    };
     drop(reader);
 
-    let mut ids: Vec<i64> = children
+    let mut seen = HashSet::new();
+    let mut ids = Vec::new();
+    for id in children
         .iter()
         .filter_map(|row| row["id"].as_i64())
-        .collect();
-    ids.push(session);
+        .chain(branches.into_iter())
+    {
+        if seen.insert(id) {
+            ids.push(id);
+        }
+    }
+
     // The memos leave the database before the rows that hold them, one file per session.
     let folder = api
         .cfg()

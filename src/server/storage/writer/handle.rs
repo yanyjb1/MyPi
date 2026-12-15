@@ -56,10 +56,10 @@ impl Writer {
         }
     }
 
-    // Cut a session's list back to the picked block, then sweep what nothing references.
-    pub fn rewind(&self, target: Target) -> Result<()> {
+    // Cut a session's list before the picked block, pruning in place or forking a new branch.
+    pub fn rewind(&self, target: Target) -> Result<i64> {
         match self.call(What::Rewind(target))? {
-            Answer::Done => Ok(()),
+            Answer::Session(id) => Ok(id),
             other => anyhow::bail!("the writer answered `{}` to a rewind", other.name()),
         }
     }

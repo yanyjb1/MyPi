@@ -42,6 +42,8 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
             blocks.push(block);
         }
     }
+    let branches = reader.tree_branches(session)?;
+    drop(reader);
     drop(list);
     crate::platform::mem::reclaim();
     structure.reverse();
@@ -59,6 +61,7 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         "session": session,
         "structure": structure,
         "blocks": blocks,
+        "branches": branches,
         "todo": todo,
         "effort": effort,
     }))

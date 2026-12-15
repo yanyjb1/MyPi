@@ -8,6 +8,7 @@ pub mod query;
 pub mod reader;
 pub mod schema;
 pub mod shape;
+mod tree;
 pub(crate) mod write;
 pub(crate) mod writer;
 

@@ -1,4 +1,4 @@
-// `rewind` — cut the list back to a block.
+// `rewind` — cut the session before a block, pruning in place or forking a new branch.
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -17,11 +17,15 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Value, Refus
     if api.relay().busy(session) {
         return Err(Refuse::new("busy"));
     }
-    api.writer().rewind(Target {
+    let prune = api.cfg().prune_on_rewind();
+    let target_session = api.writer().rewind(Target {
         session,
         turn,
         block,
+        prune,
     })?;
-    api.ledger().forget(session);
-    Ok(json!({"turn": turn, "block": block}))
+    if target_session == session {
+        api.ledger().forget(session);
+    }
+    Ok(json!({"session": target_session, "turn": turn, "block": block}))
 }

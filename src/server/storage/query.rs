@@ -74,6 +74,7 @@ impl Sheet {
                 ("model", "model"),
                 ("anchor", "anchor"),
                 ("meta", "meta"),
+                ("parent", "parent"),
             ],
             Sheet::Turns => &[
                 ("turn_id", "turn_id"),

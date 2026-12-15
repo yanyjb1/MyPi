@@ -29,7 +29,8 @@ use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
     KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS, KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL,
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT, KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
-    KEY_CONFIG_SERVER_PLATFORM_HOME, KEY_CONFIG_SERVER_REQUEST_COMPACT_INSTRUCTION_FILE,
+    KEY_CONFIG_SERVER_PLATFORM_HOME, KEY_CONFIG_SERVER_PRUNE_ON_REWIND,
+    KEY_CONFIG_SERVER_REQUEST_COMPACT_INSTRUCTION_FILE,
     KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL, KEY_CONFIG_SERVER_REQUEST_STREAMING,
 };
 #[cfg(feature = "browser")]
@@ -435,6 +436,15 @@ impl Config {
             .get(KEY_CONFIG_SERVER_REQUEST_STREAMING)
             .and_then(Value::as_text)
             .map(|text| text == "immediate")
+            .unwrap_or(true)
+    }
+
+    // Whether a rewind prunes in place (true) or forks a new branch (false).
+    pub fn prune_on_rewind(&self) -> bool {
+        self.effective(None)
+            .values
+            .get(KEY_CONFIG_SERVER_PRUNE_ON_REWIND)
+            .and_then(Value::as_bool)
             .unwrap_or(true)
     }
 

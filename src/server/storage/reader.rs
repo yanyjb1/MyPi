@@ -26,7 +26,7 @@ impl Reader {
     }
 
     // The reader's one connection: it is only taken out when the reader drops.
-    fn conn(&self) -> &Connection {
+    pub(super) fn conn(&self) -> &Connection {
         self.conn.as_ref().expect("a reader holds its connection")
     }
 
@@ -40,11 +40,11 @@ impl Reader {
             |r| {
                 let mut value = session_json(session_meta(r)?);
                 if let Value::Object(map) = &mut value {
-                    map.insert("first_user".to_string(), json!(r.get::<_, Option<String>>(8)?));
-                    map.insert("bytes".to_string(), json!(r.get::<_, Option<i64>>(9)?.unwrap_or(0)));
-                    map.insert("last_ts".to_string(), json!(r.get::<_, Option<String>>(10)?));
-                    map.insert("rounds".to_string(), json!(r.get::<_, Option<i64>>(11)?.unwrap_or(0)));
-                    map.insert("memos".to_string(), json!(r.get::<_, Option<i64>>(12)?.unwrap_or(0)));
+                    map.insert("first_user".to_string(), json!(r.get::<_, Option<String>>(9)?));
+                    map.insert("bytes".to_string(), json!(r.get::<_, Option<i64>>(10)?.unwrap_or(0)));
+                    map.insert("last_ts".to_string(), json!(r.get::<_, Option<String>>(11)?));
+                    map.insert("rounds".to_string(), json!(r.get::<_, Option<i64>>(12)?.unwrap_or(0)));
+                    map.insert("memos".to_string(), json!(r.get::<_, Option<i64>>(13)?.unwrap_or(0)));
                 }
                 Ok(value)
             },
@@ -449,6 +449,7 @@ fn session_json(row: SessionMeta) -> Value {
         "model": row.model,
         "anchor": row.anchor,
         "meta": row.meta,
+        "parent": row.parent,
     })
 }
 

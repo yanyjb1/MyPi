@@ -11,8 +11,8 @@ use super::super::notice::{ConfigNotice, warn};
 use super::super::registry::{self, Value};
 use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
-    KEY_CONFIG_SERVER_PLATFORM_IPC, KEY_CONFIG_SERVER_PRUNE_ON_REWIND,
-    KEY_CONFIG_SERVER_REQUEST_STREAMING, KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS, STREAMING,
+    KEY_CONFIG_SERVER_PLATFORM_IPC, KEY_CONFIG_SERVER_REQUEST_STREAMING,
+    KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS, STREAMING,
 };
 use super::aliases;
 
@@ -49,12 +49,6 @@ pub(super) fn check(
     notices: &mut Vec<ConfigNotice>,
     models: &ModelsConfig,
 ) {
-    if matches!(
-        values.get(KEY_CONFIG_SERVER_PRUNE_ON_REWIND),
-        Some(Value::Bool(false))
-    ) {
-        panic!("config.server.pruneOnRewind can only be true; the branch path is not built");
-    }
     if matches!(
         values.get(KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS),
         Some(Value::Int(n)) if *n <= 0

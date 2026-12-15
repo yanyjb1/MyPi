@@ -169,10 +169,9 @@ pub struct SessionMeta {
     /// configured default.
     pub provider: Option<String>,
     pub model: Option<String>,
-    /// The block that spawned this session; `None` = a main session.
     pub anchor: Option<i64>,
-    /// The request archive this session reads its system prompt and tools from.
     pub meta: Option<i64>,
+    pub parent: Option<i64>,
 }
 
 /// The conversation-invariant part of one session anchor. It never enters the message list;
@@ -236,6 +235,7 @@ pub enum Row {
         name: Option<String>,
         anchor: Option<Ref>,
         meta: Option<Ref>,
+        parent: Option<Ref>,
     },
     /// `sessions.name`.
     Rename { session: i64, name: Option<String> },
