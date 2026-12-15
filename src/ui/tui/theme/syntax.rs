@@ -1,4 +1,4 @@
-// The syntax palette: eight ink words, and the colors a theme file gives them.
+// The syntax palette: nine ink words, and the colors a theme file gives them.
 
 use std::path::Path;
 
@@ -6,7 +6,7 @@ use ratatui::style::Color;
 use serde_json::Value;
 
 // One row per ink: the word a span carries, the token a theme file spells it with, and the titanium color that paints it when no file answers.
-const INKS: [(&str, &str, Color); 8] = [
+const INKS: [(&str, &str, Color); 9] = [
     ("comment", "syntaxComment", rgb(0x8d, 0x94, 0xa3)),
     ("keyword", "syntaxKeyword", rgb(0x00, 0xb4, 0xff)),
     ("function", "syntaxFunction", rgb(0x00, 0xff, 0x88)),
@@ -15,21 +15,22 @@ const INKS: [(&str, &str, Color); 8] = [
     ("type", "syntaxType", rgb(0x00, 0xb4, 0xff)),
     ("operator", "syntaxOperator", rgb(0x00, 0xb4, 0xff)),
     ("punctuation", "syntaxPunctuation", rgb(0x9c, 0xa3, 0xb0)),
+    ("variable", "syntaxVariable", rgb(0xc4, 0xb5, 0xfd)),
 ];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
 }
 
-// The eight inks of one theme; titanium until a file says otherwise.
+// The nine inks of one theme; titanium until a file says otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Syntax {
-    inks: [Color; 8],
+    inks: [Color; 9],
 }
 
 impl Default for Syntax {
     fn default() -> Self {
-        let mut inks = [Color::Reset; 8];
+        let mut inks = [Color::Reset; 9];
         for (at, (_, _, color)) in INKS.iter().enumerate() {
             inks[at] = *color;
         }
@@ -38,7 +39,7 @@ impl Default for Syntax {
 }
 
 impl Syntax {
-    // The color one ink word paints; a word outside the eight paints nothing.
+    // The color one ink word paints; a word outside the nine paints nothing.
     pub fn color(&self, ink: &str) -> Option<Color> {
         let at = INKS.iter().position(|(word, _, _)| *word == ink)?;
         Some(self.inks[at])

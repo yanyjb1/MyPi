@@ -259,9 +259,9 @@ impl<'a> Blank<'a> {
         self.end();
     }
 
-    // Paint one `$name` or `$@` reference, its `$` included, as a keyword.
+    // Paint one `$name` or `$@` reference, its `$` included, as a variable.
     fn bare(&mut self) {
-        self.begin(Ink::Keyword);
+        self.begin(Ink::Variable);
         self.cut();
         match self.peek(0) {
             Some(c) if c.is_alphanumeric() || c == '_' => {
@@ -280,7 +280,7 @@ impl<'a> Blank<'a> {
 
     // Paint and blank a `${…}` reference whole: its `#`, `%` and `:` hold no comment and open no body.
     fn brace(&mut self) {
-        self.begin(Ink::Keyword);
+        self.begin(Ink::Variable);
         self.skip(2);
         let mut depth = 1i64;
         while let Some(c) = self.peek(0) {

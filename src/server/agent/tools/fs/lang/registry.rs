@@ -131,7 +131,7 @@ pub(crate) struct Tests {
     pub(crate) run: fn(&Path, &[PathBuf], &[String], &Arc<Stop>) -> Verdict,
 }
 
-// The eight inks a span may take: the classes a fixed theme colors, and no others.
+// The nine inks a span may take: the classes a fixed theme colors, and no others.
 #[derive(Clone, Copy)]
 pub(crate) enum Ink {
     Comment,
@@ -142,9 +142,10 @@ pub(crate) enum Ink {
     Type,
     Operator,
     Punctuation,
+    Variable,
 }
 
-// One span of one line, in that line's own coordinates: UTF-16 units, half-open, the line ending never counted. Variables and whitespace are never named, so a front end paints only what an ink covers.
+// One span of one line, in that line's own coordinates: UTF-16 units, half-open, the line ending never counted. Plain identifiers and whitespace are never named, so a front end paints only what an ink covers.
 pub(crate) struct Stained {
     // The 1-based line it sits on.
     pub(crate) line: usize,
@@ -177,6 +178,7 @@ impl Ink {
             Ink::Type => "type",
             Ink::Operator => "operator",
             Ink::Punctuation => "punctuation",
+            Ink::Variable => "variable",
         }
     }
 }

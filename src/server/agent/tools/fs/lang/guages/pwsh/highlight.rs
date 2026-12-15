@@ -131,7 +131,7 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
         if ch == '$' {
             let from = i;
             let (next_b, next_i) = scan_variable(code, b, i);
-            out.push((from, next_i, Ink::Keyword));
+            out.push((from, next_i, Ink::Variable));
             b = next_b;
             i = next_i;
             mood.head = false;

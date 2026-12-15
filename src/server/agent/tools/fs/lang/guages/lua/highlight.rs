@@ -174,7 +174,9 @@ impl<'a> Painter<'a> {
             self.eat(1);
         }
         let text = &self.text[start..self.at];
-        let ink = if KEYWORDS.contains(&text) {
+        let ink = if text == "self" {
+            Ink::Variable
+        } else if KEYWORDS.contains(&text) {
             Ink::Keyword
         } else if self.ahead() == Some('(') {
             Ink::Function

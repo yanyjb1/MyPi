@@ -128,7 +128,7 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
         }
         if ch == '$' {
             let (from, to) = variable(code, i);
-            out.push((from, to, Ink::Keyword));
+            out.push((from, to, Ink::Variable));
             while i < to {
                 match code[b..].chars().next() {
                     Some(c) => {
@@ -169,9 +169,14 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
             let word = &code[word_at..b];
             if KEYWORDS.contains(&word) {
                 out.push((from, i, Ink::Keyword));
-            // A word where a command stands is the command; its arguments are plain, and so is an assignment's own name.
-            } else if mood.head && !mood.pattern && code[b..].chars().next() != Some('=') {
-                out.push((from, i, Ink::Function));
+            // A word where a command stands is the command, unless `=` follows it as an assignment name.
+            } else if mood.head && !mood.pattern {
+                let ink = if code[b..].starts_with('=') {
+                    Ink::Variable
+                } else {
+                    Ink::Function
+                };
+                out.push((from, i, ink));
             }
             mood.word(word);
             continue;

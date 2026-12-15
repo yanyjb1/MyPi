@@ -40,7 +40,6 @@ const KEYWORDS: &[&str] = &[
     "static",
     "super",
     "switch",
-    "this",
     "throw",
     "true",
     "try",
@@ -134,7 +133,9 @@ fn walk(p: &mut Painter) {
                 break;
             }
         }
-        let ink = if KEYWORDS.contains(&word.as_str()) {
+        let ink = if word == "this" {
+            Ink::Variable
+        } else if KEYWORDS.contains(&word.as_str()) {
             Ink::Keyword
         } else if p.ahead() == Some('(') {
             Ink::Function

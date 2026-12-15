@@ -228,9 +228,9 @@ impl<'a> Blank<'a> {
         self.end();
     }
 
-    // Paint one `$name` or `$scope:name` reference, its `$` included, as a keyword.
+    // Paint one `$name` or `$scope:name` reference, its `$` included, as a variable.
     fn bare(&mut self) {
-        self.begin(Ink::Keyword);
+        self.begin(Ink::Variable);
         self.cut();
         while let Some(c) = self.peek(0) {
             let scoped = c == ':'
@@ -248,7 +248,7 @@ impl<'a> Blank<'a> {
 
     // Paint and blank a `${…}` reference whole: its `:` and `#` hold no comment and open no body.
     fn brace(&mut self) {
-        self.begin(Ink::Keyword);
+        self.begin(Ink::Variable);
         self.skip(2);
         let mut depth = 1i64;
         while let Some(c) = self.peek(0) {

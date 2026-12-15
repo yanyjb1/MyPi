@@ -70,7 +70,6 @@ const KEYWORDS: &[&str] = &[
     "super",
     "switch",
     "symbol",
-    "this",
     "throw",
     "true",
     "try",
@@ -193,7 +192,9 @@ fn words(read: &Read, at: usize, mood: &mut Mood) -> Vec<(usize, usize, Ink)> {
             }
             let word = &code[word_at..b];
             let after = code[b..].chars().next();
-            let ink = if KEYWORDS.iter().any(|k| k.eq_ignore_ascii_case(word)) {
+            let ink = if word == "this" {
+                Some(Ink::Variable)
+            } else if KEYWORDS.iter().any(|k| k.eq_ignore_ascii_case(word)) {
                 Some(Ink::Keyword)
             } else if mood.type_at || word.chars().next().is_some_and(char::is_uppercase) {
                 Some(Ink::Type)

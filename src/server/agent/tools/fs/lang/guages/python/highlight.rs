@@ -180,7 +180,9 @@ impl<'a> Painter<'a> {
             text.push(self.cur());
             self.eat(1);
         }
-        let ink = if KEYWORDS.contains(&text.as_str()) {
+        let ink = if matches!(text.as_str(), "self" | "cls") {
+            Ink::Variable
+        } else if KEYWORDS.contains(&text.as_str()) {
             Ink::Keyword
         } else if self.ahead() == Some('(') {
             Ink::Function

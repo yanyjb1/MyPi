@@ -35,6 +35,7 @@
     --syn-type: 0 180 255;
     --syn-operator: 0 180 255;
     --syn-punctuation: 156 163 176;
+    --syn-variable: 196 181 253;
   }
 
   :root[data-theme="light"] {
@@ -69,6 +70,7 @@
     --syn-type: 0 112 193;
     --syn-operator: 0 112 193;
     --syn-punctuation: 100 116 139;
+    --syn-variable: 124 58 237;
   }
 
   :root {

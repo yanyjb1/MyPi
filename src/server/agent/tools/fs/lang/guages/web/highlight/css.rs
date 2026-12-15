@@ -89,6 +89,24 @@ fn walk(p: &mut Painter) {
         p.span(line, from, ink);
         return;
     }
+    if ch == '-'
+        && p.peek(1) == Some('-')
+        && p.peek(2)
+            .is_some_and(|next| next.is_alphanumeric() || next == '_' || next == '-')
+    {
+        let (line, from) = (p.line, p.col);
+        p.eat(2);
+        while !p.done() {
+            let at = p.cur();
+            if at.is_alphanumeric() || at == '_' || at == '-' {
+                p.eat(1);
+            } else {
+                break;
+            }
+        }
+        p.span(line, from, Ink::Variable);
+        return;
+    }
     if ch.is_ascii_digit() {
         p.number();
         return;

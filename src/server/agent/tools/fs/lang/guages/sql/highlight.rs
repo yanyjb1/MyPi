@@ -145,7 +145,7 @@ impl<'a> Painter<'a> {
             } else if ch == '$' {
                 self.dollar();
             } else if ch == ':' && self.peek(1).is_some_and(is_word_start) {
-                self.begin(Ink::Operator);
+                self.begin(Ink::Variable);
                 self.eat(1);
                 while self.at < self.text.len() && is_word(self.cur()) {
                     self.eat(1);
@@ -238,7 +238,7 @@ impl<'a> Painter<'a> {
             }
             self.end();
         } else if self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
-            self.begin(Ink::Operator);
+            self.begin(Ink::Variable);
             self.eat(1);
             while self.at < self.text.len() && self.cur().is_ascii_digit() {
                 self.eat(1);

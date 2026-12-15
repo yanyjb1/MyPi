@@ -8,6 +8,7 @@
     "number": "#c096fc",
     "type": "#8BE9FD",
     "operator": "#ff7cc7",
-    "punctuation": "#F8F8F2"
+    "punctuation": "#F8F8F2",
+    "variable": "#FFB86C"
   }
 }

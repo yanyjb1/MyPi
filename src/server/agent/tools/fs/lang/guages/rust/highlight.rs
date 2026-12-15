@@ -11,7 +11,7 @@ pub(crate) static HIGHLIGHT: Highlight = Highlight { scan, runs: None };
 const KEYWORDS: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
-    "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
+    "ref", "return", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
     "where", "while", "yield",
 ];
 
@@ -146,7 +146,9 @@ impl<'a> Painter<'a> {
             text.push(self.cur());
             self.eat(1);
         }
-        let ink = if KEYWORDS.contains(&text.as_str()) {
+        let ink = if text == "self" {
+            Ink::Variable
+        } else if KEYWORDS.contains(&text.as_str()) {
             Ink::Keyword
         } else if self.macro_call() || self.ahead() == Some('(') {
             Ink::Function

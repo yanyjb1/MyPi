@@ -10,6 +10,7 @@ const INKS = {
   type: "syn-type",
   operator: "syn-operator",
   punctuation: "syn-punctuation",
+  variable: "syn-variable",
 };
 
 // A browser without the registry shows every block plain, and nothing here is a fallback.

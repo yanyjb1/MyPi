@@ -591,3 +591,7 @@
 ::highlight(syn-punctuation) {
   color: rgb(var(--syn-punctuation));
 }
+
+::highlight(syn-variable) {
+  color: rgb(var(--syn-variable));
+}
