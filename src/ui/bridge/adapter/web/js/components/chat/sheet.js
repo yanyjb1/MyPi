@@ -36,6 +36,7 @@ const KIND_MAP = {
 
 let trimTimer = 0;
 let renderedSession = null;
+let lastForks = null;
 let trailStamp = "";
 let shell = null;
 let observer = null;
@@ -272,7 +273,12 @@ function fillCompactLive(round, turn) {
   if (growMarkdown(bodyWrap, text)) numberPills(turn);
 }
 
+function rangesKey(round) {
+  return (round.ranges || []).map(([lo, hi]) => `${lo}-${hi}`).join(",");
+}
+
 function fillSettled(held, round, turn, forks) {
+  turn.dataset.ranges = rangesKey(round);
   if (round.compact) {
     fillCompactSettled(held, round, turn);
     return;
@@ -338,8 +344,12 @@ function settleTurnInPlace(held, round, turn, forks) {
     const item = liveItems[i];
     const piece = item.view;
     const id = paired ? paired.id : block.id;
-    if (!piece || !piece.node || item.settledId === id) continue;
+    if (!piece || !piece.node) continue;
     const fork = (forks && (forks.get(block.id) || (paired && forks.get(paired.id)))) || null;
+    if (item.settledId === id) {
+      if (fork && block.kind !== "wake") attachMeta(piece.node, { fork });
+      continue;
+    }
     if (block.kind !== "wake") attachMeta(piece.node, { turn: round.turn, block: id, fork });
     if (block.kind === "user") settleYou(piece.inner, block);
     else if (block.kind === "assistant") settleProse(piece.inner, block);
@@ -349,6 +359,7 @@ function settleTurnInPlace(held, round, turn, forks) {
 
   if (!round.streaming && loaded(held, round)) {
     delete turn.dataset.live;
+    turn.dataset.ranges = rangesKey(round);
     round.items = null;
   }
 }
@@ -431,6 +442,17 @@ function syncTrail(held, trail) {
   }
 }
 
+function hasForkChange(round, node, forks) {
+  if (node.querySelector(".branch-nav")) return true;
+  if (!forks || !forks.size) return false;
+  for (const [lo, hi] of round.ranges || []) {
+    for (const id of forks.keys()) {
+      if (lo <= id && id <= hi) return true;
+    }
+  }
+  return false;
+}
+
 // Sync the single axis of turn slots, hydrate visible/tail rounds, settle landed blocks in place, and update the trail.
 export function draw() {
   const held = state.session;
@@ -447,11 +469,14 @@ export function draw() {
     held.mounted.clear();
     nearTurns.clear();
     renderedSession = held.id;
+    lastForks = null;
     trailStamp = "";
   }
 
   const list = held.structure;
   const forks = forksOf(held);
+  const forksChanged = forks !== lastForks;
+  lastForks = forks;
   const aliveTurns = new Set();
   const missingRanges = [];
   const tailStart = Math.max(0, list.length - 8);
@@ -475,6 +500,13 @@ export function draw() {
       } else if (round.items) {
         syncStreamingTurn(round, node);
         if (round.ranges && round.ranges.length && loaded(held, round)) settleTurnInPlace(held, round, node, forks);
+      } else if (
+        loaded(held, round) &&
+        (node.dataset.live === "1" ||
+          node.dataset.ranges !== rangesKey(round) ||
+          (forksChanged && hasForkChange(round, node, forks)))
+      ) {
+        fillSettled(held, round, node, forks);
       }
     } else if (round.items && !round.streaming && loaded(held, round)) {
       round.items = null;
@@ -487,6 +519,15 @@ export function draw() {
     node.remove();
     held.mounted.delete(turn);
     nearTurns.delete(turn);
+  }
+
+  if (axis.children.length !== held.mounted.size) {
+    const tracked = new Set(held.mounted.values());
+    for (const child of [...axis.children]) {
+      if (tracked.has(child)) continue;
+      if (observer) observer.unobserve(child);
+      child.remove();
+    }
   }
 
   syncTrail(held, trail);

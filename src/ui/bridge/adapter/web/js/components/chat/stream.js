@@ -115,7 +115,6 @@ export function resetStream(held) {
   }
   held.busy = false;
   held.compacting = null;
-  held.mounted.clear();
   forget();
 }
 
@@ -307,6 +306,15 @@ function newest(said) {
   return "";
 }
 
+// Keep the active branch's entry inside `held.branches` in sync with newly landed ranges so fork switchers appear immediately.
+function syncBranchStructure(held) {
+  if (!Array.isArray(held.branches) || held.branches.length <= 1) return;
+  const latest = held.structure
+    .filter((r) => r.ranges && r.ranges.length)
+    .map((r) => ({ turn: r.turn, ranges: r.ranges }));
+  held.branches = held.branches.map((b) => (b.id === held.id ? { ...b, structure: latest } : b));
+}
+
 function stored(held, payload) {
   const round = activeRound(held, payload.turn, true);
   if (dropShortNotices(round)) announce("tail");
@@ -314,6 +322,7 @@ function stored(held, payload) {
   if (!ranges.length) return;
   round.ranges = ranges;
   round.compact = !!payload.compact;
+  syncBranchStructure(held);
   const missing = ranges.filter((r) => !loaded(held, { ranges: [r] }));
   if (missing.length) blocks(held.id, missing);
 }
@@ -327,6 +336,7 @@ function closed(held, payload) {
   round.streaming = false;
   round.ranges = payload.ranges || [];
   round.compact = !!payload.compact;
+  syncBranchStructure(held);
   if (payload.compact) {
     const mark = { before: comp && comp.turn === payload.turn ? comp.before : null, after: null };
     held.marks.set(payload.turn, mark);

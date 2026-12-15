@@ -260,7 +260,6 @@ export async function open(id) {
     held.structure = snapshot.structure || [];
     held.branches = snapshot.branches || [];
     // The bodies already in hand stay: a conversation entered twice is not read twice.
-    held.mounted.clear();
     for (const block of snapshot.blocks || []) held.blocks.set(block.id, block);
     held.effort = snapshot.effort || "auto";
   } catch (e) {
