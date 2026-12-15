@@ -53,6 +53,11 @@ impl TestEnv {
 
         let db_path = data_dir.join("mypi").join(DB_FILE);
         std::fs::create_dir_all(db_path.parent().unwrap())?;
+        #[cfg(windows)]
+        let endpoint_file = data_dir
+            .join("mypi")
+            .join(format!("mypi-{}.endpoint", endpoint::fingerprint(&db_path)));
+        #[cfg(not(windows))]
         let endpoint_file = Endpoint::file_path(&db_path);
 
         let bin = env!("CARGO_BIN_EXE_mypi");
