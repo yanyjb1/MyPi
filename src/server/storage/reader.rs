@@ -475,30 +475,70 @@ fn request_json(request_id: i64, row: RequestMeta) -> Result<Value> {
 }
 
 fn block_json(row: Block) -> Value {
-    json!({
-        "id": row.id,
-        "kind": row.kind.as_str(),
-        "content": row.content,
-        "prefix": row.prefix,
-        "suffix": row.suffix,
-        "usage_total": row.usage_total,
-        "usage_prompt": row.usage_prompt,
-        "usage_completion": row.usage_completion,
-        "usage_cached": row.usage_cached,
-        "usage_cache_write": row.usage_cache_write,
-        "usage_reasoning": row.usage_reasoning,
-        "call_id": row.call_id,
-        "name": row.name,
-        "args": row.args,
-        "intent": row.intent,
-        "text": row.text,
-        "first": row.first,
-        "ok": row.ok,
-        "result": row.result,
-        "memo": row.memo,
-        "duration_ms": row.duration_ms,
-        "ts": row.ts,
-    })
+    let mut map = serde_json::Map::with_capacity(6);
+    map.insert("id".to_string(), json!(row.id));
+    map.insert("kind".to_string(), json!(row.kind.as_str()));
+    if let Some(v) = row.content {
+        map.insert("content".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.prefix {
+        map.insert("prefix".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.suffix {
+        map.insert("suffix".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.usage_total {
+        map.insert("usage_total".to_string(), json!(v));
+    }
+    if let Some(v) = row.usage_prompt {
+        map.insert("usage_prompt".to_string(), json!(v));
+    }
+    if let Some(v) = row.usage_completion {
+        map.insert("usage_completion".to_string(), json!(v));
+    }
+    if let Some(v) = row.usage_cached {
+        map.insert("usage_cached".to_string(), json!(v));
+    }
+    if let Some(v) = row.usage_cache_write {
+        map.insert("usage_cache_write".to_string(), json!(v));
+    }
+    if let Some(v) = row.usage_reasoning {
+        map.insert("usage_reasoning".to_string(), json!(v));
+    }
+    if let Some(v) = row.call_id {
+        map.insert("call_id".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.name {
+        map.insert("name".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.args {
+        map.insert("args".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.intent {
+        map.insert("intent".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.text {
+        map.insert("text".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.first {
+        map.insert("first".to_string(), json!(v));
+    }
+    if let Some(v) = row.ok {
+        map.insert("ok".to_string(), v);
+    }
+    if let Some(v) = row.result {
+        map.insert("result".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.memo {
+        map.insert("memo".to_string(), Value::String(v));
+    }
+    if let Some(v) = row.duration_ms {
+        map.insert("duration_ms".to_string(), json!(v));
+    }
+    if let Some(v) = row.ts {
+        map.insert("ts".to_string(), Value::String(v));
+    }
+    Value::Object(map)
 }
 
 // A column that holds JSON: an unreadable value is a broken row, never silently empty.
