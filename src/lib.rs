@@ -2,6 +2,7 @@
 // The module graph is a contract, and `mod architecture` below enforces it.
 
 pub mod ansi;
+pub mod bench;
 #[cfg(feature = "browser")]
 pub mod browser;
 pub mod cli;
@@ -111,6 +112,18 @@ mod architecture {
                 "ipc::endpoint",
                 "platform",
                 "ui::session",
+            ],
+        ),
+        // The built-in benchmark driver wires the local server and headless TUI together.
+        (
+            "bench",
+            &[
+                "ipc::contract",
+                "ipc::endpoint",
+                "platform",
+                "server::storage",
+                "ui::session",
+                "ui::tui",
             ],
         ),
     ];

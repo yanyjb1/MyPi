@@ -14,6 +14,10 @@ pub struct Cli {
     pub bridge: bool,
     // Let that door be reached from the local network (--lan).
     pub lan: bool,
+    // Run the built-in performance benchmark suite (--bench).
+    pub bench: bool,
+    // Scaled-down daily regression profile for --bench (--quick).
+    pub quick: bool,
 }
 
 const USAGE: &str = "\
@@ -34,6 +38,8 @@ Options:
   --resume          Open the session-resume picker on startup
   --model <p:id>    Session model override (provider:id, not persisted)
   --lan             With `--bridge`: listen on the local network, not just this machine
+  --bench           Run the built-in performance benchmark suite
+  --quick           With `--bench`: run the scaled-down quick regression profile
   --licenses        Print the bundled third-party licenses and exit
 
 Configuration: ~/.config/mypi/{config.yaml, models.yml, adapters.yml}, seeded on
@@ -75,6 +81,8 @@ impl Cli {
                 "--resume" => cli.resume = true,
                 "--lan" => cli.lan = true,
                 "--bridge" => cli.bridge = true,
+                "--bench" => cli.bench = true,
+                "--quick" => cli.quick = true,
                 "--model" => {
                     let v = it.next().ok_or_else(|| {
                         anyhow::anyhow!("--model needs a value: --model <provider:id>")

@@ -19,7 +19,13 @@ use mypi::ui::bridge;
 use mypi::ui::tui;
 
 fn main() -> anyhow::Result<()> {
+    if let Ok(spec) = std::env::var(mypi::bench::WORKER_ENV) {
+        return mypi::bench::run_worker(Path::new(&spec));
+    }
     let cli = Cli::parse(std::env::args().skip(1))?;
+    if cli.bench {
+        return mypi::bench::run(cli.quick);
+    }
     let db = storage::default_path();
 
     if cli.server {
