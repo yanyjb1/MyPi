@@ -116,13 +116,15 @@ impl Builder {
             let Some(end) = tag_end(html, at + 1) else {
                 break;
             };
-            let name = tag_name(&html[at + 1..end]);
+            let inner = &html[at + 1..end];
+            let trimmed = inner.trim_start();
+            let name = tag_name(trimmed);
             if name.is_empty() {
                 self.text("<");
                 at += 1;
                 continue;
             }
-            let attrs = attributes(&html[at + 1 + name.len()..end]);
+            let attrs = attributes(&trimmed[name.len()..]);
             self.opened(&name, attrs, html[..end].ends_with('/'));
             at = end + 1;
             if RAW.contains(&name.as_str()) {

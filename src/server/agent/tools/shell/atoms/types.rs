@@ -128,7 +128,8 @@ pub(super) fn take_balanced_paren(src: &str, open: usize) -> (String, usize) {
         let b = bytes[i];
         if let Some(q) = quote {
             if b == b'\\' && q == b'"' && i + 1 < bytes.len() {
-                i += 2;
+                let next = src[i + 1..].chars().next().unwrap();
+                i += 1 + next.len_utf8();
                 continue;
             }
             if b == q {
@@ -140,7 +141,8 @@ pub(super) fn take_balanced_paren(src: &str, open: usize) -> (String, usize) {
         match b {
             b'\'' | b'"' => quote = Some(b),
             b'\\' if i + 1 < bytes.len() => {
-                i += 2;
+                let next = src[i + 1..].chars().next().unwrap();
+                i += 1 + next.len_utf8();
                 continue;
             }
             b'(' => depth += 1,

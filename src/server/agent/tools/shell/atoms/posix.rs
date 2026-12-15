@@ -337,8 +337,12 @@ fn is_env_assignment(word: &str) -> bool {
 }
 
 fn ifs_prefix(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
     for form in ["${IFS}", "$IFS"] {
-        if rest.len() >= form.len() && rest[..form.len()].eq_ignore_ascii_case(form) {
+        if bytes
+            .get(..form.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(form.as_bytes()))
+        {
             return Some(form.len());
         }
     }

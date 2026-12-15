@@ -80,13 +80,13 @@ fn tool_chain_enforces_read_before_splice_and_runs_grep_shell_todo() {
             "intent": "verify edit"
         }),
     });
-    // 5. Run a harmless shell command.
+    // 5. Run a harmless shell command containing multi-byte UTF-8 text to guard against byte-slicing panics.
     env.gateway.push(MockReply::ToolCall {
         thinking: None,
         call_id: "c_shell".to_string(),
         name: "shell".to_string(),
         args: json!({
-            "command": "echo SHELL_MARKER_OK",
+            "command": "echo \"SHELL_MARKER_OK\" -m \"- 空列表即零工具\"",
             "intent": "echo marker"
         }),
     });
