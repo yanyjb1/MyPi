@@ -5,9 +5,8 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use super::contract::call::Batch;
+use super::contract::call::{Batch, INTERRUPTED};
 use super::contract::env::{Env, Limits};
-use super::contract::halt::INTERRUPTED;
 use super::contract::output::{ToolOutput, ToolResult};
 use super::contract::view::Child;
 use super::fs::{grep, read, transaction};
@@ -28,13 +27,11 @@ impl Batch for Engine {
         calls: &[ToolCall],
         out: Sender<Event>,
     ) -> Result<Vec<ToolResult>> {
-        env.batch_len = calls.len();
-        env.batch = calls.to_vec();
-        env.handed.clear();
-        env.shells.clear();
+        env.run.clear();
+        env.run.batch = calls.to_vec();
         // One plan for the whole batch: every file a write or splice names is snapshotted once, before anything lands.
-        env.plan = super::fs::transaction::prepare(env);
-        let child = env.source.child(env.session);
+        env.run.plan = super::fs::transaction::prepare(env);
+        let child = env.defaults.source.child(env.session);
         let mut halted = false;
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
@@ -62,9 +59,8 @@ impl Batch for Engine {
         // The batch's one check: every written answer is finished here, and the crate's report
         // rides on the last written answer.
         transaction::settle(env, &mut results);
-        // The batch is over: everything it read is let go, and the loader hands its freed pages back, so nothing of it outlives the batch.
-        env.lang.clear();
-        env.plan = crate::server::agent::tools::fs::transaction::Plan::default();
+        // The batch is over: drop every per-batch artifact and hand loader pages back, so nothing outlives the batch.
+        env.run.clear();
         Ok(results)
     }
 }
@@ -79,7 +75,7 @@ impl Engine {
         started: Instant,
         halted: &mut bool,
     ) -> ToolResult {
-        env.current = call.call_id.clone();
+        env.run.current = call.call_id.clone();
         let Some(tool) = registry::spec(&call.name) else {
             let why = format!("unknown tool: {}", call.name);
             return self.refused(env, call, out, &why, started);
@@ -171,7 +167,7 @@ impl Engine {
         let (text, spill, truncated) = if own {
             (text, None, None)
         } else {
-            measure(tool.name, env.limits, text)
+            measure(tool.name, env.defaults.limits, text)
         };
         let items = outcomes(items, reason.as_deref(), &text);
         let memo = memo.map(|value| serde_json::to_string(&value).unwrap_or_default());
@@ -335,17 +331,8 @@ fn visible(text: &str, limits: Limits) -> String {
             out.push('\n');
             continue;
         }
-        out.push_str(&line[..floor_boundary(line, room)]);
+        out.push_str(&line[..line.floor_char_boundary(room)]);
         break;
     }
     out.trim_end_matches('\n').to_string()
-}
-
-/// The largest character boundary within the first `bytes` bytes.
-fn floor_boundary(line: &str, bytes: usize) -> usize {
-    let mut end = bytes.min(line.len());
-    while end > 0 && !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
 }

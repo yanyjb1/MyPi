@@ -53,7 +53,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             serde_json::json!({ "items": after }),
         ));
     }
-    let before = replay::current(env.source.as_ref(), env.session)?;
+    let before = replay::current(env.defaults.source.as_ref(), env.session)?;
     if call.op.is_read_only() {
         return Ok(ToolOutput::text(ops::rendered(&before)));
     }

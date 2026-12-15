@@ -6,10 +6,11 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use super::scan;
-use crate::server::agent::tools::contract::env::{GrepLimits, Seen};
+use crate::server::agent::tools::contract::env::GrepLimits;
 use crate::server::agent::tools::fs::item;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
 use crate::server::agent::tools::fs::lang::{Relation, Source, SymbolIndex};
+use crate::server::agent::tools::fs::license::Seen;
 use crate::server::agent::tools::fs::skeleton::{self, Doc};
 
 // The census's own room: its rows alone, the header and the relation block never charge it.

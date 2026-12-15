@@ -112,6 +112,7 @@ fn read(env: &Env, scope: MemoScope, op: &str, args: &Args) -> Result<ToolOutput
         _ => unreachable!(),
     };
     let view = env
+        .defaults
         .source
         .memo(env.session)
         .read(env.session, scope, read_op, name.as_deref())?;

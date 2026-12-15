@@ -1,9 +1,7 @@
 // Unified replacement unit (`Patch`) plus the two matching translators: line-anchor (`splice`) and exact-text (`edit`).
 
-use anyhow::{Result, anyhow};
-use serde_json::{Value, json};
+use anyhow::Result;
 
-use super::super::lang::Table;
 use super::super::text::{self, Eol};
 use super::expand::{self, Library};
 use crate::server::agent::tools::spec::Item;
@@ -428,54 +426,5 @@ fn miss_at(idx: usize, expect: &str, base: &[&str]) -> Option<String> {
         "MISMATCH: line {} reads `{shown}`, not `{}`",
         idx + 1,
         summary::flat(expect)
-    ))
-}
-
-// `12-14` or `12`, 1-based, ascending (used by subagent `final`).
-pub(crate) fn parse_range(text: &str) -> Result<(usize, usize)> {
-    let text = text.trim();
-    let (from, to) = match text.split_once('-') {
-        Some((from, to)) => (from.trim(), to.trim()),
-        None => (text, text),
-    };
-    let number = |raw: &str| -> Result<usize> {
-        raw.parse::<usize>()
-            .map_err(|_| anyhow!("`range` must be `12-14` or `12`; got `{text}`"))
-    };
-    Ok((number(from)?, number(to)?))
-}
-
-// Replace whole lines by 1-based number: `from..=to` becomes `new` (used by subagent `final`).
-pub(crate) fn mass_text(
-    text: &str,
-    table: &Table,
-    path: &std::path::Path,
-    from: usize,
-    to: usize,
-    new: &str,
-) -> Result<(String, Value, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let total = lines.len();
-    anyhow::ensure!(from >= 1, "`range` is 1-based; got {from}");
-    anyhow::ensure!(from <= to, "`range` must count upwards; got {from}-{to}");
-    anyhow::ensure!(
-        to <= total,
-        "line {to} does not exist; file has {total} lines"
-    );
-    let patch = line_patch(1, text, from, to, text::lines_of(new), false, None);
-    let updated = apply(text, &[&patch]);
-    let old_text = lines[from - 1..to].join("\n");
-    let mut memo = text::context(table, text, from, to - from + 1, path);
-    memo["atLine"] = json!(from);
-    memo["old"] = json!(old_text);
-    Ok((
-        updated,
-        memo,
-        text::receipt(
-            from,
-            to - from + 1,
-            patch.new_lines.len(),
-            total - (to - from + 1) + patch.new_lines.len(),
-        ),
     ))
 }

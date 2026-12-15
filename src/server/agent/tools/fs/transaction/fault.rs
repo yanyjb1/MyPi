@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::commit;
 use crate::platform::stop::Stop;
-use crate::server::agent::tools::contract::env::{Env, Shell, Slot};
+use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolResult;
 use crate::server::agent::tools::fs::item;
 use crate::server::agent::tools::fs::lang::graph::view;
@@ -18,6 +18,33 @@ use crate::server::agent::tools::fs::text;
 
 // How many diagnostics one folded report lists.
 const FAULTS: usize = 12;
+
+// Where the batch's audit hangs one written call's check lines.
+#[derive(Clone)]
+pub(crate) struct Slot {
+    // The lines the edit now occupies in the written file.
+    pub(crate) landing: Option<(usize, usize)>,
+    // The line of the answer's text the audit's lines hang after.
+    pub(crate) insert_at: usize,
+}
+
+// One written call, as the batch's audit sees it.
+#[derive(Clone)]
+pub(crate) struct Shell {
+    // The call whose answer the audit finishes.
+    pub(crate) call_id: String,
+    // The written file, as the compiler names it against its crate root.
+    pub(crate) mine: String,
+    // The crate the written file belongs to.
+    pub(crate) root: PathBuf,
+    // The written file itself.
+    pub(crate) file: PathBuf,
+    pub(crate) unfold: bool,
+    // The whole file was written: the fault's own seam stands under the answer.
+    pub(crate) seam: bool,
+    // Where the audit's lines hang.
+    pub(crate) slots: Vec<Slot>,
+}
 
 // A file that did not parse: the parser's verdict is the whole report.
 pub(crate) fn unparsed(why: &Unparsed) -> String {
@@ -32,8 +59,8 @@ pub(crate) fn unparsed(why: &Unparsed) -> String {
 // Finish every written call's answer with the batch's one check.
 pub(crate) fn settle(env: &mut Env, results: &mut [ToolResult]) {
     let stop = env.stop.clone();
-    let shells = std::mem::take(&mut env.shells);
-    if !env.lang_support || shells.is_empty() {
+    let shells = std::mem::take(&mut env.run.plan.shells);
+    if !env.defaults.lang_support || shells.is_empty() {
         settle_commit(env, results, &[], &[]);
         return;
     }
@@ -47,7 +74,7 @@ pub(crate) fn settle(env: &mut Env, results: &mut [ToolResult]) {
                 append(results, &shell.call_id, &note);
             }
         }
-        env.pending = None;
+        env.run.plan.pending = None;
         return;
     }
     let checks = gather(&shells, &stop);
@@ -62,7 +89,7 @@ fn settle_commit(
     shells: &[Shell],
     checks: &[(PathBuf, Check, &'static Checker)],
 ) {
-    if env.pending.is_none() {
+    if env.run.plan.pending.is_none() {
         return;
     }
     let broken: Vec<String> = checks
@@ -77,7 +104,7 @@ fn settle_commit(
         })
         .collect();
     if !broken.is_empty() {
-        env.pending = None;
+        env.run.plan.pending = None;
         let holder = shells
             .iter()
             .rev()

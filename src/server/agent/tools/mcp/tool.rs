@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use super::bridge::{McpBridge, McpContent, McpResult};
 use crate::platform::stop::Stop;
 use crate::server::agent::request::contract::ItemOk;
+use crate::server::agent::tools::contract::call::INTERRUPTED;
 use crate::server::agent::tools::contract::env::Env;
-use crate::server::agent::tools::contract::halt::INTERRUPTED;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
 use crate::server::agent::tools::spec::{Args, Item, Kind, Param, Tool, ToolProgress};
@@ -63,7 +63,7 @@ pub(crate) const TOOL: Tool = Tool {
 
 fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
     let cwd = env.workspace.cwd();
-    let bridge = env.source.mcp(env.session, &cwd)?;
+    let bridge = env.defaults.source.mcp(env.session, &cwd)?;
     match args.choice(TYPE)?.as_str() {
         "list" => {
             anyhow::ensure!(

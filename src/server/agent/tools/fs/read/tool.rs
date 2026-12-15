@@ -14,12 +14,13 @@ use super::{dir, items};
 use crate::platform::stop::Stop;
 use crate::server::agent::request::contract::ItemOk;
 use crate::server::agent::request::message::ImagePart;
-use crate::server::agent::tools::contract::env::{Env, License};
-use crate::server::agent::tools::contract::halt::INTERRUPTED;
+use crate::server::agent::tools::contract::call::INTERRUPTED;
+use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
 use crate::server::agent::tools::fs::lang::graph::{self, Loader, Scope, Subject};
 use crate::server::agent::tools::fs::lang::{self, Table};
+use crate::server::agent::tools::fs::license::License;
 use crate::server::agent::tools::fs::skeleton::{self, mask, sniff};
 use crate::server::agent::tools::fs::splice::TOOL as SPLICE;
 use crate::server::agent::tools::spec::{Args, Item, Kind, Param, Tool, ToolProgress};
@@ -269,13 +270,17 @@ fn block(
     let path = held.path.as_path();
     let raw = held.shown.as_str();
     let offset = start(item)?;
-    if env.lang.is_dir(path) {
+    if env.run.lang.is_dir(path) {
         anyhow::ensure!(
             !key_only,
             "`:!skeleton` only applies to a single file; omit `:!skeleton` to list the directory"
         );
-        let (counts, body) =
-            dir::listing(path, &env.workspace.cwd(), &env.persistent_docs, &env.lang)?;
+        let (counts, body) = dir::listing(
+            path,
+            &env.workspace.cwd(),
+            &env.defaults.persistent_docs,
+            &env.run.lang,
+        )?;
         return Ok((titled(&format!("{raw}  {counts}"), &body), Vec::new()));
     }
 
@@ -289,7 +294,7 @@ fn block(
     let limit = window(item, if source { MAX_LINES_SOURCE } else { MAX_LINES })?;
     let max_bytes = if source { MAX_BYTES_SOURCE } else { MAX_BYTES };
     let whole = if language.is_some() {
-        env.lang.read(path)
+        env.run.lang.read(path)
     } else {
         None
     };
@@ -299,7 +304,7 @@ fn block(
         Some(text) => {
             let lines: Vec<&str> = text.lines().collect();
             let total = lines.len();
-            let table = env.lang.table(path, text);
+            let table = env.run.lang.table(path, text);
             let drawn: Vec<Option<&str>> = if key_only {
                 (0..total)
                     .map(|at| table.in_skeleton(at).then(|| lines[at]))
@@ -347,7 +352,7 @@ fn block(
     if !key_only
         && let Some(graph) = lang::module_graph(path)
         && let Some(whole) = &whole
-        && let Some(unit) = graph::unit(graph, &env.lang, path)
+        && let Some(unit) = graph::unit(graph, &env.run.lang, path)
     {
         let subject = Subject {
             file: path,
@@ -356,7 +361,7 @@ fn block(
         };
         let is_entry = unit.entry.as_deref() == Some(path);
         if is_entry || env.seen.dirs.insert(unit.place.clone()) {
-            text.push_str(&sketch(graph, &env.lang, &subject, batch));
+            text.push_str(&sketch(graph, &env.run.lang, &subject, batch));
             env.seen.dirs.insert(unit.place);
         }
     }
@@ -457,7 +462,7 @@ fn assemble<'a>(
         let gutter = if blank || !numbers.on() { 0 } else { width + 1 };
         let room = max_bytes.saturating_sub(bytes + gutter);
         if line.len() + 1 > room {
-            let keep = floor_boundary(line, room.saturating_sub(1));
+            let keep = line.floor_char_boundary(room.saturating_sub(1));
             if keep > 0 {
                 skeleton::push_line(&mut text, at, &line[..keep], number, numbers.on(), width);
                 by_bytes = true;
@@ -536,14 +541,6 @@ fn streamed(
         lines,
         license: (!stopped).then(|| License::from_hash(hasher.finish())),
     })
-}
-
-fn floor_boundary(line: &str, bytes: usize) -> usize {
-    let mut end = bytes.min(line.len());
-    while end > 0 && !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
 }
 
 fn summary(call: &CallRecord) -> String {

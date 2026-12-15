@@ -76,7 +76,7 @@ pub(crate) struct Inner {
     pub(crate) source: Arc<super::source::Db>,
     pub(crate) slots: Arc<super::jobs::Slots>,
     // What every session's tool side starts from.
-    pub(crate) defaults: Defaults,
+    pub(crate) defaults: Arc<Defaults>,
     // Whether each model takes image parts on the wire: address → vision, read once.
     pub(crate) visions: std::collections::BTreeMap<String, bool>,
     // One sub-session's deadline; `task` never borrows kairos' numbers.
@@ -97,7 +97,7 @@ impl Loop {
         ask: Arc<dyn Ask>,
         out: Sender<Event>,
         cfg: &crate::server::config::Config,
-        auditor: Option<Arc<dyn crate::server::agent::tools::contract::env::Auditor>>,
+        auditor: Option<Arc<dyn crate::server::agent::tools::contract::audit::Auditor>>,
     ) -> anyhow::Result<Self> {
         let export = Arc::new(super::export::Files::new(pool.clone(), cfg.export_dir()));
         let (lines, bytes) = cfg.limits();
@@ -138,9 +138,7 @@ impl Loop {
             audit_yourself: cfg.audit_yourself(),
             auditor,
             export,
-            paths: crate::server::agent::tools::contract::env::Paths {
-                global_agents: global_root.join("agents"),
-            },
+            global_agents: global_root.join("agents"),
             source: source.clone(),
             #[cfg(feature = "browser")]
             rules: cfg.web_rules(),
@@ -160,7 +158,7 @@ impl Loop {
                 batch: Arc::new(crate::server::agent::tools::engine::Engine),
                 source,
                 slots,
-                defaults,
+                defaults: Arc::new(defaults),
                 visions,
                 task_timeout: cfg.task_timeout(),
             }),

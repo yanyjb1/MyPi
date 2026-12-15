@@ -25,7 +25,7 @@ pub(crate) fn answer(
     batch: &BTreeSet<PathBuf>,
 ) -> Result<(String, Vec<Value>)> {
     let cwd = canonicalize_lenient(&env.workspace.cwd());
-    let drawn = render(path, &cwd, wanted, &env.lang, batch)?;
+    let drawn = render(path, &cwd, wanted, &env.run.lang, batch)?;
     for (file, body) in &drawn.seen {
         env.seen.stamp(file.clone(), body);
     }

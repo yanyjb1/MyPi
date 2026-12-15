@@ -7,12 +7,23 @@ use super::super::lang::verdict::Outcome;
 use super::super::license;
 use super::super::text;
 use super::super::write;
-use super::fault;
+use super::fault::{self, Slot};
 use super::receipt::{self, Fate, Sheet};
 use super::{Asked, Change, Foreign, Kind, drain};
-use crate::server::agent::tools::contract::env::{Answer, Env, Slot};
+use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::spec::Args;
+
+// One finished call's answer, kept for its own turn in the batch.
+#[derive(Debug, Clone)]
+pub(crate) struct Answer {
+    pub(crate) text: String,
+    pub(crate) memo: Option<serde_json::Value>,
+    // One outcome for the whole file: a single failed range makes it failed.
+    pub(crate) items: Vec<crate::server::agent::request::contract::ItemOk>,
+    // Why the call was refused before any of its ranges could be read.
+    pub(crate) refusal: Option<String>,
+}
 
 impl Answer {
     // What the front door hands the model.
@@ -31,7 +42,7 @@ impl Answer {
 
 // The one entry point both writing tools share: this batch's file transaction, landed, answered, and handed to its siblings.
 pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> {
-    if let Some(answer) = env.handed.get(&env.current).cloned() {
+    if let Some(answer) = env.run.plan.handed.get(&env.run.current).cloned() {
         return Ok(answer.output());
     }
     let raw = args.str(0)?;
@@ -57,7 +68,7 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
         );
     }
 
-    let Some(asked) = env.plan.about(&env.current).cloned() else {
+    let Some(asked) = env.run.plan.about(&env.run.current).cloned() else {
         return Ok(ToolOutput::text(format!(
             "{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: this call is no longer part of its batch",
             word(kind)
@@ -80,33 +91,34 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
             return Ok(ToolOutput::text(format!(
                 "{raw}: nothing was written, the turn was stopped"
             ))
-            .failure(crate::server::agent::tools::contract::halt::INTERRUPTED));
+            .failure(crate::server::agent::tools::contract::call::INTERRUPTED));
         }
     }
 
     // Every other call of this batch whose file has landed is answered now and kept for its own turn.
-    let current = env.current.clone();
+    let current = env.run.current.clone();
     let waiting: Vec<String> = env
+        .run
         .batch
         .iter()
         .map(|call| call.call_id.clone())
         .filter(|call| *call != current)
         .collect();
     for call_id in waiting {
-        if env.handed.contains_key(&call_id) {
+        if env.run.plan.handed.contains_key(&call_id) {
             continue;
         }
-        let Some(answered) = env.plan.about(&call_id).cloned() else {
+        let Some(answered) = env.run.plan.about(&call_id).cloned() else {
             continue;
         };
         let Some(at) = answered.file else {
             continue;
         };
-        if env.plan.files[at].landed.is_none() {
+        if env.run.plan.files[at].landed.is_none() {
             continue;
         }
         let (answer, slots) = build(env, &call_id, &answered, at);
-        let path = env.plan.files[at].path.clone();
+        let path = env.run.plan.files[at].path.clone();
         license::push_shell(
             env,
             &call_id,
@@ -115,11 +127,11 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
             answered.kind == Kind::Write,
             slots,
         );
-        env.handed.insert(call_id, answer);
+        env.run.plan.handed.insert(call_id, answer);
     }
 
     let (answer, slots) = build(env, &current, &asked, file);
-    let path = env.plan.files[file].path.clone();
+    let path = env.run.plan.files[file].path.clone();
     license::push_shell(
         env,
         &current,
@@ -142,7 +154,7 @@ pub(crate) fn word(kind: Kind) -> &'static str {
 
 // One call's answer: its text, the memo a front end draws from, and where the audit's lines hang.
 fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<Slot>) {
-    let held = &env.plan.files[file];
+    let held = &env.run.plan.files[file];
     let landed = held
         .landed
         .as_ref()
@@ -225,6 +237,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 .iter()
                 .any(|slice| (slice.from..slice.to).any(|at| landed.why[at].is_some()))
                 || env
+                    .run
                     .plan
                     .foreign
                     .get(call_id)
@@ -245,7 +258,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
                 held.path.display(),
                 bytes = landed.shown.len()
             );
-            if env.lang_support
+            if env.defaults.lang_support
                 && let Some(parse) = lang::parse(&held.path)
             {
                 match parse(written, &held.path, &env.stop) {
@@ -282,7 +295,7 @@ fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<S
         }
     }
 
-    for cut in env.plan.foreign.get(call_id).into_iter().flatten() {
+    for cut in env.run.plan.foreign.get(call_id).into_iter().flatten() {
         text.push('\n');
         text.push_str(&foreign_block(env, cut));
     }

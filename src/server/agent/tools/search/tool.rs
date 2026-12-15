@@ -147,7 +147,13 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             full_page: false,
             main: false,
         };
-        let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
+        let text = crate::browser::run(
+            &env.defaults.browser,
+            &a,
+            env.session,
+            &env.defaults.rules,
+            &env.stop,
+        )?;
         return Ok(ToolOutput::text(text));
     }
     #[cfg(not(feature = "browser"))]

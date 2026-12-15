@@ -16,7 +16,7 @@ impl super::dispatch::Source for Bing {
 
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>> {
         let cards = crate::browser::find_image(
-            &ctx.env.browser,
+            &ctx.env.defaults.browser,
             ctx.env.session,
             query,
             limit,

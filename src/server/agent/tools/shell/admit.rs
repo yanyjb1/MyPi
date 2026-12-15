@@ -8,7 +8,8 @@ use super::atoms::Dialect;
 use super::{guard, segment};
 use crate::platform::log;
 use crate::platform::shell::Shell;
-use crate::server::agent::tools::contract::env::{Aliases, AuditDecision, AuditRequest, Env};
+use crate::server::agent::tools::contract::audit::{AuditDecision, AuditRequest};
+use crate::server::agent::tools::contract::env::{Aliases, Env};
 use crate::server::agent::tools::contract::view::Export;
 use crate::server::agent::tools::fs::lang::code_memo;
 
@@ -20,9 +21,9 @@ pub(crate) struct Admitted {
 
 // Alias expansion, `#<ref>` rewriting, then the guard on the final text.
 pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
-    let shell = &env.shell.backend;
+    let shell = &env.defaults.shell.backend;
     let cmd = expand_alias(raw, &env.aliases);
-    let cmd = rewrite_refs(&cmd, env.export.as_ref(), shell)?;
+    let cmd = rewrite_refs(&cmd, env.defaults.export.as_ref(), shell)?;
     if !shell.guarded() {
         return Ok(Admitted { cmd, warn: None });
     }
@@ -34,13 +35,13 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
             bail!("denied: {ids}")
         }
         guard::Verdict::Warn(hits) => {
-            if !env.audit_yourself {
+            if !env.defaults.audit_yourself {
                 return Ok(Admitted {
                     cmd,
                     warn: Some(guard::dedup_ids(&hits)),
                 });
             }
-            let Some(auditor) = env.auditor.as_ref() else {
+            let Some(auditor) = env.defaults.auditor.as_ref() else {
                 let ids = guard::dedup_ids(&hits);
                 bail!("audit required ({ids}), but no approval handler is attached");
             };

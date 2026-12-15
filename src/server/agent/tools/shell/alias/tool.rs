@@ -210,7 +210,7 @@ fn list(env: &Env, args: &Args) -> Result<ToolOutput> {
 
 // The classifier's verdict on a command that will later be run as written: a blocked command is never stored, a warning is.
 fn vet(env: &Env, command: &str) -> Result<Option<String>> {
-    if !env.shell.backend.guarded() {
+    if !env.defaults.shell.backend.guarded() {
         return Ok(None);
     }
     match guard::inspect(env, command) {

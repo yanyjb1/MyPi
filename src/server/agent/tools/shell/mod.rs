@@ -4,6 +4,7 @@ pub(crate) mod admit;
 pub(crate) mod alias;
 pub(crate) mod atoms;
 mod checks;
+mod checks_high;
 pub(crate) mod guard;
 pub(crate) mod pattern;
 pub(crate) mod policy;

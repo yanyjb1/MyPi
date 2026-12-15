@@ -72,11 +72,7 @@ pub(crate) fn run(
         // The window this compaction opened is a new context: its own words are minted again.
         handle.headers.renew_compact();
         // The conversation no longer holds what the reads showed: a module card may come again.
-        {
-            let mut env = handle.env();
-            env.seen.dirs.clear();
-            env.seen.files.clear();
-        }
+        handle.env().seen.clear();
         settle(inner, handle, turn, Stop::Model, None)?;
         transcript.reload()?;
         crate::platform::mem::reclaim();

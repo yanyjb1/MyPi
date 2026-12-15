@@ -18,7 +18,7 @@ pub(crate) fn prepare(env: &Env) -> Plan {
     let mut reading: Vec<(String, Kind, PathBuf, Result<Args>)> = Vec::new();
 
     // Every write and splice call of the batch, its target resolved, in arrival order.
-    for call in &env.batch {
+    for call in &env.run.batch {
         let Some(tool) = registry::spec(&call.name) else {
             continue;
         };

@@ -83,7 +83,13 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
             .and_then(|painted| serde_json::from_str(&painted).ok()),
         _ => None,
     };
-    let text = crate::browser::run(&env.browser, &a, env.session, &env.rules, &env.stop)?;
+    let text = crate::browser::run(
+        &env.defaults.browser,
+        &a,
+        env.session,
+        &env.defaults.rules,
+        &env.stop,
+    )?;
     let mut out = ToolOutput::text(text);
     out.memo = memo;
     Ok(out)

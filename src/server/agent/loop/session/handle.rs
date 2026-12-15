@@ -156,7 +156,7 @@ impl Drop for Handle {
         self.env
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .lang
+            .run
             .clear();
         crate::platform::mem::reclaim();
     }

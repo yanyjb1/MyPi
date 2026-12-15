@@ -11,7 +11,7 @@ use crate::server::agent::tools::fs::text::Eol;
 
 // What one commit has to say: every line the committing answer prints, in order.
 pub(crate) fn commit(env: &mut Env) -> Vec<String> {
-    let Some(message) = env.pending.take() else {
+    let Some(message) = env.run.plan.pending.take() else {
         return Vec::new();
     };
     let Some(root) = crate::git::root(&env.workspace.cwd()) else {
@@ -86,12 +86,12 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
             }
             continue;
         }
-        if env.lang_support
+        if env.defaults.lang_support
             && let Some(text) = lay_out(&file.path, stop)
         {
             match write(&file.path, &text) {
                 Ok(()) => {
-                    env.lang.forget(&file.path);
+                    env.run.lang.forget(&file.path);
                     plan.laid.push(file.path.clone());
                 }
                 Err(e) => {

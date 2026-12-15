@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::platform::log;
-use crate::server::agent::tools::contract::env::{
+use crate::server::agent::tools::contract::audit::{
     AuditDecision, AuditPolicy, AuditRequest, AuditRules, Auditor,
 };
 

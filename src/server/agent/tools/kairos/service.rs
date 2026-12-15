@@ -21,6 +21,7 @@ use super::tool::{ID, TASKS, TYPE};
 
 pub(crate) fn run(env: &mut Env, args: &Args) -> Result<ToolOutput> {
     let jobs = env
+        .defaults
         .source
         .jobs(env.session)
         .ok_or_else(|| anyhow::anyhow!("`kairos` is unavailable in this session"))?;
@@ -95,7 +96,7 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     }
     if started_command {
         // A command job is a shell by another name: nothing this batch read of the tree answers for it once one may run.
-        env.lang.clear();
+        env.run.lang.clear();
     }
     Ok(produced)
 }
@@ -132,7 +133,7 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Va
             coords = code_memo(Path::new("command.sh"), &content);
             let command = Command::prepare(env, &content)?;
             let runner: Arc<dyn JobRunner> =
-                Arc::new(CommandRunner::new(command, env.shell.backend.clone()));
+                Arc::new(CommandRunner::new(command, env.defaults.shell.backend.clone()));
             JobSpec {
                 runner,
                 schedule,

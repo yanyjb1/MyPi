@@ -88,6 +88,7 @@ fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
     let scope = (tool != "all").then_some(tool.as_str());
 
     let records = env
+        .defaults
         .source
         .history(env.session, &anchor, direction, limit, scope)?;
     if records.is_empty() {
@@ -134,7 +135,7 @@ fn show(env: &Env, args: &Args) -> Result<ToolOutput> {
 
     let mut rows = Vec::with_capacity(ids.len());
     for id in &ids {
-        rows.push(match env.source.block(env.session, *id)? {
+        rows.push(match env.defaults.source.block(env.session, *id)? {
             Some(pair) => json!({
                 "id": id,
                 "request": parsed(pair.request.get("args")),
@@ -255,7 +256,7 @@ fn name(parts: &[&str]) -> String {
 }
 
 fn spill(env: &Env, file: &str, text: &str) -> Result<std::path::PathBuf> {
-    let dir = env.export.dir();
+    let dir = env.defaults.export.dir();
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let path = dir.join(file);
     env.workspace

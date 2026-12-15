@@ -144,7 +144,7 @@ fn spawn(env: &Env, project: &std::path::Path, item: &Item) -> Result<(String, E
         Some(_) => bail!("`{}.maxToolCalls` must be a positive integer", item.label()),
         None => None,
     }
-    .unwrap_or(env.default_budget);
+    .unwrap_or(env.defaults.default_budget);
     let stem = item
         .opt_str("name")?
         .unwrap_or_else(|| template::stem(&template_name));

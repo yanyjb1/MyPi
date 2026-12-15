@@ -1,6 +1,6 @@
 // Unified built-in rule registry, layered `audit.json` policy resolution, and command/glob matching.
 
-use crate::server::agent::tools::contract::env::{AuditPolicy, AuditRules, glob_matches};
+use crate::server::agent::tools::contract::audit::{AuditPolicy, AuditRules};
 
 // Effective action for a rule hit or custom command match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,4 +305,42 @@ fn matches_command(entry: &str, atom_text: &str, verb: &str, ci: bool) -> bool {
     } else {
         glob_matches(entry, atom_text, ci)
     }
+}
+
+// Glob matcher supporting `*` (any sequence) and `?` (single char) for session-scoped approvals.
+fn glob_matches(pattern: &str, candidate: &str, case_insensitive: bool) -> bool {
+    let pat: Vec<char> = if case_insensitive {
+        pattern.to_ascii_lowercase().chars().collect()
+    } else {
+        pattern.chars().collect()
+    };
+    let text: Vec<char> = if case_insensitive {
+        candidate.to_ascii_lowercase().chars().collect()
+    } else {
+        candidate.chars().collect()
+    };
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_p: Option<usize> = None;
+    let mut star_t = 0usize;
+
+    while ti < text.len() {
+        if pi < pat.len() && (pat[pi] == '?' || pat[pi] == text[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < pat.len() && pat[pi] == '*' {
+            star_p = Some(pi);
+            pi += 1;
+            star_t = ti;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < pat.len() && pat[pi] == '*' {
+        pi += 1;
+    }
+    pi == pat.len()
 }

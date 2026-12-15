@@ -3,11 +3,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::super::license::License;
 use super::super::text::{self, Eol};
 use super::edit::{Patch, Why};
 use super::expand::{Find, Library};
+use super::fault::Shell;
 use super::judge;
-use crate::server::agent::tools::contract::env::{Env, License};
+use super::report::Answer;
+use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 // Which tool's rule a call lands by.
@@ -123,7 +126,7 @@ pub(crate) struct Foreign {
     pub(crate) why: Option<String>,
 }
 
-// The batch's whole transaction: one row per file it touches.
+// The batch's whole transaction: one row per file it touches, plus its per-batch answers, audit shells, and pending commit message.
 #[derive(Default)]
 pub(crate) struct Plan {
     pub(crate) files: Vec<File>,
@@ -132,6 +135,12 @@ pub(crate) struct Plan {
 
     // The deletions each call took from other files, gathered as those files land.
     pub(crate) foreign: BTreeMap<String, Vec<Foreign>>,
+    // What a merged run has already produced for the siblings after it, by call id.
+    pub(crate) handed: BTreeMap<String, Answer>,
+    // One written call per shell: the audit hangs the batch's check lines there.
+    pub(crate) shells: Vec<Shell>,
+    // The commit message a batch asked for; the audit commits once its check has passed.
+    pub(crate) pending: Option<String>,
 }
 
 impl Plan {
@@ -156,7 +165,7 @@ impl Plan {
 
 // Land one file, and then every file its cuts took lines out of, once each; a file already landed answers from its own record. `None` = the turn was stopped before the write.
 pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
-    if env.plan.files[index].landed.is_some() {
+    if env.run.plan.files[index].landed.is_some() {
         return Some(Ok(()));
     }
     if env.stop.is_stopped() {
@@ -164,10 +173,10 @@ pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
     }
     // A file is only cut from once the file the cut serves has landed: `drain` lands the targets first, and this call only finds them done.
 
-    let path = env.plan.files[index].path.clone();
+    let path = env.run.plan.files[index].path.clone();
     let refused = refuse(index, env);
     let outcome = env.workspace.with_write(&path, || {
-        let file = &env.plan.files[index];
+        let file = &env.run.plan.files[index];
         match refused {
             Some(said) => Ok(Some(refuse_all(file, said))),
             None => judge::land(&judge::Draft {
@@ -177,7 +186,7 @@ pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
                 eol: file.eol,
                 changes: &file.changes,
                 stop: &env.stop,
-                lang_support: env.lang_support,
+                lang_support: env.defaults.lang_support,
             }),
         }
     });
@@ -186,7 +195,7 @@ pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
         Ok(None) => return None,
         Err(e) => return Some(Err(e)),
     };
-    env.plan.files[index].landed = Some(landed);
+    env.run.plan.files[index].landed = Some(landed);
     settle_file(env, index);
     // A deletion this file asked for elsewhere is said in that call's answer, since nothing else names the file it left.
     gather(env, index);
@@ -197,8 +206,8 @@ pub(crate) fn land(env: &mut Env, index: usize) -> Option<anyhow::Result<()>> {
 pub(crate) fn drain(env: &mut Env) -> Option<anyhow::Result<()>> {
     loop {
         let mut moved = false;
-        for index in 0..env.plan.files.len() {
-            let file = &env.plan.files[index];
+        for index in 0..env.run.plan.files.len() {
+            let file = &env.run.plan.files[index];
             // A file with no change still lands, so every call of the batch has a landing to speak from.
             if file.landed.is_some() {
                 continue;
@@ -206,8 +215,10 @@ pub(crate) fn drain(env: &mut Env) -> Option<anyhow::Result<()>> {
             let ready = file.changes.iter().all(|change| match change {
                 Change::Patch {
                     cut_by: Some(call), ..
-                } => match env.plan.asked.get(call).and_then(|asked| asked.file) {
-                    Some(target) if target != index => env.plan.files[target].landed.is_some(),
+                } => match env.run.plan.asked.get(call).and_then(|asked| asked.file) {
+                    Some(target) if target != index => {
+                        env.run.plan.files[target].landed.is_some()
+                    }
                     _ => true,
                 },
                 _ => true,
@@ -228,7 +239,7 @@ pub(crate) fn drain(env: &mut Env) -> Option<anyhow::Result<()>> {
 
 // Gather the cuts each call took out of one landed file, so the calling call can show what became of it.
 fn gather(env: &mut Env, source: usize) {
-    let file = &env.plan.files[source];
+    let file = &env.run.plan.files[source];
     let Some(landed) = &file.landed else {
         return;
     };
@@ -252,7 +263,7 @@ fn gather(env: &mut Env, source: usize) {
         ));
     }
     for (call, one) in out {
-        env.plan.foreign.entry(call).or_default().push(one);
+        env.run.plan.foreign.entry(call).or_default().push(one);
     }
 }
 
@@ -281,13 +292,13 @@ pub(crate) fn reason(why: &Why) -> String {
 
 // What one landed file leaves the session holding: a clean landing stamps the licence again, anything left out takes it away.
 pub(crate) fn settle_file(env: &mut Env, index: usize) {
-    let file = &env.plan.files[index];
+    let file = &env.run.plan.files[index];
     let Some(landed) = &file.landed else {
         return;
     };
     let clean = landed.why.iter().all(Option::is_none);
     if landed.written.is_some() {
-        env.lang.forget(&file.path);
+        env.run.lang.forget(&file.path);
         env.ledger.note(file.path.clone(), file.git);
     }
     if landed.written.is_none() && clean {
@@ -325,7 +336,7 @@ pub(crate) fn snapshot(env: &Env, path: &Path) -> File {
 
 // Whether this file may be written at all, in one line of words.
 fn refuse(index: usize, env: &Env) -> Option<String> {
-    let file = &env.plan.files[index];
+    let file = &env.run.plan.files[index];
     if file.changes.is_empty() {
         return None;
     }

@@ -55,7 +55,7 @@ pub(crate) fn is_commit_message(env: &Env, path: &Path) -> bool {
 }
 
 pub(crate) fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolOutput {
-    env.pending = Some(message.to_string());
+    env.run.plan.pending = Some(message.to_string());
     ToolOutput::text(format!(
         "commit queued for {}: {} (commits once this batch's check passes)",
         path.display(),
@@ -79,7 +79,7 @@ pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
     env.workspace.with_write(path, || {
         std::fs::remove_file(path).context("failed to delete it")
     })?;
-    env.lang.forget(path);
+    env.run.lang.forget(path);
     env.seen.files.remove(path);
     env.ledger.gone(path.to_path_buf(), tracked);
     Ok(ToolOutput::text(format!(

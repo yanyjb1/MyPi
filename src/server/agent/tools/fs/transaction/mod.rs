@@ -2,7 +2,7 @@
 
 mod build;
 mod commit;
-pub(crate) mod edit;
+mod edit;
 mod expand;
 pub(crate) mod fault;
 mod judge;

@@ -71,7 +71,7 @@ pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Optio
             if let Some(handle) = &handle {
                 handle.chdir(real.clone());
                 // The tree the loader held answered for the directory left behind; a new footing is a new tree.
-                handle.env().lang.clear();
+                handle.env().run.lang.clear();
             }
             // A move that lands where the session already stands is no row change.
             if real != base {

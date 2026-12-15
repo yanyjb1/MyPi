@@ -64,7 +64,7 @@ fn find(env: &Env, project: &Path, name: &str) -> Result<PathBuf> {
     if local.is_file() {
         return Ok(local);
     }
-    let global = env.paths.global_agents.join(&file);
+    let global = env.defaults.global_agents.join(&file);
     if global.is_file() {
         return Ok(global);
     }

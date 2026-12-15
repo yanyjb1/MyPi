@@ -4,17 +4,21 @@ use std::path::Path;
 
 use super::atoms::{Atom, Dialect, parse};
 use super::checks::{
-    check_bulk_delete, check_container_privileged, check_credential_access, check_credential_write,
-    check_device_write, check_disk_wipe, check_fork_bomb, check_git_destructive,
-    check_global_install, check_history_wipe, check_killall, check_mv_out_of_zone,
-    check_network_exfil, check_permission_escalation, check_privilege_elevation,
-    check_process_termination, check_reverse_shell, check_rm, check_system_service,
-    check_system_shutdown, is_background_job, is_download_verb, is_env_dump, is_in_place_edit,
-    is_inline_script, is_mv_verb, is_network_download, is_rm_verb, is_shell_exec_verb, verb_key,
+    check_bulk_delete, check_credential_write, check_device_write, check_disk_wipe,
+    check_fork_bomb, check_history_wipe, check_mv_out_of_zone, check_process_termination,
+    check_reverse_shell, check_rm, check_system_shutdown, is_download_verb, is_mv_verb, is_rm_verb,
+    is_shell_exec_verb, verb_key,
+};
+use super::checks_high::{
+    check_container_privileged, check_credential_access, check_git_destructive,
+    check_global_install, check_killall, check_network_exfil, check_permission_escalation,
+    check_privilege_elevation, check_system_service, is_background_job, is_env_dump,
+    is_in_place_edit, is_inline_script, is_network_download,
 };
 use super::pattern::{format_atom, suggest};
 use super::policy::{Action, Rule, is_null_sink, resolve_custom, resolve_rule};
-use crate::server::agent::tools::contract::env::{AuditPolicy, Env};
+use crate::server::agent::tools::contract::audit::AuditPolicy;
+use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::workspace::unverbatim;
 
 // One classified hit. `atom_text` and `pattern` support per-atom session wildcard approvals.
@@ -75,8 +79,9 @@ pub(crate) fn inspect(env: &Env, command: &str) -> Verdict {
         .canonicalize()
         .map(unverbatim)
         .unwrap_or_else(|_| cwd.clone());
-    let dialect = Dialect::of(&env.shell.backend);
+    let dialect = Dialect::of(&env.defaults.shell.backend);
     let policy = env
+        .defaults
         .auditor
         .as_ref()
         .map(|a| a.policy(env.session, "shell", &cwd))

@@ -1,10 +1,7 @@
 // The `edit` tool: batch exact-match text replacement routed through the shared file transaction.
 
-use anyhow::{Result, anyhow};
-use serde_json::Value;
+use anyhow::Result;
 
-use super::lang;
-use super::text::{self, Eol};
 use super::transaction::{self, Kind};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
@@ -57,48 +54,4 @@ pub(crate) const TOOL: Tool = Tool {
 
 fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
     transaction::run(env, Kind::Edit, args)
-}
-
-// One exact replacement (used by subagent `final`).
-pub(crate) struct Edited {
-    pub(crate) text: String,
-    pub(crate) memo: Value,
-    pub(crate) receipt: String,
-}
-
-// Replace one unique exact text span in memory (used by subagent `final`).
-pub(crate) fn exact_text(
-    text: &str,
-    table: &lang::Table,
-    path: &std::path::Path,
-    old: &str,
-    new: &str,
-) -> Result<Edited> {
-    let old = Eol::Crlf.plain(old);
-    let new = Eol::Crlf.plain(new);
-    anyhow::ensure!(!old.is_empty(), "`old` must not be empty");
-
-    match text.matches(old.as_ref()).count() {
-        0 => Err(anyhow!(
-            "`old` not found in `{}` (check whitespace/indentation or re-read the file)",
-            path.display()
-        )),
-        1 => {
-            let pos = text.find(old.as_ref()).expect("count == 1 checked above");
-            let at = text::line_of(text, pos);
-            let old_lines = text::lines_of(&old).len();
-            let new_lines = text::lines_of(&new).len();
-            let updated = text.replacen(old.as_ref(), &new, 1);
-            let total = updated.lines().count();
-            Ok(Edited {
-                text: updated,
-                memo: text::context(table, text, at, old_lines, path),
-                receipt: text::receipt(at, old_lines, new_lines, total),
-            })
-        }
-        n => Err(anyhow!(
-            "`old` appears {n} times in `{}`; include more surrounding lines to make it unique",
-            path.display()
-        )),
-    }
 }

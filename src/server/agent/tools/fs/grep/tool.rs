@@ -60,17 +60,24 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     let regex = args.flag(REGEX)?;
     let lavish = args.flag(LAVISH)?;
     let mut scope = args.str_list(SCOPE)?;
-    let zone = scan::zone(&env.workspace.cwd(), &scope, &env.lang);
+    let zone = scan::zone(&env.workspace.cwd(), &scope, &env.run.lang);
     let matcher = if regex {
         scan::Matcher::pattern(&query)?
     } else {
         scan::Matcher::text(&query)
     };
-    let scope = scan::roots(&zone, &mut scope, &env.lang);
-    let files = scan::collect(&scope.picked, &matcher, &env.lang);
+    let scope = scan::roots(&zone, &mut scope, &env.run.lang);
+    let files = scan::collect(&scope.picked, &matcher, &env.run.lang);
     let mode = if regex { "regex" } else { "literal" };
     let (text, shown, stains) = render::answer(
-        &query, mode, &files, &zone, &env.lang, env.grep, lavish, &scope,
+        &query,
+        mode,
+        &files,
+        &zone,
+        &env.run.lang,
+        env.defaults.grep,
+        lavish,
+        &scope,
     );
     render::stamp(&mut env.seen, &files, &shown);
     let mut produced = ToolOutput::text(text);
