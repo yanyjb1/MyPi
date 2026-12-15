@@ -1,8 +1,8 @@
-// Rewinding: the conversation is cut back to one block. The page cuts itself first, so the reader sees the rows below
-// gone at once; the server is told after, and a refusal puts back exactly what was taken.
+// Rewinding: drop the picked block and everything after it; if the server forks a branch, restore the old cache and switch to the new branch.
 
-import { rewind as tell } from "../../core/api.js";
+import { refresh, rewind as tell } from "../../core/api.js";
 import { announce, failed, state } from "../../core/store.js";
+import { enter } from "./list.js";
 
 // A cut already on its way to the server: a second click is the first click's question.
 let flying = false;
@@ -13,12 +13,19 @@ export function cut(turn, block) {
   if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(block)) return;
   const was = snapshot(held);
   if (!trim(held, turn, block)) return;
-  held.rewound = "rewound to turn " + turn + " · block " + block;
+  held.rewound = "rewound before turn " + turn + " · block " + block;
   state.pinned = true;
   announce("sheet");
 
   flying = true;
   tell(held.id, turn, block)
+    .then((reply) => {
+      if (reply && reply.session != null && reply.session !== held.id) {
+        restore(held, was);
+        held.rewound = null;
+        return enter(reply.session).then(() => refresh());
+      }
+    })
     .catch((e) => {
       restore(held, was);
       held.rewound = null;
@@ -29,8 +36,6 @@ export function cut(turn, block) {
     });
 }
 
-// Everything the cut takes, kept as it stood: the round list with every range, the blocks in hand, the nodes laid, and
-// the running round the cut stopped.
 function snapshot(held) {
   return {
     structure: held.structure.map((round) => ({
@@ -58,19 +63,27 @@ function restore(held, was) {
   announce("sheet");
 }
 
-// The cut itself: this round keeps its ranges up to the block, and every round after it goes. Everything the reader
-// held past the block goes with them.
+// Drop the picked block itself and everything after it, keeping only cached blocks still referenced by the remaining ranges.
 function trim(held, turn, block) {
   const at = held.structure.findIndex((round) => round.turn === turn);
   if (at < 0) return false;
-  const kept = keepTo(held.structure[at].ranges || [], block);
-  if (!kept.length) return false;
-  const round = held.structure[at];
-  held.structure.splice(at + 1);
-  held.structure[at] = { ...round, ranges: kept };
+  const kept = beforeBlock(held.structure[at].ranges || [], block);
+  if (kept.length) {
+    const round = held.structure[at];
+    held.structure.splice(at + 1);
+    held.structure[at] = { ...round, ranges: kept };
+  } else {
+    held.structure.splice(at);
+  }
 
+  const alive = new Set();
+  for (const round of held.structure) {
+    for (const [lo, hi] of round.ranges || []) {
+      for (let id = lo; id <= hi; id += 1) alive.add(id);
+    }
+  }
   for (const id of [...held.blocks.keys()]) {
-    if (id > block) held.blocks.delete(id);
+    if (!alive.has(id)) held.blocks.delete(id);
   }
   held.view.clear();
   held.heads = null;
@@ -82,16 +95,12 @@ function trim(held, turn, block) {
   return true;
 }
 
-// One round's ranges, cut at the block the reader kept: the range holding it ends there, and the ranges after it go.
-function keepTo(ranges, block) {
+// Keep only block ids strictly less than `block`.
+function beforeBlock(ranges, block) {
   const out = [];
   for (const [lo, hi] of ranges) {
-    if (hi <= block) {
-      out.push([lo, hi]);
-      continue;
-    }
-    if (lo <= block) out.push([lo, block]);
-    break;
+    if (lo >= block) break;
+    out.push([lo, Math.min(hi, block - 1)]);
   }
   return out;
 }

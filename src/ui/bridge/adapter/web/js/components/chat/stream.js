@@ -4,6 +4,7 @@
 import { bill, blocks, open, reason, refresh } from "../../core/api.js";
 import { announce, state } from "../../core/store.js";
 import { takeHead, yieldQueue } from "../composer/talk.js";
+import { enter } from "./list.js";
 import { loaded } from "./window.js";
 
 // Remove transient (non-error) notices from the live turn when the next block or notice arrives.
@@ -34,8 +35,10 @@ export function absorb(held, frame) {
     return;
   }
   if (frame.name === "signal") {
-    if (payload.signal === "rewind") open(held.id);
-    else if (payload.signal === "name") refresh();
+    if (payload.signal === "rewind") {
+      if (payload.session != null && payload.session !== held.id) enter(payload.session);
+      else open(held.id);
+    } else if (payload.signal === "name") refresh();
     else if (payload.signal === "model" || payload.signal === "cwd") {
       open(held.id).then(() => {
         if (state.active === held.id) announce("capsule");

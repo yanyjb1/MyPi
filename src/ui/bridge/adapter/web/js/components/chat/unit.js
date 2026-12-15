@@ -1,7 +1,7 @@
-// The one shell every block wears: the body it is, and the row of quiet acts under it. Copy reads the block's own
-// markdown; rewind cuts the conversation back to the block, and the server is told afterwards.
+// The one shell every block wears: the body it is, the inline branch switcher when forked, and the quiet acts under it.
 
 import { build, ref } from "../../core/template.js";
+import { enter } from "./list.js";
 import { cut } from "./rewind.js";
 
 // What each unit's copy button would put on the clipboard, by the unit node.
@@ -9,10 +9,40 @@ const sources = new WeakMap();
 
 let wired = false;
 
+export function branchNav(fork) {
+  const nav = document.createElement("span");
+  nav.className = "branch-nav";
+  const prev = document.createElement("button");
+  prev.type = "button";
+  prev.className = "branch-btn";
+  prev.textContent = "<";
+  prev.title = "previous branch";
+  if (fork.prev != null) prev.dataset.target = String(fork.prev);
+  else prev.disabled = true;
+
+  const label = document.createElement("span");
+  label.className = "branch-pos";
+  label.textContent = `${fork.index + 1} / ${fork.total}`;
+
+  const next = document.createElement("button");
+  next.type = "button";
+  next.className = "branch-btn";
+  next.textContent = ">";
+  next.title = "next branch";
+  if (fork.next != null) next.dataset.target = String(fork.next);
+  else next.disabled = true;
+
+  nav.append(prev, label, next);
+  return nav;
+}
+
 export function unit(inner, opts = {}) {
   const node = build("tpl-unit");
   ref(node, "body").append(inner);
   const foot = ref(node, "foot");
+  if (opts.fork) {
+    foot.append(branchNav(opts.fork));
+  }
   if (opts.copy != null) {
     sources.set(node, String(opts.copy));
     foot.append(build("tpl-act-copy"));
@@ -32,11 +62,17 @@ export function source(node, said) {
   if (sources.has(node)) sources.set(node, String(said ?? ""));
 }
 
-// One listener for the whole page: a code block's copy, a unit's copy, a unit's rewind.
+// One listener for the whole page: branch switching, code block copy, unit copy, and unit rewind.
 export function wire() {
   if (wired) return;
   wired = true;
   document.addEventListener("click", (event) => {
+    const branchBtn = event.target.closest(".branch-btn");
+    if (branchBtn && branchBtn.dataset.target) {
+      const target = Number(branchBtn.dataset.target);
+      if (Number.isSafeInteger(target) && target > 0) enter(target);
+      return;
+    }
     const code = event.target.closest(".code-copy");
     if (code) {
       const part = code.closest(".tool-part");

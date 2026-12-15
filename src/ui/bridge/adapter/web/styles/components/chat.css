@@ -186,6 +186,45 @@
     color: rgb(var(--success));
   }
 
+  .branch-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin-right: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgb(var(--ink-3));
+    user-select: none;
+  }
+
+  .branch-btn {
+    padding: 0.08rem 0.28rem;
+    border: 1px solid rgb(var(--line));
+    border-radius: 2px;
+    background: transparent;
+    color: rgb(var(--ink-3));
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .branch-btn:hover:not(:disabled) {
+    color: rgb(var(--accent));
+    border-color: rgb(var(--accent) / 0.45);
+    background: rgb(var(--hover));
+  }
+
+  .branch-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  .branch-pos {
+    min-width: 2.4em;
+    text-align: center;
+  }
+
   .unit-act svg {
     width: 12px;
     height: 12px;

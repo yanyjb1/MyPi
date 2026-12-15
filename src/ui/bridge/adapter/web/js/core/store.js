@@ -42,6 +42,7 @@ function blank(id) {
     id,
     meta: null,
     structure: [],
+    branches: [],
     blocks: new Map(),
     view: new Map(),
     heads: null,

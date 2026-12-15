@@ -236,7 +236,7 @@ export async function refresh() {
     changed = fingerprint(rows) !== before;
     state.rows = rows;
     if (state.rows.length && !state.active) {
-      state.active = state.rows[0].id;
+      state.active = state.rows[0].active_session ?? state.rows[0].id;
       changed = true;
     }
   } catch (e) {
@@ -258,6 +258,7 @@ export async function open(id) {
     const [snapshot, meta] = await Promise.all([call("init", { session: id }), call("meta", { session: id })]);
     held.meta = meta;
     held.structure = snapshot.structure || [];
+    held.branches = snapshot.branches || [];
     // The bodies already in hand stay: a conversation entered twice is not read twice.
     held.view.clear();
     held.heads = null;
@@ -370,7 +371,8 @@ export async function create(where, model, effort) {
 export async function remove(id) {
   try {
     await post("delete", { session: id });
-    if (state.active === id) {
+    const inTree = state.session && (state.session.branches || []).some((b) => b.id === id);
+    if (state.active === id || inTree) {
       state.active = null;
       state.session = null;
       keep(null);

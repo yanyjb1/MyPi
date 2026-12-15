@@ -95,11 +95,12 @@ export async function load() {
   if (JSON.stringify(state.spawned.get(held.id) || []) !== before) draw();
 }
 
-// Whether this row is the conversation being read, or one it spawned is.
+// Whether this row is the conversation being read, another branch in its tree, or one it spawned.
 function inside(row) {
   const held = state.session;
   if (!held) return false;
-  if (held.id === row.id) return true;
+  if (held.id === row.id || held.id === row.active_session) return true;
+  if ((held.branches || []).some((b) => b.id === row.id)) return true;
   return (state.spawned.get(row.id) || []).some((kid) => kid.id === held.id);
 }
 
@@ -138,10 +139,12 @@ export function draw() {
     node.classList.add("row");
     node.dataset.on = inside(row) ? "1" : "0";
     node.dataset.live = running ? "1" : "0";
-    node.addEventListener("click", () => enter(row.id));
+    node.addEventListener("click", () => enter(row.active_session ?? row.id));
     text(node, "title", title(row));
     text(node, "id", "#" + row.id);
-    text(node, "rounds", row.rounds ? row.rounds + "r" : "");
+    const roundsLabel = row.rounds ? row.rounds + "r" : "";
+    const branchLabel = row.branches > 1 ? row.branches + "b" : "";
+    text(node, "rounds", [roundsLabel, branchLabel].filter(Boolean).join(" · "));
     text(node, "time", row.last_ts ? short(String(row.last_ts).replace("T", " "), 16) : "");
     text(node, "live", running ? "running" : "");
 

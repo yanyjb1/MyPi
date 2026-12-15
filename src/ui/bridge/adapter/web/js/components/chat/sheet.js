@@ -10,7 +10,8 @@ import { mount as mountFigures } from "../../render/figures.js";
 import { blockText, spokenText, tally } from "../../core/format.js";
 import { view } from "../../render/tools.js";
 import { youBox, proseBox, thinkBox } from "./body.js";
-import { unit } from "./unit.js";
+import { emptyRootFork, forksOf } from "./branches.js";
+import { branchNav, unit } from "./unit.js";
 import { noteLine } from "./note.js";
 import { loaded, slice, trim, watched } from "./window.js";
 import { liveTurn } from "./live.js";
@@ -30,24 +31,25 @@ function note(sheet, level, kind, text, close) {
 }
 
 // The reader's own line: the words as markdown in their own box, the context around them, and the action row under it.
-function you(block) {
+function you(block, fork) {
   const node = unit(youBox(block), {
     copy: blockText(block),
     turn: block.turn,
     block: block.id,
+    fork,
   });
   return node;
 }
 
 // A block whose body is markdown, laid as HTML by the box its kind wears.
-function bodyUnit(box, block) {
+function bodyUnit(box, block, fork) {
   const said = blockText(block);
-  return unit(box(said, block), { copy: said, turn: block.turn, block: block.id });
+  return unit(box(said, block), { copy: said, turn: block.turn, block: block.id, fork });
 }
 
 // One tool call, as the shape its own name takes, and the result that answered it when the call has landed. The card is
 // what a rewind keeps whole, so it stops at that result; a call still running stops at its own request.
-function tool(block, answer) {
+function tool(block, answer, fork) {
   const items = answer && Array.isArray(answer.ok) ? answer.ok : [];
   const failed = items.some((item) => item && item.ok === false);
   const call = view(
@@ -61,29 +63,30 @@ function tool(block, answer) {
     answer ? answer.memo : block.memo,
     items,
   );
-  return unit(call, { turn: block.turn, block: answer ? answer.id : block.id });
+  return unit(call, { turn: block.turn, block: answer ? answer.id : block.id, fork });
 }
 
 // One landed block: a request with its result, or one of the message bodies.
-function blockView(block, paired) {
+function blockView(block, paired, forks) {
+  const fork = (forks && (forks.get(block.id) || (paired && forks.get(paired.id)))) || null;
   switch (block.kind) {
     case "user":
-      return you(block);
+      return you(block, fork);
     case "wake":
       return noteLine("notice", "wake", block.text || block.content);
     case "assistant":
-      return bodyUnit(proseBox, block);
+      return bodyUnit(proseBox, block, fork);
     case "reasoning":
-      return bodyUnit(thinkBox, block);
+      return bodyUnit(thinkBox, block, fork);
     case "todo":
       return null;
     case "tool_request":
-      return tool(block, paired);
+      return tool(block, paired, fork);
     case "tool_result":
       // The result stands inside the card its own request lays.
       return null;
     default:
-      return unit(proseBox(blockText(block), block), { turn: block.turn, block: block.id });
+      return unit(proseBox(blockText(block), block), { turn: block.turn, block: block.id, fork });
   }
 }
 
@@ -131,12 +134,12 @@ export function said(held, round) {
 }
 
 // One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
-function turnNode(held, round) {
+function turnNode(held, round, forks) {
   if (round.compact) return compactNode(held, round);
   const turn = build("tpl-turn");
   turn.dataset.turn = String(round.turn);
   for (const { block, paired } of blocksOf(held, round)) {
-    const laid = blockView(block, paired);
+    const laid = blockView(block, paired, forks);
     if (laid) turn.append(laid);
   }
   // The model's numbers stand as it wrote them until the whole round is laid: only then is every address seen.
@@ -262,6 +265,7 @@ export function draw() {
   hold(() => {
     // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
     const here = new Set();
+    const forks = forksOf(held);
     const rounds = slice(held);
     for (const round of rounds) {
       // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
@@ -270,11 +274,11 @@ export function draw() {
       if (node && node.dataset.provisional) {
         // A provisional node came from the live stream: once its blocks are in hand it gives way to the real one, rewind and all.
         if (loaded(held, round)) {
-          node = turnNode(held, round);
+          node = turnNode(held, round, forks);
           held.view.set(round.turn, node);
         }
       } else if (!node) {
-        node = loaded(held, round) ? turnNode(held, round) : gap(held, round);
+        node = loaded(held, round) ? turnNode(held, round, forks) : gap(held, round);
         held.view.set(round.turn, node);
       }
       // 已经挂着的原地不动；新节点先挂上，落位交给下面的核对。
@@ -290,6 +294,8 @@ export function draw() {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "this session is empty — say something";
+      const rootFork = emptyRootFork(held);
+      if (rootFork) empty.append(branchNav(rootFork));
       sheet.append(empty);
       here.add(empty);
     }
