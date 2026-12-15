@@ -39,7 +39,7 @@ enum Ran {
 
 // One folder's turn: every typ file this batch wrote is compiled on its own, and the first error typst stops at per file is read. A batch checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
-    let Some(bin) = program("typst") else {
+    let Some(bin) = gate::program("typst") else {
         return Check::Unchecked(
             "typst was found neither beside this executable nor on PATH".to_string(),
         );
@@ -165,26 +165,4 @@ fn project_root(root: &Path) -> PathBuf {
     dir.ancestors()
         .find(|at| at.join(".git").exists())
         .map_or_else(|| dir.clone(), Path::to_path_buf)
-}
-
-// A program of the toolchain: beside this executable first, then whatever PATH holds; `None` when neither has one.
-pub(super) fn program(name: &str) -> Option<PathBuf> {
-    let beside = gate::beside(name);
-    if beside.is_file() {
-        return Some(beside);
-    }
-    on_path(name)
-}
-
-// The one a shell would find first, walking the search path's own directories.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let named = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs)
-        .map(|dir| dir.join(&named))
-        .find(|candidate| candidate.is_file())
 }

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use super::outline;
 use crate::platform::stop::Stop;
@@ -46,7 +46,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     if files.is_empty() {
         return Check::Clean;
     }
-    let Some(bin) = program("ruff") else {
+    let Some(bin) = gate::program("ruff") else {
         return Check::Unchecked(
             "ruff was not found beside this executable or on PATH".to_string(),
         );
@@ -66,7 +66,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         return if ran.code == Some(0) {
             Check::Clean
         } else {
-            Check::Unchecked(failure(&ran))
+            Check::Unchecked(ran.failure("ruff"))
         };
     };
     let mut faults = Vec::new();
@@ -88,24 +88,6 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         Check::Clean
     } else {
         Check::Faults { faults, warns }
-    }
-}
-
-// Why ruff ran and left nothing a reader could use.
-fn failure(ran: &gate::Ran) -> String {
-    let said = ran
-        .err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string());
-    let code = match ran.code {
-        Some(code) => code.to_string(),
-        None => "a signal".to_string(),
-    };
-    match said {
-        Some(line) => format!("ruff exited with {code}: {line}"),
-        None => format!("ruff exited with {code} without a word"),
     }
 }
 
@@ -185,31 +167,4 @@ fn file_path(root: &Path, file: &str) -> PathBuf {
     } else {
         root.join(named)
     }
-}
-
-// A program of the toolchain: beside this executable first, then whatever PATH holds; `None` when neither has one.
-pub(crate) fn program(name: &str) -> Option<PathBuf> {
-    static FOUND: LazyLock<Mutex<HashMap<String, Option<PathBuf>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Some(hit) = lock(&FOUND).get(name) {
-        return hit.clone();
-    }
-    let beside = gate::beside(name);
-    let found = beside.is_file().then_some(beside).or_else(|| on_path(name));
-    lock(&FOUND).insert(name.to_string(), found.clone());
-    found
-}
-
-// The one a shell would find first, walking the search path's own directories.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

@@ -1,9 +1,8 @@
 // The Python check: ty types the project whole, and ruff lints only the files a batch just wrote.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
@@ -99,28 +98,9 @@ enum Ran {
     Absent,
 }
 
-// A ty that ran and left no diagnostic behind said something about itself.
-fn failure(what: &str, ran: &gate::Ran) -> String {
-    let said = ran
-        .err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string());
-    let code = match ran.code {
-        Some(code) => code.to_string(),
-        None => "a signal".to_string(),
-    };
-    match said {
-        Some(line) => format!("{what} exited with {code}: {line}"),
-        None => format!("{what} exited with {code} without a word"),
-    }
-}
-
 // One project's type diagnostics, from ty's SARIF report.
 fn typed(root: &Path, stop: &Arc<Stop>) -> Ran {
-    let bin = program("ty");
-    let Some(bin) = bin else {
+    let Some(bin) = gate::program("ty") else {
         return Ran::Absent;
     };
     let mut cmd = Command::new(bin);
@@ -134,7 +114,7 @@ fn typed(root: &Path, stop: &Arc<Stop>) -> Ran {
         return Ran::Failed("the turn was stopped".to_string());
     }
     let Ok(report) = serde_json::from_str::<serde_json::Value>(ran.out.trim()) else {
-        return Ran::Failed(failure("ty", &ran));
+        return Ran::Failed(ran.failure("ty"));
     };
     let mut faults = Vec::new();
     let mut warns = Vec::new();
@@ -216,7 +196,7 @@ fn linted(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Ran {
     if files.is_empty() {
         return Ran::Done(Vec::new(), Vec::new());
     }
-    let Some(bin) = program("ruff") else {
+    let Some(bin) = gate::program("ruff") else {
         return Ran::Absent;
     };
     let mut cmd = Command::new(bin);
@@ -234,7 +214,7 @@ fn linted(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Ran {
         return if ran.code == Some(0) {
             Ran::Done(Vec::new(), Vec::new())
         } else {
-            Ran::Failed(failure("ruff", &ran))
+            Ran::Failed(ran.failure("ruff"))
         };
     };
     let mut warns = Vec::new();
@@ -303,31 +283,4 @@ fn project_name(manifest: &str) -> Option<String> {
         }
     }
     None
-}
-
-// A program of the toolchain: beside this executable first, then whatever PATH holds; `None` when neither has one.
-pub(super) fn program(name: &str) -> Option<PathBuf> {
-    static FOUND: LazyLock<Mutex<HashMap<String, Option<PathBuf>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Some(hit) = lock(&FOUND).get(name) {
-        return hit.clone();
-    }
-    let beside = gate::beside(name);
-    let found = beside.is_file().then_some(beside).or_else(|| on_path(name));
-    lock(&FOUND).insert(name.to_string(), found.clone());
-    found
-}
-
-// The one a shell would find first, walking the search path's own directories.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

@@ -1,17 +1,33 @@
-// The Lua parser: stylua judges whether a text parses, and its refusal reaches the gate. Only a real parse break stops a write.
+// Lua syntax gate (`stylua`) and commit-time formatter (`stylua`).
 
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
+use crate::server::agent::tools::fs::lang::verdict::{Outcome, ParseMemo, Unparsed, hash_text};
 
-// Whether one text parses: stylua lays it out in memory, and a parse break it names on its error stream becomes the fault the gate reads. A text stylua sets is parsed; a missing binary is no verdict against the text.
-pub(crate) fn gate(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let Some(bin) = program("stylua") else {
+static MEMO: ParseMemo = ParseMemo::new();
+
+// Dry-run syntax gate: judges whether one Lua text parses under stylua without rewriting it.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    MEMO.get_or(hash_text(text), || judge(text, path, stop))
+}
+
+// Commit-time formatter: sets a Lua text with `stylua`, or `None` when unavailable or refused.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let mut cmd = Command::new(gate::program("stylua")?);
+    cmd.arg("-")
+        .arg("--search-parent-directories")
+        .arg("--stdin-filepath")
+        .arg(path);
+    let ran = gate::run(cmd, Some(text.as_bytes()), stop).ok()?;
+    (ran.code == Some(0)).then_some(ran.out)
+}
+
+fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    let Some(bin) = gate::program("stylua") else {
         return Outcome::Parsed;
     };
     let mut cmd = Command::new(bin);
@@ -35,7 +51,6 @@ pub(crate) fn gate(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     }
 }
 
-// The parse break stylua names on its error stream, its own words kept and the `(line:col ...)` it points at read out.
 fn broken(err: &str) -> Option<Unparsed> {
     let said = err.lines().find(|line| line.contains("error parsing"))?;
     let message = said.trim().to_string();
@@ -47,7 +62,6 @@ fn broken(err: &str) -> Option<Unparsed> {
     })
 }
 
-// The `(line:col ...)` a stylua parse break carries, its two numbers read 1-based.
 fn spot(said: &str) -> (Option<usize>, Option<usize>) {
     let Some(open) = said.find('(') else {
         return (None, None);

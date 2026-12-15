@@ -1,36 +1,44 @@
-// The SQL parser: sqruff judges whether a text parses, and its verdict reaches the gate. Only a real parse break stops a write; a lint finding is not a break.
+// SQL syntax gate (`sqruff lint --parsing-errors`) and commit-time formatter (`sqruff fix`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
-use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::Loader;
-use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
+use crate::server::agent::tools::fs::lang::verdict::{Outcome, ParseMemo, Unparsed, hash_text};
 
-// How many verdicts this process remembers.
-const CACHE: usize = 32;
+static MEMO: ParseMemo<(Option<String>, u64)> = ParseMemo::new();
 
-// Whether one text parses. A verdict sqruff reached is remembered, keyed by the dialect and the text; a missing binary is no verdict against the text.
-pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+// Dry-run syntax gate: checks whether one SQL text parses under its dialect without rewriting it.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let dialect = dialect(text, path);
-    let key = hash(&format!("{}{text}", dialect.as_deref().unwrap_or_default()));
-    if let Some(hit) = remembered(&key) {
-        return hit;
-    }
-    let outcome = judge(text, path, &dialect, stop);
-    if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
-        remember(key, &outcome);
-    }
-    outcome
+    MEMO.get_or((dialect.clone(), hash_text(text)), || {
+        judge(text, path, &dialect, stop)
+    })
 }
 
-// One lint round trip on the text, asking for parse errors alone among its findings. What it lints is thrown away: only whether the text parses is read.
+// Commit-time formatter: sets a SQL text with `sqruff fix`, or `None` when unavailable or refused.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let mut cmd = Command::new(gate::program("sqruff")?);
+    cmd.arg("fix")
+        .arg("-")
+        .arg("--stdin-filename")
+        .arg(path)
+        .args(["-f", "none"]);
+    if let Some(dialect) = dialect(text, path) {
+        cmd.arg("--dialect").arg(dialect);
+    }
+    if let Some(dir) = config(path) {
+        cmd.current_dir(&dir);
+    }
+    let ran = gate::run(cmd, Some(text.as_bytes()), stop).ok()?;
+    (ran.code == Some(0)).then_some(ran.out)
+}
+
 fn judge(text: &str, path: &Path, dialect: &Option<String>, stop: &Arc<Stop>) -> Outcome {
-    let Some(bin) = program("sqruff") else {
-        // No parser to ask is no verdict against the text.
+    let Some(bin) = gate::program("sqruff") else {
         return Outcome::Parsed;
     };
     let mut cmd = Command::new(bin);
@@ -58,12 +66,11 @@ fn judge(text: &str, path: &Path, dialect: &Option<String>, stop: &Arc<Stop>) ->
     }
 }
 
-// The dialect a text is judged under: an explicit `-- dialect: name` header in the text wins, then a project configuration lets sqruff decide, and only with neither is postgres the fallback.
+// The dialect a text is judged under: `-- dialect: name` header wins, then project config, else `postgres`.
 pub(super) fn dialect(text: &str, path: &Path) -> Option<String> {
     header(text).or_else(|| config(path).is_none().then(|| "postgres".to_string()))
 }
 
-// The dialect a text's own header comment names: the first line reading `-- dialect: name`.
 fn header(text: &str) -> Option<String> {
     for line in text.lines() {
         let line = line.trim();
@@ -83,8 +90,7 @@ fn header(text: &str) -> Option<String> {
     None
 }
 
-// The one sqruff configuration standing above this path, or none.
-pub(super) fn config(path: &Path) -> Option<PathBuf> {
+fn config(path: &Path) -> Option<PathBuf> {
     let loader = Loader::new();
     path.parent()?
         .ancestors()
@@ -94,7 +100,6 @@ pub(super) fn config(path: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-// The one `Unparsable section` in sqruff's JSON report, when the text does not parse. Every other finding is a lint, not a parse break.
 fn unparsable(out: &str) -> Option<Unparsed> {
     let found = serde_json::from_str::<serde_json::Value>(out.trim()).ok()?;
     for item in found.as_object()?.values() {
@@ -118,36 +123,4 @@ fn unparsable(out: &str) -> Option<Unparsed> {
         }
     }
     None
-}
-
-// The verdicts this process has already reached, oldest first.
-static MEMO: LazyLock<Mutex<Vec<(u64, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn remembered(key: &u64) -> Option<Outcome> {
-    lock(&MEMO)
-        .iter()
-        .find(|(held, _)| held == key)
-        .map(|(_, outcome)| outcome.clone())
-}
-
-fn remember(key: u64, outcome: &Outcome) {
-    let mut held = lock(&MEMO);
-    while held.len() >= CACHE {
-        held.remove(0);
-    }
-    held.push((key, outcome.clone()));
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-// A text's content hash.
-fn hash(text: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }

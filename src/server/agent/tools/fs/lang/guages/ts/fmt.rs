@@ -1,49 +1,45 @@
-// The TypeScript syntax gate: one biome round trip on a text, and the verdict read off it. It judges a text and never rewrites it.
+// TypeScript syntax gate and commit-time formatter via `biome`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
-use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, Unparsed};
+use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, ParseMemo, Unparsed, hash_text};
 
-// How many verdicts this process remembers.
-const CACHE: usize = 32;
+static MEMO: ParseMemo<(PathBuf, u64)> = ParseMemo::new();
 
-// Where biome stands: beside this executable first, then whatever PATH holds.
-pub(super) fn biome() -> PathBuf {
-    let near = gate::beside("biome");
-    if near.is_file() {
-        return near;
-    }
-    let named = if cfg!(windows) { "biome.exe" } else { "biome" };
-    std::env::var_os("PATH")
-        .and_then(|dirs| {
-            std::env::split_paths(&dirs)
-                .map(|dir| dir.join(named))
-                .find(|candidate| candidate.is_file())
-        })
-        .unwrap_or(near)
+// Dry-run syntax gate: checks whether one TypeScript text parses under biome without rewriting it.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    MEMO.get_or((path.to_path_buf(), hash_text(text)), || {
+        ask(text, path, stop)
+    })
 }
 
-// Whether one text parses. A verdict biome reached is remembered; a missing binary says nothing about the text and must not outlive the moment.
-pub(crate) fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let key = hash(text, path);
-    if let Some(hit) = remembered(key) {
-        return hit;
+// Commit-time formatter: sets a TypeScript text with `biome format`, or `None` when unavailable, excluded, or refused.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let mut cmd = Command::new(gate::program("biome")?);
+    cmd.arg("format")
+        .arg("--javascript-formatter-enabled=true")
+        .arg(format!("--stdin-file-path={}", path.display()));
+    if let Some(config) = config(path, &Loader::new()) {
+        cmd.current_dir(&config);
+        cmd.arg(format!("--config-path={}", config.display()));
     }
-    let outcome = ask(text, path, stop);
-    if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
-        remember(key, &outcome);
+    let ran = gate::run(cmd, Some(text.as_bytes()), stop).ok()?;
+    if ran.code != Some(0) || ignored(&ran.err) {
+        return None;
     }
-    outcome
+    Some(ran.out)
 }
 
-// One biome round trip: the text goes down stdin under the path it will be written to, so biome reads the right grammar. The judge reads the one configuration standing above the file: biome otherwise walks past it to a second one higher up and refuses to read either. A project that excluded this path, or turned its formatter off, would echo the text back untouched at a clean exit, so that answer is read as a refusal of the path rather than a pass.
 fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let mut cmd = Command::new(biome());
+    let Some(bin) = gate::program("biome") else {
+        return Outcome::Parsed;
+    };
+    let mut cmd = Command::new(bin);
     cmd.arg("format")
         .arg("--javascript-formatter-enabled=true")
         .arg(format!("--stdin-file-path={}", path.display()));
@@ -68,7 +64,7 @@ fn ask(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     Outcome::Unparsed(refusal(&ran.err, &ran.out))
 }
 
-// The one biome configuration standing above this path: the nearest directory holding one. The search stops there, since biome refuses a second configuration above the first it read.
+// The nearest directory above `path` holding `biome.json` or `biome.jsonc`.
 pub(super) fn config(path: &Path, loader: &Loader) -> Option<PathBuf> {
     path.parent()?
         .ancestors()
@@ -78,12 +74,10 @@ pub(super) fn config(path: &Path, loader: &Loader) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-// Whether biome skipped the text instead of reading it: an excluded path is echoed back untouched, at exit code 0.
 pub(super) fn ignored(err: &str) -> bool {
     err.contains("is ignored")
 }
 
-// biome's refusal, cut to the position a model can act on.
 fn refusal(err: &str, out: &str) -> Unparsed {
     let mut message: Option<String> = None;
     let mut place = None;
@@ -111,7 +105,6 @@ fn refusal(err: &str, out: &str) -> Unparsed {
     }
 }
 
-// The last line and column inside a `…:2:1` position, when the sentence carries them.
 fn spot(said: &str) -> Option<(usize, Option<usize>)> {
     let chars: Vec<char> = said.chars().collect();
     let mut found = None;
@@ -162,37 +155,4 @@ pub(super) fn biome_fault(root: &Path, base: &Path, one: &serde_json::Value) -> 
         message,
         helps,
     })
-}
-
-// The verdicts this process has already reached, oldest first.
-static MEMO: LazyLock<Mutex<Vec<(u64, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn remembered(key: u64) -> Option<Outcome> {
-    lock(&MEMO)
-        .iter()
-        .find(|(held, _)| *held == key)
-        .map(|(_, outcome)| outcome.clone())
-}
-
-fn remember(key: u64, outcome: &Outcome) {
-    let mut held = lock(&MEMO);
-    while held.len() >= CACHE {
-        held.remove(0);
-    }
-    held.push((key, outcome.clone()));
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-// A text's content hash, under the path it is read as: a project's own configuration decides what one text reads as, so the path is part of the answer.
-fn hash(text: &str, path: &Path) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    path.hash(&mut hasher);
-    hasher.finish()
 }

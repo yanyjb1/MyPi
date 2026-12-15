@@ -41,7 +41,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         return Check::Clean;
     }
     // The files are named the way the configuration expects them: relative to the root it was read from.
-    let config = super::parse::config(files[0].as_path(), &Loader::new());
+    let config = super::fmt::config(files[0].as_path(), &Loader::new());
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = files
         .iter()
@@ -50,7 +50,12 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
                 .map_or_else(|_| (*file).clone(), Path::to_path_buf)
         })
         .collect();
-    let mut cmd = Command::new(gate::beside("biome"));
+    let Some(bin) = gate::program("biome") else {
+        return Check::Unchecked(
+            "biome was found neither beside this executable nor on PATH".to_string(),
+        );
+    };
+    let mut cmd = Command::new(bin);
     cmd.arg("lint")
         .arg("--reporter=json")
         .args(&names)
@@ -85,7 +90,7 @@ fn report(cmd: Command, base: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, Str
         return if ran.code == Some(0) {
             Ok(Vec::new())
         } else {
-            Err(failure(&ran))
+            Err(ran.failure("biome"))
         };
     };
     // How many files the pass actually read: a file the configuration covers none of is a file this report cannot speak for.
@@ -107,24 +112,6 @@ fn report(cmd: Command, base: &Path, stop: &Arc<Stop>) -> Result<Vec<Fault>, Str
         }
     }
     Ok(out)
-}
-
-// What biome said when it left no report behind.
-fn failure(ran: &gate::Ran) -> String {
-    let said = ran
-        .err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string());
-    let code = match ran.code {
-        Some(code) => code.to_string(),
-        None => "a signal".to_string(),
-    };
-    match said {
-        Some(line) => format!("biome exited with {code}: {line}"),
-        None => format!("biome exited with {code} without a word"),
-    }
 }
 
 // One biome diagnostic as a fault: its file, its line, what it said and the rule it named.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::check::{broken, named, position, program, title, unit};
+use super::check::{broken, named, position, title, unit};
 use super::outline::shape;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
@@ -140,7 +140,7 @@ fn one(
     stop: &Arc<Stop>,
     hit: &mut Vec<String>,
 ) -> Verdict {
-    let Some(bin) = program("go") else {
+    let Some(bin) = gate::program("go") else {
         return Verdict::Unchecked(
             "go was found neither beside this executable nor on PATH".to_string(),
         );

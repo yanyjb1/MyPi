@@ -1,44 +1,35 @@
-// The web parser: one biome round trip on a text, and the verdict read off it. It judges a text and never rewrites it.
+// Web syntax gate and commit-time formatter via `biome` (HTML, CSS, JS).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use super::outline::kind;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::Loader;
-use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
+use crate::server::agent::tools::fs::lang::verdict::{Outcome, ParseMemo, Unparsed, hash_text};
 
-// How many verdicts this process remembers.
-const CACHE: usize = 32;
+static MEMO: ParseMemo<(Option<&'static str>, PathBuf, u64)> = ParseMemo::new();
 
-// Whether one text parses. A verdict biome reached is remembered; a missing binary is no verdict against the text.
-pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    // The verdict belongs to a kind as much as to a text: the same bytes are a page, a stylesheet or a script by the name they are handed over under.
-    let key = hash(&format!(
-        "{}{}{text}",
-        kind(path).unwrap_or(""),
-        path.display()
-    ));
-    if let Some(hit) = remembered(&key) {
-        return hit;
-    }
-    let outcome = judge(text, path, stop);
-    if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
-        remember(key, &outcome);
-    }
-    outcome
+// Dry-run syntax gate: checks whether one HTML/CSS/JS text parses under biome without rewriting it.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    MEMO.get_or((kind(path), path.to_path_buf(), hash_text(text)), || {
+        judge(text, path, stop)
+    })
 }
 
-// One biome round trip on the text: the answer it gave, or `None` when the binary never answered. `switch` starts the formatter of this kind; a commit asks for none, and takes the repository's own answer instead.
-pub(super) fn round(
-    text: &str,
-    path: &Path,
-    switch: Option<&str>,
-    stop: &Arc<Stop>,
-) -> Option<gate::Ran> {
-    let mut cmd = Command::new(gate::beside("biome"));
+// Commit-time formatter: sets a web file with `biome format`, or `None` when unavailable, excluded, or refused.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let ran = round(text, path, None, stop)?;
+    if ran.stopped || ran.code != Some(0) || ran.err.contains("is ignored") {
+        return None;
+    }
+    Some(ran.out)
+}
+
+fn round(text: &str, path: &Path, switch: Option<&str>, stop: &Arc<Stop>) -> Option<gate::Ran> {
+    let mut cmd = Command::new(gate::program("biome")?);
     cmd.arg("format")
         .arg(format!("--stdin-file-path={}", path.display()));
     if let Some(switch) = switch {
@@ -51,7 +42,7 @@ pub(super) fn round(
     gate::run(cmd, Some(text.as_bytes()), stop).ok()
 }
 
-// The one biome configuration standing above this path: the nearest directory holding one. The search stops there, since biome refuses a second configuration above the first it read.
+// The nearest directory above `path` holding `biome.json` or `biome.jsonc`.
 pub(super) fn config(path: &Path, loader: &Loader) -> Option<PathBuf> {
     path.parent()?
         .ancestors()
@@ -61,7 +52,6 @@ pub(super) fn config(path: &Path, loader: &Loader) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-// The switch that turns biome's formatter on for this kind. A repository may leave its formatters off, and a formatter that is off answers nothing about the text: it hands the text back as it came, whatever the text holds.
 fn flag(path: &Path) -> &'static str {
     match kind(path) {
         Some("css") => "--css-formatter-enabled=true",
@@ -70,7 +60,6 @@ fn flag(path: &Path) -> &'static str {
     }
 }
 
-// One parser round trip. What it lays out is thrown away: only its verdict is read.
 fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     let Some(ran) = round(text, path, Some(flag(path)), stop) else {
         return Outcome::Parsed;
@@ -87,11 +76,10 @@ fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
     if ran.code == Some(0) {
         return Outcome::Parsed;
     }
-    Outcome::Unparsed(parse(&ran.err))
+    Outcome::Unparsed(parse_stderr(&ran.err))
 }
 
-// biome's stderr, cut to the position a model can act on.
-fn parse(stderr: &str) -> Unparsed {
+fn parse_stderr(stderr: &str) -> Unparsed {
     let mut message: Option<String> = None;
     let mut place = None;
     for raw in stderr.lines() {
@@ -124,7 +112,6 @@ fn parse(stderr: &str) -> Unparsed {
     }
 }
 
-// The line and the column inside a `stdin:1:7` position, when the sentence carries them.
 fn spot(said: &str) -> Option<(usize, Option<usize>)> {
     let bytes = said.as_bytes();
     for at in 0..bytes.len() {
@@ -145,43 +132,10 @@ fn spot(said: &str) -> Option<(usize, Option<usize>)> {
     None
 }
 
-// The run of ASCII digits starting at `at`, read straight off the bytes.
 fn digit_run(bytes: &[u8], at: usize) -> &str {
     let end = bytes[at..]
         .iter()
         .position(|b| !b.is_ascii_digit())
         .map_or(bytes.len(), |n| at + n);
     std::str::from_utf8(&bytes[at..end]).unwrap_or("")
-}
-
-// The verdicts this process has already reached, oldest first.
-static MEMO: LazyLock<Mutex<Vec<(u64, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn remembered(key: &u64) -> Option<Outcome> {
-    lock(&MEMO)
-        .iter()
-        .find(|(held, _)| held == key)
-        .map(|(_, outcome)| outcome.clone())
-}
-
-fn remember(key: u64, outcome: &Outcome) {
-    let mut held = lock(&MEMO);
-    while held.len() >= CACHE {
-        held.remove(0);
-    }
-    held.push((key, outcome.clone()));
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-// A text's content hash.
-fn hash(text: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }

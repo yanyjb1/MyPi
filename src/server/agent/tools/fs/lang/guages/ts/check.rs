@@ -63,7 +63,7 @@ fn compiler(root: &Path) -> PathBuf {
 // The type check's own answer: tsc over the project, its diagnostics as errors. A project that names no configuration is checked from the files this batch wrote. `None` when no tsc is there to ask.
 fn types(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> Option<Check> {
     let compiler = compiler(root);
-    let node = node()?;
+    let node = gate::program("node")?;
     if !loader.is_file(&compiler) {
         return None;
     }
@@ -98,7 +98,10 @@ fn types(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) ->
     if ran.code == Some(0) {
         return Some(Check::Clean);
     }
-    Some(Check::Unchecked(said(&ran)))
+    Some(Check::Unchecked(
+        ran.first_line()
+            .unwrap_or_else(|| "tsc exited without a word".to_string()),
+    ))
 }
 
 // One tsc line as a fault: `src/a.ts(12,5): error TS2322: …`. A line with no position, and a note tsc hangs under a fault, are no fault of their own.
@@ -130,15 +133,12 @@ fn diagnostic(root: &Path, raw: &str) -> Option<Fault> {
 
 // The linter's warnings, when biome is there to speak. `None` when it is not installed at all.
 fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> Option<Vec<Fault>> {
-    let binary = super::parse::biome();
-    if !binary.is_file() {
-        return None;
-    }
+    let binary = gate::program("biome")?;
     if touched.is_empty() {
         return Some(Vec::new());
     }
     // The files are named the way the configuration expects them: relative to the root it was read from.
-    let config = super::parse::config(touched[0].as_path(), loader);
+    let config = super::fmt::config(touched[0].as_path(), loader);
     let base = config.clone().unwrap_or_else(|| root.to_path_buf());
     let names: Vec<PathBuf> = touched
         .iter()
@@ -158,7 +158,7 @@ fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> 
         return Some(Vec::new());
     }
     // A path the configuration excludes is echoed back at a clean exit with no finding at all, so its silence is not a clean bill.
-    if super::parse::ignored(&ran.err) {
+    if super::fmt::ignored(&ran.err) {
         return Some(vec![Fault {
             file: view::rel(root, &touched[0]),
             line: 1,
@@ -175,33 +175,9 @@ fn lint(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>, loader: &Loader) -> 
         .and_then(|d| d.as_array())
         .into_iter()
         .flatten()
-        .filter_map(|one| (super::parse::biome_fault)(root, &base, one))
+        .filter_map(|one| (super::fmt::biome_fault)(root, &base, one))
         .collect();
     out.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
     out.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
     Some(out)
-}
-
-// What a tsc that printed no diagnostic said about itself.
-fn said(ran: &gate::Ran) -> String {
-    ran.out
-        .lines()
-        .chain(ran.err.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string())
-        .unwrap_or_else(|| "tsc exited without a word".to_string())
-}
-
-// The node this project runs on: beside this executable first, then whatever PATH holds.
-pub(super) fn node() -> Option<PathBuf> {
-    let near = gate::beside("node");
-    if near.is_file() {
-        return Some(near);
-    }
-    let named = if cfg!(windows) { "node.exe" } else { "node" };
-    std::env::var_os("PATH").and_then(|dirs| {
-        std::env::split_paths(&dirs)
-            .map(|dir| dir.join(named))
-            .find(|candidate| candidate.is_file())
-    })
 }

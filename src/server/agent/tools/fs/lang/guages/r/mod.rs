@@ -3,10 +3,9 @@
 use crate::server::agent::tools::fs::lang::Language;
 
 mod check;
-mod format;
+mod fmt;
 mod highlight;
 mod outline;
-mod parse;
 mod symbols;
 mod test;
 
@@ -20,8 +19,8 @@ pub(crate) static LANGUAGE: Language = Language {
     symbols: Some(&symbols::RELATIONS),
     graph: None,
     source: true,
-    parse: Some(parse::format),
-    format: Some(format::layout),
+    parse: Some(fmt::parse),
+    format: Some(fmt::layout),
     check: Some(check::CHECKER),
     test: Some(test::TESTS),
     highlight: Some(&highlight::HIGHLIGHT),

@@ -1,9 +1,9 @@
 // The CP check: clang-check reads one file through the project's own compile database, and its diagnostics become the report. No database, no check.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
 use super::graph;
 use crate::platform::stop::Stop;
@@ -55,7 +55,7 @@ pub(super) fn title(root: &Path) -> String {
 
 // Check the files this batch wrote, one clang-check each. No deadline on the batch as a whole: a write checks once, and only the turn's stop ends it.
 fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
-    let Some(bin) = program("clang-check") else {
+    let Some(bin) = gate::program("clang-check") else {
         return Check::Unchecked(
             "clang-check was found neither beside this executable nor on PATH".to_string(),
         );
@@ -145,31 +145,4 @@ fn canonical(root: &Path, named: &str) -> PathBuf {
     } else {
         root.join(path)
     }
-}
-
-// A program of the toolchain: beside this executable first, then whatever PATH holds; `None` when neither has one.
-pub(super) fn program(name: &str) -> Option<PathBuf> {
-    static FOUND: LazyLock<Mutex<HashMap<String, Option<PathBuf>>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Some(hit) = lock(&FOUND).get(name) {
-        return hit.clone();
-    }
-    let beside = gate::beside(name);
-    let found = beside.is_file().then_some(beside).or_else(|| on_path(name));
-    lock(&FOUND).insert(name.to_string(), found.clone());
-    found
-}
-
-// The one a shell would find first, walking the search path's own directories.
-fn on_path(name: &str) -> Option<PathBuf> {
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

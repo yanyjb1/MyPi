@@ -3,11 +3,10 @@
 use crate::server::agent::tools::fs::lang::Language;
 
 mod check;
-mod format;
+mod fmt;
 mod graph;
 mod highlight;
 mod outline;
-mod parse;
 mod symbols;
 
 // The suffixes this language answers to.
@@ -23,8 +22,8 @@ pub(crate) static LANGUAGE: Language = Language {
     symbols: Some(&symbols::RELATIONS),
     graph: Some(&graph::HUB),
     source: true,
-    parse: Some(parse::format),
-    format: Some(format::layout),
+    parse: Some(fmt::parse),
+    format: Some(fmt::layout),
     check: Some(check::CHECKER),
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),

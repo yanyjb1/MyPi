@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::parse::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
@@ -177,7 +176,7 @@ fn run(root: &Path, _files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> V
     if targets.is_empty() {
         return Verdict::Unchecked("no test file is on disk".to_string());
     }
-    let Some(bin) = program("Rscript") else {
+    let Some(bin) = gate::program("Rscript") else {
         return Verdict::Unchecked(
             "Rscript was found neither beside this executable nor on PATH".to_string(),
         );

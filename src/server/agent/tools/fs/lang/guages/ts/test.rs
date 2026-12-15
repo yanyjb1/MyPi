@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::check::{node, title, unit};
+use super::check::{title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
@@ -110,7 +110,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
     if names.is_empty() {
         return Verdict::Unchecked("no test was named".to_string());
     }
-    let Some(node) = node() else {
+    let Some(node) = gate::program("node") else {
         return Verdict::Unchecked(
             "node was found neither beside this executable nor on PATH".to_string(),
         );
@@ -141,7 +141,10 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
     }
     let verdict = outcome(root, &plausible, &ran.out);
     if matches!(verdict, Verdict::Unchecked(_)) && ran.code != Some(0) {
-        return Verdict::Unchecked(said(&ran));
+        return Verdict::Unchecked(
+            ran.first_line()
+                .unwrap_or_else(|| "node exited without a report".to_string()),
+        );
     }
     verdict
 }
@@ -364,14 +367,4 @@ fn frame(text: &str) -> Option<(String, usize)> {
     let (head, _) = inside.rsplit_once(':')?;
     let (path, line) = head.rsplit_once(':')?;
     Some((path.to_string(), line.parse().ok()?))
-}
-
-// What a node that reported nothing said about itself.
-fn said(ran: &gate::Ran) -> String {
-    ran.err
-        .lines()
-        .chain(ran.out.lines())
-        .find(|line| !line.trim().is_empty())
-        .map(|line| line.trim().to_string())
-        .unwrap_or_else(|| "node exited without a report".to_string())
 }

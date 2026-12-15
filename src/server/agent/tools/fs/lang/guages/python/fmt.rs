@@ -1,48 +1,43 @@
-// The Python parser: ruff. It judges a text and never rewrites it.
+// Python syntax gate (`ruff format`) and commit-time formatter (`ruff format`).
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 
-use super::check::program;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
-use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
+use crate::server::agent::tools::fs::lang::verdict::{Outcome, ParseMemo, Unparsed, hash_text};
 
-// How many verdicts this process remembers.
-const CACHE: usize = 32;
+static MEMO: ParseMemo = ParseMemo::new();
 
-// Whether one text parses. A verdict ruff reached is remembered; a missing binary says nothing about the text and must not outlive the moment.
-pub(crate) fn format(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let key = hash(text);
-    if let Some(hit) = remembered(&key) {
-        return hit;
-    }
-    let outcome = judge(text, path, stop);
-    if matches!(outcome, Outcome::Parsed | Outcome::Unparsed(_)) {
-        remember(key, &outcome);
-    }
-    outcome
+// Dry-run syntax gate: checks whether one Python text parses under ruff without rewriting it.
+pub(crate) fn parse(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    MEMO.get_or(hash_text(text), || judge(text, path, stop))
 }
 
-// One parser round trip. What it lays out is thrown away: only its verdict is read.
+// Commit-time formatter: sets a Python text with `ruff format`, or `None` when unavailable or refused.
+pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let mut cmd = Command::new(gate::program("ruff")?);
+    cmd.args(["format", "--stdin-filename"]).arg(path).arg("-");
+    let ran = gate::run(cmd, Some(text.as_bytes()), stop).ok()?;
+    (ran.code == Some(0)).then_some(ran.out)
+}
+
 fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
-    let Some(bin) = program("ruff") else {
-        // No parser to ask is no verdict against the text.
+    let Some(bin) = gate::program("ruff") else {
         return Outcome::Parsed;
     };
-    let mut cmd = Command::new(&bin);
+    let mut cmd = Command::new(bin);
     cmd.args(["format", "--stdin-filename"]).arg(path).arg("-");
     match gate::run(cmd, Some(text.as_bytes()), stop) {
         Ok(ran) if ran.stopped => Outcome::Stopped,
         Ok(ran) if ran.code == Some(0) => Outcome::Parsed,
-        Ok(ran) => Outcome::Unparsed(parse(&ran.err)),
+        Ok(ran) => Outcome::Unparsed(parse_stderr(&ran.err)),
         Err(_) => Outcome::Parsed,
     }
 }
 
-// ruff's stderr, cut to the position a model can act on.
-fn parse(stderr: &str) -> Unparsed {
+fn parse_stderr(stderr: &str) -> Unparsed {
     let mut message: Option<String> = None;
     let mut place = None;
     for raw in stderr.lines() {
@@ -72,7 +67,6 @@ fn parse(stderr: &str) -> Unparsed {
     }
 }
 
-// The line and the column inside a `bad.py:1:7:` position, when the sentence carries them.
 fn spot(said: &str) -> Option<(usize, Option<usize>)> {
     let bytes: Vec<char> = said.chars().collect();
     for at in 0..bytes.len() {
@@ -97,36 +91,4 @@ fn spot(said: &str) -> Option<(usize, Option<usize>)> {
         return Some((line, column.parse().ok()));
     }
     None
-}
-
-// The verdicts this process has already reached, oldest first.
-static MEMO: LazyLock<Mutex<Vec<(u64, Outcome)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn remembered(key: &u64) -> Option<Outcome> {
-    lock(&MEMO)
-        .iter()
-        .find(|(held, _)| held == key)
-        .map(|(_, outcome)| outcome.clone())
-}
-
-fn remember(key: u64, outcome: &Outcome) {
-    let mut held = lock(&MEMO);
-    while held.len() >= CACHE {
-        held.remove(0);
-    }
-    held.push((key, outcome.clone()));
-}
-
-// A lock that survives a panicking holder: the state behind it is a cache, never a promise.
-fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    held.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-// A text's content hash.
-fn hash(text: &str) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }

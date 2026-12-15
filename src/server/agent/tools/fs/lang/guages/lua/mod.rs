@@ -3,10 +3,9 @@
 use crate::server::agent::tools::fs::lang::Language;
 
 mod check;
-mod format;
+mod fmt;
 mod highlight;
 mod outline;
-mod parse;
 
 // What this language owes the registry: its name, its one suffix, its sorter, its parser, its formatter, its checker and its stains. Lua names no unit and declares no graph.
 pub(crate) static LANGUAGE: Language = Language {
@@ -18,8 +17,8 @@ pub(crate) static LANGUAGE: Language = Language {
     symbols: None,
     graph: None,
     source: true,
-    parse: Some(parse::gate),
-    format: Some(format::layout),
+    parse: Some(fmt::parse),
+    format: Some(fmt::layout),
     check: Some(check::CHECKER),
     test: None,
     highlight: Some(&highlight::HIGHLIGHT),

@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::parse::program;
 use super::test::{title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
@@ -48,7 +47,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
     if files.is_empty() {
         return Check::Clean;
     }
-    let Some(bin) = program("Rscript") else {
+    let Some(bin) = gate::program("Rscript") else {
         return Check::Unchecked(
             "Rscript was found neither beside this executable nor on PATH".to_string(),
         );

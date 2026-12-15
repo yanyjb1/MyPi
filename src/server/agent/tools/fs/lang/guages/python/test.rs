@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use super::check::{program, title, unit};
+use super::check::{title, unit};
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::view;
@@ -119,7 +119,7 @@ fn run(root: &Path, files: &[PathBuf], names: &[String], stop: &Arc<Stop>) -> Ve
             names.join(", ")
         ));
     }
-    let Some(bin) = program("pytest") else {
+    let Some(bin) = gate::program("pytest") else {
         return Verdict::Unchecked(
             "pytest was not found beside this executable or on PATH".to_string(),
         );

@@ -1,10 +1,19 @@
-// The Typst parser: a pure-text balance gate. It never runs the compiler and never resolves an import, so a draft naming a file not yet written still passes; it refuses only a fence, an inline raw run or a math span left open, the breaks that tear a file's skeleton apart.
+// The Typst parser (pure-text balance gate) and commit-time formatter (`typstyle`).
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 use crate::platform::stop::Stop;
+use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::verdict::{Outcome, Unparsed};
+
+// Commit-time formatter: sets a Typst text with `typstyle`, or `None` when unavailable or refused.
+pub(crate) fn layout(text: &str, _path: &Path, stop: &Arc<Stop>) -> Option<String> {
+    let cmd = Command::new(gate::program("typstyle")?);
+    let ran = gate::run(cmd, Some(text.as_bytes()), stop).ok()?;
+    (ran.code == Some(0)).then_some(ran.out)
+}
 
 // A fence still open: its run of backticks and the line it opened on.
 struct Fence {
@@ -13,7 +22,7 @@ struct Fence {
 }
 
 // Whether one text closes every fence, inline raw run and math span it opens. A code string, a line comment and a closed block comment shield what they hold, so a `$` or a backtick inside them is no break; variables and imports are never judged.
-pub(crate) fn gate(text: &str, _path: &Path, _stop: &Arc<Stop>) -> Outcome {
+pub(crate) fn parse(text: &str, _path: &Path, _stop: &Arc<Stop>) -> Outcome {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut i = 0;
