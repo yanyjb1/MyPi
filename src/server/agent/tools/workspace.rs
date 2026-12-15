@@ -47,8 +47,12 @@ impl Workspace {
         f: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         let lock = path_lock(path);
-        let _guard = lock.write().unwrap_or_else(|e| e.into_inner());
-        f()
+        let guard = lock.write().unwrap_or_else(|e| e.into_inner());
+        let outcome = f();
+        drop(guard);
+        drop(lock);
+        release(path);
+        outcome
     }
 }
 
@@ -60,6 +64,15 @@ fn path_lock(path: &std::path::Path) -> Arc<RwLock<()>> {
     map.entry(path.to_path_buf())
         .or_insert_with(|| Arc::new(RwLock::new(())))
         .clone()
+}
+
+// Forget a path's lock once nobody holds or waits on it: a waiter keeps a clone, so the map's own copy is the last one exactly then.
+fn release(path: &std::path::Path) {
+    let mut map = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    let idle = map.get(path).is_some_and(|lock| Arc::strong_count(lock) == 1);
+    if idle {
+        map.remove(path);
+    }
 }
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);

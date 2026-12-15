@@ -82,7 +82,9 @@ impl Mailbox {
         }
     }
 
+    // Wake every parked waiter with the lock held: a waiter that already read its predicate is asleep by the time this lock is free, and one that has not locked yet sees the flag the caller stored before calling here.
     pub fn notify(&self) {
+        let _held = self.lock();
         self.cv.notify_all();
     }
 }

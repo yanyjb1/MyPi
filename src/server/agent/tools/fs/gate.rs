@@ -5,13 +5,16 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use crate::platform::proc;
 use crate::platform::stop::Stop;
 
 // How many bytes of one stream a child may hand back.
 const CAP: usize = 8 << 20;
+// How long a stream may still hold bytes after the child itself is gone: a descendant that kept the write end open delays the drain, it never holds it.
+const LINGER: Duration = Duration::from_secs(2);
 
 // What one child handed back.
 pub(crate) struct Ran {
@@ -70,8 +73,10 @@ pub(crate) fn run(
                 let _ = stdin.write_all(&owned);
             });
     }
-    let out = drain(process.take_stdout().expect("stdout is piped"));
-    let err = drain(process.take_stderr().expect("stderr is piped"));
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    drain(process.take_stdout().expect("stdout is piped"), out_tx);
+    drain(process.take_stderr().expect("stderr is piped"), err_tx);
 
     // Whether the turn's stop ended the tree.
     let killed = Arc::new(AtomicBool::new(false));
@@ -96,32 +101,55 @@ pub(crate) fn run(
     drop(hook);
     Ok(Ran {
         code: status.and_then(|status| status.code()),
-        out: out.join().unwrap_or_default(),
-        err: err.join().unwrap_or_default(),
+        out: collect(out_rx),
+        err: collect(err_rx),
         stopped: killed.load(Ordering::SeqCst),
     })
 }
 
-// Read one stream to its end on a thread of its own: a child that talks past the pipe's buffer must never block on a reader that is not there yet.
-fn drain(pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+// Read one stream to its end on a thread of its own: a child that talks past the pipe's buffer must never block on a reader that is not there yet. Each piece goes over the channel as it lands, so a stream that outlives the child still shows what it had.
+fn drain(pipe: impl std::io::Read + Send + 'static, tx: mpsc::Sender<String>) {
     std::thread::Builder::new()
         .name("mypi-gate-out".into())
         .spawn(move || {
             use std::io::Read as _;
             let mut rdr = std::io::BufReader::new(pipe);
             let mut raw = [0u8; 8192];
-            let mut text: Vec<u8> = Vec::new();
+            let mut kept = 0usize;
             while let Ok(n) = rdr.read(&mut raw) {
                 if n == 0 {
                     break;
                 }
-                if text.len() < CAP {
-                    text.extend_from_slice(&raw[..n]);
+                if kept >= CAP {
+                    continue;
+                }
+                let take = n.min(CAP - kept);
+                kept += take;
+                if tx
+                    .send(String::from_utf8_lossy(&raw[..take]).into_owned())
+                    .is_err()
+                {
+                    return;
                 }
             }
-            String::from_utf8_lossy(&text).to_string()
         })
-        .expect("a reader thread")
+        .expect("a reader thread");
+}
+
+// What a stream had to say, taken for up to `LINGER` once the child itself is gone.
+fn collect(rx: mpsc::Receiver<String>) -> String {
+    let deadline = Instant::now() + LINGER;
+    let mut text = String::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return text;
+        }
+        match rx.recv_timeout(left) {
+            Ok(chunk) => text.push_str(&chunk),
+            Err(_) => return text,
+        }
+    }
 }
 
 // A program of a toolchain: next to this executable first, then whatever PATH holds.

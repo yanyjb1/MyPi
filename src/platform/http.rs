@@ -401,7 +401,12 @@ impl Read for Body {
 // A body left half-read (a cancelled stream) is drained here, so a reusable connection starts the next request clean.
 impl Drop for Body {
     fn drop(&mut self) {
-        if self.done || !self.reusable {
+        if self.done {
+            return;
+        }
+        if !self.reusable {
+            // This connection cannot serve another request: say so now, so no later exchange reads these leftover bytes as its own head.
+            self.shared.alive.store(false, Ordering::Release);
             return;
         }
         let mut scratch = [0u8; 8192];

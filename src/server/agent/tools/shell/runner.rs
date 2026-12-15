@@ -10,6 +10,9 @@ use crate::platform::stop::Stop;
 use crate::server::agent::tools::contract::job::{Exit, OutputSink};
 use crate::server::agent::tools::spec::ToolProgress;
 
+// How long a stream may still hold bytes after the command itself has exited: a leftover holder of the write end delays the drain, it never holds it.
+const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
+
 // One command line through the backend, collecting its output. The exit code and how it ended live in the `Exit`; the text carries `[exit N]` and nothing about stopping.
 pub(crate) fn run(
     shell: &Shell,
@@ -140,8 +143,23 @@ pub(crate) fn run_to(
     let mut readers_left = 2usize;
     let mut sink_error: Option<anyhow::Error> = None;
 
+    // After the command itself exits, a stream still open belongs to a leftover holder: it drains for `LINGER` and no longer.
+    let mut linger: Option<std::time::Instant> = None;
     while readers_left > 0 || status.is_none() {
-        match rx.recv() {
+        let next: Result<Msg, std::sync::mpsc::RecvError> = match linger {
+            None => rx.recv(),
+            Some(deadline) => {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                match rx.recv_timeout(left) {
+                    Ok(msg) => Ok(msg),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        Err(std::sync::mpsc::RecvError)
+                    }
+                }
+            }
+        };
+        match next {
             Ok(Msg::Out(chunk)) => {
                 if sink_error.is_none()
                     && let Err(e) = sink.out(&chunk)
@@ -160,8 +178,11 @@ pub(crate) fn run_to(
                 }
                 progress(ToolProgress::Output(crate::ansi::strip_ansi(&chunk)));
             }
+            Ok(Msg::Exited(r)) => {
+                status = Some(r);
+                linger = Some(std::time::Instant::now() + LINGER);
+            }
             Ok(Msg::ReaderDone) => readers_left = readers_left.saturating_sub(1),
-            Ok(Msg::Exited(r)) => status = Some(r),
             Err(_) => anyhow::bail!("the shell waiter died unexpectedly"),
         }
     }
