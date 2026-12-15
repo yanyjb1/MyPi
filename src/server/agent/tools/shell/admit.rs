@@ -11,7 +11,6 @@ use crate::platform::shell::Shell;
 use crate::server::agent::tools::contract::env::{Aliases, AuditDecision, AuditRequest, Env};
 use crate::server::agent::tools::contract::view::Export;
 use crate::server::agent::tools::fs::lang::code_memo;
-use crate::server::agent::tools::workspace::unverbatim;
 
 // A command that passed the gate, plus the rule ids the guard warned about.
 pub(crate) struct Admitted {
@@ -28,33 +27,24 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
         return Ok(Admitted { cmd, warn: None });
     }
     let cwd = env.workspace.cwd();
-    let zone = cwd
-        .canonicalize()
-        .map(unverbatim)
-        .unwrap_or_else(|_| cwd.clone());
     let dialect = Dialect::of(shell);
-    let policy = env
-        .auditor
-        .as_ref()
-        .map(|a| a.policy(env.session, "shell", &cwd))
-        .unwrap_or_default();
-    match guard::classify(&cmd, &zone, dialect, &policy) {
+    match guard::inspect(env, &cmd) {
         guard::Verdict::Block(hits) => {
-            let ids = dedup_ids(&hits);
+            let ids = guard::dedup_ids(&hits);
             bail!("denied: {ids}")
         }
         guard::Verdict::Warn(hits) => {
             if !env.audit_yourself {
                 return Ok(Admitted {
                     cmd,
-                    warn: Some(dedup_ids(&hits)),
+                    warn: Some(guard::dedup_ids(&hits)),
                 });
             }
             let Some(auditor) = env.auditor.as_ref() else {
-                let ids = dedup_ids(&hits);
+                let ids = guard::dedup_ids(&hits);
                 bail!("audit required ({ids}), but no approval handler is attached");
             };
-            let ids = dedup_ids(&hits);
+            let ids = guard::dedup_ids(&hits);
             let mut patterns: Vec<String> = Vec::new();
             for h in &hits {
                 if let Some(p) = &h.pattern
@@ -79,9 +69,7 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
                 stop: &env.stop,
             };
             match auditor.audit(req)? {
-                AuditDecision::Allow | AuditDecision::AllowPattern(_) => {
-                    Ok(Admitted { cmd, warn: None })
-                }
+                AuditDecision::Allow => Ok(Admitted { cmd, warn: None }),
                 AuditDecision::Deny(Some(reason)) if !reason.trim().is_empty() => {
                     bail!("denied by user ({ids}): {}", reason.trim())
                 }
@@ -90,16 +78,6 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
         }
         guard::Verdict::Allow => Ok(Admitted { cmd, warn: None }),
     }
-}
-
-fn dedup_ids(hits: &[guard::RuleHit]) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for h in hits {
-        if !out.contains(&h.rule_id.as_str()) {
-            out.push(h.rule_id.as_str());
-        }
-    }
-    out.join("+")
 }
 
 // Replace the head word of every command segment; one layer, quoted words kept.

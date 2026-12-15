@@ -78,10 +78,14 @@ impl AuditHub {
             let Some(p) = state.pending.remove(id) else {
                 return false;
             };
+            let key = (session, p.group.clone());
             if matches!(decision, "allow_session" | "allow_pattern" | "allow_project")
                 && !p.patterns.is_empty()
             {
-                let entry = state.allowed.entry((session, p.group.clone())).or_default();
+                if let Some(blocked) = state.blocked.get_mut(&key) {
+                    blocked.retain(|item| !p.patterns.contains(item));
+                }
+                let entry = state.allowed.entry(key).or_default();
                 for pat in &p.patterns {
                     if !entry.contains(pat) {
                         entry.push(pat.clone());
@@ -89,7 +93,10 @@ impl AuditHub {
                 }
             } else if matches!(decision, "deny_session" | "deny_project") && !p.patterns.is_empty()
             {
-                let entry = state.blocked.entry((session, p.group.clone())).or_default();
+                if let Some(allowed) = state.allowed.get_mut(&key) {
+                    allowed.retain(|item| !p.patterns.contains(item));
+                }
+                let entry = state.blocked.entry(key).or_default();
                 for pat in &p.patterns {
                     if !entry.contains(pat) {
                         entry.push(pat.clone());
@@ -99,17 +106,10 @@ impl AuditHub {
             p
         };
 
-        if decision == "allow_project" && !pending.patterns.is_empty() {
+        if matches!(decision, "allow_project" | "deny_project") && !pending.patterns.is_empty() {
+            let block = decision == "deny_project";
             let path = project_file(&pending.cwd);
-            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns, false) {
-                log::warn(
-                    "audit",
-                    format!("failed to write {}: {err:#}", path.display()),
-                );
-            }
-        } else if decision == "deny_project" && !pending.patterns.is_empty() {
-            let path = project_file(&pending.cwd);
-            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns, true) {
+            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns, block) {
                 log::warn(
                     "audit",
                     format!("failed to write {}: {err:#}", path.display()),
@@ -118,10 +118,7 @@ impl AuditHub {
         }
 
         let verdict = match decision {
-            "allow" => AuditDecision::Allow,
-            "allow_session" | "allow_pattern" | "allow_project" => {
-                AuditDecision::AllowPattern(pending.patterns)
-            }
+            "allow" | "allow_session" | "allow_pattern" | "allow_project" => AuditDecision::Allow,
             "deny_session" => AuditDecision::Deny(
                 reason.or_else(|| Some("blocked for this session".to_string())),
             ),
@@ -321,11 +318,13 @@ fn load_rules(path: &Path, tool: &str) -> AuditRules {
 fn persist_patterns(path: &Path, group: &str, patterns: &[String], block: bool) -> Result<()> {
     let mut table = load_table(path);
     let entry = table.entry(group.to_string()).or_default();
-    let target = if block {
-        &mut entry.block
+    entry.warn.retain(|item| !patterns.contains(item));
+    let (target, opposite) = if block {
+        (&mut entry.block, &mut entry.allow)
     } else {
-        &mut entry.allow
+        (&mut entry.allow, &mut entry.block)
     };
+    opposite.retain(|item| !patterns.contains(item));
     for pat in patterns {
         if !target.contains(pat) {
             target.push(pat.clone());

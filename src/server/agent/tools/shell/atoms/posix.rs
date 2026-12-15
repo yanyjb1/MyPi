@@ -1,6 +1,8 @@
 // POSIX shell atomic command splitter: quotes, escapes, comments, heredocs and recursive command substitutions.
 
-use super::types::{Atom, MAX_DEPTH, take_balanced_paren};
+use super::types::{
+    Atom, AtomBuilder, MAX_DEPTH, extract_subs, take_backtick, take_balanced_paren,
+};
 
 // Leading shell keywords that introduce a new command in statement position.
 const LEAD_KEYWORDS: &[&str] = &[
@@ -17,68 +19,17 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
     }
     let start_len = out.len();
     let mut subs: Vec<String> = Vec::new();
+    let mut b = AtomBuilder::default();
+    let mut pending_heredocs: Vec<(String, bool)> = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
-    let mut cur_words: Vec<String> = Vec::new();
-    let mut cur_redirs: Vec<String> = Vec::new();
-    let mut word = String::new();
-    let mut in_word = false;
-    let mut expect_redir: Option<bool> = None;
-    let mut piped_in = false;
-    let mut has_heredoc = false;
-    let mut pending_heredocs: Vec<(String, bool)> = Vec::new();
-
-    let flush_word = |word: &mut String,
-                      in_word: &mut bool,
-                      cur_words: &mut Vec<String>,
-                      cur_redirs: &mut Vec<String>,
-                      expect_redir: &mut Option<bool>| {
-        if !*in_word {
-            return;
-        }
-        let taken = std::mem::take(word);
-        *in_word = false;
-        if let Some(is_out) = expect_redir.take() {
-            if is_out {
-                cur_redirs.push(taken);
-            }
-            return;
-        }
-        cur_words.push(taken);
-    };
-
-    let flush_atom = |cur_words: &mut Vec<String>,
-                      cur_redirs: &mut Vec<String>,
-                      piped_in: &mut bool,
-                      piped_out: bool,
-                      has_heredoc: &mut bool,
-                      out: &mut Vec<Atom>| {
-        strip_leads(cur_words);
-        let heredoc = std::mem::take(has_heredoc);
-        if !cur_words.is_empty() || !cur_redirs.is_empty() || heredoc {
-            out.push(Atom {
-                words: std::mem::take(cur_words),
-                redirects: std::mem::take(cur_redirs),
-                piped_in: *piped_in,
-                piped_out,
-                has_heredoc: heredoc,
-            });
-        }
-        *piped_in = piped_out;
-    };
 
     while i < bytes.len() {
         let rest = &src[i..];
 
         // Treat unquoted `${IFS}` and `$IFS` as whitespace separators to defeat spacing obfuscation.
         if let Some(len) = ifs_prefix(rest) {
-            flush_word(
-                &mut word,
-                &mut in_word,
-                &mut cur_words,
-                &mut cur_redirs,
-                &mut expect_redir,
-            );
+            b.flush_word();
             i += len;
             continue;
         }
@@ -88,17 +39,17 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
         };
 
         match ch {
-            '#' if !in_word => {
+            '#' if !b.in_word => {
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
                 }
             }
             '\'' => {
-                in_word = true;
+                b.in_word = true;
                 i += 1;
                 while i < bytes.len() && bytes[i] != b'\'' {
                     let c = src[i..].chars().next().unwrap();
-                    word.push(c);
+                    b.push(c);
                     i += c.len_utf8();
                 }
                 if i < bytes.len() {
@@ -106,7 +57,7 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                 }
             }
             '"' => {
-                in_word = true;
+                b.in_word = true;
                 i += 1;
                 while i < bytes.len() {
                     let c = src[i..].chars().next().unwrap();
@@ -118,7 +69,7 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                         let next = src[i + 1..].chars().next().unwrap();
                         if matches!(next, '"' | '\\' | '$' | '`' | '\n') {
                             if next != '\n' {
-                                word.push(next);
+                                b.push(next);
                             }
                             i += 1 + next.len_utf8();
                             continue;
@@ -127,18 +78,18 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                     if c == '$' && src[i + 1..].starts_with('(') {
                         let (body, end) = take_balanced_paren(src, i + 1);
                         subs.push(body);
-                        word.push_str(&src[i..end]);
+                        b.push_str(&src[i..end]);
                         i = end;
                         continue;
                     }
                     if c == '`' {
                         let (body, end) = take_backtick(src, i);
                         subs.push(body);
-                        word.push_str(&src[i..end]);
+                        b.push_str(&src[i..end]);
                         i = end;
                         continue;
                     }
-                    word.push(c);
+                    b.push(c);
                     i += c.len_utf8();
                 }
             }
@@ -151,21 +102,19 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                     } else if next == '\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
                         i += 2;
                     } else {
-                        in_word = true;
-                        word.push(next);
+                        b.push(next);
                         i += next.len_utf8();
                     }
                 }
             }
             '$' if rest.starts_with("$(") => {
-                in_word = true;
                 let (body, end) = take_balanced_paren(src, i + 1);
                 subs.push(body);
-                word.push_str(&src[i..end]);
+                b.push_str(&src[i..end]);
                 i = end;
             }
             '$' if rest.starts_with("$'") => {
-                in_word = true;
+                b.in_word = true;
                 i += 2;
                 while i < bytes.len() {
                     let c = src[i..].chars().next().unwrap();
@@ -175,47 +124,33 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                     }
                     if c == '\\' && i + 1 < bytes.len() {
                         let next = src[i + 1..].chars().next().unwrap();
-                        word.push(next);
+                        b.push(next);
                         i += 1 + next.len_utf8();
                         continue;
                     }
-                    word.push(c);
+                    b.push(c);
                     i += c.len_utf8();
                 }
             }
             '`' => {
-                in_word = true;
                 let (body, end) = take_backtick(src, i);
                 subs.push(body);
-                word.push_str(&src[i..end]);
+                b.push_str(&src[i..end]);
                 i = end;
             }
             '<' | '>' if rest.as_bytes().get(1) == Some(&b'(') => {
-                in_word = true;
                 let (body, end) = take_balanced_paren(src, i + 1);
                 subs.push(body);
-                word.push_str(&src[i..end]);
+                b.push_str(&src[i..end]);
                 i = end;
             }
             '<' if rest.starts_with("<<<") => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
-                expect_redir = Some(false);
+                b.flush_word();
+                b.expect_redir = Some(false);
                 i += 3;
             }
             '<' if rest.starts_with("<<") => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
+                b.flush_word();
                 i += 2;
                 if i < bytes.len() && bytes[i] == b'-' {
                     i += 1;
@@ -225,138 +160,64 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                 }
                 let (delim, quoted, end) = take_heredoc_delim(src, i);
                 if !delim.is_empty() {
-                    has_heredoc = true;
+                    b.has_heredoc = true;
                     pending_heredocs.push((delim, quoted));
                 }
                 i = end;
             }
             '>' => {
-                if in_word && !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()) {
-                    word.clear();
-                    in_word = false;
+                if b.in_word && !b.word.is_empty() && b.word.chars().all(|c| c.is_ascii_digit()) {
+                    b.clear_word();
                 } else {
-                    flush_word(
-                        &mut word,
-                        &mut in_word,
-                        &mut cur_words,
-                        &mut cur_redirs,
-                        &mut expect_redir,
-                    );
+                    b.flush_word();
                 }
                 i += 1;
                 if i < bytes.len() && matches!(bytes[i], b'>' | b'|') {
                     i += 1;
                 } else if i < bytes.len() && bytes[i] == b'&' {
                     i += 1;
-                    expect_redir = Some(false);
+                    b.expect_redir = Some(false);
                     continue;
                 }
-                expect_redir = Some(true);
+                b.expect_redir = Some(true);
             }
             '<' => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
+                b.flush_word();
                 i += 1;
                 if i < bytes.len() && bytes[i] == b'&' {
                     i += 1;
                 }
-                expect_redir = Some(false);
+                b.expect_redir = Some(false);
             }
             '|' => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
                 if rest.starts_with("||") {
-                    flush_atom(
-                        &mut cur_words,
-                        &mut cur_redirs,
-                        &mut piped_in,
-                        false,
-                        &mut has_heredoc,
-                        out,
-                    );
+                    b.flush_atom(false, out, strip_leads);
                     i += 2;
                 } else {
-                    flush_atom(
-                        &mut cur_words,
-                        &mut cur_redirs,
-                        &mut piped_in,
-                        true,
-                        &mut has_heredoc,
-                        out,
-                    );
+                    b.flush_atom(true, out, strip_leads);
                     i += if rest.starts_with("|&") { 2 } else { 1 };
                 }
             }
             '&' => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
                 if rest.starts_with("&>>") {
-                    expect_redir = Some(true);
+                    b.flush_word();
+                    b.expect_redir = Some(true);
                     i += 3;
                 } else if rest.starts_with("&>") {
-                    expect_redir = Some(true);
+                    b.flush_word();
+                    b.expect_redir = Some(true);
                     i += 2;
                 } else {
-                    flush_atom(
-                        &mut cur_words,
-                        &mut cur_redirs,
-                        &mut piped_in,
-                        false,
-                        &mut has_heredoc,
-                        out,
-                    );
+                    b.flush_atom(false, out, strip_leads);
                     i += if rest.starts_with("&&") { 2 } else { 1 };
                 }
             }
             ';' | '(' | ')' | '{' | '}' => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
-                flush_atom(
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut piped_in,
-                    false,
-                    &mut has_heredoc,
-                    out,
-                );
+                b.flush_atom(false, out, strip_leads);
                 i += 1;
             }
             '\n' | '\r' => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
-                flush_atom(
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut piped_in,
-                    false,
-                    &mut has_heredoc,
-                    out,
-                );
+                b.flush_atom(false, out, strip_leads);
                 i += if ch == '\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
                     2
                 } else {
@@ -370,38 +231,17 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                 }
             }
             c if c.is_whitespace() => {
-                flush_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut cur_words,
-                    &mut cur_redirs,
-                    &mut expect_redir,
-                );
+                b.flush_word();
                 i += c.len_utf8();
             }
             c => {
-                in_word = true;
-                word.push(c);
+                b.push(c);
                 i += c.len_utf8();
             }
         }
     }
 
-    flush_word(
-        &mut word,
-        &mut in_word,
-        &mut cur_words,
-        &mut cur_redirs,
-        &mut expect_redir,
-    );
-    flush_atom(
-        &mut cur_words,
-        &mut cur_redirs,
-        &mut piped_in,
-        false,
-        &mut has_heredoc,
-        out,
-    );
+    b.flush_atom(false, out, strip_leads);
 
     // Unpack inline shell strings from `sh/bash/zsh -c "..."` and `eval "..."`.
     for atom in &out[start_len..] {
@@ -505,30 +345,6 @@ fn ifs_prefix(rest: &str) -> Option<usize> {
     None
 }
 
-// Extract `` `...` `` starting at `open` (which points to `` ` ``).
-fn take_backtick(src: &str, open: usize) -> (String, usize) {
-    let bytes = src.as_bytes();
-    let mut i = open + 1;
-    let mut body = String::new();
-    while i < bytes.len() {
-        let c = src[i..].chars().next().unwrap();
-        if c == '`' {
-            return (body, i + 1);
-        }
-        if c == '\\' && i + 1 < bytes.len() {
-            let next = src[i + 1..].chars().next().unwrap();
-            if matches!(next, '`' | '\\' | '$') {
-                body.push(next);
-                i += 1 + next.len_utf8();
-                continue;
-            }
-        }
-        body.push(c);
-        i += c.len_utf8();
-    }
-    (body, i)
-}
-
 // Read the heredoc delimiter token after `<<` / `<<-`, reporting whether it was quoted.
 fn take_heredoc_delim(src: &str, start: usize) -> (String, bool, usize) {
     let bytes = src.as_bytes();
@@ -595,26 +411,8 @@ fn skip_heredoc_body(
             return i;
         }
         if !quoted {
-            extract_subs(line, subs);
+            extract_subs(line, true, subs);
         }
     }
     i
-}
-
-fn extract_subs(text: &str, subs: &mut Vec<String>) {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'$' && text[i + 1..].starts_with('(') {
-            let (body, end) = take_balanced_paren(text, i + 1);
-            subs.push(body);
-            i = end;
-        } else if bytes[i] == b'`' {
-            let (body, end) = take_backtick(text, i);
-            subs.push(body);
-            i = end;
-        } else {
-            i += text[i..].chars().next().unwrap().len_utf8();
-        }
-    }
 }

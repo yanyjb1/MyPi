@@ -213,26 +213,10 @@ fn vet(env: &Env, command: &str) -> Result<Option<String>> {
     if !env.shell.backend.guarded() {
         return Ok(None);
     }
-    let cwd = env.workspace.cwd();
-    let zone = cwd.canonicalize().unwrap_or_else(|_| cwd.clone());
-    let dialect = crate::server::agent::tools::shell::atoms::Dialect::of(&env.shell.backend);
-    let policy = env
-        .auditor
-        .as_ref()
-        .map(|a| a.policy(env.session, "shell", &cwd))
-        .unwrap_or_default();
-    match guard::classify(command, &zone, dialect, &policy) {
+    match guard::inspect(env, command) {
         guard::Verdict::Allow => Ok(None),
-        guard::Verdict::Warn(hits) => Ok(Some(
-            hits.iter()
-                .map(|h| h.rule_id.as_str())
-                .collect::<Vec<_>>()
-                .join("+"),
-        )),
-        guard::Verdict::Block(hits) => {
-            let ids: Vec<&str> = hits.iter().map(|h| h.rule_id.as_str()).collect();
-            Err(anyhow!("alias blocked: {}", ids.join("+")))
-        }
+        guard::Verdict::Warn(hits) => Ok(Some(guard::dedup_ids(&hits))),
+        guard::Verdict::Block(hits) => Err(anyhow!("alias blocked: {}", guard::dedup_ids(&hits))),
     }
 }
 

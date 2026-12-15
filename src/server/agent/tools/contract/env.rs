@@ -438,7 +438,6 @@ pub struct ShellEnv {
 #[derive(Debug, Clone)]
 pub enum AuditDecision {
     Allow,
-    AllowPattern(Vec<String>),
     Deny(Option<String>),
 }
 

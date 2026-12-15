@@ -1,5 +1,6 @@
 // Approval panel state, key handling, syntax-highlighted wrapped command scrolling and centered auto-width rendering.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 
 use ratatui::style::{Color, Style};
@@ -50,6 +51,7 @@ const KEYS: &[Claim] = &[
 pub struct AuditHand {
     queue: VecDeque<AuditAsk>,
     scroll: usize,
+    max_scroll: Cell<usize>,
     out: Vec<Out>,
     syntax: Syntax,
 }
@@ -124,7 +126,7 @@ impl Hand for AuditHand {
                 self.scroll = self.scroll.saturating_sub(1);
             }
             KeyCode::Down => {
-                self.scroll = self.scroll.saturating_add(1);
+                self.scroll = self.scroll.saturating_add(1).min(self.max_scroll.get());
             }
             KeyCode::Char('y') | KeyCode::Char('1') => {
                 self.decide("allow");
@@ -223,6 +225,7 @@ impl Hand for AuditHand {
         let fixed_rows = 1 + footer_rows;
         let cmd_rows = total_rows.saturating_sub(fixed_rows).max(1);
         let max_scroll = cmd_lines.len().saturating_sub(cmd_rows);
+        self.max_scroll.set(max_scroll);
         let offset = self.scroll.min(max_scroll);
         let visible_end = (offset + cmd_rows).min(cmd_lines.len());
 

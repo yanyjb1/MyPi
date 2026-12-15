@@ -1,8 +1,6 @@
-// Layered `audit.json` policy resolution and opt-in shell feature detection.
+// Unified built-in rule registry, layered `audit.json` policy resolution, and command/glob matching.
 
 use crate::server::agent::tools::contract::env::{AuditPolicy, AuditRules, glob_matches};
-
-use super::atoms::Atom;
 
 // Effective action for a rule hit or custom command match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,35 +10,151 @@ pub(crate) enum Action {
     Block,
 }
 
-// Built-in rule ids recognized in `audit.json` (`allow`, `warn`, or `block`).
-const KNOWN_RULES: &[&str] = &[
+// Single source of truth for all built-in shell safety rules, their wire ids, and default tiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rule {
     // Default critical (block) rules.
-    "rm-system-root",
-    "device-write",
-    "disk-wipe",
-    "fork-bomb",
-    "reverse-shell",
-    "process-termination",
-    "credential-write",
-    "system-shutdown",
+    RmSystemRoot,
+    DeviceWrite,
+    DiskWipe,
+    ForkBomb,
+    ReverseShell,
+    ProcessTermination,
+    CredentialWrite,
+    SystemShutdown,
+    HistoryWipe,
     // Default high (warn) rules.
-    "rm-out-of-zone",
-    "rm-recursive",
-    "mv-out-of-zone",
-    "bulk-delete-out-of-zone",
-    "pipe-to-shell",
-    "privilege-elevation",
-    "permission-escalation",
-    "killall",
-    "git-destructive",
+    RmOutOfZone,
+    RmRecursive,
+    MvOutOfZone,
+    BulkDeleteOutOfZone,
+    PipeToShell,
+    PrivilegeElevation,
+    PermissionEscalation,
+    Killall,
+    GitDestructive,
+    NetworkExfil,
+    SystemService,
+    ContainerPrivileged,
+    GlobalInstall,
+    CredentialAccess,
     // Opt-in (default allow) rules.
-    "heredoc",
-    "redirect-write",
-    "inline-script",
-];
+    Heredoc,
+    RedirectWrite,
+    InlineScript,
+    InPlaceEdit,
+    NetworkDownload,
+    BackgroundJob,
+    EnvDump,
+}
+
+impl Rule {
+    const ALL: &[Rule] = &[
+        Rule::RmSystemRoot,
+        Rule::DeviceWrite,
+        Rule::DiskWipe,
+        Rule::ForkBomb,
+        Rule::ReverseShell,
+        Rule::ProcessTermination,
+        Rule::CredentialWrite,
+        Rule::SystemShutdown,
+        Rule::HistoryWipe,
+        Rule::RmOutOfZone,
+        Rule::RmRecursive,
+        Rule::MvOutOfZone,
+        Rule::BulkDeleteOutOfZone,
+        Rule::PipeToShell,
+        Rule::PrivilegeElevation,
+        Rule::PermissionEscalation,
+        Rule::Killall,
+        Rule::GitDestructive,
+        Rule::NetworkExfil,
+        Rule::SystemService,
+        Rule::ContainerPrivileged,
+        Rule::GlobalInstall,
+        Rule::CredentialAccess,
+        Rule::Heredoc,
+        Rule::RedirectWrite,
+        Rule::InlineScript,
+        Rule::InPlaceEdit,
+        Rule::NetworkDownload,
+        Rule::BackgroundJob,
+        Rule::EnvDump,
+    ];
+
+    pub(crate) const fn id(self) -> &'static str {
+        match self {
+            Rule::RmSystemRoot => "rm-system-root",
+            Rule::DeviceWrite => "device-write",
+            Rule::DiskWipe => "disk-wipe",
+            Rule::ForkBomb => "fork-bomb",
+            Rule::ReverseShell => "reverse-shell",
+            Rule::ProcessTermination => "process-termination",
+            Rule::CredentialWrite => "credential-write",
+            Rule::SystemShutdown => "system-shutdown",
+            Rule::HistoryWipe => "history-wipe",
+            Rule::RmOutOfZone => "rm-out-of-zone",
+            Rule::RmRecursive => "rm-recursive",
+            Rule::MvOutOfZone => "mv-out-of-zone",
+            Rule::BulkDeleteOutOfZone => "bulk-delete-out-of-zone",
+            Rule::PipeToShell => "pipe-to-shell",
+            Rule::PrivilegeElevation => "privilege-elevation",
+            Rule::PermissionEscalation => "permission-escalation",
+            Rule::Killall => "killall",
+            Rule::GitDestructive => "git-destructive",
+            Rule::NetworkExfil => "network-exfil",
+            Rule::SystemService => "system-service",
+            Rule::ContainerPrivileged => "container-privileged",
+            Rule::GlobalInstall => "global-install",
+            Rule::CredentialAccess => "credential-access",
+            Rule::Heredoc => "heredoc",
+            Rule::RedirectWrite => "redirect-write",
+            Rule::InlineScript => "inline-script",
+            Rule::InPlaceEdit => "in-place-edit",
+            Rule::NetworkDownload => "network-download",
+            Rule::BackgroundJob => "background-job",
+            Rule::EnvDump => "env-dump",
+        }
+    }
+
+    pub(crate) const fn default_action(self) -> Action {
+        match self {
+            Rule::RmSystemRoot
+            | Rule::DeviceWrite
+            | Rule::DiskWipe
+            | Rule::ForkBomb
+            | Rule::ReverseShell
+            | Rule::ProcessTermination
+            | Rule::CredentialWrite
+            | Rule::SystemShutdown
+            | Rule::HistoryWipe => Action::Block,
+            Rule::RmOutOfZone
+            | Rule::RmRecursive
+            | Rule::MvOutOfZone
+            | Rule::BulkDeleteOutOfZone
+            | Rule::PipeToShell
+            | Rule::PrivilegeElevation
+            | Rule::PermissionEscalation
+            | Rule::Killall
+            | Rule::GitDestructive
+            | Rule::NetworkExfil
+            | Rule::SystemService
+            | Rule::ContainerPrivileged
+            | Rule::GlobalInstall
+            | Rule::CredentialAccess => Action::Warn,
+            Rule::Heredoc
+            | Rule::RedirectWrite
+            | Rule::InlineScript
+            | Rule::InPlaceEdit
+            | Rule::NetworkDownload
+            | Rule::BackgroundJob
+            | Rule::EnvDump => Action::Allow,
+        }
+    }
+}
 
 pub(crate) fn is_known_rule(entry: &str) -> bool {
-    KNOWN_RULES.iter().any(|r| r.eq_ignore_ascii_case(entry))
+    Rule::ALL.iter().any(|r| r.id().eq_ignore_ascii_case(entry))
 }
 
 // Whether an output redirection target is a harmless null sink rather than a real file write.
@@ -51,50 +165,50 @@ pub(crate) fn is_null_sink(target: &str) -> bool {
     )
 }
 
-// Whether an atomic command runs inline code via an interpreter flag (`python -c`, `node -e`, `perl -e`, `pwsh -c`, etc.).
-pub(crate) fn is_inline_script(atom: &Atom, verb: &str, vpos: usize) -> bool {
-    let args = &atom.words[vpos + 1..];
-    match verb {
-        "python" | "python3" | "python2" | "py" => args.iter().any(|a| a == "-c"),
-        "node" | "nodejs" => args
-            .iter()
-            .any(|a| matches!(a.as_str(), "-e" | "--eval" | "-p" | "--print")),
-        "deno" | "bun" => args.iter().any(|a| matches!(a.as_str(), "eval" | "-e")),
-        "perl" | "ruby" => args.iter().any(|a| matches!(a.as_str(), "-e" | "-E")),
-        "php" => args.iter().any(|a| a == "-r"),
-        "lua" | "luajit" => args.iter().any(|a| a == "-e"),
-        "pwsh" | "powershell" => args.iter().any(|a| {
-            matches!(
-                a.to_ascii_lowercase().as_str(),
-                "-c" | "-cmd" | "-command" | "-e" | "-ec" | "-enc" | "-encodedcommand" | "-encoded"
-            )
-        }),
-        "sh" | "bash" | "zsh" | "dash" => args.iter().any(|a| {
-            a == "-c" || (a.starts_with('-') && !a.starts_with("--") && a[1..].contains('c'))
-        }),
-        _ => false,
-    }
-}
-
-// Resolve a built-in rule hit against session block, project > global `audit.json` overrides, plus session/file command allowlists for warn hits.
+// Resolve a built-in rule hit with strict layer precedence: session_block > project > global > default, and within warn only same-or-higher allowlists can permit.
 pub(crate) fn resolve_rule(
     policy: &AuditPolicy,
-    rule_id: &str,
-    default_action: Action,
+    rule: Rule,
     atom_text: &str,
+    verb: &str,
     ci: bool,
 ) -> Action {
-    if policy.session_block.iter().any(|p| {
-        p.eq_ignore_ascii_case(rule_id) || (!is_known_rule(p) && glob_matches(p, atom_text, ci))
-    }) {
+    let rule_id = rule.id();
+    if list_matches(&policy.session_block, Some(rule_id), atom_text, verb, ci) {
         return Action::Block;
     }
 
-    let action = layer_rule_action(&policy.project, rule_id)
-        .or_else(|| layer_rule_action(&policy.global, rule_id))
-        .unwrap_or(default_action);
+    if let Some(action) = layer_rule_action(&policy.project, rule_id) {
+        return match action {
+            Action::Warn
+                if list_matches(&policy.session_allow, Some(rule_id), atom_text, verb, ci)
+                    || list_matches(&policy.project.allow, None, atom_text, verb, ci) =>
+            {
+                Action::Allow
+            }
+            other => other,
+        };
+    }
 
-    if action == Action::Warn && allowed_by_command(policy, rule_id, atom_text, ci) {
+    if let Some(action) = layer_rule_action(&policy.global, rule_id) {
+        return match action {
+            Action::Warn
+                if list_matches(&policy.session_allow, Some(rule_id), atom_text, verb, ci)
+                    || list_matches(&policy.project.allow, Some(rule_id), atom_text, verb, ci)
+                    || list_matches(&policy.global.allow, None, atom_text, verb, ci) =>
+            {
+                Action::Allow
+            }
+            other => other,
+        };
+    }
+
+    let action = rule.default_action();
+    if action == Action::Warn
+        && (list_matches(&policy.session_allow, Some(rule_id), atom_text, verb, ci)
+            || list_matches(&policy.project.allow, Some(rule_id), atom_text, verb, ci)
+            || list_matches(&policy.global.allow, Some(rule_id), atom_text, verb, ci))
+    {
         return Action::Allow;
     }
     action
@@ -121,12 +235,7 @@ pub(crate) fn resolve_custom(
     if hit.0 == Action::Allow {
         return None;
     }
-    if hit.0 == Action::Warn
-        && policy
-            .session_allow
-            .iter()
-            .any(|p| !is_known_rule(p) && matches_command(p, atom_text, verb, ci))
-    {
+    if hit.0 == Action::Warn && list_matches(&policy.session_allow, None, atom_text, verb, ci) {
         return None;
     }
     Some(hit)
@@ -175,14 +284,17 @@ fn layer_custom_action(
     None
 }
 
-fn allowed_by_command(policy: &AuditPolicy, rule_id: &str, atom_text: &str, ci: bool) -> bool {
-    let check = |list: &[String]| {
-        list.iter().any(|p| {
-            p.eq_ignore_ascii_case(rule_id)
-                || (!is_known_rule(p) && glob_matches(p, atom_text, ci))
-        })
-    };
-    check(&policy.session_allow) || check(&policy.project.allow) || check(&policy.global.allow)
+fn list_matches(
+    list: &[String],
+    rule_id: Option<&str>,
+    atom_text: &str,
+    verb: &str,
+    ci: bool,
+) -> bool {
+    list.iter().any(|p| {
+        rule_id.is_some_and(|id| p.eq_ignore_ascii_case(id))
+            || (!is_known_rule(p) && matches_command(p, atom_text, verb, ci))
+    })
 }
 
 // A bare entry without whitespace or globs matches the extracted command verb; anything else uses glob matching on the formatted atom.

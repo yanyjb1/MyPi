@@ -22,15 +22,36 @@ pub(crate) fn suggest(atom: &Atom, rule_id: &str, dialect: Dialect) -> Option<St
         "bulk-delete-out-of-zone" => suggest_bulk_delete(&atom.words),
         "permission-escalation" => suggest_permission(&atom.words),
         "pipe-to-shell" => Some(format!("{head} *")),
-        "git-destructive" => {
-            if atom.words.len() >= 2 {
-                Some(format!("{} {} *", atom.words[0], atom.words[1]))
-            } else {
-                Some(format!("{head} *"))
-            }
-        }
+        "git-destructive" => suggest_git(&atom.words),
+        "heredoc" | "redirect-write" => Some(rule_id.to_string()),
         _ => suggest_generic(&atom.words),
     }
+}
+
+// `git reset --hard` -> `git reset *`; `git -C sub reset --hard` -> `git * reset *`.
+fn suggest_git(words: &[String]) -> Option<String> {
+    let head = words.first()?;
+    let mut idx = 1usize;
+    while idx < words.len() {
+        let w = words[idx].as_str();
+        if matches!(
+            w,
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--exec-path"
+        ) {
+            idx += 2;
+            continue;
+        }
+        if w.starts_with('-') {
+            idx += 1;
+            continue;
+        }
+        return if idx == 1 {
+            Some(format!("{head} {w} *"))
+        } else {
+            Some(format!("{head} * {w} *"))
+        };
+    }
+    Some(format!("{head} *"))
 }
 
 // `sudo systemctl status nginx` -> `sudo systemctl *`; `sudo -u root apt update` -> `sudo * apt *`.
