@@ -36,6 +36,8 @@ impl Turn {
 pub struct Structure {
     // Keyed by round id: key order is round order.
     turns: BTreeMap<i64, Turn>,
+    // Sorted, merged closed intervals across every round for O(log N) ownership checks.
+    ranges: Vec<[i64; 2]>,
 }
 
 impl Structure {
@@ -49,8 +51,14 @@ impl Structure {
             }
             return;
         };
-        self.turns
-            .insert(id, Turn::new(id, blocks.to_vec(), compact));
+        let replaced = self
+            .turns
+            .insert(id, Turn::new(id, blocks.to_vec(), compact))
+            .is_some();
+        if !replaced && self.append_ranges(blocks) {
+            return;
+        }
+        self.rebuild_ranges();
     }
 
     // One `call init` answer's `structure`: `[{turn, ranges, compact}, …]`, oldest first.
@@ -71,7 +79,8 @@ impl Structure {
     }
 
     pub fn owns(&self, block: i64) -> bool {
-        self.turns.values().any(|turn| turn.owns(block))
+        let idx = self.ranges.partition_point(|[lo, _]| *lo <= block);
+        idx > 0 && block <= self.ranges[idx - 1][1]
     }
 
     pub fn round(&self, id: i64) -> Option<&Turn> {
@@ -100,6 +109,7 @@ impl Structure {
 
     pub fn clear(&mut self) {
         self.turns.clear();
+        self.ranges.clear();
     }
 
     fn cut_to(&mut self, block: i64) {
@@ -115,6 +125,52 @@ impl Structure {
         if !kept.is_empty() {
             self.turns.insert(id, Turn::new(id, kept, compact));
         }
+        self.rebuild_ranges();
+    }
+
+    // Fast-path append when incoming ranges are already ordered past the current tail.
+    fn append_ranges(&mut self, blocks: &[[i64; 2]]) -> bool {
+        let mut tail = self.ranges.last().copied();
+        for &[lo, hi] in blocks {
+            if lo > hi {
+                return false;
+            }
+            if let Some([_, prev_hi]) = tail
+                && lo < prev_hi
+            {
+                return false;
+            }
+            tail = Some([lo, hi]);
+        }
+        for &[lo, hi] in blocks {
+            if let Some(last) = self.ranges.last_mut()
+                && lo <= last[1].saturating_add(1)
+            {
+                last[1] = last[1].max(hi);
+            } else {
+                self.ranges.push([lo, hi]);
+            }
+        }
+        true
+    }
+
+    fn rebuild_ranges(&mut self) {
+        self.ranges.clear();
+        for turn in self.turns.values() {
+            self.ranges.extend(turn.ranges.iter().copied().filter(|[lo, hi]| lo <= hi));
+        }
+        self.ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
+        let mut merged: Vec<[i64; 2]> = Vec::with_capacity(self.ranges.len());
+        for [lo, hi] in self.ranges.drain(..) {
+            if let Some(last) = merged.last_mut()
+                && lo <= last[1].saturating_add(1)
+            {
+                last[1] = last[1].max(hi);
+            } else {
+                merged.push([lo, hi]);
+            }
+        }
+        self.ranges = merged;
     }
 }
 

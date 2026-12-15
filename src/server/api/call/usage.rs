@@ -7,8 +7,7 @@ use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
 use crate::server::config::ResolvedModel;
-use crate::server::storage::Reader;
-use crate::server::storage::query::{Cond, Order, Query, Sheet};
+use crate::server::storage::{Reader, UsageStamp};
 
 use super::estimate;
 
@@ -57,6 +56,25 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         .collect();
     let baseline = baseline_prompt(&reader, session);
 
+    let root = reader.tree_root(session)?;
+    let tree_sessions = reader.tree_descendants(root)?;
+
+    // Collect every branch's turns once so both usage aggregation and subagent lookup share the same merged intervals.
+    let mut extra_turns: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
+    let mut all_ranges: Vec<[i64; 2]> = Vec::new();
+    for &branch_id in &tree_sessions {
+        let slice: &[Value] = if branch_id == session {
+            &turns
+        } else {
+            extra_turns.entry(branch_id).or_insert(reader.turns(branch_id)?)
+        };
+        for (_, span) in spans(slice) {
+            all_ranges.push(span);
+        }
+    }
+    let merged_ranges = merge_ranges(all_ranges);
+    let tree_stamps = reader.usage_stamps(&merged_ranges)?;
+
     // Context estimation stays scoped to the active branch; spend and token totals aggregate the whole session tree without double-counting shared blocks.
     let mut stamps: Vec<estimate::Stamp> = Vec::new();
     let mut active_seen: HashSet<i64> = HashSet::new();
@@ -64,37 +82,28 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         if pair_of(turn).is_none() {
             continue;
         }
-        for block in stamped(&reader, span)? {
-            let block_id = block["id"].as_i64().unwrap_or(0);
-            if !active_seen.insert(block_id) {
+        for block in stamps_in(&tree_stamps, span) {
+            if !active_seen.insert(block.id) {
                 continue;
             }
-            let Some(prompt) = block["usage_prompt"].as_i64() else {
-                continue;
-            };
             stamps.push(estimate::Stamp {
-                at: block_id,
-                prompt: prompt.max(0) as u64,
-                completion: block["usage_completion"].as_i64().unwrap_or(0).max(0) as u64,
+                at: block.id,
+                prompt: block.prompt as u64,
+                completion: block.completion as u64,
             });
         }
     }
     // Stamps in block order: a compaction's borrowed rounds sit after the summary in the list but carry older blocks, and the cut is a block id.
     stamps.sort_by_key(|stamp| stamp.at);
 
-    let root = reader.tree_root(session)?;
-    let tree_sessions = reader.tree_descendants(root)?;
-
     let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
     let mut seen_blocks: HashSet<i64> = HashSet::new();
     let mut seen_turns: HashSet<(String, String)> = HashSet::new();
     for &branch_id in &tree_sessions {
-        let branch_turns = if branch_id == session {
-            None
-        } else {
-            Some(reader.turns(branch_id)?)
-        };
-        let slice = branch_turns.as_deref().unwrap_or(&turns);
+        let slice = extra_turns
+            .get(&branch_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&turns);
         for turn in slice {
             let Some((provider, model)) = pair_of(turn) else {
                 continue;
@@ -111,25 +120,21 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
                 continue;
             };
             let address = format!("{provider}:{model}");
-            for block in stamped(&reader, span)? {
-                let block_id = block["id"].as_i64().unwrap_or(0);
-                if !seen_blocks.insert(block_id) {
+            for block in stamps_in(&tree_stamps, span) {
+                if !seen_blocks.insert(block.id) {
                     continue;
                 }
-                let Some(prompt) = block["usage_prompt"].as_i64() else {
-                    continue;
-                };
                 let tally = groups.entry(address.clone()).or_default();
-                tally.prompt += prompt.max(0);
-                tally.completion += block["usage_completion"].as_i64().unwrap_or(0).max(0);
-                tally.cached += block["usage_cached"].as_i64().unwrap_or(0);
-                tally.written += block["usage_cache_write"].as_i64().unwrap_or(0);
+                tally.prompt += block.prompt;
+                tally.completion += block.completion;
+                tally.cached += block.cached;
+                tally.written += block.cache_write;
             }
         }
     }
 
     // The subagents: one pool, the sessions this conversation tree spawned, each billed at its own model.
-    let sub = collect_subagents(&reader, &tree_sessions)?;
+    let sub = collect_subagents(&reader, &merged_ranges)?;
 
     let cfg = api.cfg();
     let fx = cfg
@@ -261,43 +266,53 @@ fn spans(turns: &[Value]) -> Vec<(&Value, [i64; 2])> {
     out
 }
 
-// One interval's stamped blocks: the four counts a lap billed, never the words it said.
-fn stamped(reader: &Reader, span: [i64; 2]) -> Result<Vec<Value>> {
-    reader.query(
-        &Query::new(Sheet::Blocks)
-            .columns(&[
-                "id",
-                "usage_prompt",
-                "usage_completion",
-                "usage_cached",
-                "usage_cache_write",
-            ])
-            .filter(vec![Cond::Within("id", vec![span])]),
-    )
+// Merge overlapping or adjacent closed intervals into sorted disjoint ranges.
+fn merge_ranges(mut ranges: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
+    ranges.retain(|[lo, hi]| hi >= lo);
+    ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
+    let mut out: Vec<[i64; 2]> = Vec::with_capacity(ranges.len());
+    for [lo, hi] in ranges {
+        if let Some(last) = out.last_mut()
+            && lo <= last[1].saturating_add(1)
+        {
+            last[1] = last[1].max(hi);
+        } else {
+            out.push([lo, hi]);
+        }
+    }
+    out
+}
+
+// Whether a sorted disjoint interval list contains `id`.
+fn contains_id(ranges: &[[i64; 2]], id: i64) -> bool {
+    let idx = ranges.partition_point(|[lo, _]| *lo <= id);
+    idx > 0 && id <= ranges[idx - 1][1]
+}
+
+// Slice of sorted stamps falling within `[lo, hi]`.
+fn stamps_in(stamps: &[UsageStamp], [lo, hi]: [i64; 2]) -> &[UsageStamp] {
+    let start = stamps.partition_point(|s| s.id < lo);
+    let end = start + stamps[start..].partition_point(|s| s.id <= hi);
+    &stamps[start..end]
 }
 
 // Every session this conversation tree spawned, its bill added into the pools by model address.
-fn collect_subagents(reader: &Reader, sessions: &[i64]) -> Result<BTreeMap<String, Tally>> {
-    let mut ranges = Vec::new();
-    for &session in sessions {
-        ranges.extend(reader.ranges(session)?);
-    }
-    if ranges.is_empty() {
+fn collect_subagents(reader: &Reader, tree_ranges: &[[i64; 2]]) -> Result<BTreeMap<String, Tally>> {
+    if tree_ranges.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let rows = reader.query(
-        &Query::new(Sheet::Sessions)
-            .columns(&["id"])
-            .filter(vec![Cond::Within("anchor", ranges)])
-            .order("id", Order::Asc),
-    )?;
+    let children: Vec<i64> = reader
+        .anchored_sessions()?
+        .into_iter()
+        .filter_map(|(id, anchor)| contains_id(tree_ranges, anchor).then_some(id))
+        .collect();
+    if children.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let mut out: BTreeMap<String, Tally> = BTreeMap::new();
     let mut seen_blocks: HashSet<i64> = HashSet::new();
     let mut seen_children: HashSet<i64> = HashSet::new();
-    for row in &rows {
-        let Some(child) = row["id"].as_i64() else {
-            continue;
-        };
+    for child in children {
         if !seen_children.insert(child) {
             continue;
         }
@@ -307,25 +322,24 @@ fn collect_subagents(reader: &Reader, sessions: &[i64]) -> Result<BTreeMap<Strin
                 out.entry(format!("{provider}:{model}")).or_default().rounds += 1;
             }
         }
-        for (turn, span) in spans(&turns) {
+        let child_spans = spans(&turns);
+        let child_ranges = merge_ranges(child_spans.iter().map(|(_, span)| *span).collect());
+        let child_stamps = reader.usage_stamps(&child_ranges)?;
+        for (turn, span) in child_spans {
             // The same rule as the session's own bill: a round with no model is a borrowed one.
             let Some((provider, model)) = pair_of(turn) else {
                 continue;
             };
             let address = format!("{provider}:{model}");
-            for block in stamped(reader, span)? {
-                let block_id = block["id"].as_i64().unwrap_or(0);
-                if !seen_blocks.insert(block_id) {
+            for block in stamps_in(&child_stamps, span) {
+                if !seen_blocks.insert(block.id) {
                     continue;
                 }
-                let Some(prompt) = block["usage_prompt"].as_i64() else {
-                    continue;
-                };
                 let tally = out.entry(address.clone()).or_default();
-                tally.prompt += prompt.max(0);
-                tally.completion += block["usage_completion"].as_i64().unwrap_or(0).max(0);
-                tally.cached += block["usage_cached"].as_i64().unwrap_or(0);
-                tally.written += block["usage_cache_write"].as_i64().unwrap_or(0);
+                tally.prompt += block.prompt;
+                tally.completion += block.completion;
+                tally.cached += block.cached;
+                tally.written += block.cache_write;
             }
         }
     }

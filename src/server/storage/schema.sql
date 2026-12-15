@@ -100,3 +100,5 @@ CREATE TABLE IF NOT EXISTS aliases (
 CREATE UNIQUE INDEX IF NOT EXISTS aliases_by_anchor ON aliases(anchor, name);
 CREATE INDEX IF NOT EXISTS blocks_by_call ON blocks(call_id);
 CREATE INDEX IF NOT EXISTS blocks_by_kind ON blocks(type, name, block_id);
+CREATE INDEX IF NOT EXISTS sessions_by_parent ON sessions(parent);
+CREATE INDEX IF NOT EXISTS sessions_by_anchor ON sessions(anchor);

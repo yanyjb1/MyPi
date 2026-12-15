@@ -1,11 +1,11 @@
 //! One submission is one transaction: the rows run in order, either all or none.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-use super::super::shape::{Landed, Ref, Row, Structure, Submit};
+use super::super::shape::{BlockKind, Landed, Ref, Row, Structure, Submit};
 use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
 
 /// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
@@ -22,42 +22,101 @@ pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
     Ok(Landed { ids, pieces })
 }
 
-/// Rebuild the stats cache for every session this submission left stale. A block reaches its
-/// session only through the list rows that link turns to it, so this runs after every row landed.
+// Update session_stats in O(1) for normal appends; fall back to full rebuild only on memo/borrow mutations.
 fn rebuild_dirty(tx: &rusqlite::Transaction<'_>, rows: &[Row], ids: &[i64]) -> Result<()> {
-    let mut turns: HashSet<i64> = HashSet::new();
-    let mut sessions: HashSet<i64> = HashSet::new();
+    #[derive(Default)]
+    struct Delta {
+        first_user: Option<String>,
+        bytes: i64,
+        last_ts: Option<String>,
+        rounds: i64,
+    }
+
+    let mut deltas: HashMap<i64, Delta> = HashMap::new();
+    let mut turn_sessions: HashMap<i64, Option<i64>> = HashMap::new();
+    let mut full_rebuild: HashSet<i64> = HashSet::new();
+
     for (at, row) in rows.iter().enumerate() {
         match row {
-            Row::Block { turn, .. } => {
-                turns.insert(id_of(ids, turn)?);
+            Row::Session { .. } => {
+                let session = ids[at];
+                if session > 0 {
+                    deltas.entry(session).or_default();
+                }
             }
             Row::List { session, .. } => {
-                sessions.insert(*session);
+                if *session > 0 {
+                    deltas.entry(*session).or_default().rounds += 1;
+                }
             }
-            Row::Session { .. } => {
-                sessions.insert(ids[at]);
+            Row::Block { turn, block } => {
+                let turn_id = id_of(ids, turn)?;
+                let session = match turn_sessions.get(&turn_id) {
+                    Some(found) => *found,
+                    None => {
+                        let found = shared::session_of_turn(tx, turn_id)?;
+                        turn_sessions.insert(turn_id, found);
+                        found
+                    }
+                };
+                let Some(session) = session.filter(|s| *s > 0) else {
+                    continue;
+                };
+                let entry = deltas.entry(session).or_default();
+                entry.bytes += block.content.as_deref().map_or(0, str::len) as i64
+                    + block.text.as_deref().map_or(0, str::len) as i64
+                    + block.result.as_deref().map_or(0, str::len) as i64;
+                if let Some(ts) = block.ts.as_deref() {
+                    entry.last_ts = Some(ts.to_string());
+                }
+                if block.kind == BlockKind::User
+                    && entry.first_user.is_none()
+                    && let Some(body) = block
+                        .content
+                        .as_deref()
+                        .or(block.text.as_deref())
+                        .filter(|said| !said.trim().is_empty())
+                {
+                    entry.first_user = Some(body.chars().take(stats::PREVIEW).collect());
+                }
             }
             Row::Memo {
                 anchor: Some(anchor),
                 ..
             } => {
-                if let Some(session) = shared::session_of_block(tx, id_of(ids, anchor)?)? {
-                    sessions.insert(session);
+                if let Some(session) = shared::session_of_block(tx, id_of(ids, anchor)?)?
+                    && session > 0
+                {
+                    full_rebuild.insert(session);
+                }
+            }
+            Row::Borrow { turn, .. } => {
+                let turn_id = id_of(ids, turn)?;
+                if let Some(session) = shared::session_of_turn(tx, turn_id)?
+                    && session > 0
+                {
+                    full_rebuild.insert(session);
                 }
             }
             _ => {}
         }
     }
-    for turn in turns {
-        if let Some(session) = shared::session_of_turn(tx, turn)? {
-            sessions.insert(session);
+
+    for (session, delta) in deltas {
+        if full_rebuild.contains(&session) {
+            continue;
         }
+        stats::apply_delta(
+            tx,
+            session,
+            delta.first_user.as_deref(),
+            delta.bytes,
+            delta.last_ts.as_deref(),
+            delta.rounds,
+        )?;
     }
-    for session in sessions {
-        if session > 0 {
-            stats::rebuild(tx, session)?;
-        }
+    for session in full_rebuild {
+        stats::rebuild(tx, session)?;
     }
     Ok(())
 }

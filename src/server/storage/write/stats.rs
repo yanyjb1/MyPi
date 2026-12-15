@@ -6,7 +6,35 @@ use rusqlite::{OptionalExtension, Transaction};
 use super::shared;
 
 // How much of the first user message the cache keeps; the list truncates further on its own.
-const PREVIEW: usize = 64;
+pub(crate) const PREVIEW: usize = 64;
+
+// Incremental O(1) update for normal append writes, avoiding full-history rescans on every block.
+pub(crate) fn apply_delta(
+    tx: &Transaction<'_>,
+    session: i64,
+    first_user: Option<&str>,
+    delta_bytes: i64,
+    last_ts: Option<&str>,
+    delta_rounds: i64,
+) -> Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO session_stats (session_id, first_user, bytes, last_ts, rounds, memos)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0)
+         ON CONFLICT(session_id) DO UPDATE SET
+             first_user = COALESCE(session_stats.first_user, excluded.first_user),
+             bytes      = session_stats.bytes + excluded.bytes,
+             last_ts    = COALESCE(excluded.last_ts, session_stats.last_ts),
+             rounds     = session_stats.rounds + excluded.rounds",
+    )?
+    .execute(rusqlite::params![
+        session,
+        first_user,
+        delta_bytes,
+        last_ts,
+        delta_rounds,
+    ])?;
+    Ok(())
+}
 
 pub(crate) fn rebuild(tx: &Transaction<'_>, session: i64) -> Result<()> {
     let rounds: i64 = tx
