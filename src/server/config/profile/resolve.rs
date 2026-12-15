@@ -69,8 +69,7 @@ fn load_dir(
         .with_context(|| format!("failed to read {}", system_path.display()))?;
     let tools_path = dir.join(paths::TOOLS_FILE);
     let tools = if tools_path.is_file() {
-        let names = load_tools(&tools_path, notices);
-        (!names.is_empty()).then_some(names)
+        load_tools(&tools_path, notices)
     } else {
         None
     };
@@ -118,7 +117,7 @@ fn instruction(
     fallback.to_string()
 }
 
-fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
+fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Option<Vec<String>> {
     let file = path.display().to_string();
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -130,7 +129,7 @@ fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
                 "all tools",
                 json!({"detail": error.to_string()}),
             ));
-            return Vec::new();
+            return None;
         }
     };
     let value: serde_yaml::Value = match serde_yaml::from_str(&text) {
@@ -143,7 +142,7 @@ fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
                 "all tools",
                 json!({"detail": error.to_string()}),
             ));
-            return Vec::new();
+            return None;
         }
     };
     let Some(list) = value.get("enabled").and_then(|v| v.as_sequence()) else {
@@ -153,21 +152,12 @@ fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
             "config_tools_no_list",
             "all tools",
         ));
-        return Vec::new();
+        return None;
     };
     let names = list
         .iter()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect::<Vec<_>>();
-    if names.is_empty() {
-        notices.push(warn(
-            "profile.tools",
-            &file,
-            "config_tools_empty",
-            "all tools",
-        ));
-        return Vec::new();
-    }
     // `edit` and `splice` locate the same change two ways; a session gets one of them.
     let both = ["edit", "splice"]
         .iter()
@@ -179,7 +169,7 @@ fn load_tools(path: &Path, notices: &mut Vec<ConfigNotice>) -> Vec<String> {
             "config_tools_edit_splice",
             "edit_dropped",
         ));
-        return names.into_iter().filter(|name| name != "edit").collect();
+        return Some(names.into_iter().filter(|name| name != "edit").collect());
     }
-    names
+    Some(names)
 }

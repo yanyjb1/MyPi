@@ -98,7 +98,6 @@
   "config_instruction_unreadable": "读不了压缩指令：{detail}",
   "config_tools_unreadable": "读不了 tools.yaml：{detail}",
   "config_tools_no_list": "tools.yaml 需要一个 `enabled:` 列表",
-  "config_tools_empty": "enabled 列表为空",
   "config_tools_edit_splice": "`edit` 和 `splice` 互斥，`splice` 优先",
   "config_value_bad": "这个值不能用：{detail}",
   "cmd_cdp": "切换工作目录（持久化，后续相对路径以它为准）",

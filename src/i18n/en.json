@@ -98,7 +98,6 @@
   "config_instruction_unreadable": "cannot read the compaction instruction: {detail}",
   "config_tools_unreadable": "cannot read tools.yaml: {detail}",
   "config_tools_no_list": "tools.yaml needs an `enabled:` list",
-  "config_tools_empty": "empty enabled list",
   "config_tools_edit_splice": "`edit` and `splice` are exclusive; `splice` wins",
   "config_value_bad": "cannot use this value: {detail}",
   "cmd_cdp": "switch the working directory; later relative paths resolve from it",

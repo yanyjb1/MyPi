@@ -155,7 +155,11 @@ impl Serialize for Body<'_> {
             map.serialize_entry("reasoning_effort", req.effort.as_str())?;
         }
         map.serialize_entry("stream", &req.stream)?;
-        if !req.tools_json.as_array().is_some_and(Vec::is_empty) {
+        if req
+            .tools_json
+            .as_array()
+            .is_some_and(|list| !list.is_empty())
+        {
             map.serialize_entry("tools", req.tools_json.as_ref())?;
         }
         map.end()
