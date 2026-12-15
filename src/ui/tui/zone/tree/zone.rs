@@ -1,10 +1,10 @@
-// The block tree: a full-screen navigator over the blocks of one conversation.
+// The block tree: a full-screen navigator over all branches of one conversation tree.
 
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::source::Row;
+use super::source::{Branch, Row};
 use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::zone::page::{Picker, back, block_summary, list_keys, merge_ranges, read_lang};
@@ -19,6 +19,13 @@ const SHIFT: Mods = Mods {
     shift: true,
 };
 
+// Ctrl held.
+const CTRL: Mods = Mods {
+    ctrl: true,
+    alt: false,
+    shift: false,
+};
+
 // Whether Enter may rewind, or is only allowed to look.
 const CHERISH_KEY: &str = "config.ui.tui.zone.tree.cherishYourWords";
 
@@ -29,6 +36,14 @@ pub struct Node {
     pub text: String,
     // The block's own text when it is a user message.
     pub body: Option<String>,
+    // Pairing key shared by a tool request and its result.
+    pub call_id: Option<String>,
+    // Tool name on a tool request block.
+    pub tool_name: Option<String>,
+    // One-line intent written by the model on a tool request block.
+    pub intent: Option<String>,
+    // Aggregated outcome on a tool result block: Some(true) = ok, Some(false) = error.
+    pub ok: Option<bool>,
 }
 
 impl Node {
@@ -38,7 +53,35 @@ impl Node {
             .then(|| row.opt_str("content").or_else(|| row.opt_str("text")))
             .flatten()
             .map(str::to_string);
-        Some((id, Node { kind, text, body }))
+        let call_id = row.opt_str("call_id").map(str::to_string);
+        let tool_name = (kind == "tool_call")
+            .then(|| row.opt_str("name"))
+            .flatten()
+            .map(str::to_string);
+        let intent = (kind == "tool_call")
+            .then(|| row.opt_str("intent"))
+            .flatten()
+            .map(|s| s.lines().next().unwrap_or("").trim().to_string())
+            .filter(|s| !s.is_empty());
+        let ok = (kind == "tool_result")
+            .then(|| {
+                row.get("ok")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().all(|item| item.bool("ok")))
+            })
+            .flatten();
+        Some((
+            id,
+            Node {
+                kind,
+                text,
+                body,
+                call_id,
+                tool_name,
+                intent,
+                ok,
+            },
+        ))
     }
 }
 
@@ -48,17 +91,20 @@ pub struct TreeZone {
     pub(super) size: Option<TermSize>,
     session: Option<i64>,
     pub(super) structure: Structure,
+    branches: Vec<Branch>,
     blocks: BTreeMap<i64, Node>,
     pub(super) picker: Picker<Row>,
     pub(super) only_user: bool,
+    // User message block ids expanded inline via Ctrl+O.
+    pub(super) expanded: HashSet<i64>,
     // Shift+Enter rewinds instead of looking: `config.ui.tui.zone.tree.cherishYourWords`.
     pub(super) cherish: bool,
     // The language the page is written in; `en` until the config answers.
     pub(super) lang: Lang,
     // The cursor has found the newest block once; after that it stays where the reader put it.
     landed: bool,
-    // The id ranges asked for and not yet answered.
-    asking: HashSet<[i64; 2]>,
+    // Per-session id ranges asked for and not yet answered.
+    asking: BTreeMap<i64, HashSet<[i64; 2]>>,
     // The rows are stale and must be rebuilt before the next draw.
     stale: bool,
     // Bumped whenever this zone's rows would differ.
@@ -73,19 +119,38 @@ impl TreeZone {
         }
         self.stale = false;
         let lang = self.lang;
-        let keep = self.picker.row().map(|row| row.block_id);
-        let rows = super::source::rows(&self.structure, &self.blocks, self.only_user);
+        let keep = self
+            .picker
+            .row()
+            .map(|row| (row.block_id, row.session_id, row.turn_id));
+        let rows = super::source::rows(&self.branches, self.session, &self.blocks, self.only_user);
         self.picker
             .replace(rows, |row| super::render::haystack(row, lang));
         let at = self
             .landed
-            .then(|| keep.and_then(|id| self.picker.position(|row| row.block_id == id)))
+            .then(|| {
+                keep.and_then(|(id, sid, tid)| {
+                    self.picker
+                        .position(|row| row.block_id == id)
+                        .or_else(|| {
+                            self.picker
+                                .position(|row| row.session_id == sid && row.turn_id == tid)
+                        })
+                        .or_else(|| self.picker.position(|row| row.turn_id == tid))
+                })
+            })
             .flatten();
         if let Some(index) = at {
             self.picker.select(index);
         } else if !self.landed && self.picker.visible_len() > 0 {
-            // The newest block is only known once the blocks themselves are here.
-            self.picker.last();
+            let current_tail = (0..self.picker.visible_len())
+                .rev()
+                .find(|&i| self.picker.row_at(i).is_some_and(|r| r.current));
+            if let Some(idx) = current_tail {
+                self.picker.select(idx);
+            } else {
+                self.picker.last();
+            }
             self.landed = true;
         }
         let last = self.picker.visible_len().saturating_sub(1);
@@ -99,49 +164,71 @@ impl TreeZone {
         super::render::body_rows(size, &hints)
     }
 
-    // Ask for the blocks the window shows and does not hold yet.
+    // Ask for the blocks the window shows and does not hold yet, grouped by branch session id.
     fn wanted(&mut self) {
         if self.picker.visible_len() == 0 {
             return;
         }
         let body = self.body().max(1);
-        self.picker.settle_scroll(body);
+        super::render::settle_scroll(self, body);
         let from = self.picker.scroll().min(self.picker.visible_len());
         let to = (from + body).min(self.picker.visible_len());
-        let mut ids: Vec<i64> = (from..to)
-            .filter_map(|i| self.picker.row_at(i))
-            .map(|row| row.block_id)
-            .filter(|id| !self.blocks.contains_key(id))
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-
-        let fresh = merge_ranges(&ids, &self.structure, &mut self.asking);
-        let Some(session) = self.session else {
-            return;
-        };
-        if fresh.is_empty() {
-            return;
-        }
-        self.shared.mail.send(Frame::new(
-            "call",
-            "blocks",
-            json!({"session": session, "ranges": fresh}),
-        ));
-    }
-
-    // The block and the round just before this one, oldest round first.
-    fn before(&self, id: i64) -> Option<(i64, i64)> {
-        let mut previous = None;
-        for turn in self.structure.turns().rev() {
-            for at in turn.blocks() {
-                if at == id {
-                    return previous;
-                }
-                previous = Some((at, turn.id));
+        let mut by_session: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+        for i in from..to {
+            if let Some(row) = self.picker.row_at(i)
+                && !self.blocks.contains_key(&row.block_id)
+            {
+                by_session.entry(row.session_id).or_default().push(row.block_id);
             }
         }
-        None
+        for (sid, mut ids) in by_session {
+            ids.sort_unstable();
+            ids.dedup();
+            let Some(branch) = self.branches.iter().find(|b| b.id == sid) else {
+                continue;
+            };
+            let asking = self.asking.entry(sid).or_default();
+            let fresh = merge_ranges(&ids, &branch.structure, asking);
+            if fresh.is_empty() {
+                continue;
+            }
+            self.shared.mail.send(Frame::new(
+                "call",
+                "blocks",
+                json!({"session": sid, "ranges": fresh}),
+            ));
+        }
+    }
+
+    fn load_branches(&mut self, payload: &Value) {
+        let mut parsed = Vec::new();
+        if let Some(items) = payload.get("branches").and_then(Value::as_array) {
+            for item in items {
+                let Some(id) = item.i64("id") else {
+                    continue;
+                };
+                let parent = item.i64("parent");
+                let structure = item
+                    .get("structure")
+                    .map(Structure::of)
+                    .unwrap_or_default();
+                parsed.push(Branch {
+                    id,
+                    parent,
+                    structure,
+                });
+            }
+        }
+        if parsed.is_empty()
+            && let Some(sid) = self.session
+        {
+            parsed.push(Branch {
+                id: sid,
+                parent: None,
+                structure: self.structure.clone(),
+            });
+        }
+        self.branches = parsed;
     }
 
     fn merge(&mut self, rows: &Value) {
@@ -164,18 +251,25 @@ impl TreeZone {
                 KeyCode::Tab => {
                     self.only_user = !self.only_user;
                     self.stale = true;
-                    self.picker.set_scroll(0);
                     self.sync();
                     self.wanted();
                     return (Outcome::Stay, Vec::new());
                 }
+                KeyCode::Char('o') if key.mods.ctrl => {
+                    if let Some(row) = self.picker.row()
+                        && row.kind == "user"
+                        && row.body.as_deref().is_some_and(|b| !b.is_empty())
+                    {
+                        let id = row.block_id;
+                        if !self.expanded.remove(&id) {
+                            self.expanded.insert(id);
+                        }
+                    }
+                    return (Outcome::Stay, Vec::new());
+                }
                 KeyCode::Enter => {
                     if key.mods.shift == self.cherish {
-                        let (Some(row), Some(session)) = (self.picker.row(), self.session) else {
-                            return (Outcome::Stay, Vec::new());
-                        };
-                        // The request keeps everything up to the block it names, so the row itself is the cut.
-                        let Some((block, turn)) = self.before(row.block_id) else {
+                        let Some(row) = self.picker.row().cloned() else {
                             return (Outcome::Stay, Vec::new());
                         };
                         let mut locals = Vec::new();
@@ -187,7 +281,11 @@ impl TreeZone {
                             "meta",
                             json!({
                                 "name": "rewind",
-                                "content": {"session": session, "turn": turn, "block": block},
+                                "content": {
+                                    "session": row.session_id,
+                                    "turn": row.turn_id,
+                                    "block": row.block_id,
+                                },
                             }),
                         ));
                         return (back(), locals);
@@ -195,7 +293,12 @@ impl TreeZone {
                     let memo = self
                         .picker
                         .row()
-                        .map(|row| vec![("tree.focus".to_string(), row.block_id.to_string())])
+                        .map(|row| {
+                            vec![
+                                ("tree.focus".to_string(), row.block_id.to_string()),
+                                ("tree.session".to_string(), row.session_id.to_string()),
+                            ]
+                        })
                         .unwrap_or_default();
                     return (
                         Outcome::Show {
@@ -227,10 +330,16 @@ impl Zone for TreeZone {
     fn keys(&self) -> Vec<Claim> {
         list_keys(
             true,
-            &[Claim::Key(Key {
-                code: KeyCode::Enter,
-                mods: SHIFT,
-            })],
+            &[
+                Claim::Key(Key {
+                    code: KeyCode::Enter,
+                    mods: SHIFT,
+                }),
+                Claim::Key(Key {
+                    code: KeyCode::Char('o'),
+                    mods: CTRL,
+                }),
+            ],
         )
     }
 
@@ -261,9 +370,11 @@ impl Zone for TreeZone {
         self.session = id;
         if id.is_none() {
             self.structure.clear();
+            self.branches.clear();
             self.blocks.clear();
             self.picker.clear();
             self.only_user = false;
+            self.expanded.clear();
             self.stale = true;
         }
         self.bump();
@@ -273,7 +384,8 @@ impl Zone for TreeZone {
     fn tick(&mut self) -> Vec<Local> {
         let before = (self.picker.selected(), self.picker.scroll());
         self.sync();
-        self.picker.settle_scroll(self.body());
+        let body = self.body();
+        super::render::settle_scroll(self, body);
         if (self.picker.selected(), self.picker.scroll()) != before {
             self.bump();
         }
@@ -289,10 +401,11 @@ impl Zone for TreeZone {
             ("call", "init") => {
                 if let Some(snapshot) = frame.payload.get("structure") {
                     self.structure = Structure::of(snapshot);
+                    self.load_branches(&frame.payload);
                     self.asking.clear();
-                    // The snapshot is authoritative: a block it no longer names cannot come back.
-                    let structure = &self.structure;
-                    self.blocks.retain(|id, _| structure.owns(*id));
+                    let branches = &self.branches;
+                    self.blocks
+                        .retain(|id, _| branches.iter().any(|b| b.structure.owns(*id)));
                     self.stale = true;
                 }
                 if let Some(rows) = frame.payload.get("blocks") {

@@ -80,7 +80,13 @@ impl Session {
             if signal == "rewind"
                 && let Some(block) = content.get("block").and_then(Value::as_i64)
             {
-                self.lock_structure().update(None, &[[block, block]], false);
+                let forked = content
+                    .get("session")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|target| Some(target) != *self.lock_attached());
+                if !forked {
+                    self.lock_structure().update(None, &[[block, block]], false);
+                }
             }
             return;
         }

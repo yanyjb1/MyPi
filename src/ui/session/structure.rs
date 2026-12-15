@@ -107,7 +107,7 @@ impl Structure {
             .turns
             .iter()
             .find(|(_, turn)| turn.owns(block))
-            .map(|(id, turn)| (*id, turn.compact, head(&turn.ranges, block)))
+            .map(|(id, turn)| (*id, turn.compact, before_block(&turn.ranges, block)))
         else {
             return;
         };
@@ -118,13 +118,13 @@ impl Structure {
     }
 }
 
-fn head(ranges: &[[i64; 2]], upto: i64) -> Vec<[i64; 2]> {
+fn before_block(ranges: &[[i64; 2]], cut: i64) -> Vec<[i64; 2]> {
     let mut out = Vec::new();
     for [lo, hi] in ranges {
-        if *lo > upto {
+        if *lo >= cut {
             break;
         }
-        out.push([*lo, (*hi).min(upto)]);
+        out.push([*lo, (*hi).min(cut - 1)]);
     }
     out
 }

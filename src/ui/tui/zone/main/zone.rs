@@ -33,6 +33,10 @@ pub struct MainZone {
 
     // The directory the conversation row last named; a temporary `cd` never touches it.
     session_cwd: Option<String>,
+    // Currently attached session id.
+    session: Option<i64>,
+    // Deferred block focus requested across a branch switch.
+    pending_tree_focus: Option<i64>,
 
     // Bumped whenever any sub-zone's rows would differ.
     rev: u64,
@@ -180,29 +184,50 @@ impl Zone for MainZone {
         if let Some(model) = memo.read("model") {
             self.input.draft_set_model(&model);
         }
+        let mut locals = Vec::new();
+        let target_session = memo
+            .read("tree.session")
+            .and_then(|s| s.parse::<i64>().ok());
+        memo.delete("tree.session");
         if let Some(focus) = memo.read("tree.focus") {
             memo.delete("tree.focus");
             if let Ok(block) = focus.parse::<i64>() {
-                self.history.focus(history::Focus::Block(block));
+                if let Some(target) = target_session
+                    && Some(target) != self.session
+                {
+                    self.pending_tree_focus = Some(block);
+                    locals.push(Local::Attach(target));
+                } else {
+                    self.history.focus(history::Focus::Block(block));
+                }
             }
+        } else if let Some(target) = target_session
+            && Some(target) != self.session
+        {
+            locals.push(Local::Attach(target));
         }
         self.input.boot();
         self.flush();
-        let locals = self.reserved.take_locals();
+        locals.extend(self.reserved.take_locals());
         self.sync_revision();
         locals
     }
 
     fn session(&mut self, id: Option<i64>) -> Vec<Local> {
         let size = self.term();
+        self.session = id;
         self.session_cwd = None;
         match id {
             Some(id) => {
                 self.history.attach(id, size);
                 self.input.attach(id, size);
                 self.reserved.attach(id, size);
+                if let Some(block) = self.pending_tree_focus.take() {
+                    self.history.focus(history::Focus::Block(block));
+                }
             }
             None => {
+                self.pending_tree_focus = None;
                 self.history.detach();
                 self.input.detach();
                 self.reserved.detach();
@@ -234,7 +259,23 @@ impl Zone for MainZone {
             self.history.on_echo(text, None, None);
         }
         if frame.kind == "stream" && frame.name == "signal" {
+            if frame.payload.get("signal").and_then(Value::as_str) == Some("rewind")
+                && let Some(target) = frame.payload.get("session").and_then(Value::as_i64)
+                && Some(target) != self.session
+            {
+                self.sync_revision();
+                return vec![Local::Attach(target)];
+            }
             self.input.on_signal(&frame.payload);
+        }
+        if frame.kind == "post"
+            && frame.name == "meta"
+            && frame.payload.get("block").is_some()
+            && let Some(target) = frame.payload.get("session").and_then(Value::as_i64)
+            && Some(target) != self.session
+        {
+            self.sync_revision();
+            return vec![Local::Attach(target)];
         }
         let kind = Kind::of(&frame.kind, &frame.name);
         let size = self.term();

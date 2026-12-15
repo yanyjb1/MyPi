@@ -161,6 +161,11 @@ fn row_lines(
         let word = text(lang, "resume_memos", json!({"count": row.memos}));
         meta.push(fg(word, fixed::DIM));
     }
+    if row.branches > 1 {
+        meta.push(dot());
+        let word = text(lang, "resume_branches", json!({"count": row.branches}));
+        meta.push(fg(word, fixed::DIM));
+    }
     if let Some(cwd) = row.cwd.as_deref() {
         meta.push(dot());
         meta.push(fg(short(cwd), fixed::DIM));

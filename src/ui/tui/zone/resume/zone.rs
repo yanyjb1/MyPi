@@ -49,6 +49,10 @@ pub struct Row {
     pub last_ts: Option<String>,
     // How many memos the session holds.
     pub memos: i64,
+    // Most recently active branch in this session tree.
+    pub active_session: Option<i64>,
+    // Total branches in this session tree.
+    pub branches: i64,
 }
 
 impl Row {
@@ -62,6 +66,8 @@ impl Row {
             bytes: value.i64("bytes"),
             last_ts: value.opt_str("last_ts").map(str::to_string),
             memos: value.i64("memos").unwrap_or(0),
+            active_session: value.i64("active_session"),
+            branches: value.i64("branches").unwrap_or(1),
         })
     }
 }
@@ -134,18 +140,19 @@ impl ResumeZone {
                 }
                 KeyCode::Esc => return (back(), Vec::new()),
                 KeyCode::Enter => {
-                    let Some(id) = self.selected_id() else {
+                    let Some(row) = self.picker.row().cloned() else {
                         return (Outcome::Stay, Vec::new());
                     };
-                    if self.pending_delete == Some(id) {
+                    if self.pending_delete == Some(row.id) {
                         self.failed = false;
                         self.shared
                             .mail
-                            .send(Frame::new("post", "delete", json!({"session": id})));
+                            .send(Frame::new("post", "delete", json!({"session": row.id})));
                         self.list();
                         return (Outcome::Stay, Vec::new());
                     }
-                    return (back(), vec![Local::Attach(id)]);
+                    let target = row.active_session.unwrap_or(row.id);
+                    return (back(), vec![Local::Attach(target)]);
                 }
                 KeyCode::Tab => {
                     self.scope = self.scope.toggled();

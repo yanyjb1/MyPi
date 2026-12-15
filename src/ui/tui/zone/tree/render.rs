@@ -1,5 +1,7 @@
 // The tree page: the page chassis, filled with one row per block.
 
+use std::collections::HashSet;
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::json;
@@ -59,19 +61,63 @@ pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
 
     let rows = panel.body_rows();
     let cols = panel.content();
-    z.picker.settle_scroll(rows);
+    settle_scroll(z, rows);
     let top = z.picker.scroll();
-    let shown = rows.min(z.picker.visible_len().saturating_sub(top));
 
-    let mut body = Vec::with_capacity(shown);
-    for i in top..top + shown {
+    let mut body = Vec::with_capacity(rows);
+    for i in top..z.picker.visible_len() {
+        if body.len() >= rows {
+            break;
+        }
         let Some(row) = z.picker.row_at(i) else {
             continue;
         };
-        let line = paint(row, cols, lang, &accent);
-        body.push(highlight(line, i == z.picker.selected(), cols));
+        let on = i == z.picker.selected();
+        let expanded = row.kind == "user" && z.expanded.contains(&row.block_id);
+        for line in paint_row(row, cols, lang, &accent, expanded) {
+            body.push(highlight(line, on, cols));
+            if body.len() >= rows {
+                break;
+            }
+        }
     }
     panel.draw(body)
+}
+
+// Visual line count of one row: expanded user messages take one line per original newline.
+fn row_height(row: &Row, expanded: &HashSet<i64>) -> usize {
+    if row.kind == "user"
+        && expanded.contains(&row.block_id)
+        && let Some(raw) = row.body.as_deref()
+    {
+        return raw.split('\n').count().max(1);
+    }
+    1
+}
+
+// Keep the selected row visible inside a viewport of `budget` screen rows, accounting for inline expansion.
+pub(super) fn settle_scroll(z: &mut TreeZone, budget: usize) {
+    let total = z.picker.visible_len();
+    if total == 0 {
+        z.picker.set_scroll(0);
+        return;
+    }
+    let budget = budget.max(1);
+    let selected = z.picker.selected().min(total - 1);
+    let mut top = z.picker.scroll().min(selected);
+    let mut used = 0usize;
+    for i in top..=selected {
+        if let Some(row) = z.picker.row_at(i) {
+            used += row_height(row, &z.expanded);
+        }
+    }
+    while top < selected && used > budget {
+        if let Some(row) = z.picker.row_at(top) {
+            used = used.saturating_sub(row_height(row, &z.expanded));
+        }
+        top += 1;
+    }
+    z.picker.set_scroll(top);
 }
 
 fn empty(z: &TreeZone, lang: Lang) -> Option<Line<'static>> {
@@ -108,6 +154,7 @@ pub(super) fn hints(lang: Lang, cherish: bool, only_user: bool) -> Vec<Hint> {
             ("Home/End", "hint_ends"),
             ("Shift+Enter", shift),
             ("Tab", tab),
+            ("Ctrl+O", "hint_expand_user"),
             ("Ctrl+U", "hint_clear"),
         ],
     )
@@ -174,6 +221,87 @@ fn prefix(geom: &RowGeom, spans: &mut Vec<Span<'static>>, axis: Style) {
     if !bars.is_empty() {
         spans.push(Span::styled(bars, axis));
     }
+}
+
+// Continuation prefix for extra lines of an expanded row: keeps ancestor bars and ongoing sibling trunk.
+fn continuation_prefix(geom: &RowGeom, spans: &mut Vec<Span<'static>>, axis: Style) {
+    let conn_level = geom.connector_level();
+    let mut bars = String::new();
+    let mut blanks = String::new();
+    for i in 0..geom.prefix_cols() {
+        let level = i / COL_STEP;
+        let pos = i % COL_STEP;
+        let draw_bar = pos == 0
+            && (geom.gutter(level) == Some(true)
+                || (conn_level == Some(level) && geom.connector == Some(false)));
+        if draw_bar {
+            if !blanks.is_empty() {
+                spans.push(Span::raw(std::mem::take(&mut blanks)));
+            }
+            bars.push(BAR);
+        } else {
+            if !bars.is_empty() {
+                spans.push(Span::styled(std::mem::take(&mut bars), axis));
+            }
+            blanks.push(' ');
+        }
+    }
+    if !blanks.is_empty() {
+        spans.push(Span::raw(blanks));
+    }
+    if !bars.is_empty() {
+        spans.push(Span::styled(bars, axis));
+    }
+}
+
+// Render one row, expanding user messages inline line-by-line without wrapping when toggled on.
+fn paint_row(
+    row: &Row,
+    cols: usize,
+    lang: Lang,
+    accent: &Accent,
+    expanded: bool,
+) -> Vec<Line<'static>> {
+    if !expanded {
+        return vec![paint(row, cols, lang, accent)];
+    }
+    let Some(raw) = row.body.as_deref() else {
+        return vec![paint(row, cols, lang, accent)];
+    };
+    let raw_lines: Vec<&str> = raw.split('\n').map(|l| l.trim_end_matches('\r')).collect();
+    if raw_lines.len() <= 1 {
+        return vec![paint(row, cols, lang, accent)];
+    }
+    let axis = Style::new().fg(fixed::TREE_AXIS);
+    let (role, _) = split_role(&row.text);
+    let role = role_label(role, lang);
+    let color = role_color(&row.kind, accent);
+    let role_cols = role.as_str().width() + 2;
+
+    let mut out = Vec::with_capacity(raw_lines.len());
+    for (idx, raw_line) in raw_lines.into_iter().enumerate() {
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        if idx == 0 {
+            prefix(&row.geom, &mut spans, axis);
+        } else {
+            continuation_prefix(&row.geom, &mut spans, axis);
+        }
+        let used: usize = spans.iter().map(|s| s.content.width()).sum();
+        let body_cols = cols.saturating_sub(used).max(1);
+        if !role.is_empty() && role_cols + 1 < body_cols {
+            if idx == 0 {
+                spans.push(bold(role.clone(), color));
+                spans.push(Span::raw(": "));
+            } else {
+                spans.push(Span::raw(" ".repeat(role_cols)));
+            }
+            spans.push(fg(fit(raw_line, body_cols - role_cols), fixed::BODY));
+        } else {
+            spans.push(fg(fit(raw_line, body_cols), fixed::BODY));
+        }
+        out.push(Line::from(spans));
+    }
+    out
 }
 
 // Prefix plus the block text, truncated to the column width.

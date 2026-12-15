@@ -30,15 +30,18 @@ impl<Row> Picker<Row> {
         self.rebuild(haystack);
     }
 
-    // The reader edits the words; the visible set and the window follow.
+    // The reader edits the words; the visible set and the window follow, keeping the selected row when it survives.
     pub fn edit_filter(
         &mut self,
         edit: impl FnOnce(&mut String),
         haystack: impl Fn(&Row) -> String,
     ) {
+        let prev = self.visible.get(self.selected).copied();
         edit(&mut self.filter);
         self.rebuild(haystack);
-        self.scroll = 0;
+        if prev.is_none_or(|idx| self.visible.get(self.selected).copied() != Some(idx)) {
+            self.scroll = 0;
+        }
     }
 
     // The list did not arrive: rows and positions go, the reader's words stay.
@@ -170,8 +173,9 @@ impl<Row> Picker<Row> {
         true
     }
 
-    // Recompute the visible set; the cursor is clamped, the window is left where it is.
+    // Recompute the visible set, preserving the selected underlying row when it stays visible.
     fn rebuild(&mut self, haystack: impl Fn(&Row) -> String) {
+        let prev = self.visible.get(self.selected).copied();
         let needle = self.filter.trim().to_lowercase();
         self.visible = self
             .rows
@@ -180,6 +184,12 @@ impl<Row> Picker<Row> {
             .filter(|(_, row)| needle.is_empty() || haystack(row).contains(&needle))
             .map(|(i, _)| i)
             .collect();
-        self.selected = self.selected.min(self.visible.len().saturating_sub(1));
+        if let Some(target) = prev
+            && let Some(pos) = self.visible.iter().position(|&idx| idx == target)
+        {
+            self.selected = pos;
+        } else {
+            self.selected = self.selected.min(self.visible.len().saturating_sub(1));
+        }
     }
 }
