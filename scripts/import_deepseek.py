@@ -89,10 +89,10 @@ def put_request_meta(
 
 def default_db_path() -> pathlib.Path:
     if env_data := os.environ.get("MYPI_DATA_DIR"):
-        return pathlib.Path(env_data) / "mypi.db"
+        return pathlib.Path(env_data) / "history.db"
     if xdg := os.environ.get("XDG_DATA_HOME"):
         return pathlib.Path(xdg) / "mypi" / "history.db"
-    return pathlib.Path.home() / ".local" / "share" / "mypi" / "mypi.db"
+    return pathlib.Path.home() / ".local" / "share" / "mypi" / "history.db"
 
 
 def fmt_ts(raw: Optional[str]) -> str:
