@@ -269,7 +269,7 @@ mod win32 {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetProcessTimes(
             handle: *mut c_void,
@@ -288,9 +288,10 @@ mod win32 {
     pub fn read_rss_mb(pid: u32) -> Option<f64> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if handle.is_null() {
+            if handle == 0 {
                 return None;
             }
+            let handle = handle as *mut c_void;
             let mut counters = ProcessMemoryCounters {
                 cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
                 ..Default::default()
@@ -304,9 +305,10 @@ mod win32 {
     pub fn read_cpu_ms(pid: u32) -> Option<u64> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if handle.is_null() {
+            if handle == 0 {
                 return None;
             }
+            let handle = handle as *mut c_void;
             let (mut c, mut e, mut k, mut u) = (
                 FileTime::default(),
                 FileTime::default(),
