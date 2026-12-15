@@ -16,7 +16,7 @@ const OLD: usize = 2;
 const NEW: usize = 3;
 
 pub(crate) const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&["write", "edit", "read", "submit"]),
         "Which operation this is.",
@@ -38,7 +38,7 @@ pub(crate) const TOOL: Tool = Tool {
     name: "final",
     about: "Edit the draft a subagent leaves behind. `submit` writes the answer file and ends the \
             task; it must be the only call in its message.",
-    fields: "type is always needed. type=write: content. type=edit: old and new. \
+    fields: "type=write: content. type=edit: old and new. \
             type=read and type=submit: nothing else; submit needs a non-empty draft.",
     params: PARAMS,
     run,

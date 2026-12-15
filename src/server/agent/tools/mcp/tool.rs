@@ -20,8 +20,8 @@ const SERVER: usize = 2;
 
 // One tool call a `call` operation carries.
 const CALL_FIELDS: &[Param] = &[
-    Param::new("server", Kind::Text, "Server name."),
-    Param::new("tool", Kind::Text, "Tool name, as `list` prints it."),
+    Param::req("server", Kind::Text, "Server name."),
+    Param::req("tool", Kind::Text, "Tool name, as `list` prints it."),
     Param::new(
         "args",
         Kind::Object,
@@ -30,7 +30,7 @@ const CALL_FIELDS: &[Param] = &[
 ];
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&["list", "call"]),
         "Which operation this is.",
@@ -54,7 +54,7 @@ pub(crate) const TOOL: Tool = Tool {
     about: "MCP servers and their tools. `list` before `call`: the parameters a call needs are \
             what `list` prints. `call` runs the tools its items name, each with `args` of that \
             shape.",
-    fields: "type is always needed. list: server is optional. call: calls, one item per call \
+    fields: "list: server is optional. call: calls, one item per call \
             with server, tool and args built from the parameters `list` printed.",
     params: PARAMS,
     run,

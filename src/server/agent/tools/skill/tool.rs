@@ -12,7 +12,7 @@ use super::store;
 
 const NAME: usize = 0;
 
-const PARAMS: &[Param] = &[Param::new(
+const PARAMS: &[Param] = &[Param::req(
     "name",
     Kind::Text,
     "A scoped skill name, `project:<name>` or `global:<name>`; append `:<relpath>` to read a reference document beside SKILL.md.",
@@ -21,7 +21,7 @@ const PARAMS: &[Param] = &[Param::new(
 pub(crate) const TOOL: Tool = Tool {
     name: "skill",
     about: "Read a skill's SKILL.md body or one of its sibling reference documents.",
-    fields: "name is always needed.",
+    fields: "",
     params: PARAMS,
     run,
     summary,

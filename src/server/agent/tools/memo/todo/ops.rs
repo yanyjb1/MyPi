@@ -67,8 +67,7 @@ impl Call {
     // Read from the parameter table, then shape-checked.
     pub fn read(args: &Args) -> Result<Call> {
         let name = args.choice(TYPE)?;
-        let op = Op::parse(&name)
-            .ok_or_else(|| anyhow!("unknown type `{name}` ({})", Op::ALL.join("/")))?;
+        let op = Op::parse(&name).expect("Args::choice validates type");
         let call = Call {
             op,
             items: args.str_list(ITEMS)?,

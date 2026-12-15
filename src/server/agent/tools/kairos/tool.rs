@@ -16,21 +16,34 @@ pub(crate) const ID: usize = 2;
 
 // One task a starting operation carries.
 pub(crate) const TASK_FIELDS: &[Param] = &[
-    Param::new("content", Kind::Text, "The command or wake text."),
+    Param::req("content", Kind::Text, "The command or wake text."),
     Param::df(
         "kind",
         Kind::Choice(&["command", "text"]),
         "What the task is: `command` runs a shell command, `text` wakes with the content.",
         "command",
     ),
-    Param::new("timeout", Kind::Text, "Command timeout, e.g. `10min`."),
-    Param::new("delay", Kind::Text, "Delay, e.g. `10min`."),
-    Param::new("expr", Kind::Text, "Five-field cron."),
-    Param::df("count", Kind::Number, "Runs; -1 is unlimited.", "3"),
+    Param::new(
+        "timeout",
+        Kind::Text,
+        "Command timeout, e.g. `10min` (`kind=command` only).",
+    ),
+    Param::new(
+        "delay",
+        Kind::Text,
+        "Delay, e.g. `10min` (`type=after` only).",
+    ),
+    Param::new("expr", Kind::Text, "Five-field cron (`type=every` only)."),
+    Param::df(
+        "count",
+        Kind::Number,
+        "Runs for `type=every`; -1 is unlimited.",
+        "3",
+    ),
 ];
 
 pub(crate) const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&[
             "now", "after", "every", "list", "status", "result", "cancel",
@@ -53,10 +66,9 @@ pub(crate) const TOOL: Tool = Tool {
     name: "kairos",
     about: "Hold background tasks and return their ids; never blocks this message. Independent \
             tasks belong in one call.",
-    fields: "type is always needed. now: tasks (kind=command only). after: every task names \
-             delay and content. every: every task names expr and content, and count limits the \
-             runs. status, result, cancel: id. list: nothing else. kind and timeout apply to \
-             command tasks; text tasks only take `after` or `every`.",
+    fields: "now: tasks (kind=command only). after: tasks with delay and content. every: tasks \
+             with expr, content, and optional count. status, result, cancel: id. list: nothing \
+             else. text tasks only take `after` or `every`.",
     params: PARAMS,
     run,
     summary,

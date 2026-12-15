@@ -11,7 +11,7 @@ use crate::server::agent::tools::spec::{Args, Kind, Param, Tool, ToolProgress};
 use crate::server::agent::tools::summary;
 
 pub(super) const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(ops::Op::ALL),
         "Which operation this is.",
@@ -35,7 +35,7 @@ pub(crate) const TOOL: Tool = Tool {
     about: "Keep a short checklist for a long task, outside your head; it survives compaction. \
             Send it in the same message as your next real call: a message whose only call is \
             `todo` wastes a whole round trip.",
-    fields: "type is always needed. set: items, the whole list; send [] to clear it. tick: ids, \
+    fields: "set: items, the whole list; send [] to clear it. tick: ids, \
             and done=false to clear their tick. view: nothing else.",
     params: PARAMS,
     run,

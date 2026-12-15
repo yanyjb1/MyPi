@@ -30,6 +30,8 @@ pub struct Param {
     // The name the model sees; nothing else names it.
     pub name: &'static str,
     pub kind: Kind,
+    // Whether every call to this tool (or object item) must supply this field.
+    pub required: bool,
     // The default, as text, converted per `kind`.
     pub default: Option<&'static str>,
     // The description the model reads.
@@ -37,17 +39,29 @@ pub struct Param {
 }
 
 impl Param {
-    // No default: an absent value is absent, and the tool decides what that means.
-    pub const fn new(name: &'static str, kind: Kind, about: &'static str) -> Self {
+    // Required on every call: emitted in the schema's `required` list.
+    pub const fn req(name: &'static str, kind: Kind, about: &'static str) -> Self {
         Self {
             name,
             kind,
+            required: true,
             default: None,
             about,
         }
     }
 
-    // Absent means this text, converted per `kind`.
+    // Optional with no default: an absent value is absent, and the tool decides what that means.
+    pub const fn new(name: &'static str, kind: Kind, about: &'static str) -> Self {
+        Self {
+            name,
+            kind,
+            required: false,
+            default: None,
+            about,
+        }
+    }
+
+    // Optional with a default: absent means this text, converted per `kind`.
     pub const fn df(
         name: &'static str,
         kind: Kind,
@@ -57,6 +71,7 @@ impl Param {
         Self {
             name,
             kind,
+            required: false,
             default: Some(default),
             about,
         }
@@ -88,17 +103,32 @@ impl Param {
                 "items": {"type": "integer"},
                 "description": about,
             }),
-            Kind::Objects(fields) => json!({
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": fields
-                        .iter()
-                        .map(|p| (p.name.to_string(), p.json()))
-                        .collect::<serde_json::Map<String, Value>>(),
-                },
-                "description": about,
-            }),
+            Kind::Objects(fields) => {
+                let mut item = serde_json::Map::new();
+                item.insert("type".to_string(), json!("object"));
+                item.insert(
+                    "properties".to_string(),
+                    Value::Object(
+                        fields
+                            .iter()
+                            .map(|p| (p.name.to_string(), p.json()))
+                            .collect(),
+                    ),
+                );
+                let req: Vec<&str> = fields
+                    .iter()
+                    .filter(|p| p.required)
+                    .map(|p| p.name)
+                    .collect();
+                if !req.is_empty() {
+                    item.insert("required".to_string(), json!(req));
+                }
+                json!({
+                    "type": "array",
+                    "items": Value::Object(item),
+                    "description": about,
+                })
+            }
         }
     }
 
@@ -133,12 +163,16 @@ fn properties_of(tool: &Tool) -> serde_json::Map<String, Value> {
 
 // One tool's manual: `intent` beside the tool's own fields, injected once here so no tool writes it out.
 pub fn schema_of(tool: &Tool) -> Value {
-    json!({
-        "type": "object",
-        "description": tool.fields,
-        "properties": properties_of(tool),
-        "required": ["intent"],
-    })
+    let mut required: Vec<&str> = vec!["intent"];
+    required.extend(tool.params.iter().filter(|p| p.required).map(|p| p.name));
+    let mut schema = serde_json::Map::new();
+    schema.insert("type".to_string(), json!("object"));
+    if !tool.fields.is_empty() {
+        schema.insert("description".to_string(), json!(tool.fields));
+    }
+    schema.insert("properties".to_string(), Value::Object(properties_of(tool)));
+    schema.insert("required".to_string(), json!(required));
+    Value::Object(schema)
 }
 
 // The argument names a call may carry: `intent` plus the table, in table order.
@@ -381,6 +415,13 @@ impl Item {
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| self.wrong(name, "a string"))
+    }
+
+    pub fn opt_any(&self, name: &str) -> Result<Option<Value>> {
+        match self.value(name)? {
+            Value::Null => Ok(None),
+            value => Ok(Some(value)),
+        }
     }
 
     pub fn opt_str(&self, name: &str) -> Result<Option<String>> {

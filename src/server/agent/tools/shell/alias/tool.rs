@@ -16,8 +16,8 @@ const ALIASES: usize = 1;
 const NAMES: usize = 2;
 
 const ALIAS_FIELDS: &[Param] = &[
-    Param::new("name", Kind::Text, "Alias name."),
-    Param::new(
+    Param::req("name", Kind::Text, "Alias name."),
+    Param::req(
         "command",
         Kind::Text,
         "The command the alias expands to; one line.",
@@ -25,7 +25,7 @@ const ALIAS_FIELDS: &[Param] = &[
 ];
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&["add", "del", "list"]),
         "`add` defines aliases, `list` shows them, `del` deletes them.",
@@ -46,8 +46,7 @@ pub(crate) const TOOL: Tool = Tool {
     name: "alias",
     about: "Maintain shell aliases for this session. `shell` and `kairos` pick them up; nothing \
             else does.",
-    fields: "type is always needed. type=add: aliases, one item per alias with name and command. \
-            type=del: names. type=list: nothing else.",
+    fields: "type=add: aliases (`name`, `command`). type=del: names. type=list: nothing else.",
     params: PARAMS,
     run,
     summary,

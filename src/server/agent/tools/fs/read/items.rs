@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_json::Value;
 
 use super::tool::{header, sketch};
@@ -99,12 +99,12 @@ fn render(
         seen.push((file.clone(), text));
     }
 
+    if out.is_empty() {
+        bail!("{}", empty(path, &needle, cwd, loader));
+    }
+
     Ok(Rendered {
-        text: if out.is_empty() {
-            empty(path, &needle, cwd, loader)
-        } else {
-            out
-        },
+        text: out,
         seen,
         stains,
     })
@@ -157,12 +157,10 @@ fn block(doc: &Doc<'_>, table: &Table, hit: Item<'_>) -> String {
 fn empty(path: &Path, needle: &str, cwd: &Path, loader: &Loader) -> String {
     let named = view::rel(&lang::root(cwd, path), path);
     if loader.is_file(path) && lang::owner(path).is_none() {
-        format!(
-            "`:!item` is unavailable for `{named}`: this file type has no structural parser (use a window read without `:!item` instead)\n"
-        )
+        format!("`:!item` requires a supported structured file; `{named}` has no structural parser")
     } else {
         format!(
-            "`:!item` found no block under `{named}` starting with `{needle}`; copy the exact header from `:!skeleton` or `grep`, or use a window read\n"
+            "`:!item` found no block under `{named}` starting with `{needle}`; copy the header from `:!skeleton` or `grep`, or use a window read"
         )
     }
 }

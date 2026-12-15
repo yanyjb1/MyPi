@@ -161,17 +161,14 @@ fn footer(tier: usize, lavish: bool, omitted: usize, misses: &[String]) -> Strin
     let mut out = String::new();
     if tier > 1 {
         let hint = match (tier, lavish) {
-            (3, true) => {
-                "DOWNSHIFTED (tier 3, many matching items): narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header to inspect full blocks.\n"
-            }
-            (3, false) => {
-                "DOWNSHIFTED (tier 3, many matching items): set `lavish: true` to raise detail to tier 2, narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header.\n"
+            (3, _) => {
+                "[downshifted to tier 3: set `lavish: true` for tier 2, narrow `scope`, or `read` with `:!item`]\n"
             }
             (_, true) => {
-                "DOWNSHIFTED (tier 2, outlined items): narrow `scope` for full tier 1 blocks, or call `read` with `path: \"<file>:!item\"` on a specific header.\n"
+                "[downshifted to tier 2: narrow `scope` for tier 1, or `read` with `:!item`]\n"
             }
             (_, false) => {
-                "DOWNSHIFTED (tier 2, outlined items): set `lavish: true` to expand full tier 1 blocks, or narrow `scope`.\n"
+                "[downshifted to tier 2: set `lavish: true` for tier 1, or narrow `scope`]\n"
             }
         };
         out.push_str(hint);

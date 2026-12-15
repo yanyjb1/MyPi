@@ -16,10 +16,10 @@ const SCOPE: usize = 2;
 const LAVISH: usize = 3;
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "query",
         Kind::Text,
-        "Exact literal text match by default; pass `regex: true` to use regular expression syntax (`|`, `.*`, `\\s`), or use a relation query (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or symbol name).",
+        "Exact literal text match by default; pass `regex: true` for regex, or use a relation query (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or symbol name).",
     ),
     Param::df(
         "regex",
@@ -42,13 +42,8 @@ const PARAMS: &[Param] = &[
 
 pub(crate) const TOOL: Tool = Tool {
     name: "grep",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structural code/doc search and cross-file relation radar across indexed workspace trees. Unlike plain `grep`/`rg` that only prints isolated matching lines, this tool groups hits by their enclosing function/struct/section so you immediately get usable context and exact 1-based line numbers, and authorizes displayed files for editing.",
-    fields: "- Why it differs from plain `grep`: Designed to give you complete, actionable context in one shot without extra file reads. Matches are automatically grouped into density tiers by item count:\n\
-             - Tier 1 (few items): Expands each enclosing function/block in full with key and hit line numbers.\n\
-             - Tier 2 (moderate items): Shows each matched item's structural outline plus hit lines.\n\
-             - Tier 3 (many items): Lists per-file item counts with hit lines and enclosing item headers within a 500-row budget (`[+N more files]` if truncated). When the footer says `DOWNSHIFTED`, pass `lavish: true` to upgrade one tier, narrow `scope`, or call `read` with `path: \"<file>:!item\"` and `start` set to an item header.\n\
-             - Cross-file relation radar: For languages with symbol indexing, `query` also resolves declarations and references (`A::b`, `A.b`, `#id`, `.class`, `Class.method`, or bare symbol names) across files.\n\
-             - Indexed scope: Searches source, structured config/data, and structured docs (e.g. Markdown) inside detected project trees. Unindexed files (`.txt`, `.log`, or files outside the source tree) are skipped—use `read` for those.",
+    about: "Structural code/doc search and cross-file symbol relation radar across indexed workspace trees. Groups hits by enclosing function/struct/section with 1-based line numbers and authorizes displayed files for editing.",
+    fields: "Matches adapt by item count: Tier 1 expands full blocks; Tier 2 shows outlines + hit lines; Tier 3 lists per-file counts + hit lines (500-row budget). On downshift, pass `lavish: true`, narrow `scope`, or use `read` with `:!item`. Unindexed files (`.txt`, `.log`, outside source tree) are skipped—use `read`.",
     params: PARAMS,
     run,
     summary,

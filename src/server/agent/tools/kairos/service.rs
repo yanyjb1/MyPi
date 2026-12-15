@@ -69,11 +69,11 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     let mut started_command = false;
     for item in &items {
         match start_one(env, jobs, item, op) {
-            Ok((value, is_command)) => {
+            Ok((model_receipt, ui_receipt, is_command)) => {
                 started_command |= is_command;
-                text.push_str(&serde_json::to_string_pretty(&value)?);
+                text.push_str(&serde_json::to_string_pretty(&model_receipt)?);
                 text.push('\n');
-                receipts.push(value);
+                receipts.push(ui_receipt);
                 outcomes.push(ItemOk::ok());
             }
             Err(e) => {
@@ -101,7 +101,7 @@ fn start(env: &Env, jobs: &dyn JobHost, args: &Args, op: &str) -> Result<ToolOut
     Ok(produced)
 }
 
-fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Value, bool)> {
+fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Value, Value, bool)> {
     let kind = item.choice("kind")?;
     if op == "now" && kind != "command" {
         bail!("`text` runs on `after` or `every` only; `now` has nothing to wait for");
@@ -167,15 +167,16 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Va
         _ => unreachable!("Item::choice validates kind"),
     };
     let receipt = jobs.start(spec)?;
-    let mut value = json!({
+    let model_receipt = json!({
         "id": &receipt.id,
         "kind": kind,
         "at": receipt.at,
     });
+    let mut ui_receipt = model_receipt.clone();
     if let Some(coords) = coords {
-        value["memo"] = serde_json::from_str(&coords)?;
+        ui_receipt["memo"] = serde_json::from_str(&coords)?;
     }
-    Ok((value, is_command))
+    Ok((model_receipt, ui_receipt, is_command))
 }
 
 fn reject_item_field(item: &Item, field: &str, context: &str) -> Result<()> {

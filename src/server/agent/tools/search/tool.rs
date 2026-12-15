@@ -66,12 +66,12 @@ const PROVIDER_ABOUT: &str = "The one image source this query runs against, by i
      figures), IMAGE:inaturalist (wildlife photos), IMAGE:gbif (specimens, best by species name), \
      IMAGE:pubchem (one 2D structure per compound name).";
 
-const QUERY_ARG: Param = Param::new(
+const QUERY_ARG: Param = Param::req(
     "query",
     Kind::Text,
     "The search words, passed through verbatim.",
 );
-const PROVIDER_ARG: Param = Param::new("provider", Kind::Choice(PROVIDERS), PROVIDER_ABOUT);
+const PROVIDER_ARG: Param = Param::req("provider", Kind::Choice(PROVIDERS), PROVIDER_ABOUT);
 const LIMIT_ARG: Param = Param::df(
     "limit",
     Kind::Number,
@@ -99,12 +99,11 @@ const ABOUT: &str = "Search one image source for captioned pictures, each with i
      it sits on.";
 
 #[cfg(feature = "browser")]
-const FIELDS: &str = "query and provider are always needed. A text engine (google|bing|baidu) reads \
-     pages to merge with `pages`; an IMAGE: source returns up to `limit` captioned pictures, each with \
-     its file and the page it sits on.";
+const FIELDS: &str = "A text engine (google|bing|baidu) merges up to `pages` result pages; an \
+     IMAGE: source returns up to `limit` captioned pictures, each with its file and source page.";
 #[cfg(not(feature = "browser"))]
-const FIELDS: &str = "query and provider are always needed; provider names an IMAGE: source, which \
-     returns up to `limit` captioned pictures, each with its file and the page it sits on.";
+const FIELDS: &str = "provider names an IMAGE: source, returning up to `limit` captioned pictures, \
+     each with its file and source page.";
 
 pub(crate) const TOOL: Tool = Tool {
     name: "search",

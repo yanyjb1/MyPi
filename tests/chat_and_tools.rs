@@ -60,7 +60,7 @@ fn tool_chain_enforces_read_before_splice_and_runs_grep_shell_todo() {
         call_id: "c_read".to_string(),
         name: "read".to_string(),
         args: json!({
-            "files": [{ "path": "sample.txt", "start": "1", "limit": "20" }],
+            "files": [{ "path": "sample.txt", "start": "1", "limit": 20 }],
             "intent": "read sample"
         }),
     });

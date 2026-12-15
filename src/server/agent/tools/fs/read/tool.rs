@@ -43,38 +43,37 @@ const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
 
 const FILE_FIELDS: &[Param] = &[
-    Param::new(
+    Param::req(
         "path",
         Kind::Text,
-        "File or directory path. Actively use `:!skeleton` (e.g. `\"src/lib.rs:!skeleton\"`) to get a whole file's structural outline with line numbers before reading details, or `:!item` (e.g. `\"src/lib.rs:!item\"`, paired with `start` as the block header) to fetch a complete function/struct/section by name.",
+        "File or directory path. Append `:!skeleton` for a structural outline with line numbers, or `:!item` (with `start` set to the block header) to read a full block by name.",
     ),
-    Param::df(
+    Param::new(
         "start",
-        Kind::Text,
-        "String parameter (default: `\"1\"`). Pass a 1-based line number string (e.g. `\"1\"`, `\"120\"`) for window reads, or pass a block header string (e.g. `\"pub fn open\"`) when `path` ends with `:!item`.",
-        "1",
+        Kind::Axis,
+        "1-based line number (default 1) for window reads, or block header string (e.g. `pub fn open`) when `path` ends with `:!item`.",
     ),
     Param::new(
         "limit",
-        Kind::Text,
-        "String parameter. Max lines to return in window mode as a positive integer string (e.g. `\"200\"`, capped at 800 for source/config files, 200 for Markdown and plain text).",
+        Kind::Number,
+        "Max lines in window mode (capped at 800 for source/config, 200 for Markdown/text).",
     ),
 ];
 
-const PARAMS: &[Param] = &[Param::new(
+const PARAMS: &[Param] = &[Param::req(
     "files",
     Kind::Objects(FILE_FIELDS),
-    "Array of read target objects (`[{path, start?, limit?}, ...]`). Always batch multiple files, directories, or `:!skeleton`/`:!item` lookups into this single array in one call instead of issuing separate `read` calls. Each element's failure is isolated and does not abort the rest.",
+    "Batch of read targets (`[{path, start?, limit?}, ...]`). Failures are isolated per entry.",
 )];
 
 pub(crate) const TOOL: Tool = Tool {
     name: "read",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Structure-aware batch reader for files and directories that grants edit/delete authorization for every file read. Unlike plain `cat`/`ls`, it attaches module dependency maps (`exports`, dependencies, callers) and provides `:!skeleton` outlines and `:!item` block extraction so you grasp architecture and exact line coordinates quickly without burning context.",
-    fields: "Input `files` is an array of target objects—always batch multiple reads into one call. Output opens each entry with `==> <path>` (directories include entry counts), and any truncation footer appears at the end.\n\
-             - `:!skeleton` mode (USE ACTIVELY for large/unfamiliar files): Append `:!skeleton` to `path` (e.g. `path: \"src/lib.rs:!skeleton\"`). Designed to save context on large files: strips implementation bodies and shows the file's structural layout, signatures, control flow, and exact 1-based line numbers so you can jump straight to what matters.\n\
-             - `:!item` mode (USE ACTIVELY for targeted reading): Append `:!item` to `path` and set `start` to the block header (e.g. `path: \"src/lib.rs:!item\"`, `start: \"pub fn open\"`) once you know the symbol/function/heading from `:!skeleton`, `grep`, or module exports. Returns every matching block whole with every line numbered, ready for `splice` or `edit`—no manual line-range guessing.\n\
-             - Window / File mode: Source and structured config/data files default to 800 lines / 256 KiB with structural key line numbers; Markdown and plain text/logs cap at 200 lines / 64 KiB (plain text supports window reads only). For languages with module graphs, reading a module's file automatically appends a neighbourhood view (`exports`, outgoing dependencies, incoming callers) once per module or on entry files so you immediately see how the module connects to the codebase. Images return raw image data (<= 4 MiB, requires vision).\n\
-             - Directory mode: Lists immediate children (files with line counts) plus one level deeper inside the source tree, collapsing folders with 10+ files into counts so you can orient quickly. Up-to-date uppercase docs show `(latest)`; user-maintained docs show `(persistent)`.",
+    about: "Batch reader for files and directories; grants edit/delete authorization for every file read. Supports `:!skeleton` outlines, `:!item` block extraction, and module dependency maps.",
+    fields: "Each entry opens with `==> <path>`.\n\
+             - `:!skeleton`: structural outline with 1-based line numbers (supported source/config/Markdown files).\n\
+             - `:!item`: set `start` to a block header from `:!skeleton` or `grep` to read every matching block whole with line numbers.\n\
+             - Window mode: 800 lines / 256 KiB for source/config (key lines numbered, module exports/deps/callers appended once per module); 200 lines / 64 KiB for Markdown/plain text; images <= 4 MiB when vision is enabled.\n\
+             - Directory mode: lists immediate children plus one level into the source tree (collapses 10+ file folders).",
     params: PARAMS,
     run,
     summary,
@@ -177,7 +176,15 @@ fn way(raw: &str, item: &Item) -> Result<(String, Mode)> {
     };
     let (named, suffix) = raw.split_at(at);
     let mode = match &suffix[2..] {
-        "item" => Mode::Item(item.text("start")?),
+        "item" => {
+            let wanted = item.opt_str("start")?.ok_or_else(|| {
+                anyhow!(
+                    "`{}.start` is required for `:!item` (pass a block header)",
+                    item.label()
+                )
+            })?;
+            Mode::Item(wanted)
+        }
         "skeleton" => Mode::Skeleton,
         other => bail!(
             "`{}` ends in `:!{other}`, which names no mode: a path takes `:!item` or `:!skeleton`",
@@ -188,13 +195,23 @@ fn way(raw: &str, item: &Item) -> Result<(String, Mode)> {
 }
 
 fn start(item: &Item) -> Result<usize> {
-    let raw = item.text("start")?;
-    let at = raw.trim().parse::<usize>().map_err(|_| {
-        anyhow!(
+    let at = match item.opt_any("start")? {
+        None => 1,
+        Some(Value::Number(n)) => match n.as_i64() {
+            Some(v) if v >= 1 => v as usize,
+            _ => bail!("`{}.start` is 1-based", item.label()),
+        },
+        Some(Value::String(raw)) => raw.trim().parse::<usize>().map_err(|_| {
+            anyhow!(
+                "`{}.start` must be a line number; only `:!item` takes a block header",
+                item.label()
+            )
+        })?,
+        Some(_) => bail!(
             "`{}.start` must be a line number; only `:!item` takes a block header",
             item.label()
-        )
-    })?;
+        ),
+    };
     anyhow::ensure!(at >= 1, "`{}.start` is 1-based", item.label());
     Ok(at)
 }
@@ -247,14 +264,11 @@ fn image(env: &Env, path: &Path) -> Result<Option<ImagePart>> {
 }
 
 fn window(item: &Item, cap: usize) -> Result<usize> {
-    match item.opt_str("limit")? {
+    match item.opt_int("limit")? {
         None => Ok(cap),
-        Some(raw) => {
-            let n = raw.trim().parse::<usize>().map_err(|_| {
-                anyhow!("`{}.limit` must be a positive integer string", item.label())
-            })?;
+        Some(n) => {
             anyhow::ensure!(n >= 1, "`{}.limit` must be at least 1", item.label());
-            Ok(n.min(cap))
+            Ok((n as usize).min(cap))
         }
     }
 }
@@ -304,6 +318,11 @@ fn block(
         Some(text) => {
             let lines: Vec<&str> = text.lines().collect();
             let total = lines.len();
+            anyhow::ensure!(
+                offset <= total || (total == 0 && offset == 1),
+                "`{}.start` ({offset}) is past end of file ({total} lines)",
+                item.label()
+            );
             let table = env.run.lang.table(path, text);
             let drawn: Vec<Option<&str>> = if key_only {
                 (0..total)
@@ -334,6 +353,12 @@ fn block(
                 "`:!skeleton` requires a supported structured file; this file type has no structural outline"
             );
             let streamed = streamed(path, offset, limit, max_bytes, &env.stop)?;
+            anyhow::ensure!(
+                offset <= streamed.total || (streamed.total == 0 && offset == 1),
+                "`{}.start` ({offset}) is past end of file ({} lines)",
+                item.label(),
+                streamed.total
+            );
             streamed_license = streamed.license;
             let numbers = if splice { Numbers::All } else { Numbers::None };
             let lines = streamed.lines.iter().map(|line| Some(line.as_str()));

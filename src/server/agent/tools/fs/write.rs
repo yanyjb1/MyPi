@@ -15,15 +15,15 @@ const DELETE_FILE: &str = "__DELETE_FILE__";
 const COMMIT_MESSAGE: &str = ".commitmessage";
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "path",
         ArgKind::Text,
         "Target file path (parent directory must exist).",
     ),
-    Param::new(
+    Param::req(
         "content",
         ArgKind::Text,
-        "Full file content to write verbatim. Supports `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@`, where `path` is read from the working directory: a copy stands for those lines, a cut stands for them and deletes them from the file they came from.",
+        "Full file content verbatim. Supports cross-file `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@`.",
     ),
     Param::df(
         "unfold",
@@ -35,10 +35,8 @@ const PARAMS: &[Param] = &[
 
 pub(crate) const TOOL: Tool = Tool {
     name: "write",
-    about: "Part of the FS family (`read`, `grep`, `splice`/`edit`, `write`). Creates a new file or overwrites an existing one verbatim (prefer `splice` or `edit` for targeted changes). Joins the batch's shared file transaction and, when language support is enabled, its static check and targeted test audit on the last modifying call.",
-    fields: "- Requirements & behavior: Parent directory must already exist. Overwriting an existing file requires prior `read` or `grep` authorization and preserves existing `CRLF`/`LF` line endings. When language support is enabled and the language has a parser, syntax errors are reported as `[i] fmt · not parsed: ...` with line details while still writing the file.\n\
-             - Cross-file macros: `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@` pull lines from another authorized file in this batch without re-generating them; a bare `@@COPY(a..b)@@` stays literal here because a whole-file write replaces the file.\n\
-             - No-shell sessions only (literal text when a shell tool is available): Designed to complete the edit-format-commit loop without shell access—writing `.commitmessage` at the workspace root formats modified files (when language support is enabled, revoking authorization for reformatted files) and creates a git commit; writing `content: \"__DELETE_FILE__\"` deletes an already-read, unmodified file.",
+    about: "Create a new file or overwrite an existing one verbatim (prefer `splice`/`edit` for targeted edits). Joins the batch transaction and static-check/test audit.",
+    fields: "Overwriting requires prior `read` or `grep` authorization and preserves `LF`/`CRLF`. No-shell sessions only: writing `.commitmessage` at workspace root formats and commits; `content: \"__DELETE_FILE__\"` deletes an authorized unmodified file.",
     params: PARAMS,
     run,
     summary: summary::path,

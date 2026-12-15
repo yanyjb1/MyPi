@@ -11,13 +11,13 @@ use crate::server::agent::tools::workspace;
 
 const PATH: usize = 0;
 
-const PARAMS: &[Param] = &[Param::new("path", Kind::Text, "Target directory.")];
+const PARAMS: &[Param] = &[Param::req("path", Kind::Text, "Target directory.")];
 
 pub(crate) const TOOL: Tool = Tool {
     name: "cd",
     about: "Move the session's working directory. It stays moved for every later call, this \
             message's included; calls after it resolve against the new directory.",
-    fields: "path is the only field.",
+    fields: "",
     params: PARAMS,
     run,
     summary,

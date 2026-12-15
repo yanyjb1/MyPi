@@ -31,7 +31,7 @@ const OPS: &[&str] = &[
 ];
 
 const PARAMS: &[Param] = &[
-    Param::new("type", Kind::Choice(OPS), "Which operation this is."),
+    Param::req("type", Kind::Choice(OPS), "Which operation this is."),
     Param::new(
         "target",
         Kind::Text,
@@ -54,15 +54,12 @@ pub(crate) const TOOL: Tool = Tool {
     about: "Drive the session's work tab of a real browser through one operation: read a page as \
             Markdown or its DOM, open a URL, click, type, drag, scroll, evaluate JavaScript, or \
             screenshot. Search lives in `search`.",
-    fields: "type is always needed; target and value depend on it. read: target is the URL or \
-             \"operable\" for the current tab's every control in full; blank reads the current tab, \
-             and value \"dom\" answers the DOM file instead of Markdown. open: target is the URL \
-             (blank opens a blank tab). click, double_click, fill, select: target is the CSS 
-             selector; fill and select also take the text in value. drag: target is the source selector \
-             to grab and value is the destination selector. scroll: value is the pixels, 600 by \
-             default. eval: value is the JavaScript, and target \"main\" runs it in the page's own \
-             world instead of the isolated one. screenshot: target is the element to clip, blank for \
-             the whole page. Tab operations run in order.",
+    fields: "read: target is URL or \"operable\" (blank = current tab); value \"dom\" returns DOM \
+             instead of Markdown. open: target is URL (blank = blank tab). click/double_click/\
+             fill/select: target is CSS selector; fill/select take text in value. drag: target is \
+             source selector, value is destination selector. scroll: value is pixels (default 600). \
+             eval: value is JS, target \"main\" runs in page world. screenshot: target is element \
+             selector (blank = full page).",
     params: PARAMS,
     run,
     summary,
@@ -122,12 +119,18 @@ fn translate(
     {
         args.operable = true;
     }
-    // A read asks for the DOM file with "dom" (or "raw"); any other value is not part of a read.
-    if op == "read" {
-        args.raw = value.as_deref().is_some_and(|v| {
-            let v = v.trim();
-            v.eq_ignore_ascii_case("dom") || v.eq_ignore_ascii_case("raw")
-        });
+    // A read asks for the DOM file with "dom" (or "raw"); any other value is a mistake.
+    if op == "read"
+        && let Some(v) = value.as_deref()
+    {
+        let trimmed = v.trim();
+        if trimmed.eq_ignore_ascii_case("dom") || trimmed.eq_ignore_ascii_case("raw") {
+            args.raw = true;
+        } else {
+            return Err(anyhow!(
+                "`read` only accepts `value` as \"dom\" (or omit it for Markdown), got {trimmed:?}"
+            ));
+        }
     }
     match op {
         "read" if args.operable => {}
@@ -147,16 +150,23 @@ fn translate(
             args.value = Some(Value::from(pixels));
         }
         "eval" => {
-            args.main = target
-                .as_deref()
-                .is_some_and(|t| t.trim().eq_ignore_ascii_case("main"));
+            if let Some(t) = target.as_deref() {
+                let trimmed = t.trim();
+                if trimmed.eq_ignore_ascii_case("main") {
+                    args.main = true;
+                } else {
+                    return Err(anyhow!(
+                        "`eval` only accepts `target` as \"main\" (or omit it for isolated world), got {trimmed:?}"
+                    ));
+                }
+            }
             args.value = value.map(Value::from);
         }
         "screenshot" => {
             args.full_page = target.is_none();
             args.selector = target;
         }
-        other => return Err(anyhow!("unknown op {other:?}")),
+        _ => unreachable!("Args::choice validates type"),
     }
     Ok(args)
 }

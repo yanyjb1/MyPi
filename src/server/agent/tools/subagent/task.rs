@@ -22,7 +22,7 @@ const LIST: usize = 1;
 
 // One child a call asks for.
 const TASK_FIELDS: &[Param] = &[
-    Param::new(
+    Param::req(
         "template",
         Kind::Text,
         "Template name, or a path when no named template exists.",

@@ -14,7 +14,7 @@ use crate::server::agent::tools::summary;
 
 const COMMAND: usize = 0;
 
-const PARAMS: &[Param] = &[Param::new(
+const PARAMS: &[Param] = &[Param::req(
     "command",
     Kind::Text,
     "Shell commands; lines run in order.",
@@ -23,9 +23,9 @@ const PARAMS: &[Param] = &[Param::new(
 pub(crate) const TOOL: Tool = Tool {
     name: "shell",
     about: "Run non-interactive shell commands (bash/zsh on unix, pwsh/niu on windows). Blocks the \
-            rest of this message until it exits: long work → `kairos`. Search with `rg`/`fd`; \
-            files → `read`/`edit`/`write`.",
-    fields: "command is the only field; its lines run in order.",
+            rest of this message until it exits: long work → `kairos`. Prefer `read`/`grep`/`splice`/`write` \
+            for workspace files.",
+    fields: "",
     params: PARAMS,
     run,
     summary,

@@ -23,7 +23,7 @@ const INLINE_LINES: usize = 10;
 const INLINE_BLOCKS: usize = 3;
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&["query", "show"]),
         "Which operation this is.",
@@ -54,7 +54,7 @@ pub(crate) const TOOL: Tool = Tool {
     about: "Replay what this session already recorded; nothing is executed. `query` finds the \
             call around an anchor, `show` hands back its arguments and result. Before running a \
             command or reading a file this session already handled, query first, then show.",
-    fields: "type is always needed. query: anchor and direction, plus limit and tool to narrow \
+    fields: "query: anchor and direction, plus limit and tool to narrow \
             it. show: ids, one or more block ids; the request arguments and result come back as \
             JSON.",
     params: PARAMS,
@@ -66,7 +66,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     match args.choice(TYPE)?.as_str() {
         "query" => query(env, args),
         "show" => show(env, args),
-        other => Err(anyhow!("unknown context type `{other}`")),
+        _ => unreachable!("Args::choice validates type"),
     }
 }
 

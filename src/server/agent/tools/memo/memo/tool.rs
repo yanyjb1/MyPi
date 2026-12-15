@@ -19,7 +19,7 @@ const NAME: usize = 2;
 const CONTENT: usize = 3;
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "type",
         Kind::Choice(&["add", "mod", "del", "show", "history", "list"]),
         "`add` creates, `mod` appends a version, `del` removes every version, `show` reads the \
@@ -39,8 +39,8 @@ pub(crate) const TOOL: Tool = Tool {
     name: "memo",
     about: "Named notes shared with the user; they outlive compaction. Writes are current-scope \
             only; reads take both scopes.",
-    fields: "type is always needed. add and mod take name and content; del takes name. \
-             show and history take name. list takes scope only.",
+    fields: "add and mod take name and content; del, show, and history take name; list takes \
+             scope only.",
     params: PARAMS,
     run,
     summary,

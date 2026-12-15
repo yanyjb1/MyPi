@@ -9,12 +9,12 @@ use crate::server::agent::tools::spec::{Args, Kind as ArgKind, Param, Tool, Tool
 use crate::server::agent::tools::summary;
 
 const EDIT_FIELDS: &[Param] = &[
-    Param::new(
+    Param::req(
         "old",
         ArgKind::Text,
-        "Exact text to replace; must match uniquely once in the file's pre-message snapshot (include surrounding lines if it appears multiple times).",
+        "Exact text to replace; must match uniquely once in the pre-message snapshot.",
     ),
-    Param::new(
+    Param::req(
         "new",
         ArgKind::Text,
         "Replacement text (`\"\"` deletes `old`). Supports `@@COPY(a..b)@@`, `@@CUT(a..b)@@`, and cross-file `@@COPY(path:a..b)@@` / `@@CUT(path:a..b)@@`.",
@@ -22,15 +22,15 @@ const EDIT_FIELDS: &[Param] = &[
 ];
 
 const PARAMS: &[Param] = &[
-    Param::new(
+    Param::req(
         "path",
         ArgKind::Text,
-        "Target file path (must already be read or grepped in this conversation).",
+        "Target file path (must already be read or grepped).",
     ),
-    Param::new(
+    Param::req(
         "edits",
         ArgKind::Objects(EDIT_FIELDS),
-        "Non-overlapping `{old, new}` exact replacements applied against the file's pre-message snapshot. Multiple `edit` calls on one file in the same message merge into one atomic write.",
+        "Non-overlapping `{old, new}` replacements applied against the pre-message snapshot. Multiple calls on one file in the same message merge atomically.",
     ),
     Param::df(
         "unfold",
@@ -42,11 +42,8 @@ const PARAMS: &[Param] = &[
 
 pub(crate) const TOOL: Tool = Tool {
     name: "edit",
-    about: "Part of the FS family (`read`, `grep`, `edit`, `write`). Batch exact-match text editor requiring prior `read` or `grep` authorization. Unlike single-shot text replace, it merges all `{old, new}` edits on a file in one message into a single atomic write against a shared pre-message snapshot, with disk-drift protection and optional syntax gate / batch audit.",
-    fields: "- How it differs from plain text replace: Requires prior `read` or `grep` authorization and verifies the file has not drifted on disk. Multiple edits in one call or across calls in the same message merge atomically, so paired syntax changes land together cleanly. Preserves existing `LF`/`CRLF` line endings.\n\
-             - Safety, syntax gate & checks: When language support is enabled, a dry-run syntax gate validates merged edits before writing (isolating and rejecting only unparseable ones while keeping line numbers stable), and batch static checks / targeted unit tests run once per message on the last modifying call (skipped when language support is disabled). Any outcome other than `OK` revokes authorization for that file—re-`read` or `grep` it before editing again.\n\
-             - Copy/Cut macros: `@@COPY(a..b)@@` inserts 1-based lines `a..b` from the file's pre-message state; `@@CUT(a..b)@@` moves them and deletes the original lines without re-emitting code. `@@COPY(path:a..b)@@` and `@@CUT(path:a..b)@@` reach any authorized file in this batch; a cross-file cut lands as a deletion in that file.\n\
-             - Failure recovery: Each `{old, new}` item is matched independently against the snapshot (`OVERLAP` rejects only the overlapping edit). If an `old` snippet matches 0 times or multiple times, check indentation/context or include more surrounding lines to make it unique.",
+    about: "Batch exact-match text editor requiring prior `read` or `grep` authorization. Merges edits on a file within one message into an atomic write with drift protection, syntax gate, and batch audit.",
+    fields: "Preserves `LF`/`CRLF`. When language support is enabled, a syntax gate rejects unparseable edits and batch checks/tests run on the last write. Any non-`OK` outcome revokes file authorization (re-`read` or `grep` before retrying). `@@COPY`/`@@CUT` copy or move 1-based line ranges without re-emitting code.",
     params: PARAMS,
     run,
     summary: summary::path,
