@@ -593,20 +593,87 @@
     margin-bottom: 0.4rem;
   }
 
-  @media (max-width: 48rem) {
-    /* The composer keeps the padding above, gutter and all: a narrow window is exactly when the dial stands at
-       this edge, and a smaller padding here would set the box's right edge beside the rounds' own. Only the room
-       under it shrinks. */
-    #composer {
-      padding-bottom: calc(0.4rem + env(safe-area-inset-bottom));
+  @media (hover: none), (pointer: coarse) {
+    #say,
+    .mod-cwd:not([readonly]) {
+      font-size: 16px;
     }
 
     .mod-cwd {
-      flex: 1 1 100%;
+      cursor: pointer;
+    }
+  }
+
+  @media (max-width: 48rem) {
+    #composer {
+      padding: 0.5rem 0.75rem calc(0.55rem + env(safe-area-inset-bottom));
+    }
+
+    .readonly {
+      flex-wrap: wrap;
+    }
+
+    .deck-mods {
+      --mod-h: 2rem;
+      gap: 0.3rem;
+      padding: 0.35rem 0.45rem;
+    }
+
+    .deck-mods::before {
+      content: "";
+      order: 3;
+      flex: 0 0 100%;
+      height: 0;
+    }
+
+    .cwd-wrap {
+      order: 1;
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    .mod-git {
+      order: 2;
+      flex: 0 1 auto;
+      max-width: 45%;
+    }
+
+    .mod-context {
+      order: 4;
+    }
+
+    .mod-spend {
+      order: 5;
+      padding: 0 0.3rem;
+    }
+
+    .engine-capsule {
+      order: 6;
+      margin-left: auto;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: calc(100% - 6rem);
+    }
+
+    .engine-capsule .model-btn {
+      max-width: none;
+    }
+
+    .model-menu {
+      left: auto;
+      right: 0;
+      width: min(18rem, calc(100vw - 5.5rem));
     }
 
     .deck-acts {
+      order: 7;
       margin-left: 0;
+    }
+
+    #complete-menu {
+      right: 0;
+      min-width: 0;
+      max-width: 100%;
     }
   }
 }

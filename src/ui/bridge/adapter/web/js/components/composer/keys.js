@@ -102,7 +102,7 @@ export function keys() {
     }
     if (event.key === "Backspace" && wholeChip(event, false)) return;
     if (event.key === "Delete" && wholeChip(event, true)) return;
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
       event.preventDefault();
       submit();
     }

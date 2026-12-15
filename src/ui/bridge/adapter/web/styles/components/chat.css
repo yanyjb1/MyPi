@@ -8,8 +8,8 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.75rem 0.75rem 0.5rem;
-    min-height: var(--head-h);
+    padding: calc(0.75rem + env(safe-area-inset-top)) 0.75rem 0.5rem;
+    min-height: calc(var(--head-h) + env(safe-area-inset-top));
     border-bottom: 1px solid rgb(var(--line));
   }
 
@@ -498,6 +498,12 @@
     color: rgb(var(--accent));
   }
 
+  .md .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0.6rem 0;
+  }
+
   .md table {
     width: 100%;
     border-collapse: collapse;
@@ -643,5 +649,43 @@
 
   .compact-body {
     padding: 0.2rem 0.1rem 0.2rem 0.35rem;
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .unit-act {
+      opacity: 0.72;
+      padding: 0.25rem 0.45rem;
+    }
+
+    .branch-btn {
+      padding: 0.2rem 0.45rem;
+    }
+  }
+
+  @media (max-width: 48rem) {
+    #topbar {
+      gap: 0.35rem;
+      padding: calc(0.55rem + env(safe-area-inset-top)) 0.5rem 0.45rem;
+    }
+
+    #topbar .grow {
+      position: static;
+      transform: none;
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: none;
+      height: auto;
+      justify-content: flex-start;
+      text-align: left;
+      pointer-events: auto;
+    }
+
+    #session-acts {
+      margin-left: 0;
+    }
+
+    #chat {
+      padding: 0 0.75rem;
+    }
   }
 }

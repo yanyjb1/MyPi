@@ -295,6 +295,12 @@
     opacity: 1;
   }
 
+  @media (hover: none), (pointer: coarse) {
+    .tool-part .code-copy {
+      opacity: 0.72;
+    }
+  }
+
   /* One flat block of text: a dump of arguments, a command, an output, a written body. */
   .tool-pre {
     margin: 0;

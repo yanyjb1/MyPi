@@ -298,4 +298,11 @@
     color: rgb(var(--ink-2));
     white-space: nowrap;
   }
+
+  @media (max-width: 30rem) {
+    .bill-card .nums {
+      grid-template-columns: repeat(3, 1fr);
+      row-gap: 0.35rem;
+    }
+  }
 }

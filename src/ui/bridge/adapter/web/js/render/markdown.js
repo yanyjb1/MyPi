@@ -351,11 +351,11 @@ function table(source) {
   const head = cells(rows[0]);
   const body = rows.slice(2).map(cells);
   return (
-    "<table><thead><tr>" +
+    '<div class="table-wrap"><table><thead><tr>' +
     head.map((cell) => "<th>" + inline(cell) + "</th>").join("") +
     "</tr></thead><tbody>" +
     body.map((row) => "<tr>" + row.map((cell) => "<td>" + inline(cell) + "</td>").join("") + "</tr>").join("") +
-    "</tbody></table>"
+    "</tbody></table></div>"
   );
 }
 

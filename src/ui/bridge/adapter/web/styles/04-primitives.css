@@ -168,7 +168,8 @@
     color: rgb(var(--ink));
     font-family: var(--font);
     font-size: 13px;
-    max-width: 24rem;
+    width: min(24rem, calc(100vw - 2rem));
+    max-width: calc(100vw - 2rem);
     padding: 0.9rem 1rem;
   }
 
@@ -187,6 +188,12 @@
     color: rgb(var(--ink));
     font-family: var(--mono);
     font-size: 13px;
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    dialog input {
+      font-size: 16px;
+    }
   }
 
   dialog::backdrop {

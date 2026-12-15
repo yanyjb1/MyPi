@@ -72,6 +72,9 @@ function handleCwdKey(event) {
 
 export function wire() {
   at("cwd").addEventListener("dblclick", edit);
+  at("cwd").addEventListener("click", () => {
+    if (matchMedia("(pointer: coarse)").matches) edit();
+  });
   at("cwd").addEventListener("blur", settle);
   at("cwd").addEventListener("keydown", handleCwdKey);
   at("cwd").addEventListener("input", () => complete(at("cwd")));

@@ -83,13 +83,65 @@
      asking. A drawer the page left open does the same, so nothing it holds is lost by narrowing the window. The two
      queries meet at one pixel and never overlap, so no width has the column rules and the overlay ones at once. */
   @media (max-width: 70.999rem) {
-    body {
-      padding-bottom: env(safe-area-inset-bottom);
+    /* The list slides in from its own edge. The right drawer does not: on a screen this narrow it comes up from the
+       floor as a sheet, which is where a thumb reaches and what leaves the reading column above it whole. It is held
+       off-screen by a shift and a hidden box rather than by `display`, so its way in and out is one movement. */
+    #rail {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 4;
+      width: min(var(--rail-width), 80vw);
+      transform: translateX(-100%);
+      transition: transform 160ms ease;
     }
 
-    /* The ring gets a strip of its own at the column's right edge, and the transcript keeps the same 1rem it gives
-       its rounds: the words stand beside the ring, never under it. The composer below is a sibling row, not a child
-       of this column, so it takes the same strip from `composer.css` and its box ends where the rounds end. */
+    #panel {
+      position: fixed;
+      top: auto;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 4;
+      width: auto;
+      max-height: 78dvh;
+      padding-bottom: env(safe-area-inset-bottom);
+      border-top: 1px solid rgb(var(--line-2));
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
+      box-shadow: 0 -12px 32px rgb(var(--sink-2));
+      transform: translateY(100%);
+      visibility: hidden;
+      transition:
+        transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+        visibility 200ms;
+    }
+
+    body[data-rail="open"] #rail {
+      transform: none;
+    }
+
+    /* A sheet on its way out slides back down and is gone once it has landed. A finger pulling it down carries it
+       itself, so the pull has an offset of its own and the transition drops out while it is in hand. */
+    body[data-panel="open"] #panel {
+      transform: translateY(var(--pull, 0px));
+      visibility: visible;
+    }
+
+    body[data-panel="open"] #panel[data-dragging="1"] {
+      transition: none;
+    }
+
+    body[data-rail="open"] #backdrop,
+    body[data-panel="open"] #backdrop {
+      display: block;
+    }
+  }
+
+  /* Mid-width viewports (tablets / narrow desktop windows) keep a dedicated right strip for the dial; phones below
+     48rem give the full width to the transcript and float the dial lightly over the right edge instead. */
+  @media (min-width: 48.001rem) and (max-width: 70.999rem) {
     #main {
       position: relative;
       --gutter: 5rem;
@@ -169,61 +221,6 @@
 
     #chat-wrap {
       padding-right: var(--gutter);
-    }
-
-    /* The list slides in from its own edge. The right drawer does not: on a screen this narrow it comes up from the
-       floor as a sheet, which is where a thumb reaches and what leaves the reading column above it whole. It is held
-       off-screen by a shift and a hidden box rather than by `display`, so its way in and out is one movement. */
-    #rail {
-      position: fixed;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      z-index: 4;
-      width: min(var(--rail-width), 80vw);
-      transform: translateX(-100%);
-      transition: transform 160ms ease;
-    }
-
-    #panel {
-      position: fixed;
-      top: auto;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 4;
-      width: auto;
-      max-height: 78dvh;
-      padding-bottom: env(safe-area-inset-bottom);
-      border-top: 1px solid rgb(var(--line-2));
-      border-top-left-radius: 0;
-      border-top-right-radius: 0;
-      box-shadow: 0 -12px 32px rgb(var(--sink-2));
-      transform: translateY(100%);
-      visibility: hidden;
-      transition:
-        transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-        visibility 200ms;
-    }
-
-    body[data-rail="open"] #rail {
-      transform: none;
-    }
-
-    /* A sheet on its way out slides back down and is gone once it has landed. A finger pulling it down carries it
-       itself, so the pull has an offset of its own and the transition drops out while it is in hand. */
-    body[data-panel="open"] #panel {
-      transform: translateY(var(--pull, 0px));
-      visibility: visible;
-    }
-
-    body[data-panel="open"] #panel[data-dragging="1"] {
-      transition: none;
-    }
-
-    body[data-rail="open"] #backdrop,
-    body[data-panel="open"] #backdrop {
-      display: block;
     }
   }
 }

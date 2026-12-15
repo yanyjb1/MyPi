@@ -141,7 +141,7 @@ input.boot().then(async () => {
   // A tab remembers the conversation it stood in; one that remembers none opens a draft rather than the newest row.
   const id = kept();
   if (!id || !(await enter(id))) fresh();
-  at("say").focus();
+  if (!matchMedia("(pointer: coarse)").matches) at("say").focus();
 });
 
 export { fresh, interrupt, remove, send, submit };

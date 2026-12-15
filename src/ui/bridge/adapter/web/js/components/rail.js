@@ -6,6 +6,13 @@ import { children, hostList, keepAlive, letGo, refresh, remove, rename } from ".
 import { enter, fresh } from "./chat/list.js";
 import { short } from "../core/format.js";
 
+const roomy = matchMedia("(min-width: 71rem)");
+const coarse = matchMedia("(pointer: coarse)");
+
+function closeIfNarrow() {
+  if (!roomy.matches) document.body.dataset.rail = "closed";
+}
+
 function title(row) {
   if (row.name) return row.name;
   if (row.first_user) return short(row.first_user, 80);
@@ -120,7 +127,10 @@ function spawnedRow(from, row) {
   said.className = "state";
   said.textContent = row.running ? "run" : "done";
   node.append(dot, name, said);
-  node.addEventListener("click", () => enter(row.id, { id: from.id }));
+  node.addEventListener("click", () => {
+    closeIfNarrow();
+    enter(row.id, { id: from.id });
+  });
   return node;
 }
 
@@ -139,7 +149,10 @@ export function draw() {
     node.classList.add("row");
     node.dataset.on = inside(row) ? "1" : "0";
     node.dataset.live = running ? "1" : "0";
-    node.addEventListener("click", () => enter(row.active_session ?? row.id));
+    node.addEventListener("click", () => {
+      closeIfNarrow();
+      enter(row.active_session ?? row.id);
+    });
     text(node, "title", title(row));
     text(node, "id", "#" + row.id);
     const roundsLabel = row.rounds ? row.rounds + "r" : "";
@@ -213,8 +226,9 @@ export function draw() {
 }
 
 function start() {
+  closeIfNarrow();
   fresh();
-  at("say").focus();
+  if (!coarse.matches) at("say").focus();
 }
 
 export function wire() {

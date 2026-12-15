@@ -276,6 +276,7 @@ export function draw() {
         if (idx === said.length - 1) {
           const btn = ref(node, "take");
           btn.hidden = false;
+          if (matchMedia("(pointer: coarse)").matches) btn.textContent = "↩";
           btn.addEventListener("click", () => takeBack());
         }
         return node;
