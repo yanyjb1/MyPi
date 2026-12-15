@@ -82,11 +82,15 @@ function fileOf(line, table) {
 const ROW_RULES = [
   { test: (line) => ["[type] ", "[module] ", "[x-ray] ", "[hits] "].some((p) => line.startsWith(p)), cls: "title" },
   {
-    test: (line, trimmed) => trimmed.startsWith("[scope]") || line.startsWith("[+") || line.startsWith("DOWNSHIFTED"),
+    test: (line, trimmed) =>
+      trimmed.startsWith("[scope]") ||
+      trimmed.startsWith("[downshifted ") ||
+      line.startsWith("[+") ||
+      line.startsWith("DOWNSHIFTED"),
     cls: "warn",
   },
   { test: (_, trimmed) => trimmed.startsWith("["), cls: "dim" },
-  { test: (line) => line.startsWith("==> ") || line.startsWith("src/"), cls: "path" },
+  { test: (line) => line.startsWith("==> ") || isFileHeader(line), cls: "path" },
   { test: (_, trimmed) => trimmed.startsWith("in: "), cls: "dim" },
 ];
 
@@ -94,7 +98,7 @@ const ROW_RULES = [
 function row(line, parts, spans, at) {
   const trimmed = line.trimStart();
   const hit = ROW_RULES.find((rule) => rule.test(line, trimmed));
-  if (hit && !trimmed.startsWith("in: ") && !(line.startsWith("src/") && (parts || split(line)))) {
+  if (hit && !trimmed.startsWith("in: ") && !(isFileHeader(line) && (parts || split(line)))) {
     return { cls: hit.cls, text: line };
   }
   if (trimmed.startsWith("in: ")) return { cls: "dim", text: line };
@@ -115,6 +119,17 @@ function barred(line) {
   if (!head.trim()) return { head, body };
   if (head.endsWith(" ")) return { head: head.slice(0, -1), body: body.startsWith(" ") ? body.slice(1) : body };
   return { head, body };
+}
+
+// A file header line: `path` or `path:line` at column 0, with a file extension.
+function isFileHeader(line) {
+  if (!line || /^[\s]/.test(line) || line.includes(" ")) return false;
+  const cut = line.lastIndexOf(":");
+  if (cut >= 0) {
+    const num = line.slice(cut + 1);
+    return /^[0-9]+$/.test(num) && namesFile(line.slice(0, cut));
+  }
+  return namesFile(line);
 }
 
 // Whether a column names a file: its last segment carries an extension.

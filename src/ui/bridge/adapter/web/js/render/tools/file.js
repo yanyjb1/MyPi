@@ -1,6 +1,6 @@
 // read, cd and write: one quiet line per path, and the numbered preview of a text a write carries.
 
-import { lineRow, lines, painted } from "../tools.js";
+import { lineRow, lines, painted, callFailure } from "../tools.js";
 import { memo as readMemo, plain as spansOf } from "../spans.js";
 
 // The one line the family takes: a read names every path it read, a cd names where it landed.
@@ -9,11 +9,11 @@ export function line(c) {
   const box = document.createElement("div");
   box.className = "tool-group";
   if (c.name === "cd") {
-    box.append(row("Cd", c, landed(c)));
+    box.append(row("Cd", c, landed(c), callFailure(c)));
     return box;
   }
   const files = Array.isArray(c.args.files) ? c.args.files : [];
-  if (!files.length) box.append(row("Read", c, ""));
+  if (!files.length) box.append(row("Read", c, "", callFailure(c)));
   files.forEach((item, at) => {
     box.append(row("Read:", c, describeRead(c.cwd, item), failure(c, at)));
   });

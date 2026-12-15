@@ -46,10 +46,11 @@ export function tail(c) {
   if (c.status === "failed") {
     const box = document.createElement("div");
     box.className = "splice-view";
+    const kind = label(c);
     for (const notice of notices(c.result)) {
-      box.append(peekCard(notice.error ? "error" : "warn", notice.error ? "Splice failed" : "Splice warning", "", notice.said));
+      box.append(peekCard(notice.error ? "error" : "warn", notice.error ? `${kind} failed` : `${kind} warning`, "", notice.said));
     }
-    if (!box.childElementCount) box.append(peekCard("error", "Splice failed", "", c.result.trim()));
+    if (!box.childElementCount) box.append(peekCard("error", `${kind} failed`, "", c.result.trim()));
     return box;
   }
   return lines(plainRows(c.result));

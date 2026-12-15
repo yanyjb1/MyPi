@@ -11,6 +11,12 @@ import * as grep from "./tools/grep.js";
 import * as shell from "./tools/shell.js";
 import * as search from "./tools/search.js";
 import * as browser from "./tools/browser.js";
+import * as inline from "./tools/inline.js";
+import * as kairos from "./tools/kairos.js";
+import * as mcp from "./tools/mcp.js";
+import * as memo from "./tools/memo.js";
+import * as context from "./tools/context.js";
+import * as draft from "./tools/draft.js";
 
 // A tool call as every renderer below reads it.
 function call(name, args, intent, status, result, took, progress, memo, items) {
@@ -73,6 +79,15 @@ const FAMILIES = {
   shell,
   search,
   browser,
+  skill: inline,
+  todo: inline,
+  alias: inline,
+  task: inline,
+  kairos,
+  mcp,
+  memo,
+  context,
+  final: draft,
 };
 
 // The family a name belongs to, or the fallback every other name takes.
@@ -94,7 +109,88 @@ function genericHead(c) {
 }
 
 function genericTail(c) {
+  const err = callFailure(c);
+  if (err) return errPre(err);
   return c.result.trim() ? pre(c.result) : null;
+}
+
+// Failure text collected from item outcomes, or the raw result when the call failed.
+export function callFailure(c) {
+  if (c.status !== "failed") return "";
+  const errs = c.items
+    .filter((item) => item && item.ok === false && typeof item.error === "string" && item.error.trim())
+    .map((item) => item.error.trim());
+  if (errs.length) return oneLine(errs.join("; "));
+  return c.result.trim() ? oneLine(c.result) : "";
+}
+
+// One item's failure text when that item failed.
+export function itemFailure(c, index) {
+  const item = c.items[index] || null;
+  if (!item || item.ok !== false || typeof item.error !== "string") return "";
+  return oneLine(item.error.trim());
+}
+
+// Error block for failed tool results inside cards.
+export function errPre(said) {
+  const node = pre(said);
+  node.classList.add("is-err");
+  return node;
+}
+
+// Compact tree list rendered beneath a one-line tool row.
+export function treeBox(entries) {
+  const rows = [];
+  entries.forEach((entry, at) => {
+    const last = at + 1 === entries.length;
+    rows.push({
+      head: last ? "'-- " : "|-- ",
+      headCls: "dim",
+      text: entry.text || "",
+      cls: entry.cls || "",
+    });
+    const children = Array.isArray(entry.children) ? entry.children : [];
+    for (const child of children) {
+      rows.push({
+        head: last ? "    " : "|   ",
+        headCls: "dim",
+        text: child.text || "",
+        cls: child.cls || "",
+      });
+    }
+  });
+  const box = lines(rows);
+  box.classList.add("tool-tree");
+  return box;
+}
+
+// Compact table for structured tool results (`memo`, `context`).
+export function tableBox(headers, rows) {
+  const wrap = document.createElement("div");
+  wrap.className = "tool-table-wrap";
+  const table = document.createElement("table");
+  table.className = "tool-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const label of headers) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+  for (const cells of rows) {
+    const tr = document.createElement("tr");
+    for (const value of cells) {
+      const td = document.createElement("td");
+      td.textContent = value;
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.append(table);
+  return wrap;
 }
 
 // A tool's own name, or the family's own word for it.
@@ -166,19 +262,22 @@ function part(label, body, copy) {
   return node;
 }
 
-// Shared one-line tool row (`tpl-tool-line`) with optional badge, path, and error spans.
-export function lineRow(name, status, tookMs, { badge, path, title, error, text: plain } = {}) {
+// Shared one-line tool row (`tpl-tool-line`) with optional badge, path, meta, and error spans.
+export function lineRow(name, status, tookMs, { badge, path, title, error, text: plain, crossed, meta } = {}) {
   const node = build("tpl-tool-line");
   node.dataset.state = status;
   text(node, "name", name);
   text(node, "took", tookMs ? elapsed(tookMs) : "");
   const intent = ref(node, "intent");
   if (plain != null) {
-    intent.textContent = error ? `${plain} (${error})` : plain;
+    if (plain) intent.append(tagSpan(crossed ? "t-path t-done" : "t-path", plain, title || plain));
+    if (meta) intent.append(tagSpan("t-meta", meta));
+    if (error) intent.append(tagSpan("t-err", `(${error})`));
     return node;
   }
   if (badge) intent.append(tagSpan("t-badge", badge, badge));
-  if (path) intent.append(tagSpan("t-path", path, title || path));
+  if (path) intent.append(tagSpan(crossed ? "t-path t-done" : "t-path", path, title || path));
+  if (meta) intent.append(tagSpan("t-meta", meta));
   if (error) intent.append(tagSpan("t-err", `(${error})`));
   return node;
 }
