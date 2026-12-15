@@ -40,21 +40,30 @@ export function unit(inner, opts = {}) {
   const node = build("tpl-unit");
   ref(node, "body").append(inner);
   const foot = ref(node, "foot");
-  if (opts.fork) {
-    foot.append(branchNav(opts.fork));
-  }
   if (opts.copy != null) {
     sources.set(node, String(opts.copy));
     foot.append(build("tpl-act-copy"));
+  }
+  attachMeta(node, opts);
+  return node;
+}
+
+// Attach settled turn/block identity, rewind action, and fork switcher onto an existing unit in place.
+export function attachMeta(node, opts = {}) {
+  const foot = ref(node, "foot");
+  if (!foot) return;
+  if (opts.fork && !foot.querySelector(".branch-nav")) {
+    foot.prepend(branchNav(opts.fork));
   }
   // A block still in the running round has no id, so there is nothing yet for a rewind to stop at.
   if (opts.block != null) {
     node.dataset.turn = String(opts.turn);
     node.dataset.block = String(opts.block);
-    foot.append(build("tpl-act-rewind"));
+    if (!foot.querySelector(".unit-act.rewind")) {
+      foot.append(build("tpl-act-rewind"));
+    }
   }
   foot.hidden = !foot.children.length;
-  return node;
 }
 
 // The text a growing unit would copy: a piece of a running round says more each frame.

@@ -36,7 +36,7 @@ export function announce(reason = "all") {
   for (const fn of watchers) fn(reason);
 }
 
-// One conversation's own memory: the round list is whole, the bodies and their nodes are a page.
+// One conversation's own memory: the round list is the single axis; block bodies and mounted DOM nodes are windowed.
 function blank(id) {
   return {
     id,
@@ -44,17 +44,11 @@ function blank(id) {
     structure: [],
     branches: [],
     blocks: new Map(),
-    view: new Map(),
-    heads: null,
-    refusalNode: null,
+    mounted: new Map(),
     // Where the last rewind left the conversation, said under the transcript until the next round opens.
     rewound: null,
     anchor: null,
-    asking: new Set(),
-    live: [],
-    liveNode: null,
     busy: false,
-    liveTurn: null,
     effort: "auto",
     usage: null,
     queued: [],
@@ -63,8 +57,6 @@ function blank(id) {
     notices: [],
     // The conversation a task call spawned this one from; `null` for a session the user started.
     under: null,
-    // A compaction round this page opened and is still writing: before/after are its context figures when measured.
-    compact: null,
     // The compaction round this page is watching run now, `{turn, before, after}`; null when none is running.
     compacting: null,
     // Each landed compaction round's measured figures, by turn, so its banner can still say them.

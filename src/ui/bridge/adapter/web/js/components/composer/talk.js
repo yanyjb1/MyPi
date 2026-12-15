@@ -5,6 +5,7 @@ import { mailbox, opening } from "../../core/api.js";
 import { announce, draftKey, failed, loadDraft, saveDraft, state } from "../../core/store.js";
 import { at } from "../../core/template.js";
 import { prependText, setText, value } from "./say.js";
+import { bindTurn, dropUser, pushUser } from "../chat/stream.js";
 
 function drainQueue(held) {
   if (!held || !held.queued.length) return "";
@@ -77,17 +78,20 @@ export function send(text, prefix) {
     syncSlot(held);
     return;
   }
-  // The api skips the issuer of a round's opening words, so this page draws its own line.
-  const mine = { type: "user", text: body };
-  held.live.push(mine);
+  // The api skips the issuer of a round's opening words, so this page appends its own line onto the axis.
+  const mine = pushUser(held, body);
   announce();
-  opening(payload).catch((e) => {
-    held.live = held.live.filter((one) => one !== mine);
-    held.busy = held.queued.length > 0;
-    returnWords(held.id, body);
-    announce();
-    failed(e);
-  });
+  opening(payload)
+    .then((reply) => {
+      if (reply && reply.turn != null) bindTurn(held, mine, reply.turn);
+    })
+    .catch((e) => {
+      dropUser(held, mine);
+      held.busy = held.queued.length > 0;
+      returnWords(held.id, body);
+      announce();
+      failed(e);
+    });
 }
 
 // Server consumed the head from its mailbox slot; advance the queue and mirror the next head.

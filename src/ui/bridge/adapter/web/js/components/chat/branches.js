@@ -28,12 +28,16 @@ function newer(a, b) {
   return b.id > a.id ? b : a;
 }
 
+const cache = new WeakMap();
+
 // Compute a map `blockId -> { index, total, prev, next }` for every fork along the active branch's path.
 export function forksOf(held) {
-  const result = new Map();
   const list = held && Array.isArray(held.branches) ? held.branches : [];
-  if (list.length <= 1) return result;
+  if (list.length <= 1) return new Map();
+  const cached = cache.get(list);
+  if (cached && cached.id === held.id) return cached.map;
 
+  const result = new Map();
   const sorted = [...list].sort((a, b) => a.id - b.id);
   const root = { block: null, children: new Map(), best: null };
   const roundStarts = new Set();
@@ -56,7 +60,10 @@ export function forksOf(held) {
     }
   }
 
-  if (!currentSeq) return result;
+  if (!currentSeq) {
+    cache.set(list, { id: held.id, map: result });
+    return result;
+  }
 
   let cur = root;
   for (const id of currentSeq) {
@@ -75,6 +82,7 @@ export function forksOf(held) {
     }
     cur = next;
   }
+  cache.set(list, { id: held.id, map: result });
   return result;
 }
 

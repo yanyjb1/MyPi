@@ -92,6 +92,22 @@
     padding: 1rem 0 2rem;
   }
 
+  .axis-body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet-trail {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  /* Keep browser scroll anchoring pinned to settled history rather than a growing live turn at the foot. */
+  .turn[data-live="1"] {
+    overflow-anchor: none;
+  }
+
   /* One round: its head, then the blocks it owns, and a hairline that says where it ends. */
   .turn {
     display: flex;

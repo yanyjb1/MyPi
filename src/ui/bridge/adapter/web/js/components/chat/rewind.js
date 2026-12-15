@@ -3,6 +3,7 @@
 import { refresh, rewind as tell } from "../../core/api.js";
 import { announce, failed, state } from "../../core/store.js";
 import { enter } from "./list.js";
+import { clearMounted } from "./sheet.js";
 
 // A cut already on its way to the server: a second click is the first click's question.
 let flying = false;
@@ -43,23 +44,17 @@ function snapshot(held) {
       ranges: (round.ranges || []).map((range) => [...range]),
     })),
     blocks: new Map(held.blocks),
-    view: new Map(held.view),
-    live: held.live,
-    liveNode: held.liveNode,
-    liveTurn: held.liveTurn,
     busy: held.busy,
+    compacting: held.compacting,
   };
 }
 
 function restore(held, was) {
   held.structure = was.structure;
   held.blocks = was.blocks;
-  held.view = was.view;
-  held.live = was.live;
-  held.liveNode = was.liveNode;
-  held.liveTurn = was.liveTurn;
   held.busy = was.busy;
-  held.heads = null;
+  held.compacting = was.compacting;
+  clearMounted(held);
   announce("sheet");
 }
 
@@ -71,7 +66,7 @@ function trim(held, turn, block) {
   if (kept.length) {
     const round = held.structure[at];
     held.structure.splice(at + 1);
-    held.structure[at] = { ...round, ranges: kept };
+    held.structure[at] = { ...round, ranges: kept, streaming: false, items: null, height: null };
   } else {
     held.structure.splice(at);
   }
@@ -85,13 +80,9 @@ function trim(held, turn, block) {
   for (const id of [...held.blocks.keys()]) {
     if (!alive.has(id)) held.blocks.delete(id);
   }
-  held.view.clear();
-  held.heads = null;
-  held.live = [];
-  held.liveNode = null;
-  held.liveTurn = null;
+  clearMounted(held);
   held.busy = false;
-  held.refusalNode = null;
+  held.compacting = null;
   return true;
 }
 

@@ -260,8 +260,7 @@ export async function open(id) {
     held.structure = snapshot.structure || [];
     held.branches = snapshot.branches || [];
     // The bodies already in hand stay: a conversation entered twice is not read twice.
-    held.view.clear();
-    held.heads = null;
+    held.mounted.clear();
     for (const block of snapshot.blocks || []) held.blocks.set(block.id, block);
     held.effort = snapshot.effort || "auto";
   } catch (e) {
@@ -299,7 +298,6 @@ export async function blocks(id, ranges) {
     }
   }
 }
-
 
 // A bill asked for while an earlier one is still on its way: the answer in flight settles both, since a lap's quote arrives far faster than the ledger takes to read.
 const bills = new Map();

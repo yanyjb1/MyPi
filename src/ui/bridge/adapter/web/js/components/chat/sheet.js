@@ -1,100 +1,119 @@
-// The transcript: one page of rounds, the live tail, and the one refusal. A page is laid whole, and a stream frame
-// then touches the tail alone.
+// Single-axis transcript renderer: every round owns one lightweight `<section class="turn">` slot on the axis;
+// an IntersectionObserver materializes rounds as they enter the viewport buffer and dehydrates offscreen rounds
+// back to their exact measured height, while streaming rounds grow and settle in place.
 
 import { at, build } from "../../core/template.js";
 import { announce, dismiss, state } from "../../core/store.js";
-import { hold, settle } from "../../core/view.js";
+import { settle } from "../../core/view.js";
 import { blocks } from "../../core/api.js";
-import { numberPills, body } from "../../render/markdown.js";
-import { mount as mountFigures } from "../../render/figures.js";
+import { numberPills } from "../../render/markdown.js";
 import { blockText, spokenText, tally } from "../../core/format.js";
-import { view } from "../../render/tools.js";
-import { youBox, proseBox, thinkBox } from "./body.js";
+import {
+  compactBody,
+  growMarkdown,
+  growThink,
+  proseBox,
+  settleProse,
+  settleThink,
+  settleYou,
+  thinkBox,
+  toolBox,
+  updateTool,
+  youBox,
+} from "./body.js";
 import { emptyRootFork, forksOf } from "./branches.js";
-import { branchNav, unit } from "./unit.js";
+import { attachMeta, branchNav, source, unit } from "./unit.js";
 import { noteLine } from "./note.js";
-import { loaded, slice, trim, watched } from "./window.js";
-import { liveTurn } from "./live.js";
+import { heightOf, loaded, trim } from "./window.js";
+
+const KIND_MAP = {
+  user: "user",
+  assistant: "text",
+  reasoning: "thinking",
+  tool_request: "tool",
+  wake: "wake",
+};
 
 let trimTimer = 0;
+let renderedSession = null;
+let trailStamp = "";
+let shell = null;
+let observer = null;
+const nearTurns = new Set();
 
-// A closable notice line: a stream error, the one refusal, or where a rewind left the conversation.
-function note(sheet, level, kind, text, close) {
-  const line = noteLine(level, kind, text);
-  const x = document.createElement("button");
-  x.className = "icon";
-  x.textContent = "×";
-  x.addEventListener("click", close);
-  line.append(x);
-  sheet.append(line);
-  return line;
+function ensureShell() {
+  const root = at("sheet");
+  if (shell && shell.root === root && shell.axis.parentNode === root) return shell;
+  root.textContent = "";
+  const axis = document.createElement("div");
+  axis.className = "axis-body";
+  const trail = document.createElement("div");
+  trail.className = "sheet-trail";
+  root.append(axis, trail);
+  shell = { root, axis, trail };
+  trailStamp = "";
+  return shell;
 }
 
-// The reader's own line: the words as markdown in their own box, the context around them, and the action row under it.
-function you(block, fork) {
-  const node = unit(youBox(block), {
-    copy: blockText(block),
-    turn: block.turn,
-    block: block.id,
-    fork,
-  });
-  return node;
-}
-
-// A block whose body is markdown, laid as HTML by the box its kind wears.
-function bodyUnit(box, block, fork) {
-  const said = blockText(block);
-  return unit(box(said, block), { copy: said, turn: block.turn, block: block.id, fork });
-}
-
-// One tool call, as the shape its own name takes, and the result that answered it when the call has landed. The card is
-// what a rewind keeps whole, so it stops at that result; a call still running stops at its own request.
-function tool(block, answer, fork) {
-  const items = answer && Array.isArray(answer.ok) ? answer.ok : [];
-  const failed = items.some((item) => item && item.ok === false);
-  const call = view(
-    block.name,
-    block.args,
-    block.intent,
-    answer ? (failed ? "failed" : "done") : "running",
-    answer ? answer.result : "",
-    answer ? answer.duration_ms : 0,
-    "",
-    answer ? answer.memo : block.memo,
-    items,
-  );
-  return unit(call, { turn: block.turn, block: answer ? answer.id : block.id, fork });
-}
-
-// One landed block: a request with its result, or one of the message bodies.
-function blockView(block, paired, forks) {
-  const fork = (forks && (forks.get(block.id) || (paired && forks.get(paired.id)))) || null;
-  switch (block.kind) {
-    case "user":
-      return you(block, fork);
-    case "wake":
-      return noteLine("notice", "wake", block.text || block.content);
-    case "assistant":
-      return bodyUnit(proseBox, block, fork);
-    case "reasoning":
-      return bodyUnit(thinkBox, block, fork);
-    case "todo":
-      return null;
-    case "tool_request":
-      return tool(block, paired, fork);
-    case "tool_result":
-      // The result stands inside the card its own request lays.
-      return null;
-    default:
-      return unit(proseBox(blockText(block), block), { turn: block.turn, block: block.id, fork });
+function hydrateOrFetch(held, round, node, forks, missing) {
+  if (round.items || loaded(held, round)) {
+    hydrateSlot(held, round, node, forks);
+  } else if (round.ranges && round.ranges.length) {
+    node.dataset.state = "loading";
+    for (const r of round.ranges) missing.push(r);
   }
 }
 
-// The blocks of one round, oldest first, each tool request carrying the result that answered it. Every block learns the
-// round it belongs to here, since a rewind names the round as well as the block.
+function ensureObserver() {
+  if (observer) return observer;
+  observer = new IntersectionObserver(
+    (entries) => {
+      const held = state.session;
+      if (!held) return;
+      const missing = [];
+      const forks = forksOf(held);
+      const now = Date.now();
+      for (const entry of entries) {
+        const node = entry.target;
+        const turn = Number(node.dataset.turn);
+        const round = Number.isFinite(turn) ? findRound(held, turn) : null;
+        if (!round) continue;
+        if (entry.isIntersecting) {
+          nearTurns.add(turn);
+          round.seenAt = now;
+          if (node.dataset.state !== "ready") hydrateOrFetch(held, round, node, forks, missing);
+        } else {
+          nearTurns.delete(turn);
+          if (node.dataset.state === "ready" && !round.streaming && !round.items) dehydrateSlot(round, node);
+        }
+      }
+      if (missing.length) blocks(held.id, missing);
+      scheduleTrim(held);
+    },
+    { root: at("chat"), rootMargin: "1000px 0px" },
+  );
+  return observer;
+}
+
+function findRound(held, turn) {
+  for (let i = held.structure.length - 1; i >= 0; i -= 1) {
+    if (held.structure[i].turn === turn) return held.structure[i];
+  }
+  return null;
+}
+
+export function clearMounted(held) {
+  if (!held) return;
+  for (const node of held.mounted.values()) {
+    if (observer) observer.unobserve(node);
+    node.remove();
+  }
+  held.mounted.clear();
+  nearTurns.clear();
+}
+
 function blocksOf(held, round) {
   const found = [];
-
   for (const [lo, hi] of round.ranges || []) {
     for (let id = lo; id <= hi; id += 1) {
       const block = held.blocks.get(id);
@@ -103,72 +122,102 @@ function blocksOf(held, round) {
   }
   const answers = new Map();
   for (const block of found) {
-    if (block.kind === "tool_result" && block.call_id) {
-      answers.set(block.call_id, block);
-    }
+    if (block.kind === "tool_result" && block.call_id) answers.set(block.call_id, block);
   }
-  return found.map((block) => {
-    if (block.kind === "tool_request" && block.call_id && answers.has(block.call_id)) {
-      return { block, paired: answers.get(block.call_id) };
-    }
-    return { block, paired: null };
-  });
+  const visible = [];
+  for (const block of found) {
+    if (block.kind === "todo" || block.kind === "tool_result") continue;
+    const paired = block.kind === "tool_request" && block.call_id ? answers.get(block.call_id) || null : null;
+    visible.push({ block, paired });
+  }
+  return visible;
 }
 
-// The user's own block in a round, once its blocks are here.
-function youSaid(held, round) {
+// The user's own words in a round, once its blocks are here: what the dial reads.
+export function said(held, round) {
   for (const [lo, hi] of round.ranges || []) {
     for (let id = lo; id <= hi; id += 1) {
       const block = held.blocks.get(id);
-      if (block && block.kind === "user") return block;
+      if (block && block.kind === "user") return spokenText(block);
     }
   }
-  return null;
+  const first = round && round.items && round.items.find((one) => one.type === "user");
+  return first ? String(first.text || "") : "";
 }
 
-// The user's own words in a round, once its blocks are here: what a jump list says.
-export function said(held, round) {
-  const block = youSaid(held, round);
-  if (!block) return "";
-  return spokenText(block);
-}
-
-// One round as it stands: a compaction draws as two banners around its summary, every other round as its blocks.
-function turnNode(held, round, forks) {
-  if (round.compact) return compactNode(held, round);
-  const turn = build("tpl-turn");
-  turn.dataset.turn = String(round.turn);
-  for (const { block, paired } of blocksOf(held, round)) {
-    const laid = blockView(block, paired, forks);
-    if (laid) turn.append(laid);
+function blockView(block, paired, forks) {
+  const fork = (forks && (forks.get(block.id) || (paired && forks.get(paired.id)))) || null;
+  const text = blockText(block);
+  switch (block.kind) {
+    case "user":
+      return unit(youBox(block), { copy: text, turn: block.turn, block: block.id, fork });
+    case "wake":
+      return noteLine("notice", "wake", block.text || block.content);
+    case "assistant":
+      return unit(proseBox(text, block, false), { copy: text, turn: block.turn, block: block.id, fork });
+    case "reasoning":
+      return unit(thinkBox(text, block, false), { copy: text, turn: block.turn, block: block.id, fork });
+    case "tool_request": {
+      const ok = paired && Array.isArray(paired.ok) ? paired.ok : [];
+      const failed = ok.some((item) => item && item.ok === false);
+      const spec = {
+        name: block.name,
+        args: block.args,
+        intent: block.intent,
+        status: paired ? (failed ? "failed" : "done") : "running",
+        result: paired ? paired.result : "",
+        took: paired ? paired.duration_ms : 0,
+        note: "",
+        memo: paired ? paired.memo : block.memo,
+        ok,
+      };
+      return unit(toolBox(spec), { turn: block.turn, block: paired ? paired.id : block.id, fork });
+    }
+    default:
+      return unit(proseBox(text, block, false), { turn: block.turn, block: block.id, fork });
   }
-  // The model's numbers stand as it wrote them until the whole round is laid: only then is every address seen.
-  numberPills(turn);
-  return turn;
 }
 
-// The shell every compaction round wears: a turn of the compaction class with its opening banner already in place.
-function compactTurn(round) {
-  const turn = build("tpl-turn");
-  if (round) turn.dataset.turn = String(round.turn);
-  turn.classList.add("compaction");
-  turn.append(banner("compaction started"));
-  return turn;
+function createStreamPiece(item) {
+  switch (item.type) {
+    case "user": {
+      const inner = youBox(item.text || "");
+      return { node: unit(inner, { copy: item.text || "" }), inner };
+    }
+    case "text": {
+      const inner = proseBox("", null, true);
+      return { node: unit(inner, { copy: "" }), inner };
+    }
+    case "thinking": {
+      const inner = thinkBox("", null, true);
+      return { node: unit(inner, { copy: "" }), inner };
+    }
+    case "tool":
+      return { node: unit(toolBox(item), {}), inner: null, rev: item.rev };
+    case "wake":
+      return { node: noteLine("notice", "wake", item.text), inner: null };
+    case "notice":
+      return { node: noteLine(item.level, "notice", item.text), inner: null };
+    default:
+      return { node: null, inner: null };
+  }
 }
 
-// A compaction round: an opening banner, the summary folded to one bar, then the closing banner with the figures.
-function compactNode(held, round) {
-  const turn = compactTurn(round);
-  const mark = held.marks.get(round.turn) || {};
-  turn.firstElementChild.hidden = !mark.before;
-  const bottom = banner(closeLabel(mark));
-  bottom.classList.add("closing");
-  turn.append(summaryOf(held, round), bottom);
-  numberPills(turn);
-  return turn;
+function syncStreamPiece(item) {
+  const piece = item.view || (item.view = createStreamPiece(item));
+  if (item.type === "text" || item.type === "thinking") {
+    const text = item.text || "";
+    const pill = item.type === "text" ? growMarkdown(piece.inner, text) : growThink(piece.inner, text);
+    source(piece.node, text);
+    return pill;
+  }
+  if (item.type === "tool" && piece.rev !== item.rev) {
+    updateTool(piece.node, item);
+    piece.rev = item.rev;
+  }
+  return false;
 }
 
-// One horizontal banner a side of the round wears: a bare label row, drawn only when it has a word.
 function banner(text) {
   const row = document.createElement("div");
   row.className = "compact-banner";
@@ -176,34 +225,19 @@ function banner(text) {
   return row;
 }
 
-// `compacted`, with the two figures when this page measured them: the context before and the estimate it left.
 function closeLabel(mark) {
   if (mark.before && mark.after) return `compacted · ${tally(mark.before)} -> ${tally(mark.after, true)}`;
   if (mark.after) return `compacted · ${tally(mark.after, true)}`;
   return "compacted";
 }
 
-// The summary's own words: the round's assistant block, its user block being the instruction that drew it.
-function textOf(round, held) {
-  for (const { block } of blocksOf(held, round)) {
-    if (block.kind === "assistant") return blockText(block);
-  }
-  return "";
-}
-
-// A summary's markdown laid in its own `.compact-body`, its figures mounted, whether the round has closed or is still arriving.
-function compactBody(source) {
-  const said = document.createElement("div");
-  said.className = "compact-body md";
-  const box = document.createElement("div");
-  box.innerHTML = body(source);
-  mountFigures(box);
-  said.append(box);
-  return said;
-}
-
-// The summary: one horizontal bar when folded, the markdown laid under it when opened.
-function summaryOf(held, round) {
+function fillCompactSettled(held, round, turn) {
+  turn.textContent = "";
+  turn.classList.add("compaction");
+  delete turn.dataset.live;
+  const mark = held.marks.get(round.turn) || {};
+  const openBanner = banner("compaction started");
+  openBanner.hidden = !mark.before;
   const fold = document.createElement("div");
   fold.className = "compact-fold";
   fold.dataset.open = state.fold.tools ? "1" : "0";
@@ -214,151 +248,285 @@ function summaryOf(held, round) {
   bar.addEventListener("click", () => {
     fold.dataset.open = fold.dataset.open === "1" ? "0" : "1";
   });
-  fold.append(bar, compactBody(textOf(round, held)));
-  return fold;
-}
-
-// The running compaction's strip: an opening banner and the summary as it arrives, no figures until it closes.
-function liveCompact(held) {
-  const turn = compactTurn();
-  turn.classList.add("live");
-  turn.append(
-    compactBody(
-      held.live
-        .filter((item) => item.type === "text")
-        .map((item) => item.text)
-        .join(""),
-    ),
-  );
+  const hit = blocksOf(held, round).find(({ block }) => block.kind === "assistant");
+  fold.append(bar, compactBody(hit ? blockText(hit.block) : "", false));
+  const bottom = banner(closeLabel(mark));
+  bottom.classList.add("closing");
+  turn.append(openBanner, fold, bottom);
   numberPills(turn);
-  return turn;
 }
 
-// A round whose body has not been read: one quiet line, and a click or a glance at it reads it.
-function gap(held, round) {
-  const node = build("tpl-gap");
-  node.dataset.turn = String(round.turn);
-  const asked = async () => {
-    if (node.dataset.asked === "1") return;
-    node.dataset.asked = "1";
-    try {
-      await blocks(held.id, round.ranges || []);
-    } catch {
-      // A read that did not land leaves the round askable: a mark that stayed would leave this round blank for good.
-      delete node.dataset.asked;
-      return;
+function fillCompactLive(round, turn) {
+  turn.classList.add("compaction");
+  turn.dataset.live = "1";
+  let bodyWrap = turn.querySelector(".compact-body");
+  if (!bodyWrap) {
+    turn.textContent = "";
+    bodyWrap = compactBody("", true);
+    turn.append(banner("compaction started"), bodyWrap);
+  }
+  const text = (round.items || [])
+    .filter((item) => item.type === "text")
+    .map((item) => item.text)
+    .join("");
+  if (growMarkdown(bodyWrap, text)) numberPills(turn);
+}
+
+function fillSettled(held, round, turn, forks) {
+  if (round.compact) {
+    fillCompactSettled(held, round, turn);
+    return;
+  }
+  turn.textContent = "";
+  turn.classList.remove("compaction");
+  delete turn.dataset.live;
+  for (const { block, paired } of blocksOf(held, round)) {
+    const laid = blockView(block, paired, forks);
+    if (laid) turn.append(laid);
+  }
+  numberPills(turn);
+}
+
+function syncStreamingTurn(round, turn) {
+  if (round.compact) {
+    fillCompactLive(round, turn);
+    return;
+  }
+  turn.dataset.live = "1";
+  const items = round.items || [];
+  const kept = new Set();
+  let needPills = false;
+  for (let i = 0; i < items.length; i += 1) {
+    if (syncStreamPiece(items[i])) needPills = true;
+    const node = items[i].view && items[i].view.node;
+    if (!node) continue;
+    kept.add(node);
+    if (turn.children[i] !== node) turn.insertBefore(node, turn.children[i] || null);
+  }
+  for (const child of [...turn.children]) {
+    if (!kept.has(child)) child.remove();
+  }
+  if (needPills) numberPills(turn);
+}
+
+// Attach settled block metadata (ids, rewind/fork buttons, syntax highlighting, user wraps) onto live DOM in place.
+function settleTurnInPlace(held, round, turn, forks) {
+  if (round.compact) {
+    if (!round.streaming && loaded(held, round)) {
+      round.items = null;
+      fillCompactSettled(held, round, turn);
     }
-    held.view.delete(round.turn);
-    draw();
-  };
-  node.addEventListener("click", asked);
-  watched.observe(node, asked);
+    return;
+  }
+  const entries = blocksOf(held, round);
+  const liveItems = (round.items || []).filter((item) => item.type !== "notice");
+  const canSettle =
+    entries.length <= liveItems.length &&
+    (!round.streaming ? entries.length === liveItems.length : true) &&
+    entries.every((e, i) => KIND_MAP[e.block.kind] === liveItems[i].type);
+
+  if (!canSettle) {
+    if (!round.streaming && loaded(held, round)) {
+      round.items = null;
+      fillSettled(held, round, turn, forks);
+    }
+    return;
+  }
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const { block, paired } = entries[i];
+    const item = liveItems[i];
+    const piece = item.view;
+    const id = paired ? paired.id : block.id;
+    if (!piece || !piece.node || item.settledId === id) continue;
+    const fork = (forks && (forks.get(block.id) || (paired && forks.get(paired.id)))) || null;
+    if (block.kind !== "wake") attachMeta(piece.node, { turn: round.turn, block: id, fork });
+    if (block.kind === "user") settleYou(piece.inner, block);
+    else if (block.kind === "assistant") settleProse(piece.inner, block);
+    else if (block.kind === "reasoning") settleThink(piece.inner, block);
+    item.settledId = id;
+  }
+
+  if (!round.streaming && loaded(held, round)) {
+    delete turn.dataset.live;
+    round.items = null;
+  }
+}
+
+function createSlot(round) {
+  const node = build("tpl-turn");
+  node.dataset.turn = String(round.turn);
+  node.dataset.state = "hollow";
+  node.style.minHeight = heightOf(round) + "px";
   return node;
 }
 
-// One page: the rounds of the span from the node cache, the live tail under them, the one refusal, and where a rewind
-// left the conversation.
+function hydrateSlot(held, round, node, forks) {
+  node.style.minHeight = "";
+  node.dataset.state = "ready";
+  if (round.items) {
+    syncStreamingTurn(round, node);
+    if (round.ranges && round.ranges.length && loaded(held, round)) settleTurnInPlace(held, round, node, forks);
+  } else {
+    fillSettled(held, round, node, forks);
+  }
+}
+
+function dehydrateSlot(round, node) {
+  const h = node.offsetHeight;
+  if (h > 0) round.height = h;
+  node.style.minHeight = heightOf(round) + "px";
+  node.textContent = "";
+  node.dataset.state = "hollow";
+}
+
+function closableNote(level, kind, text, close) {
+  const line = noteLine(level, kind, text);
+  const x = document.createElement("button");
+  x.className = "icon";
+  x.textContent = "×";
+  x.addEventListener("click", close);
+  line.append(x);
+  return line;
+}
+
+function syncTrail(held, trail) {
+  const empty = !held.structure.length;
+  const rootFork = empty ? emptyRootFork(held) : null;
+  const stamp = JSON.stringify([
+    held.id,
+    empty,
+    rootFork ? [rootFork.index, rootFork.total, rootFork.prev, rootFork.next] : null,
+    (held.notices || []).map((n) => n.text),
+    state.refusal || "",
+    held.rewound || "",
+  ]);
+  if (stamp === trailStamp) return;
+  trailStamp = stamp;
+  trail.textContent = "";
+
+  if (empty) {
+    const box = document.createElement("div");
+    box.className = "empty";
+    box.textContent = "this session is empty — say something";
+    if (rootFork) box.append(branchNav(rootFork));
+    trail.append(box);
+  }
+  for (const item of held.notices || []) {
+    trail.append(
+      closableNote("error", "notice", item.text, () => {
+        held.notices = held.notices.filter((one) => one !== item);
+        announce("sheet");
+      }),
+    );
+  }
+  if (state.refusal) trail.append(closableNote("error", "refused", state.refusal, dismiss));
+  if (held.rewound) {
+    trail.append(
+      closableNote("notice", "rewind", held.rewound, () => {
+        held.rewound = null;
+        announce("sheet");
+      }),
+    );
+  }
+}
+
+// Sync the single axis of turn slots, hydrate visible/tail rounds, settle landed blocks in place, and update the trail.
 export function draw() {
   const held = state.session;
   if (!held) return;
-  const sheet = at("sheet");
-  hold(() => {
-    // 这一页该在场的每个顶层节点，收进这个集；不在集的旧节点在末尾一并撤掉。
-    const here = new Set();
-    const forks = forksOf(held);
-    const rounds = slice(held);
-    for (const round of rounds) {
-      // A compaction this page is still writing stands as the live strip below; its landed copy waits for the receipt.
-      if (held.live.length && held.compacting && held.compacting.turn === round.turn) continue;
-      let node = held.view.get(round.turn);
-      if (node && node.dataset.provisional) {
-        // A provisional node came from the live stream: once its blocks are in hand it gives way to the real one, rewind and all.
-        if (loaded(held, round)) {
-          node = turnNode(held, round, forks);
-          held.view.set(round.turn, node);
-        }
-      } else if (!node) {
-        node = loaded(held, round) ? turnNode(held, round, forks) : gap(held, round);
-        held.view.set(round.turn, node);
+  const chat = at("chat");
+  const { axis, trail } = ensureShell();
+  const obs = ensureObserver();
+
+  if (renderedSession !== held.id) {
+    for (const child of [...axis.children]) {
+      if (observer) observer.unobserve(child);
+      child.remove();
+    }
+    held.mounted.clear();
+    nearTurns.clear();
+    renderedSession = held.id;
+    trailStamp = "";
+  }
+
+  const list = held.structure;
+  const forks = forksOf(held);
+  const aliveTurns = new Set();
+  const missingRanges = [];
+  const tailStart = Math.max(0, list.length - 8);
+
+  for (let i = 0; i < list.length; i += 1) {
+    const round = list[i];
+    aliveTurns.add(round.turn);
+    let node = held.mounted.get(round.turn);
+    if (!node) {
+      node = createSlot(round);
+      held.mounted.set(round.turn, node);
+      obs.observe(node);
+    }
+    if (axis.children[i] !== node) axis.insertBefore(node, axis.children[i] || null);
+
+    const shouldShow = nearTurns.has(round.turn) || Boolean(round.items) || (state.pinned && i >= tailStart);
+    if (shouldShow) {
+      round.seenAt = Date.now();
+      if (node.dataset.state !== "ready") {
+        hydrateOrFetch(held, round, node, forks, missingRanges);
+      } else if (round.items) {
+        syncStreamingTurn(round, node);
+        if (round.ranges && round.ranges.length && loaded(held, round)) settleTurnInPlace(held, round, node, forks);
       }
-      // 已经挂着的原地不动；新节点先挂上，落位交给下面的核对。
-      if (node.parentNode !== sheet) sheet.append(node);
-      here.add(node);
+    } else if (round.items && !round.streaming && loaded(held, round)) {
+      round.items = null;
     }
-    // What the reading column holds, for the next scroll to read without asking the page.
-    held.heads = rounds.map((round) => ({
-      turn: round.turn,
-      node: held.view.get(round.turn),
-    }));
-    if (!held.structure.length && !held.live.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty";
-      empty.textContent = "this session is empty — say something";
-      const rootFork = emptyRootFork(held);
-      if (rootFork) empty.append(branchNav(rootFork));
-      sheet.append(empty);
-      here.add(empty);
-    }
-    if (held.live.length) {
-      // A compaction writes no ordinary stream: its running round is a banner around the summary as it stands.
-      const node = held.compacting ? liveCompact(held) : liveTurn(held);
-      if (node.parentNode !== sheet) sheet.append(node);
-      here.add(node);
-    }
-    // Persistent notices: stream errors kept until the user dismisses them, the one refusal, and where a rewind left the conversation.
-    for (const item of held.notices || []) {
-      here.add(note(sheet, "error", "notice", item.text, () => {
-        held.notices = held.notices.filter((one) => one !== item);
-        announce("sheet");
-      }));
-    }
-    held.refusalNode = null;
-    if (state.refusal) {
-      held.refusalNode = note(sheet, "error", "refused", state.refusal, dismiss);
-      here.add(held.refusalNode);
-    }
-    if (held.rewound) {
-      here.add(note(sheet, "notice", "rewind", held.rewound, () => {
-        held.rewound = null;
-        announce("sheet");
-      }));
-    }
-    for (const child of [...sheet.children]) {
-      if (!here.has(child)) child.remove();
-    }
-    // 头部按 turn 顺序排在活尾巴之前，只在错位时搬动，绝不重排没变的节点。
-    const headSet = new Set(held.heads.map((row) => row.node));
-    const trail = [...sheet.children].filter((child) => !headSet.has(child));
-    let after = trail[0] || null;
-    for (let i = held.heads.length - 1; i >= 0; i -= 1) {
-      const node = held.heads[i].node;
-      if (!node || node.parentNode !== sheet) continue;
-      if (node.nextSibling !== after) sheet.insertBefore(node, after);
-      after = node;
-    }
-  });
+  }
+
+  for (const [turn, node] of [...held.mounted.entries()]) {
+    if (aliveTurns.has(turn)) continue;
+    if (observer) observer.unobserve(node);
+    node.remove();
+    held.mounted.delete(turn);
+    nearTurns.delete(turn);
+  }
+
+  syncTrail(held, trail);
+
+  if (missingRanges.length) blocks(held.id, missingRanges);
+  if (state.pinned) settle(chat, chat.scrollHeight);
   scheduleTrim(held);
+}
+
+export function hydrateTurn(turn) {
+  const held = state.session;
+  if (!held) return null;
+  const round = findRound(held, turn);
+  const node = held.mounted.get(turn);
+  if (!round || !node) return null;
+  nearTurns.add(turn);
+  if (node.dataset.state !== "ready" && (round.items || loaded(held, round))) {
+    hydrateSlot(held, round, node, forksOf(held));
+  }
+  return node;
+}
+
+export function tail() {
+  const held = state.session;
+  if (!held) return;
+  const round = held.structure[held.structure.length - 1];
+  if (!round || !round.items) return;
+  const node = held.mounted.get(round.turn);
+  if (!node || node.dataset.state !== "ready") {
+    draw();
+    return;
+  }
+  syncStreamingTurn(round, node);
+  if (state.pinned) {
+    const chat = at("chat");
+    settle(chat, chat.scrollHeight);
+  }
 }
 
 function scheduleTrim(held) {
   clearTimeout(trimTimer);
   trimTimer = setTimeout(() => trim(held), 250);
-}
-
-// The live tail alone: the only part a stream frame touches, and inside it only the piece that grew.
-export function tail() {
-  const held = state.session;
-  if (!held) return;
-  const sheet = at("sheet");
-  const node = held.compacting ? liveCompact(held) : liveTurn(held);
-  if (held.compacting) {
-    // The strip is laid whole each frame: it is replaced, not grown a piece at a time like an ordinary round.
-    const old = sheet.querySelector(".turn.compaction.live");
-    if (old && old.parentNode === sheet) sheet.replaceChild(node, old);
-    else sheet.append(node);
-  } else if (node.parentNode !== sheet) {
-    const anchor = held.refusalNode;
-    sheet.insertBefore(node, anchor && anchor.parentNode === sheet ? anchor : null);
-  }
-  if (state.pinned) settle(at("chat"), at("chat").scrollHeight);
 }

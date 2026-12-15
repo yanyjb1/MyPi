@@ -22,18 +22,17 @@ let stamp = "";
 // The node the host laid down.
 let box = null;
 
-// The round a pressed pill stands in: a landed round says its own, and the running round has no turn of its own yet.
+// The round a pressed pill stands in: every turn on the axis carries its own `data-turn`.
 function turnOf(pill) {
   const turn = pill.closest(".turn");
-  if (!turn) return null;
-  return turn.dataset.turn ? Number(turn.dataset.turn) : state.session.liveTurn;
+  if (!turn || !turn.dataset.turn) return null;
+  return Number(turn.dataset.turn);
 }
 
-// The node a round stands as, whether it has landed or is still being said.
+// The node a round stands as on the axis.
 function turnNode(turn) {
   const sheet = at("sheet");
-  if (!sheet) return null;
-  if (turn == null) return sheet.querySelector(".turn.live");
+  if (!sheet || turn == null) return null;
   return sheet.querySelector('[data-turn="' + turn + '"]');
 }
 
@@ -54,7 +53,6 @@ function pillsOf(node) {
 function newestTurn() {
   const held = state.session;
   if (!held) return null;
-  if (held.live.length) return held.liveTurn;
   const last = held.structure[held.structure.length - 1];
   return last ? last.turn : null;
 }

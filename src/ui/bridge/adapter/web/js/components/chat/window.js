@@ -1,68 +1,47 @@
-// The window a session holds: which rounds are on screen, how the edge reaches for more, and what a session gives up
-// when it holds too much. Nothing here draws.
+// Block cache management for the single turn axis: height estimation for unmeasured slots, edge prefetching,
+// jump ranges, and LRU block eviction.
 
-import { at } from "../../core/template.js";
-import { state } from "../../core/store.js";
-
-// How many rows are held: the window a glance covers, the margin read ahead of it, and the quota a session keeps.
-const WINDOW = 64;
 const MARGIN = 32;
 const QUOTA = 256;
 const RADIUS = 8;
 
-// The blocks one round names, counted rather than measured: a round of no ranges still takes a row.
-function weigh(round) {
+const EST_COMPACT = 76;
+const EST_BLOCK = 72;
+const EST_MIN = 96;
+
+export function weigh(round) {
   let count = 0;
   for (const [s, e] of (round && round.ranges) || []) count += e - s + 1;
-  return count || 1;
+  if (count > 0) return count;
+  if (round && round.items && round.items.length) return round.items.length;
+  return 1;
 }
 
-// The window of rounds on screen, computed from where the reader stands: pinned to the tail, or around the round at the top of the view. It is never stored, so no copy can fall out of step with the structure.
-export function bounds(held) {
-  const last = held.structure.length - 1;
-  if (last < 0) return [0, -1];
-  const anchor = state.pinned ? last : indexOf(held, held.anchor);
-  const at = anchor < 0 ? last : anchor;
-  let lo = at;
-  let hi = at;
-  let count = weigh(held.structure[at]);
-  while (count < WINDOW && (lo > 0 || hi < last)) {
-    if (lo > 0) {
-      lo -= 1;
-      count += weigh(held.structure[lo]);
-    }
-    if (hi < last && count < WINDOW) {
-      hi += 1;
-      count += weigh(held.structure[hi]);
-    }
-  }
-  return [lo, hi];
-}
-
-export function slice(held) {
-  const [lo, hi] = bounds(held);
-  const rounds = held.structure.slice(lo, hi + 1);
-  for (const round of rounds) round.seenAt = Date.now();
-  return rounds;
+export function heightOf(round) {
+  if (round && round.height > 0) return round.height;
+  if (round && round.compact) return EST_COMPACT;
+  return Math.max(EST_MIN, weigh(round) * EST_BLOCK);
 }
 
 function indexOf(held, turn) {
   return held.structure.findIndex((round) => round.turn === turn);
 }
 
-
-// The margin read ahead of the window, walked outward from its edge: the rounds whose blocks are not in hand.
-export function prefetchNeeded(held, side) {
-  const [lo, hi] = bounds(held);
+// Ranges to prefetch just beyond a given index along the axis.
+export function prefetchNeeded(held, side, anchorTurn) {
+  const list = (held && held.structure) || [];
+  if (!list.length) return [];
+  const at = anchorTurn != null ? indexOf(held, anchorTurn) : list.length - 1;
+  const base = at < 0 ? list.length - 1 : at;
   const needed = [];
   let contiguous = 0;
   const top = side === "top";
-  const from = top ? lo - 1 : hi + 1;
-  const to = top ? 0 : held.structure.length - 1;
+  const from = top ? base - 1 : base + 1;
+  const to = top ? 0 : list.length - 1;
   const step = top ? -1 : 1;
   for (let i = from; top ? i >= to : i <= to; i += step) {
     if (contiguous >= MARGIN) break;
-    const ranges = held.structure[i].ranges || [];
+    const ranges = list[i].ranges || [];
     const order = top ? [...ranges].reverse() : ranges;
     for (const [start, end] of order) {
       if (contiguous >= MARGIN) break;
@@ -80,7 +59,7 @@ export function prefetchNeeded(held, side) {
   return needed;
 }
 
-// The rows around a turn a jump lands on: a radius either side, and nothing a round does not already name.
+// Ranges around a jump target turn.
 export function jumpRanges(held, turn) {
   const at = indexOf(held, turn);
   if (at < 0) return [];
@@ -102,7 +81,6 @@ export function jumpRanges(held, turn) {
   return needed;
 }
 
-// The blocks a round's ranges name, in order.
 function ids(ranges) {
   const out = [];
   for (const [start, end] of ranges || []) {
@@ -111,72 +89,39 @@ function ids(ranges) {
   return out;
 }
 
-// Every block the window and the margin beside it keep: nothing here is a candidate.
-function spared(structure, lo, hi) {
-  const kept = new Set();
-  for (let i = Math.max(0, lo - 1); i <= Math.min(structure.length - 1, hi + 1); i += 1) {
-    for (const b of ids(structure[i].ranges)) kept.add(b);
-  }
-  return kept;
-}
-
-// Evict settled blocks past the quota, the ones furthest from the reader's middle first.
+// Evict settled blocks past the quota, never dropping blocks belonging to currently materialized turns.
 export function trim(held) {
   if (held.blocks.size <= QUOTA) return;
-  if (!held.structure.length) return;
-  const [lo, hi] = bounds(held);
-  const kept = spared(held.structure, lo, hi);
-  const middle = held.structure[Math.floor((lo + hi) / 2)];
-  const first = (middle && middle.ranges && middle.ranges[0]) || [];
-  const centre = first[0] || 0;
+  const list = held.structure || [];
+  if (!list.length) return;
+  const kept = new Set();
+  for (const round of list) {
+    const node = held.mounted.get(round.turn);
+    if (node && node.dataset.state === "ready") {
+      for (const b of ids(round.ranges)) kept.add(b);
+    }
+  }
   const drop = [];
-  for (const round of held.structure) {
+  for (const round of list) {
     const time = round.seenAt || 0;
     for (const b of ids(round.ranges)) {
       if (kept.has(b) || !held.blocks.has(b)) continue;
-      drop.push({ id: b, time, dist: Math.abs(b - centre), turn: round.turn });
+      drop.push({ id: b, time });
     }
   }
-  drop.sort((a, b) => a.time - b.time || b.dist - a.dist);
+  drop.sort((a, b) => a.time - b.time);
   let left = held.blocks.size - QUOTA;
   for (const one of drop) {
     if (left <= 0) break;
     held.blocks.delete(one.id);
-    held.view.delete(one.turn);
     left -= 1;
   }
 }
 
-// Whether every block a round owns has arrived: a round without them is nothing to draw.
+// Whether every stored block a round owns is already in memory.
 export function loaded(held, round) {
-  for (const [lo, hi] of round.ranges || []) {
+  for (const [lo, hi] of (round && round.ranges) || []) {
     for (let id = lo; id <= hi; id += 1) if (!held.blocks.has(id)) return false;
   }
   return true;
 }
-
-// The gaps a page leaves for rounds it has not read: each asks for its own ranges the moment it is near.
-export const watched = {
-  seen: new Map(),
-  observer: null,
-  observe(node, act) {
-    if (!this.observer) {
-      this.observer = new IntersectionObserver(
-        (rows) => {
-          for (const row of rows) {
-            if (!row.isIntersecting) continue;
-            const run = this.seen.get(row.target);
-            if (run) {
-              this.seen.delete(row.target);
-              this.observer.unobserve(row.target);
-              run();
-            }
-          }
-        },
-        { root: at("chat"), rootMargin: "120px" },
-      );
-    }
-    this.seen.set(node, act);
-    this.observer.observe(node);
-  },
-};

@@ -22,12 +22,11 @@ export function hold(run, chat = at("chat")) {
   const pinned = state.pinned;
   let turn = null;
   let top = 0;
-  if (held && !pinned) {
+  if (held && !pinned && sheet) {
     const edge = chat.getBoundingClientRect().top;
-    for (const row of held.heads || []) {
-      const node = row.node;
-      if (node && node.parentNode === sheet && node.getBoundingClientRect().bottom > edge) {
-        turn = row.turn;
+    for (const [key, node] of held.mounted) {
+      if (node && node.isConnected && sheet.contains(node) && node.getBoundingClientRect().bottom > edge) {
+        turn = key;
         top = node.getBoundingClientRect().top;
         break;
       }
@@ -36,8 +35,8 @@ export function hold(run, chat = at("chat")) {
   run();
   if (pinned) settle(chat, chat.scrollHeight);
   else if (turn != null) {
-    const node = held.view.get(turn);
-    if (node && node.parentNode === sheet) {
+    const node = held.mounted.get(turn);
+    if (node && node.isConnected && sheet.contains(node)) {
       const delta = node.getBoundingClientRect().top - top;
       if (delta) settle(chat, chat.scrollTop + delta);
     }

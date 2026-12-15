@@ -4,7 +4,7 @@ import { bill, create, follow, letGo, open, windowed } from "../../core/api.js";
 import { at, clear } from "../../core/template.js";
 import { announce, dropPanel, ensure, keep, slot, state } from "../../core/store.js";
 import { leaveSession, restoreBoxDraft, send } from "../composer/talk.js";
-import { absorb, forget } from "./stream.js";
+import { absorb, resetStream } from "./stream.js";
 
 export async function enter(id, from = null) {
   if (!id) return null;
@@ -29,9 +29,14 @@ export async function enter(id, from = null) {
   keep(id);
   announce();
   // A socket that broke mid-round lost the batches it missed: the pieces go, and the round's stored rows are read back whole.
+  let connected = false;
   state.follow = follow(id, {
     frame: (frame) => absorb(held, frame),
     again: () => {
+      if (!connected) {
+        connected = true;
+        return;
+      }
       const running = held.busy;
       reset(held);
       if (running) open(held.id);
@@ -56,15 +61,9 @@ export async function enter(id, from = null) {
 
 // A spawned conversation is read with the one that spawned it held by nobody, so it is not let go with its workers.
 
-// The round a conversation was saying, dropped whole: the pieces go, and the round's stored rows are read back by the caller, since the server hands over only what it has not stored yet.
+// The round a conversation was saying, dropped whole: any unsaved streaming tail goes, and stored rows are read back by the caller.
 function reset(held) {
-  held.live = [];
-  held.liveNode = null;
-  held.busy = false;
-  held.liveTurn = null;
-  // The round is said anew from storage, so any in-flight compaction mark goes with the pieces.
-  held.compacting = null;
-  forget();
+  resetStream(held);
 }
 
 // Opening a draft writes nothing: the rail keeps its rows and the server keeps its count.
