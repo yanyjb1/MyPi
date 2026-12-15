@@ -61,9 +61,9 @@ pub fn parse(text: &str, file: &str) -> anyhow::Result<(ModelsConfig, Vec<Config
                 continue;
             }
         };
-        let protocol = match map.get("api") {
+        let protocol = match map.get("protocol") {
             None => {
-                notices.push(warn(&key, file, "config_api_missing", "provider skipped"));
+                notices.push(warn(&key, file, "config_protocol_missing", "provider skipped"));
                 continue;
             }
             Some(value) => match value.as_str() {
@@ -73,15 +73,15 @@ pub fn parse(text: &str, file: &str) -> anyhow::Result<(ModelsConfig, Vec<Config
                         notices.push(warn_args(
                             &key,
                             file,
-                            "config_api_unknown",
+                            "config_protocol_unknown",
                             "provider skipped",
-                            json!({"api": raw}),
+                            json!({"protocol": raw}),
                         ));
                         continue;
                     }
                 },
                 None => {
-                    notices.push(warn(&key, file, "config_api_not_text", "provider skipped"));
+                    notices.push(warn(&key, file, "config_protocol_not_text", "provider skipped"));
                     continue;
                 }
             },

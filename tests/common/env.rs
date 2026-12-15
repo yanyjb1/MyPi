@@ -153,7 +153,7 @@ fn write_config(cfg_dir: &Path, base_url: &str, prune_on_rewind: bool) -> Result
 providers:
   mock:
     baseUrl: {base_url}
-    api: openai-deepseek
+    protocol: openai-deepseek
     apiKey: it-key
     models:
       - id: m1

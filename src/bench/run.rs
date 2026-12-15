@@ -411,7 +411,7 @@ fn write_isolated_config(cfg_dir: &Path, base_url: &str, context_window: u64) ->
 providers:
   mock:
     baseUrl: {base_url}
-    api: openai-deepseek
+    protocol: openai-deepseek
     apiKey: bench-key
     models:
       - id: bench-utf8

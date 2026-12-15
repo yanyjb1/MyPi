@@ -65,7 +65,7 @@ keys! {
     KEY_CONFIG_UI_TUI_THEME_SYNTAX = "config", "ui.tui.theme", "syntax", Text, DefaultValue::Text("titanium"), "Syntax palette: a name under the themes folder, or a path to a palette file.", true;
 
     PATTERN_MODELS_PROVIDER_BASE_URL = "models", "provider.<name>", "baseUrl", Text, DefaultValue::Null, "Request root; must be http(s).", true;
-    PATTERN_MODELS_PROVIDER_API = "models", "provider.<name>", "api", Text, DefaultValue::Null, "Wire protocol name; the legal set comes from req.", true;
+    PATTERN_MODELS_PROVIDER_PROTOCOL = "models", "provider.<name>", "protocol", Text, DefaultValue::Null, "Wire protocol name; the legal set comes from req.", true;
     PATTERN_MODELS_PROVIDER_API_KEY = "models", "provider.<name>", "apiKey", Text, DefaultValue::Text(""), "Credential; ${ENV_VAR} is expanded when it is used.", false;
     PATTERN_MODELS_PROVIDER_AUTH_HEADER = "models", "provider.<name>", "authHeader", Bool, DefaultValue::Bool(true), "Send Authorization: Bearer <apiKey>.", true;
     PATTERN_MODELS_PROVIDER_MODELS = "models", "provider.<name>", "models", List, DefaultValue::List(NO_ARGS), "The model ids this provider serves.", true;
