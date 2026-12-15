@@ -11,7 +11,7 @@
 ## 2. Internal flow
 
 1. Admission is the single path from raw text to a spawnable line, reused by any other caller so no command bypasses the gate: it expands aliases, rewrites stored-text references, then classifies; a blocked line never reaches the runner.
-2. The segment scanner — the separator set and the notion of a segment head — is the one shared definition of where a command begins, so admission and alias storage cannot disagree.
-3. The classifier judges the final, fully expanded text and answers allow, warn or block; warnings ride on the output so the model sees what it just did.
-4. The runner owns one command line end to end: it registers the stop action after the spawn, streams both output streams as they become readable, folds carriage returns, and reports exit and stop distinctly.
-5. Both tools — running and naming — sit over the same admission-and-run core; naming additionally runs the same classifier before it stores a command.
+2. The classifier judges the final, fully expanded text: critical shapes block, high-risk ones warn, and an opt-in rule stays silent unless raised; when the session demands approval, a warning is offered to it before the line runs.
+3. The segment scanner is the one shared definition of where a command begins, so admission and alias storage cannot disagree.
+4. The runner owns one command line end to end: it registers the stop action after the spawn, streams both output streams as they become readable, folds carriage returns, and reports a deadline and an exit distinctly.
+5. The running and naming entry points share one admission core; naming runs the classifier before it stores a command, so a blocked command is never stored and a warning is.

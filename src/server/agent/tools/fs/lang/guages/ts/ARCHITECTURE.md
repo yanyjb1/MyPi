@@ -4,16 +4,15 @@
 
 1. It is registered in `lang`'s language list; no tool or crate outside it names it beyond the registry.
 2. It uses the shared process gate for its syntax gate, formatter, checker and tests.
-3. It answers the registry's contract with a line table, its own shape, symbols, graph facts, a gate, a formatter, a checker and stains.
-4. It claims only the pure TypeScript suffixes, so a React file is another language's affair and no sorter here reads it.
+3. It claims only the pure TypeScript suffixes, so a React file is another language's affair and no sorter here reads it.
 
 ## Internal roles
 
-1. The registration: its name, source directories, suffixes, table, shape, symbol index, graph facts, source flag, syntax gate, formatter, checker, tests and stainer.
-2. The sorter: one scan that cuts comments, strings, templates and regular expressions out and pairs braces into spans, building a file's declarations, members, namespaces and long-body blocks.
-3. The graph facts and symbol index: the project root, the file as a unit, the modules it imports, and one name's declarations.
-4. The syntax gate, formatter and checker: one biome round trip under the one configuration standing above the file, the text biome sets, and the compiler and linter answers.
-5. The tests: the test heads a file declares, the run that filters them, and the reader that turns the runtime's report into faults.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The symbol index and the graph facts answer relations and module edges from this language's own reading.
+5. The syntax gate, formatter, checker and tests drive the language's own toolchain and read its answers into the shared verdicts.
 
 ## Invariants
 

@@ -1,7 +1,7 @@
 # browser
 
 A self-contained domain that drives a real browser to read pages, run searches and act on a page for the tool layer; it owns the browser's whole lifetime, the tabs it uses, and the text a model gets back, and it is not part of the tool layer itself.
-It knows nothing about the api doors, storage or the front end, and the only thing it takes from outside is a launch setup handed in as a value, so this domain never reads a configuration file of its own.
+The only thing it takes from outside is a launch setup handed in as a value, so this domain never reads a configuration file of its own.
 
 ## Design intent & principles
 

@@ -4,16 +4,15 @@
 
 1. It is registered in `lang`'s language list; no tool names it.
 2. It uses the shared process gate for its parser and its checker.
-3. It answers the registry's contract with a line table, its own shape, relations, graph facts, a parser, a formatter and a checker.
-4. The graph facts feed the module graph, and the narration is the machine's default.
+3. Its graph facts feed the module graph.
 
 ## Internal roles
 
-1. The registration: its name, the source directories it names, suffixes, table, symbols, graph facts, source flag, parser, formatter, checker and stainer.
-2. The sorter: comments and literals blanked, raw strings kept whole, brackets paired, and the declarations, comment runs, preprocessor lines and blocks of a long body.
-3. The graph facts: the project domain, files as units, includes resolved through the compile database, and the database itself.
-4. The symbol index: a type's members here and elsewhere, a namespace's declarations, and a lone name's x-ray.
-5. The parser, formatter and checker: one clang verdict kept against its file, clang-format under the project style, and clang-check over a unit.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The symbol index and the graph facts answer relations and module edges from this language's own reading.
+5. The parser, formatter and checker drive the language's own toolchain and read its answers into the shared verdicts.
 
 ## Invariants
 

@@ -2,18 +2,16 @@
 
 ## Dependency boundaries
 
-1. It is registered in the language list; no tool names it.
+1. It is registered in `lang`'s language list; no tool names it.
 2. Its parser, formatter and checker reach sqruff through the shared process gate, and their answers carry the shared verdict shapes.
-3. It answers the registry's contract with a line table, its own shape, a parser, a formatter and a checker; it declares no graph, symbol index or tests.
-4. The program lookup is its own copy, shared only between its parser, formatter and checker; it names no other language.
+3. Its program lookup is its own, shared only between its parser, formatter and checker.
 
 ## Internal roles
 
-1. The sorter: each statement's two lines, the begin-to-commit block folded into one piece, and the CREATE or ALTER object drawn with its kind and name.
-2. The parser: sqruff lint asked for parse errors alone, and only the Unparsable section of its report read as the gate a write must pass.
-3. The formatter: sqruff fix, whose laid-out text a commit writes back as it stands.
-4. The checker: sqruff lint's findings turned into the warnings a report draws, never a stop.
-5. The stainer: keywords, comments, the several string and name quotes, numbers and parameters.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The parser, formatter and checker drive sqruff and read its answers into the shared verdicts.
 
 ## Invariants
 

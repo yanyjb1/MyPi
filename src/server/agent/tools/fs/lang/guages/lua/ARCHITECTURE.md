@@ -2,18 +2,16 @@
 
 ## Dependency boundaries
 
-1. It is registered in the language list; no tool names it.
-2. Its parser and formatter reach stylua, and its checker reaches selene, all through the shared process gate, and their answers carry the shared verdict shapes.
-3. It answers the registry's contract with a line table, its own shape, a parser, a formatter and a checker; it declares no graph, symbol index or tests.
-4. The program lookup is its own copy, shared only between its parser, formatter and checker; it names no other language.
+1. It is registered in `lang`'s language list; no tool names it.
+2. Its parser, formatter and checker reach stylua and selene through the shared process gate, and their answers carry the shared verdict shapes.
+3. Its program lookup is its own, shared only between its parser, formatter and checker.
 
 ## Internal roles
 
-1. The sorter: comments and strings masked, the keyword blocks paired across lines, each function drawn as a piece with the name it binds, and a long function's own loops and branches handed out as key lines.
-2. The parser: stylua asked to lay the text out, a parse break it names read as the fault a write must pass, and a missing tool read as a document that parses.
-3. The formatter: stylua's laid-out text, which a commit writes back as it stands.
-4. The checker: selene's findings turned into faults and warnings, a finding it calls an error a fault and every other a warning, neither a stop.
-5. The stainer: keywords, comments, strings, numbers, call names and type initials.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The parser, formatter and checker drive stylua and selene and read their answers into the shared verdicts.
 
 ## Invariants
 

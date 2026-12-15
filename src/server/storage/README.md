@@ -29,4 +29,3 @@ The database, its only writer and its only reader. It stores what callers submit
 1. No config: storage reads no config file and takes no config value.
 2. No SQL from callers: a read plan names sheets, columns, conditions, order and limit, never SQL.
 3. Versioning is resolved by the caller: which memo or alias version is current is decided on rows the caller already read.
-4. Stored shapes leave only through the named accessors; a raw plan returns column values untouched.

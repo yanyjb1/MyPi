@@ -3,17 +3,16 @@
 ## Dependency boundaries
 
 1. It is registered in `lang`'s language list; no tool names it.
-2. It uses the shared process gate for its parser, checker and test run.
-3. It answers the registry's contract with a line table, its own shape, relations, graph facts, a parser, a formatter, a checker and tests.
-4. The graph facts feed the module graph, and the narration is the language's own.
+2. Its parser, checker and test run reach their programs through the shared process gate, and their answers carry the shared verdict shapes.
+3. Its graph facts feed the module graph, and the narration is this language's own.
 
 ## Internal roles
 
-1. The registration: its name, source directories, suffixes, table, kinds, symbols, graph, source flag, parser, formatter, checker, tests and stainer.
-2. The sorter: block heads, indentation ends and long-body blocks, with comments and strings blanked and brackets tracked.
-3. The stainer: comments, prefixed and triple strings, numbers, keywords, calls and types, each in UTF-16 units on its own line.
-4. The symbol index and graph facts: class and module members, the project domain, packages as units, exports, edges and forwarding.
-5. The parser, formatter, checker and tests: one ruff verdict, the text ruff sets, ty's and ruff's reports, and one test run, over a shared program lookup.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The symbol index and the graph facts answer relations and module edges from this language's own reading.
+5. The parser, formatter, checker and tests drive the language's own toolchain and read its answers into the shared verdicts.
 
 ## Invariants
 

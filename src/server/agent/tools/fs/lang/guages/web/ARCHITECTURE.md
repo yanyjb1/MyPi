@@ -3,17 +3,16 @@
 ## Dependency boundaries
 
 1. It is registered in `lang`'s language list; no tool names it.
-2. It uses the shared process gate for its parser, checker and format.
-3. It answers the registry's contract with a line table, its own shape, symbols, a graph, a parser, a formatter and a checker; it names no tests.
-4. Its sorters, graph and symbols are reached through one outline door, so a page, a stylesheet and a script each keep their scan to themselves.
+2. It uses the shared process gate for its parser, checker and formatter.
+3. Its sorters, graph and symbols are reached through one outline door, so a page, a stylesheet and a script each keep their scan to themselves.
 
 ## Internal roles
 
-1. The registration: its name, the suffixes it claims, the outline and stain dispatch, and the fields of the registry's contract.
-2. The sorters: one per file kind, dispatching on the suffix, each reading its kind's structure, imports, selectors or exports.
-3. The stainer: one walk the three readers share, each reading the kind its own suffix names.
-4. The parser and formatter: one biome round trip, the switch that starts a kind's formatter for the gate, and the commit's own round trip with no switch.
-5. The graph, symbols and checker: the page root, one file per unit, the edges the three kinds write, one DOM anchor read from all three kinds at once, a script's own methods and declarations, and biome's lint report under the same configuration.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; it names no tests.
+2. The sorters dispatch on the suffix, one per file kind, and each turns its kind into the line table the tools read.
+3. The stainer is one walk the three kinds share, each reading the kind its own suffix names.
+4. The graph, symbols and checker answer the page root, one file per unit, the edges the three kinds write, one DOM anchor read from all three kinds at once, and biome's lint report.
+5. The parser and formatter drive one biome round trip that judges a text, while a commit writes what the repository already decided its files read like.
 
 ## Invariants
 

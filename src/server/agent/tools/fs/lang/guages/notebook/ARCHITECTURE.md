@@ -4,15 +4,14 @@
 
 1. It is registered in `lang`'s language list; no tool names it.
 2. It uses the shared process gate for its parser, formatter and checker, and the shared verdict shapes for their answers.
-3. It answers the registry's contract with a line table, its own shape, a parser, a formatter and a checker; it declares no graph, symbol index or tests.
-4. It names no other language: its program lookup is its own copy.
+3. It names no other language: its program lookup is its own.
 
 ## Internal roles
 
-1. The registration: its name, its one suffix, its sorter, its parser, its formatter, its checker and its stainer.
-2. The sorter: each cell's kind, the lines its braces open and close on, and the file line every row of its source stands on.
-3. The parser, formatter and checker: ruff's verdict, the code cells it sets, and how a cell row becomes a file line.
-4. The stainer: the document's own keys, strings, numbers and literals, since a notebook is one JSON text.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read, each cell's braces becoming its piece.
+3. The stainer turns one text into the spans a front end paints.
+4. The parser, formatter and checker drive ruff and turn a cell row into a file line the tools can name.
 
 ## Invariants
 

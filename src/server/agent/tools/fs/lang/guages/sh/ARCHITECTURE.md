@@ -4,16 +4,15 @@
 
 1. It is registered in `lang`'s language list; no tool or crate outside it names it beyond the registry.
 2. It uses the shared process gate for its parser, formatter and checker.
-3. It answers the registry's contract with a line table, its own shape, symbols, graph facts, a parser, a formatter, a checker and stains.
-4. It names no source directory: a directory that holds a script outright is a source tree of its own.
+3. It names no source directory: a directory that holds a script outright is a source tree of its own.
 
 ## Internal roles
 
-1. The registration: its name, source directories, suffixes, table, shape, symbol index, graph facts, source flag, parser, formatter, checker and stainer; no tests.
-2. The sorter: one scan that cuts comments, quotes, substitutions and heredocs out and pairs the words that open and close a block, building the functions, comment runs and long-body blocks.
-3. The graph facts and symbol index: the folder as a unit, the subfolders it declares, the functions a script exposes, the source edges, and one name's declarations.
-4. The parser, formatter and checker: one dialect verdict, the text shfmt sets and shellcheck's report, over a shared program lookup.
-5. The stainer: the scan's literals plus the code between them, with one mood carried across lines so a word after a reserved word or a pipeline paints as a command.
+1. The registration binds this language's facts and toolchain hooks to the shared contract; a capability it cannot answer stays empty.
+2. The sorter turns one text into the line table the tools read.
+3. The stainer turns one text into the spans a front end paints, in that text's own line coordinates.
+4. The symbol index and the graph facts answer relations and module edges from this language's own reading.
+5. The parser, formatter and checker drive the language's own toolchain and read its answers into the shared verdicts.
 
 ## Invariants
 

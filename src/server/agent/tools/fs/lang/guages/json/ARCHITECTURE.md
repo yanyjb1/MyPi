@@ -4,13 +4,12 @@
 
 1. It is registered in `lang`'s language list; no tool names it.
 2. Its parser runs in process, so it asks the shared process gate for nothing and holds no child.
-3. It answers the registry's contract with a line table, its own shape and a parser; it declares no graph, symbol index, checker, tests or formatter.
 
 ## Internal roles
 
-1. The registration: its name, its one suffix, its sorter, its parser and its stainer.
-2. The sorter: one piece per container, the key it answers to, and where each container opens and closes.
-3. The stainer: quoted strings, numbers, literals and the document's own marks; a document has no comments.
+1. The registration binds this language's facts to the shared contract; it declares no graph, symbol index, checker, tests or formatter.
+2. The sorter turns one text into the line table the tools read, one piece per container.
+3. The stainer turns one text into the spans a front end paints.
 
 ## Invariants
 

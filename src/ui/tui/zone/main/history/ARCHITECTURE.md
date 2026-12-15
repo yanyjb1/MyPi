@@ -9,11 +9,11 @@
 
 ## Internal roles
 
-1. **The section** is the one holder of the sequence: one number per position, and what sits on it — a block, with its upstream id once there is one, its content and its laid form; a line this front end says; or nothing at all.
-2. **The prefetch layer** lays segments over the sequence in render order and holds them whole, with the gaps between them; it evicts by segment, whole segments only.
-3. **The product layer** turns one block into segments or rows at a width; it is built on first use, kept on the position, and dropped when the content, the width or the fold budget moves.
-4. **The frame** is the only thing that decides to draw: it compares the zone's revision with the one the last draw showed, and an idle front end runs no layout at all.
-5. **The wire** decodes one frame and never lays: a piece grows the open position at the newest end, a fetched row binds to the position its id already owns, and a receipt settles the numbering.
+1. The section is the one holder of the sequence: one number per position, and what sits on it — a block with its upstream id once there is one, its content and its laid form; a line this front end says; or nothing at all.
+2. The prefetch layer lays segments over the sequence in render order and holds them whole, gaps included; it evicts by segment, whole segments only.
+3. The product layer turns one block into segments or rows at a width; it is built on first use, kept on the position, and dropped when the content, the width or the fold budget moves.
+4. The frame is the only thing that decides to draw: it compares the zone's revision with the one the last draw showed, and an idle front end runs no layout at all.
+5. The wire decodes one frame and never lays: a piece grows the open position at the newest end, a fetched row binds to the position its id already owns, and a receipt settles the numbering.
 
 ## Flow
 

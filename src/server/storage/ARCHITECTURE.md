@@ -6,7 +6,7 @@ The internal roles and how data and control move between them; the design and it
 
 1. Callers above reach storage through two doors only: a writer handle for every write, and a shared read pool that lends a reader for every read.
 2. No one outside storage opens a database connection, writes SQL or decodes a stored shape; the pool and reader own every query and every decode.
-3. Storage calls the platform for the one default path and nothing else; a SQLite binding and a JSON library sit underneath.
+3. Storage calls the platform for the one default path and nothing else.
 4. Storage must not know any front end, the command line, the tools or config files.
 
 ## 2. Internal roles

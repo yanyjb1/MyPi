@@ -1,7 +1,7 @@
 # html
 
 The page as text: one read of a page's markup becomes a tree, and that tree becomes the Markdown a model reads.
-This area is the only place a page's source is parsed and the only place Markdown is produced; it knows nothing about tabs, navigation or the browser's protocol.
+This area is the only place a page's source is parsed and the only place Markdown is produced.
 
 ## Design intent & principles
 
