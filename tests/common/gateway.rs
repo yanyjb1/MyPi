@@ -125,10 +125,14 @@ fn handle_http(
         raw_body: body,
     });
 
-    let reply = queue.lock().unwrap().pop_front().unwrap_or(MockReply::Text {
-        thinking: None,
-        content: "default-ok".to_string(),
-    });
+    let reply = queue
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or(MockReply::Text {
+            thinking: None,
+            content: "default-ok".to_string(),
+        });
 
     match reply {
         MockReply::HttpError { status, body } => {

@@ -68,10 +68,7 @@ impl AuditHub {
     ) -> bool {
         let pending = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let matches = state
-                .pending
-                .get(id)
-                .is_some_and(|p| p.session == session);
+            let matches = state.pending.get(id).is_some_and(|p| p.session == session);
             if !matches {
                 return false;
             }
@@ -79,8 +76,10 @@ impl AuditHub {
                 return false;
             };
             let key = (session, p.group.clone());
-            if matches!(decision, "allow_session" | "allow_pattern" | "allow_project")
-                && !p.patterns.is_empty()
+            if matches!(
+                decision,
+                "allow_session" | "allow_pattern" | "allow_project"
+            ) && !p.patterns.is_empty()
             {
                 if let Some(blocked) = state.blocked.get_mut(&key) {
                     blocked.retain(|item| !p.patterns.contains(item));
@@ -119,9 +118,9 @@ impl AuditHub {
 
         let verdict = match decision {
             "allow" | "allow_session" | "allow_pattern" | "allow_project" => AuditDecision::Allow,
-            "deny_session" => AuditDecision::Deny(
-                reason.or_else(|| Some("blocked for this session".to_string())),
-            ),
+            "deny_session" => {
+                AuditDecision::Deny(reason.or_else(|| Some("blocked for this session".to_string())))
+            }
             "deny_project" => {
                 AuditDecision::Deny(reason.or_else(|| Some("blocked in project".to_string())))
             }
@@ -149,9 +148,8 @@ impl AuditHub {
             .collect();
         for id in ids {
             if let Some(p) = state.pending.remove(&id) {
-                let _ = p.tx.send(AuditDecision::Deny(Some(
-                    "session detached".to_string(),
-                )));
+                let _ =
+                    p.tx.send(AuditDecision::Deny(Some("session detached".to_string())));
             }
         }
     }
@@ -298,9 +296,7 @@ fn load_table(path: &Path) -> BTreeMap<String, FileRules> {
     let Ok(raw) = serde_json::from_str::<BTreeMap<String, FileEntry>>(&text) else {
         return BTreeMap::new();
     };
-    raw.into_iter()
-        .map(|(k, v)| (k, v.into_rules()))
-        .collect()
+    raw.into_iter().map(|(k, v)| (k, v.into_rules())).collect()
 }
 
 fn load_rules(path: &Path, tool: &str) -> AuditRules {

@@ -202,9 +202,7 @@ pub(crate) fn classify(
 
     for atom in &atoms {
         let vpos = verb_index(&atom.words);
-        let verb = vpos
-            .map(|i| verb_key(&atom.words[i]))
-            .unwrap_or_default();
+        let verb = vpos.map(|i| verb_key(&atom.words[i])).unwrap_or_default();
 
         if atom.has_heredoc {
             hits.rule(Rule::Heredoc, atom, &verb);

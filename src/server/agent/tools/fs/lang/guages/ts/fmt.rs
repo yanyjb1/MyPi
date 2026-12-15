@@ -7,7 +7,9 @@ use std::sync::Arc;
 use crate::platform::stop::Stop;
 use crate::server::agent::tools::fs::gate;
 use crate::server::agent::tools::fs::lang::graph::{Loader, view};
-use crate::server::agent::tools::fs::lang::verdict::{Fault, Outcome, ParseMemo, Unparsed, hash_text};
+use crate::server::agent::tools::fs::lang::verdict::{
+    Fault, Outcome, ParseMemo, Unparsed, hash_text,
+};
 
 static MEMO: ParseMemo<(PathBuf, u64)> = ParseMemo::new();
 

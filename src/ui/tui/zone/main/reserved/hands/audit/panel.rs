@@ -17,10 +17,7 @@ use crate::ui::tui::zone::main::reserved::hands::render::{Align, block, clip, mu
 // One user decision emitted by the approval panel for the desk to post upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Out {
-    Decide {
-        id: String,
-        decision: &'static str,
-    },
+    Decide { id: String, decision: &'static str },
 }
 
 const KEYS: &[Claim] = &[
@@ -161,8 +158,8 @@ impl Hand for AuditHand {
         }
         let max_w = usize::from(width).max(1);
 
-        let pattern_line = (!ask.patterns.is_empty())
-            .then(|| format!("pattern: {}", ask.patterns.join(", ")));
+        let pattern_line =
+            (!ask.patterns.is_empty()).then(|| format!("pattern: {}", ask.patterns.join(", ")));
 
         // Symmetric two-column action rows: allow (1/2/3) left-aligned, deny (4/5/6) right-aligned.
         let mut pairs: Vec<(&'static str, &'static str)> = Vec::with_capacity(3);

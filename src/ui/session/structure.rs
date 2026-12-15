@@ -157,7 +157,8 @@ impl Structure {
     fn rebuild_ranges(&mut self) {
         self.ranges.clear();
         for turn in self.turns.values() {
-            self.ranges.extend(turn.ranges.iter().copied().filter(|[lo, hi]| lo <= hi));
+            self.ranges
+                .extend(turn.ranges.iter().copied().filter(|[lo, hi]| lo <= hi));
         }
         self.ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
         let mut merged: Vec<[i64; 2]> = Vec::with_capacity(self.ranges.len());

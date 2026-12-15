@@ -162,7 +162,10 @@ fn words(code: &str, lits: &[Lit], mood: &mut Mood) -> Vec<(usize, usize, Ink)> 
                     b += c.len_utf8();
                     i += 1;
                     prev_word = true;
-                } else if c == '-' && prev_word && code[b + 1..].chars().next().is_some_and(is_word_char) {
+                } else if c == '-'
+                    && prev_word
+                    && code[b + 1..].chars().next().is_some_and(is_word_char)
+                {
                     b += 1;
                     i += 1;
                     prev_word = false;

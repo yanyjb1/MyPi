@@ -71,10 +71,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
 }
 
 fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
-    anyhow::ensure!(
-        args.opt_any(IDS).is_none(),
-        "`ids` is only for type=show"
-    );
+    anyhow::ensure!(args.opt_any(IDS).is_none(), "`ids` is only for type=show");
     let anchor = args
         .opt_str(ANCHOR)?
         .map(|anchor| anchor.trim().to_string())

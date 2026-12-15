@@ -189,8 +189,12 @@ fn one(
     stop: &Arc<Stop>,
     hit: &mut Vec<String>,
 ) -> Verdict {
-    let listed = match run_cargo_test(root, target, &["--message-format=json", "--", "--list"], stop)
-    {
+    let listed = match run_cargo_test(
+        root,
+        target,
+        &["--message-format=json", "--", "--list"],
+        stop,
+    ) {
         Ok(ran) => ran.out,
         Err(verdict) => return verdict,
     };

@@ -17,9 +17,14 @@ fn streaming_chat_persists_and_resumes() {
     });
 
     let mut tui = env.open_tui(None).unwrap();
-    tui.run_turn("say hello please", Duration::from_secs(10)).unwrap();
-    let sid = tui.attached.expect("session should be created on first turn");
-    let screen = tui.wait_screen_contains("hello from mock assistant", Duration::from_secs(5)).unwrap();
+    tui.run_turn("say hello please", Duration::from_secs(10))
+        .unwrap();
+    let sid = tui
+        .attached
+        .expect("session should be created on first turn");
+    let screen = tui
+        .wait_screen_contains("hello from mock assistant", Duration::from_secs(5))
+        .unwrap();
     assert!(screen.contains("say hello please"));
     tui.quit();
 
@@ -136,16 +141,27 @@ fn tool_chain_enforces_read_before_splice_and_runs_grep_shell_todo() {
             }
         })
     };
-    assert_eq!(outcome("c_unauth"), Some(false), "splice without read must fail");
+    assert_eq!(
+        outcome("c_unauth"),
+        Some(false),
+        "splice without read must fail"
+    );
     assert_eq!(outcome("c_read"), Some(true), "read must succeed");
-    assert_eq!(outcome("c_splice"), Some(true), "splice after read must succeed");
+    assert_eq!(
+        outcome("c_splice"),
+        Some(true),
+        "splice after read must succeed"
+    );
     assert_eq!(outcome("c_grep"), Some(true), "grep must succeed");
     assert_eq!(outcome("c_shell"), Some(true), "shell must succeed");
     assert_eq!(outcome("c_todo"), Some(true), "todo must succeed");
 
     // Verify the file on disk actually reflects the authorized splice.
     let on_disk = std::fs::read_to_string(&target_file).unwrap();
-    assert!(on_disk.contains("line2 UPDATED_BY_SPLICE"), "disk={on_disk}");
+    assert!(
+        on_disk.contains("line2 UPDATED_BY_SPLICE"),
+        "disk={on_disk}"
+    );
     assert!(!on_disk.contains("UNAUTHORIZED"), "disk={on_disk}");
 
     // Verify persisted todo state via call/todo.
@@ -186,7 +202,9 @@ fn interrupt_stops_slow_stream_and_allows_next_turn() {
     // Wait until at least one streaming text chunk arrives, then interrupt.
     let _ = rpc
         .wait_for(
-            |f| f.kind == "stream" && f.payload.get("kind").and_then(|v| v.as_str()) == Some("text"),
+            |f| {
+                f.kind == "stream" && f.payload.get("kind").and_then(|v| v.as_str()) == Some("text")
+            },
             Duration::from_secs(5),
         )
         .unwrap();
@@ -217,7 +235,10 @@ fn interrupt_stops_slow_stream_and_allows_next_turn() {
                 .and_then(|v| v.as_str())
                 .is_some_and(|s| s.contains("recovered after interrupt"))
     });
-    assert!(got_recovery, "expected recovery text in frames: {next_frames:?}");
+    assert!(
+        got_recovery,
+        "expected recovery text in frames: {next_frames:?}"
+    );
 }
 
 #[test]

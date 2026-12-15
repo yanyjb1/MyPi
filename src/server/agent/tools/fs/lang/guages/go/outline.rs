@@ -23,9 +23,7 @@ impl Code {
 
     // One line by 0-based index.
     fn line(&self, at: usize) -> &str {
-        self.spans
-            .get(at)
-            .map_or("", |&(a, b)| &self.code[a..b])
+        self.spans.get(at).map_or("", |&(a, b)| &self.code[a..b])
     }
 
     // How many lines the text holds.

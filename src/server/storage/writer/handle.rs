@@ -40,7 +40,8 @@ impl Store {
         if free_bytes >= 4 * 1024 * 1024 || (pages > 0 && freelist.saturating_mul(10) >= pages) {
             self.conn.execute_batch("VACUUM;")?;
         }
-        self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         self.conn.close().map_err(|(_, e)| anyhow::Error::from(e))
     }
 }

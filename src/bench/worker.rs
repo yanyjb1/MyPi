@@ -85,7 +85,10 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
     if spec.resume_id.is_none() {
         laps_done += tui
             .run_turn(
-                &format!("bench start slot {} target {} [tools=0]", spec.slot, spec.goal_label),
+                &format!(
+                    "bench start slot {} target {} [tools=0]",
+                    spec.slot, spec.goal_label
+                ),
                 Duration::from_secs(15),
             )
             .with_context(|| format!("slot={} start", spec.slot))?;
@@ -105,7 +108,9 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
         if spec.compact_at > 0 && tui.last_prompt_tokens >= spec.compact_at {
             laps_done += tui
                 .run_turn("/compact", Duration::from_secs(60))
-                .with_context(|| format!("slot={} milestone={} compact", spec.slot, spec.milestone))?;
+                .with_context(|| {
+                    format!("slot={} milestone={} compact", spec.slot, spec.milestone)
+                })?;
             tui.last_prompt_tokens = 0;
             continue;
         }

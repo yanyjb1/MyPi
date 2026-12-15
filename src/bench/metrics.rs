@@ -373,7 +373,13 @@ mod macos {
 
     fn info(pid: u32) -> Option<RusageInfoV0> {
         let mut buf = RusageInfoV0::default();
-        let rc = unsafe { proc_pid_rusage(pid as i32, RUSAGE_INFO_V0, (&mut buf as *mut RusageInfoV0).cast()) };
+        let rc = unsafe {
+            proc_pid_rusage(
+                pid as i32,
+                RUSAGE_INFO_V0,
+                (&mut buf as *mut RusageInfoV0).cast(),
+            )
+        };
         (rc == 0).then_some(buf)
     }
 
@@ -430,9 +436,18 @@ fn ticks_per_sec() -> f64 {
 
 pub(crate) fn render_markdown(r: &BenchReport) -> String {
     let mut s = String::new();
-    s.push_str(&format!("# MyPi Benchmark Report ({} · {})\n\n", r.mode, r.platform));
-    s.push_str(&format!("- Cold start (with server): {:.2} ms\n", r.cold_start_with_server_ms));
-    s.push_str(&format!("- Cold start (warm server): {:.2} ms\n", r.cold_start_warm_server_ms));
+    s.push_str(&format!(
+        "# MyPi Benchmark Report ({} · {})\n\n",
+        r.mode, r.platform
+    ));
+    s.push_str(&format!(
+        "- Cold start (with server): {:.2} ms\n",
+        r.cold_start_with_server_ms
+    ));
+    s.push_str(&format!(
+        "- Cold start (warm server): {:.2} ms\n",
+        r.cold_start_warm_server_ms
+    ));
     s.push_str(&format!(
         "- Total HTTP requests: {} (cache hits: {}, wall: {:.2} s)\n",
         r.total_http_requests, r.cache_hits, r.wall_secs
@@ -489,6 +504,10 @@ pub(crate) fn write_reports(report: &BenchReport, dir: &Path) -> anyhow::Result<
     std::fs::write(&json_path, serde_json::to_string_pretty(report)?)?;
     std::fs::write(&md_path, render_markdown(report))?;
     println!("{}", render_markdown(report));
-    println!("Reports saved to {} and {}", json_path.display(), md_path.display());
+    println!(
+        "Reports saved to {} and {}",
+        json_path.display(),
+        md_path.display()
+    );
     Ok(())
 }

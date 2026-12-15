@@ -288,8 +288,8 @@ fn follow(
             let Some(base) = absolute(&package, entry.level, &entry.module) else {
                 continue;
             };
-            let targets =
-                submodule(&base, orig, tree, loader).unwrap_or_else(|| landing(&base, tree, loader));
+            let targets = submodule(&base, orig, tree, loader)
+                .unwrap_or_else(|| landing(&base, tree, loader));
             let Some(land) = targets.into_iter().find(|path| path != file) else {
                 continue;
             };

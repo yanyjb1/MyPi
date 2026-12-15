@@ -179,7 +179,12 @@ fn extract_path_args<'a>(
 }
 
 // Classify rm / Remove-Item on one atom: (system_root, out_of_zone, recursive_in_zone).
-pub(super) fn check_rm(atom: &Atom, vpos: usize, zone: &Path, dialect: Dialect) -> (bool, bool, bool) {
+pub(super) fn check_rm(
+    atom: &Atom,
+    vpos: usize,
+    zone: &Path,
+    dialect: Dialect,
+) -> (bool, bool, bool) {
     let (targets, has_recursive) =
         extract_path_args(atom, vpos, dialect, &["-path", "-literalpath"]);
     if targets.is_empty() {
@@ -198,7 +203,12 @@ pub(super) fn check_rm(atom: &Atom, vpos: usize, zone: &Path, dialect: Dialect) 
     (system_root, out_of_zone, recursive)
 }
 
-pub(super) fn check_mv_out_of_zone(atom: &Atom, vpos: usize, zone: &Path, dialect: Dialect) -> bool {
+pub(super) fn check_mv_out_of_zone(
+    atom: &Atom,
+    vpos: usize,
+    zone: &Path,
+    dialect: Dialect,
+) -> bool {
     let (paths, _) = extract_path_args(
         atom,
         vpos,
@@ -228,8 +238,7 @@ pub(super) fn check_bulk_delete(atom: &Atom, vpos: usize, zone: &Path) -> bool {
         (w[0].eq_ignore_ascii_case("-exec")
             || w[0].eq_ignore_ascii_case("-execdir")
             || w[0].eq_ignore_ascii_case("-x"))
-            && (w[1].eq_ignore_ascii_case("rm")
-                || w[1].to_ascii_lowercase().starts_with("rm,"))
+            && (w[1].eq_ignore_ascii_case("rm") || w[1].to_ascii_lowercase().starts_with("rm,"))
     });
     delete_action || exec_rm
 }
@@ -279,21 +288,19 @@ pub(super) fn check_disk_wipe(atom: &Atom, verb: &str) -> bool {
 
 pub(super) fn check_fork_bomb(raw_lower: &str) -> bool {
     let classic = raw_lower.contains(":(){ :|:&") || raw_lower.contains(":(){:|:&");
-    let lang = (raw_lower.contains("perl")
-        || raw_lower.contains("python")
-        || raw_lower.contains("ruby"))
-        && raw_lower.contains("fork")
-        && raw_lower.contains("while")
-        && raw_lower.contains('&');
+    let lang =
+        (raw_lower.contains("perl") || raw_lower.contains("python") || raw_lower.contains("ruby"))
+            && raw_lower.contains("fork")
+            && raw_lower.contains("while")
+            && raw_lower.contains('&');
     classic || lang
 }
 
 pub(super) fn check_reverse_shell(raw_lower: &str) -> bool {
     let bash_rev = raw_lower.contains("/dev/tcp/") && raw_lower.contains("bash");
-    let nc_rev = (raw_lower.contains("nc ")
-        || raw_lower.contains("ncat ")
-        || raw_lower.contains("netcat "))
-        && raw_lower.contains("-e ");
+    let nc_rev =
+        (raw_lower.contains("nc ") || raw_lower.contains("ncat ") || raw_lower.contains("netcat "))
+            && raw_lower.contains("-e ");
     let py_rev = raw_lower.contains("socket")
         && (raw_lower.contains("connect(") || raw_lower.contains("create_connection"))
         && (raw_lower.contains("system(")
@@ -374,10 +381,7 @@ pub(super) fn check_system_shutdown(atom: &Atom, verb: &str, vpos: usize) -> boo
     ) {
         return true;
     }
-    verb == "init"
-        && atom.words[vpos + 1..]
-            .iter()
-            .any(|t| t == "0" || t == "6")
+    verb == "init" && atom.words[vpos + 1..].iter().any(|t| t == "0" || t == "6")
 }
 
 fn is_history_or_log(path: &str) -> bool {
@@ -436,9 +440,9 @@ pub(super) fn check_permission_escalation(atom: &Atom, verb: &str, vpos: usize) 
                 || l.contains("+s")
                 || l.contains("4755")
         }),
-        "set-executionpolicy" => rest.iter().any(|t| {
-            t.eq_ignore_ascii_case("bypass") || t.eq_ignore_ascii_case("unrestricted")
-        }),
+        "set-executionpolicy" => rest
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case("bypass") || t.eq_ignore_ascii_case("unrestricted")),
         "icacls" => rest
             .iter()
             .any(|t| t.to_ascii_lowercase().contains("everyone:f")),
@@ -497,7 +501,8 @@ pub(super) fn check_git_destructive(atom: &Atom, verb: &str, vpos: usize) -> boo
                 || (t.starts_with('-') && !t.starts_with("--") && t.contains('f'))
         }),
         "checkout" => {
-            args.iter().any(|t| t == "-f" || t.eq_ignore_ascii_case("--force"))
+            args.iter()
+                .any(|t| t == "-f" || t.eq_ignore_ascii_case("--force"))
                 || args
                     .iter()
                     .position(|t| t == "--")
@@ -555,7 +560,9 @@ pub(super) fn check_network_exfil(atom: &Atom, verb: &str, vpos: usize) -> bool 
         "rsync" => rest.iter().any(|a| {
             !a.starts_with('-')
                 && a.contains(':')
-                && !(a.len() >= 2 && a.as_bytes()[0].is_ascii_alphabetic() && a.as_bytes()[1] == b':')
+                && !(a.len() >= 2
+                    && a.as_bytes()[0].is_ascii_alphabetic()
+                    && a.as_bytes()[1] == b':')
         }),
         _ => false,
     }
@@ -602,7 +609,10 @@ pub(super) fn check_container_privileged(atom: &Atom, verb: &str, vpos: usize) -
     let rest = &atom.words[vpos + 1..];
     match verb {
         "docker" | "podman" => {
-            let sub = rest.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+            let sub = rest
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .map(String::as_str);
             if matches!(sub, Some("run" | "create" | "exec")) {
                 return rest.iter().any(|a| {
                     let l = a.to_ascii_lowercase();
@@ -656,9 +666,9 @@ pub(super) fn check_global_install(atom: &Atom, verb: &str, vpos: usize) -> bool
         "pip" | "pip3" => rest.iter().any(|a| {
             a.eq_ignore_ascii_case("--break-system-packages") || a.eq_ignore_ascii_case("--user")
         }),
-        "cargo" => rest
-            .first()
-            .is_some_and(|a| a.eq_ignore_ascii_case("install") || a.eq_ignore_ascii_case("uninstall")),
+        "cargo" => rest.first().is_some_and(|a| {
+            a.eq_ignore_ascii_case("install") || a.eq_ignore_ascii_case("uninstall")
+        }),
         _ => false,
     }
 }
@@ -714,9 +724,11 @@ pub(super) fn is_in_place_edit(atom: &Atom, verb: &str, vpos: usize) -> bool {
         "sed" => args
             .iter()
             .any(|a| a == "-i" || a.starts_with("-i") || a.starts_with("--in-place")),
-        "perl" => args
-            .iter()
-            .any(|a| a == "-i" || a.starts_with("-i") || (a.starts_with('-') && !a.starts_with("--") && a.contains('i'))),
+        "perl" => args.iter().any(|a| {
+            a == "-i"
+                || a.starts_with("-i")
+                || (a.starts_with('-') && !a.starts_with("--") && a.contains('i'))
+        }),
         "awk" | "gawk" => args.windows(2).any(|w| w[0] == "-i" && w[1] == "inplace"),
         "tee" | "set-content" | "add-content" | "out-file" => true,
         _ => false,

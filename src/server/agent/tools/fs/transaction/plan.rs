@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::super::text::{self, Eol};
 use super::edit::{Patch, Why};
 use super::expand::{Find, Library};
 use super::judge;
-use super::super::text::{self, Eol};
 use crate::server::agent::tools::contract::env::{Env, License};
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 

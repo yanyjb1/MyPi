@@ -17,7 +17,10 @@ use crate::ui::tui::action::{Action, Key, KeyCode, Mods};
 use crate::ui::tui::app::{App, Input, Startup};
 use crate::ui::tui::zone::{TermSize, zones};
 
-const BENCH_SIZE: TermSize = TermSize { cols: 120, rows: 40 };
+const BENCH_SIZE: TermSize = TermSize {
+    cols: 120,
+    rows: 40,
+};
 
 pub(crate) struct HeadlessTui {
     session: Arc<Session>,
@@ -75,7 +78,9 @@ impl HeadlessTui {
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        anyhow::bail!("resume socket disconnected before call/init (seen={seen:?})");
+                        anyhow::bail!(
+                            "resume socket disconnected before call/init (seen={seen:?})"
+                        );
                     }
                 }
             }

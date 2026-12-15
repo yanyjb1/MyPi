@@ -279,7 +279,10 @@ pub(super) fn all_names(text: &str, scanned: &outline::Code) -> Option<Vec<Strin
     let inner = body
         .strip_prefix('[')
         .and_then(|rest| rest.strip_suffix(']'))
-        .or_else(|| body.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')))?;
+        .or_else(|| {
+            body.strip_prefix('(')
+                .and_then(|rest| rest.strip_suffix(')'))
+        })?;
     let mut out: Vec<String> = Vec::new();
     let mut rest = inner;
     while let Some(pos) = rest.find(['"', '\'']) {

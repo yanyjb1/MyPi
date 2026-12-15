@@ -204,7 +204,10 @@ fn patch_items(
             } else {
                 "replacement"
             };
-            return (Vec::new(), Some(format!("`edits` must name at least one {what}")));
+            return (
+                Vec::new(),
+                Some(format!("`edits` must name at least one {what}")),
+            );
         }
         Ok(items) => items,
         Err(e) => return (Vec::new(), Some(format!("{e:#}"))),
@@ -254,7 +257,15 @@ fn patch_items(
 
 // One cut of another file: the lines are taken away from the file they stand in.
 fn cut_into(plan: &mut Plan, source: usize, call_id: &str, first: usize, last: usize) {
-    let patch = edit::line_patch(1, &plan.files[source].text, first, last, Vec::new(), true, None);
+    let patch = edit::line_patch(
+        1,
+        &plan.files[source].text,
+        first,
+        last,
+        Vec::new(),
+        true,
+        None,
+    );
     plan.files[source].changes.push(Change::Patch {
         patch,
         cut_by: Some(call_id.to_string()),

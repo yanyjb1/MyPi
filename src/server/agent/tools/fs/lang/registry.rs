@@ -208,11 +208,7 @@ pub(crate) fn units(line: &str) -> (Vec<usize>, usize) {
 }
 
 // Convert one 1-based line's char-indexed `(from, to, ink)` marks into UTF-16 column `Stained` spans.
-pub(crate) fn stain_line(
-    line: usize,
-    raw: &str,
-    marks: Vec<(usize, usize, Ink)>,
-) -> Vec<Stained> {
+pub(crate) fn stain_line(line: usize, raw: &str, marks: Vec<(usize, usize, Ink)>) -> Vec<Stained> {
     let (at, _) = units(raw);
     let last = at.len() - 1;
     marks

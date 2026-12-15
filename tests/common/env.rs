@@ -217,7 +217,10 @@ impl RpcClient {
             client,
             buffered: Mutex::new(VecDeque::new()),
         };
-        let _ = rpc.wait_for(|f| f.kind == "local" && f.name == "opened", Duration::from_secs(5))?;
+        let _ = rpc.wait_for(
+            |f| f.kind == "local" && f.name == "opened",
+            Duration::from_secs(5),
+        )?;
         Ok(rpc)
     }
 
@@ -227,13 +230,19 @@ impl RpcClient {
 
     pub fn call(&self, name: &str, payload: Value) -> Result<Value> {
         self.client.send(Frame::new("call", name, payload))?;
-        let f = self.wait_for(|f| f.kind == "call" && f.name == name, Duration::from_secs(10))?;
+        let f = self.wait_for(
+            |f| f.kind == "call" && f.name == name,
+            Duration::from_secs(10),
+        )?;
         Ok(f.payload)
     }
 
     pub fn post(&self, name: &str, payload: Value) -> Result<Value> {
         self.client.send(Frame::new("post", name, payload))?;
-        let f = self.wait_for(|f| f.kind == "post" && f.name == name, Duration::from_secs(10))?;
+        let f = self.wait_for(
+            |f| f.kind == "post" && f.name == name,
+            Duration::from_secs(10),
+        )?;
         Ok(f.payload)
     }
 
@@ -242,13 +251,22 @@ impl RpcClient {
     }
 
     pub fn watch(&self, session: Option<i64>) -> Result<()> {
-        self.client.send(Frame::new("subscribe", "watch", json!({ "session": session })))?;
+        self.client.send(Frame::new(
+            "subscribe",
+            "watch",
+            json!({ "session": session }),
+        ))?;
         // Watch does not send a reply frame; give the server a moment to attach the stream.
         std::thread::sleep(Duration::from_millis(25));
         Ok(())
     }
 
-    pub fn submit_and_wait(&self, session: i64, text: &str, timeout: Duration) -> Result<Vec<Frame>> {
+    pub fn submit_and_wait(
+        &self,
+        session: i64,
+        text: &str,
+        timeout: Duration,
+    ) -> Result<Vec<Frame>> {
         self.client.send(Frame::new(
             "subscribe",
             "submit",

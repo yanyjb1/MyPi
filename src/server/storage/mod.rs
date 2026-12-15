@@ -16,9 +16,9 @@ pub use delete::rewind::Target;
 pub use path::{DB_FILE, default_path};
 pub use pool::ReadPool;
 pub use reader::Reader;
-pub use tree::{TurnUsage, UsageStamp};
 pub use schema::SCHEMA_VERSION;
 pub use shape::{
     Block, BlockKind, Landed, NewBlock, Ref, RequestMeta, Row, Structure, Submit, Table,
 };
+pub use tree::{TurnUsage, UsageStamp};
 pub use writer::Writer;

@@ -12,5 +12,7 @@ mod report;
 
 pub(crate) use build::prepare;
 pub(crate) use fault::settle;
-pub(crate) use plan::{Asked, Change, Foreign, Kind, Landed, Plan, Slice, drain, real, reason, snapshot};
+pub(crate) use plan::{
+    Asked, Change, Foreign, Kind, Landed, Plan, Slice, drain, real, reason, snapshot,
+};
 pub(crate) use report::run;

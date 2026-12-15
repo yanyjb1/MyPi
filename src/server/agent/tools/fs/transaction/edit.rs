@@ -284,7 +284,10 @@ pub(crate) fn settle_overlaps(patches: &[Patch]) -> (Vec<usize>, Vec<(usize, Why
     let mut kept: Vec<usize> = Vec::new();
     let mut dropped: Vec<(usize, Why)> = Vec::new();
     for at in 0..patches.len() {
-        if kept.iter().any(|held| collide(&patches[*held], &patches[at])) {
+        if kept
+            .iter()
+            .any(|held| collide(&patches[*held], &patches[at]))
+        {
             dropped.push((at, Why::Overlap));
         } else if let Some(why) = &patches[at].mismatch {
             dropped.push((at, Why::Mismatch(why.clone())));
@@ -335,7 +338,12 @@ pub(crate) fn landings(base: &str, merged: &str, patches: &[Patch]) -> Vec<(usiz
 }
 
 // Map a 1-based inclusive line span in LF-normalized `text` to a byte span `[start..end)`.
-fn line_span_bytes(text: &str, from_line: usize, to_line: usize, delete_whole: bool) -> (usize, usize) {
+fn line_span_bytes(
+    text: &str,
+    from_line: usize,
+    to_line: usize,
+    delete_whole: bool,
+) -> (usize, usize) {
     let mut line = 1usize;
     let mut line_start = 0usize;
     let mut start = text.len();

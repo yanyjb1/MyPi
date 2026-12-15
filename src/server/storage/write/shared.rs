@@ -74,7 +74,9 @@ pub(crate) fn is_compaction(
           WHERE session_id = ?1 AND turn_id = ?2 LIMIT 1",
     )?;
     Ok(stmt
-        .query_row(rusqlite::params![session_id, turn_id], |r| r.get::<_, i64>(0))
+        .query_row(rusqlite::params![session_id, turn_id], |r| {
+            r.get::<_, i64>(0)
+        })
         .optional()?
         .is_some_and(|marked| marked != 0))
 }

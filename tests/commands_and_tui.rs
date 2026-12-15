@@ -53,7 +53,8 @@ fn session_commands_name_new_resume_and_switch_model() {
         content: "second session reply".to_string(),
     });
     tui.send_line("/new");
-    tui.run_turn("brand new session", Duration::from_secs(10)).unwrap();
+    tui.run_turn("brand new session", Duration::from_secs(10))
+        .unwrap();
     let sid2 = tui.attached.unwrap();
     assert_ne!(sid1, sid2, "/new should start a new session id");
     tui.quit();
@@ -96,14 +97,21 @@ fn cd_changes_shell_cwd_and_persists_across_reconnect() {
     .unwrap();
 
     let frames = rpc
-        .submit_and_wait(sid, "list files in current directory", Duration::from_secs(10))
+        .submit_and_wait(
+            sid,
+            "list files in current directory",
+            Duration::from_secs(10),
+        )
         .unwrap();
     let saw_marker = frames.iter().any(|f| {
         f.kind == "stream"
             && f.payload.get("kind").and_then(|v| v.as_str()) == Some("tool_end")
             && f.payload.to_string().contains("MARKER_IN_SUB.txt")
     });
-    assert!(saw_marker, "shell did not execute inside /cd target dir: {frames:?}");
+    assert!(
+        saw_marker,
+        "shell did not execute inside /cd target dir: {frames:?}"
+    );
 
     // Reconnect with a fresh client and verify meta.cwd still points to sub_project.
     let rpc2 = env.rpc().unwrap();
@@ -192,7 +200,8 @@ fn tui_shortcuts_and_gateway_http_500_recovery() {
     });
 
     let mut tui = env.open_tui(None).unwrap();
-    tui.run_turn("run tool with thinking", Duration::from_secs(15)).unwrap();
+    tui.run_turn("run tool with thinking", Duration::from_secs(15))
+        .unwrap();
 
     // Toggle Ctrl+T and Ctrl+O without panicking.
     let ctrl = Mods {
@@ -201,7 +210,9 @@ fn tui_shortcuts_and_gateway_http_500_recovery() {
         shift: false,
     };
     tui.send_key(KeyCode::Char('t'), ctrl);
-    let _ = tui.wait_screen_contains("secret-thinking-body", Duration::from_secs(3)).unwrap();
+    let _ = tui
+        .wait_screen_contains("secret-thinking-body", Duration::from_secs(3))
+        .unwrap();
     tui.send_key(KeyCode::Char('t'), ctrl);
     tui.send_key(KeyCode::Char('o'), ctrl);
     tui.send_key(KeyCode::Char('o'), ctrl);
@@ -210,7 +221,8 @@ fn tui_shortcuts_and_gateway_http_500_recovery() {
     let _ = tui.run_turn("trigger 500", Duration::from_secs(10));
 
     // Next turn must recover completely.
-    tui.run_turn("recover now", Duration::from_secs(10)).unwrap();
+    tui.run_turn("recover now", Duration::from_secs(10))
+        .unwrap();
     let screen = tui
         .wait_screen_contains("back-to-normal-after-500", Duration::from_secs(5))
         .unwrap();

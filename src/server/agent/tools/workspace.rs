@@ -69,7 +69,9 @@ fn path_lock(path: &std::path::Path) -> Arc<RwLock<()>> {
 // Forget a path's lock once nobody holds or waits on it: a waiter keeps a clone, so the map's own copy is the last one exactly then.
 fn release(path: &std::path::Path) {
     let mut map = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
-    let idle = map.get(path).is_some_and(|lock| Arc::strong_count(lock) == 1);
+    let idle = map
+        .get(path)
+        .is_some_and(|lock| Arc::strong_count(lock) == 1);
     if idle {
         map.remove(path);
     }

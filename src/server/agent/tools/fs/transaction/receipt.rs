@@ -342,7 +342,12 @@ fn excerpt(patch: &Patch, base: &[String], table: &Table) -> Context {
     let Some(outer) = item::outermost(table, patch.from_line.saturating_sub(1)) else {
         return Context::default();
     };
-    let before = Doc::skeleton_run(base, table, outer.first(), patch.from_line.saturating_sub(1));
+    let before = Doc::skeleton_run(
+        base,
+        table,
+        outer.first(),
+        patch.from_line.saturating_sub(1),
+    );
     let after = Doc::skeleton_run(base, table, patch.to_line + 1, outer.last());
     Context {
         before: (!before.is_empty()).then_some(Run { lines: before }),

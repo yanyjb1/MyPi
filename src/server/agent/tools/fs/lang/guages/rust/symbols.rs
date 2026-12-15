@@ -131,11 +131,7 @@ fn module_rows(
             let mut roots: Vec<PathBuf> = Vec::new();
             if !inline {
                 let mut search = base.to_path_buf();
-                let stem = src
-                    .path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("");
+                let stem = src.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
                 if !matches!(stem, "mod" | "lib" | "main" | "") {
                     let beside = base.join(stem);
                     if loader.is_dir(&beside) {
@@ -350,10 +346,10 @@ fn after_word<'a>(header: &'a str, word: &str) -> Option<&'a str> {
     while let Some(rel) = header[from..].find(word) {
         let start = from + rel;
         let end = start + word.len();
-        let before_ok = start == 0
-            || !bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'_';
-        let after_ok = end == bytes.len()
-            || !bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_';
+        let before_ok =
+            start == 0 || !bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'_';
+        let after_ok =
+            end == bytes.len() || !bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_';
         if before_ok && after_ok {
             return Some(&header[end..]);
         }
@@ -370,7 +366,10 @@ fn type_name(text: &str) -> Option<String> {
     let mut rest = text.trim();
     loop {
         let trimmed = rest.trim_start();
-        if let Some(next) = trimmed.strip_prefix('&').or_else(|| trimmed.strip_prefix('!')) {
+        if let Some(next) = trimmed
+            .strip_prefix('&')
+            .or_else(|| trimmed.strip_prefix('!'))
+        {
             rest = next;
             continue;
         }

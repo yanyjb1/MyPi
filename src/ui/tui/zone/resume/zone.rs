@@ -145,9 +145,11 @@ impl ResumeZone {
                     };
                     if self.pending_delete == Some(row.id) {
                         self.failed = false;
-                        self.shared
-                            .mail
-                            .send(Frame::new("post", "delete", json!({"session": row.id})));
+                        self.shared.mail.send(Frame::new(
+                            "post",
+                            "delete",
+                            json!({"session": row.id}),
+                        ));
                         self.list();
                         return (Outcome::Stay, Vec::new());
                     }

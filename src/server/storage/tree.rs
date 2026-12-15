@@ -82,7 +82,11 @@ impl Reader {
     }
 
     // Read the active session's structure, its newest `latest` blocks, and every sibling branch in one pass.
-    pub fn tree_init(&self, session: i64, latest: usize) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
+    pub fn tree_init(
+        &self,
+        session: i64,
+        latest: usize,
+    ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>)> {
         let root = self.tree_root(session)?;
         let ids = self.tree_descendants(root)?;
         let mut meta_stmt = self.conn().prepare_cached(
@@ -267,18 +271,16 @@ impl Reader {
                 let mut stmt = self.conn().prepare_cached(
                     "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL ORDER BY id",
                 )?;
-                let rows = stmt.query_map([], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })?;
+                let rows =
+                    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
                 Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
             }
             (None, Some(name)) => {
                 let mut stmt = self.conn().prepare_cached(
                     "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL AND name = ?1 ORDER BY id",
                 )?;
-                let rows = stmt.query_map([name], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })?;
+                let rows =
+                    stmt.query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
                 Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
             }
             (Some(ranges), None) => {
@@ -294,7 +296,13 @@ impl Reader {
                       ORDER BY id",
                 )?;
                 let rows = stmt.query_map([min_id, max_id], |r| {
-                    Ok((r.get(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                    ))
                 })?;
                 let mut out = Vec::new();
                 for row in rows {
@@ -318,7 +326,13 @@ impl Reader {
                       ORDER BY id",
                 )?;
                 let rows = stmt.query_map(rusqlite::params![min_id, max_id, name], |r| {
-                    Ok((r.get(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                    ))
                 })?;
                 let mut out = Vec::new();
                 for row in rows {
@@ -334,9 +348,9 @@ impl Reader {
 
     // List every subagent session id paired with its anchor block id.
     pub fn anchored_sessions(&self) -> Result<Vec<(i64, i64)>> {
-        let mut stmt = self
-            .conn()
-            .prepare_cached("SELECT id, anchor FROM sessions WHERE anchor IS NOT NULL ORDER BY id")?;
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT id, anchor FROM sessions WHERE anchor IS NOT NULL ORDER BY id",
+        )?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }

@@ -181,11 +181,7 @@ fn sarif_fault(root: &Path, result: &serde_json::Value) -> Option<Fault> {
 fn place_of(root: &Path, uri: &str) -> PathBuf {
     let mut plain = uri.strip_prefix("file://").unwrap_or(uri);
     let bytes = plain.as_bytes();
-    if bytes.len() >= 3
-        && bytes[0] == b'/'
-        && bytes[1].is_ascii_alphabetic()
-        && bytes[2] == b':'
-    {
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         plain = &plain[1..];
     }
     let decoded = plain.replace("%20", " ");

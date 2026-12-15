@@ -110,16 +110,37 @@ fn handle_conn(
             if budget == 0 {
                 build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
             } else {
-                build_tool_call_sse(&model, seq, prompt_tokens, cached_tokens, &fixtures, budget - 1)
+                build_tool_call_sse(
+                    &model,
+                    seq,
+                    prompt_tokens,
+                    cached_tokens,
+                    &fixtures,
+                    budget - 1,
+                )
             }
         } else if last_role == "tool" {
             let rem = parse_rem_from_tool_call_id(tail);
             if rem == 0 {
                 build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
             } else if let Some(path) = last_read_fixture_path(tail, &fixtures) {
-                build_splice_after_read_sse(&model, seq, prompt_tokens, cached_tokens, &path, rem - 1)
+                build_splice_after_read_sse(
+                    &model,
+                    seq,
+                    prompt_tokens,
+                    cached_tokens,
+                    &path,
+                    rem - 1,
+                )
             } else {
-                build_tool_call_sse(&model, seq, prompt_tokens, cached_tokens, &fixtures, rem - 1)
+                build_tool_call_sse(
+                    &model,
+                    seq,
+                    prompt_tokens,
+                    cached_tokens,
+                    &fixtures,
+                    rem - 1,
+                )
             }
         } else {
             build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
@@ -258,7 +279,10 @@ fn count_tokens_bytes(model: &str, body: &[u8]) -> u64 {
         (body.len() as u64 / 3).max(1)
     } else {
         // Count UTF-8 leading bytes (valid JSON is UTF-8, so leading bytes == Unicode scalar count).
-        let chars = body.iter().filter(|&&b| (b & 0b1100_0000) != 0b1000_0000).count() as u64;
+        let chars = body
+            .iter()
+            .filter(|&&b| (b & 0b1100_0000) != 0b1000_0000)
+            .count() as u64;
         chars.max(1)
     }
 }
@@ -278,7 +302,11 @@ fn fnv1a_step(mut h: u64, bytes: &[u8]) -> u64 {
 }
 
 // Fixed 4KB rolling prefix cache with 5-minute TTL so growing conversations hit cached history blocks.
-fn check_prefix_cache(cache: &Mutex<HashMap<u64, Instant>>, body: &[u8], prompt_tokens: u64) -> u64 {
+fn check_prefix_cache(
+    cache: &Mutex<HashMap<u64, Instant>>,
+    body: &[u8],
+    prompt_tokens: u64,
+) -> u64 {
     let blocks = body.len() / CACHE_BLOCK;
     if blocks == 0 {
         return 0;
@@ -382,7 +410,9 @@ fn parse_rem_from_tool_call_id(tail: &str) -> usize {
 }
 
 fn last_read_fixture_path(tail: &str, fixtures: &[String]) -> Option<String> {
-    let last_name_pos = tail.rfind("\"name\":\"read\"").or_else(|| tail.rfind("\"name\": \"read\""))?;
+    let last_name_pos = tail
+        .rfind("\"name\":\"read\"")
+        .or_else(|| tail.rfind("\"name\": \"read\""))?;
     let any_name_pos = tail.rfind("\"name\":")?;
     if any_name_pos > last_name_pos {
         return None;
@@ -401,7 +431,10 @@ fn last_read_fixture_path(tail: &str, fixtures: &[String]) -> Option<String> {
             return Some(f.clone());
         }
     }
-    fixtures.first().cloned().or_else(|| Some("fixture_0.txt".to_string()))
+    fixtures
+        .first()
+        .cloned()
+        .or_else(|| Some("fixture_0.txt".to_string()))
 }
 
 fn sse_data(v: Value) -> String {
@@ -424,11 +457,16 @@ fn usage_chunk(model: &str, prompt: u64, completion: u64, cached: u64) -> String
 }
 
 fn build_compact_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<String> {
-    let text = format!("COMPACT_SUMMARY_FIXED_LEN_{seq:06}: {}", "摘要要点。".repeat(32));
+    let text = format!(
+        "COMPACT_SUMMARY_FIXED_LEN_{seq:06}: {}",
+        "摘要要点。".repeat(32)
+    );
     let comp = count_tokens(model, &text);
     vec![
         sse_data(json!({"id": "c", "choices": [{"index": 0, "delta": {"content": text}}]})),
-        sse_data(json!({"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})),
+        sse_data(
+            json!({"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+        ),
         usage_chunk(model, prompt, comp, cached),
     ]
 }
@@ -491,7 +529,9 @@ fn build_tool_call_sse(
     let call_id = format!("call_{seq}_rem_{rem}");
     let comp = count_tokens(model, &think) + count_tokens(model, &args);
     vec![
-        sse_data(json!({"id": "r", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]})),
+        sse_data(
+            json!({"id": "r", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
+        ),
         sse_data(json!({
             "id": "r",
             "choices": [{
@@ -559,9 +599,13 @@ fn build_final_text_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<
     );
     let comp = count_tokens(model, &think) + count_tokens(model, &body);
     vec![
-        sse_data(json!({"id": "f", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]})),
+        sse_data(
+            json!({"id": "f", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
+        ),
         sse_data(json!({"id": "f", "choices": [{"index": 0, "delta": {"content": body}}]})),
-        sse_data(json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})),
+        sse_data(
+            json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+        ),
         usage_chunk(model, prompt, comp, cached),
     ]
 }

@@ -393,7 +393,10 @@ fn control(code: &Code, indent: &[Option<usize>], table: &mut Table) {
             if !control_head(line.trim_start()) {
                 continue;
             }
-            let stop = extend_carried(code, end_of(&(n..=end).collect::<Vec<_>>(), n, body, indent));
+            let stop = extend_carried(
+                code,
+                end_of(&(n..=end).collect::<Vec<_>>(), n, body, indent),
+            );
             table.span(n, stop, None, None);
         }
     }
@@ -404,7 +407,10 @@ fn control_head(code: &str) -> bool {
     let mut words = code.split_whitespace();
     let first = words.next().unwrap_or("");
     if first == "async" {
-        return matches!(words.next().unwrap_or("").trim_end_matches(':'), "for" | "with");
+        return matches!(
+            words.next().unwrap_or("").trim_end_matches(':'),
+            "for" | "with"
+        );
     }
     let word = first.trim_end_matches(':');
     CONTROL.contains(&word)

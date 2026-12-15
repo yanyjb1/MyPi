@@ -383,7 +383,8 @@ impl ReservedZone {
             }
             "config.ui.tui.theme.syntax" => {
                 if let Some(path) = text {
-                    self.audit.set_syntax(Syntax::load(std::path::Path::new(path)));
+                    self.audit
+                        .set_syntax(Syntax::load(std::path::Path::new(path)));
                 }
             }
             _ => {

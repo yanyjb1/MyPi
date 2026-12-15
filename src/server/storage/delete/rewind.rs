@@ -86,7 +86,15 @@ impl Store {
             Some(t.session),
         )?;
 
-        let prefix: Vec<(i64, i64, i64, String, Option<String>, Option<String>, Option<String>)> = {
+        let prefix: Vec<(
+            i64,
+            i64,
+            i64,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = {
             let mut stmt = tx.prepare(
                 "SELECT st.idx, st.turn_id, st.is_compaction, t.blocks, t.stop_reason, t.provider, t.model
                    FROM session_turns st

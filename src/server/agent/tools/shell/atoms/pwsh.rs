@@ -297,9 +297,6 @@ fn decode_utf16le_base64(input: &str) -> Option<String> {
     if pairs.is_empty() || !rem.is_empty() {
         return None;
     }
-    let units: Vec<u16> = pairs
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
+    let units: Vec<u16> = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
     String::from_utf16(&units).ok()
 }

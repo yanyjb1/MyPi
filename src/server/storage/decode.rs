@@ -104,7 +104,8 @@ pub(crate) const BLOCK_COLS: &str = "block_id, type, content, prefix, suffix,
      usage_reasoning, call_id, name, args, intent, text, first, ok, result, memo,
      duration_ms, ts, images";
 /// A session row's columns, in [`session_meta`] read order.
-pub(crate) const SESSION_COLS: &str = "id, name, started_at, cwd, provider, model, anchor, meta, parent";
+pub(crate) const SESSION_COLS: &str =
+    "id, name, started_at, cwd, provider, model, anchor, meta, parent";
 
 /// A request archive row's columns, in [`request_from_row`] read order.
 pub(crate) const REQUEST_COLS: &str =

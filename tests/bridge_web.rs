@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 fn http_get(port: u16, path: &str) -> (String, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
     let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes()).unwrap();
     let mut raw = String::new();
@@ -23,7 +25,9 @@ fn http_get(port: u16, path: &str) -> (String, String) {
 
 fn http_post_frame(port: u16, adapter: &str, frame: Value) -> (String, Value) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let body = serde_json::to_string(&frame).unwrap();
     let req = format!(
         "POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Bridge-Adapter: {adapter}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -46,7 +50,10 @@ fn bridge_serves_webui_and_session_branch_api() {
     // 1. GET / serves the WebUI HTML page.
     let (status, html) = http_get(port, "/");
     assert!(status.contains("200"), "GET / failed: {status}");
-    assert!(html.contains("<html") || html.contains("<!DOCTYPE html"), "unexpected HTML: {html}");
+    assert!(
+        html.contains("<html") || html.contains("<!DOCTYPE html"),
+        "unexpected HTML: {html}"
+    );
 
     // 2. Unknown adapter must be rejected with 403.
     let (bad_status, _) = http_post_frame(
@@ -54,7 +61,10 @@ fn bridge_serves_webui_and_session_branch_api() {
         "intruder",
         json!({ "kind": "call", "name": "sessions", "payload": {} }),
     );
-    assert!(bad_status.contains("403"), "expected 403 for unknown adapter, got {bad_status}");
+    assert!(
+        bad_status.contains("403"),
+        "expected 403 for unknown adapter, got {bad_status}"
+    );
 
     // 3. Create a session via bridge POST and query it back via call/init and call/sessions.
     let (st_init, created) = http_post_frame(
@@ -66,7 +76,10 @@ fn bridge_serves_webui_and_session_branch_api() {
             "payload": { "cwd": env.work_dir.to_string_lossy() }
         }),
     );
-    assert!(st_init.contains("200"), "post/init failed: {st_init} {created}");
+    assert!(
+        st_init.contains("200"),
+        "post/init failed: {st_init} {created}"
+    );
     let sid = created["session"].as_i64().unwrap();
 
     let (st_call, init_data) = http_post_frame(
@@ -75,7 +88,10 @@ fn bridge_serves_webui_and_session_branch_api() {
         json!({ "kind": "call", "name": "init", "payload": { "session": sid } }),
     );
     assert!(st_call.contains("200"), "call/init failed: {st_call}");
-    assert!(init_data["branches"].is_array(), "call/init missing branches: {init_data}");
+    assert!(
+        init_data["branches"].is_array(),
+        "call/init missing branches: {init_data}"
+    );
 
     let (st_list, list_data) = http_post_frame(
         port,
@@ -115,7 +131,9 @@ fn bridge_completes_streaming_turn_and_persists_history() {
 
     // Open an SSE watch stream on a background thread so the session stays alive and receives live chunks.
     let mut watch_stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    watch_stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    watch_stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let watch_body = serde_json::to_string(&json!({
         "kind": "subscribe",
         "name": "watch",
@@ -148,7 +166,10 @@ fn bridge_completes_streaming_turn_and_persists_history() {
             "payload": { "session": sid, "text": "ping from webui" }
         }),
     );
-    assert!(st_sub.contains("200"), "bridge submit failed: {st_sub} {sub_resp}");
+    assert!(
+        st_sub.contains("200"),
+        "bridge submit failed: {st_sub} {sub_resp}"
+    );
 
     // Read SSE lines until the closing structure receipt arrives.
     let mut saw_text = false;
@@ -174,7 +195,10 @@ fn bridge_completes_streaming_turn_and_persists_history() {
         }
     }
     assert!(saw_text, "SSE stream did not deliver assistant text");
-    assert!(saw_closed, "SSE stream did not deliver closing turn receipt");
+    assert!(
+        saw_closed,
+        "SSE stream did not deliver closing turn receipt"
+    );
 
     // Verify the turn is persisted and readable via call/init.
     let (_, init_after) = http_post_frame(

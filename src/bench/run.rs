@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use super::gateway::Gateway;
-use super::metrics::{BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, write_reports};
+use super::metrics::{
+    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, write_reports,
+};
 use super::worker::{WORKER_ENV, WorkerResult, WorkerSpec};
 use crate::ipc::endpoint::{self, Endpoint};
 use crate::server::storage::DB_FILE;
@@ -89,7 +91,14 @@ pub fn run(quick: bool) -> Result<()> {
     let server_pid = server_child.id();
     guard.server = Some(server_child);
     let endpoint = wait_for_endpoint(&endpoint_file)?;
-    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold1")?;
+    let _ = run_probe(
+        &cfg_dir,
+        &data_dir,
+        &run_dir,
+        &endpoint_file,
+        &work_dir,
+        "cold1",
+    )?;
     let cold_start_with_server_ms = cold_zero.elapsed().as_micros() as f64 / 1000.0;
 
     // Hold one idle IPC connection so the server does not auto-exit between stages when all workers /q.
@@ -97,7 +106,14 @@ pub fn run(quick: bool) -> Result<()> {
 
     // Measure cold start 2: server already running, new standalone TUI process to first frame.
     let warm_zero = Instant::now();
-    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold2")?;
+    let _ = run_probe(
+        &cfg_dir,
+        &data_dir,
+        &run_dir,
+        &endpoint_file,
+        &work_dir,
+        "cold2",
+    )?;
     let cold_start_warm_server_ms = warm_zero.elapsed().as_micros() as f64 / 1000.0;
 
     let sampler = Arc::new(Sampler::start(server_pid));
@@ -143,17 +159,22 @@ pub fn run(quick: bool) -> Result<()> {
             let sampler_ref = Arc::clone(&sampler);
             let is_resume = session_ids[slot].is_some();
 
-            handles.push(std::thread::spawn(move || -> Result<(WorkerResult, bool)> {
-                let status = child.wait().context("failed waiting for bench worker")?;
-                sampler_ref.unregister_tui(pid);
-                if !status.success() {
-                    anyhow::bail!("bench worker slot={slot} stage={stage_idx} exited with {status}");
-                }
-                let raw = std::fs::read_to_string(&out_path)
-                    .with_context(|| format!("missing bench worker output {}", out_path.display()))?;
-                let res: WorkerResult = serde_json::from_str(&raw)?;
-                Ok((res, is_resume))
-            }));
+            handles.push(std::thread::spawn(
+                move || -> Result<(WorkerResult, bool)> {
+                    let status = child.wait().context("failed waiting for bench worker")?;
+                    sampler_ref.unregister_tui(pid);
+                    if !status.success() {
+                        anyhow::bail!(
+                            "bench worker slot={slot} stage={stage_idx} exited with {status}"
+                        );
+                    }
+                    let raw = std::fs::read_to_string(&out_path).with_context(|| {
+                        format!("missing bench worker output {}", out_path.display())
+                    })?;
+                    let res: WorkerResult = serde_json::from_str(&raw)?;
+                    Ok((res, is_resume))
+                },
+            ));
         }
 
         let active_count = handles.len();
@@ -191,7 +212,9 @@ pub fn run(quick: bool) -> Result<()> {
         });
     }
 
-    let sampler = Arc::try_unwrap(sampler).ok().expect("all bench wait threads joined");
+    let sampler = Arc::try_unwrap(sampler)
+        .ok()
+        .expect("all bench wait threads joined");
     let (server_proc, mut tui_proc) = sampler.finish();
     if tui_cpu_total_ms > 0.0 {
         tui_proc.cpu_total_ms = tui_cpu_total_ms;
@@ -357,7 +380,10 @@ fn generate_fixtures(work_dir: &Path) -> Result<Vec<String>> {
         let mut content = String::new();
         for line in 1..=200 {
             let parity = if line % 2 == 0 { "even" } else { "odd" };
-            content.push_str(&format!("L{line:04} {parity}_line_payload_digit_{}\n", line % 10));
+            content.push_str(&format!(
+                "L{line:04} {parity}_line_payload_digit_{}\n",
+                line % 10
+            ));
         }
         std::fs::write(work_dir.join(&name), content)?;
         names.push(name);

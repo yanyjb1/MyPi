@@ -178,7 +178,10 @@ impl TreeZone {
             if let Some(row) = self.picker.row_at(i)
                 && !self.blocks.contains_key(&row.block_id)
             {
-                by_session.entry(row.session_id).or_default().push(row.block_id);
+                by_session
+                    .entry(row.session_id)
+                    .or_default()
+                    .push(row.block_id);
             }
         }
         for (sid, mut ids) in by_session {
@@ -208,10 +211,7 @@ impl TreeZone {
                     continue;
                 };
                 let parent = item.i64("parent");
-                let structure = item
-                    .get("structure")
-                    .map(Structure::of)
-                    .unwrap_or_default();
+                let structure = item.get("structure").map(Structure::of).unwrap_or_default();
                 parsed.push(Branch {
                     id,
                     parent,

@@ -14,9 +14,8 @@ pub(crate) fn insert(
         Some((provider, id)) => (Some(provider.as_str()), Some(id.as_str())),
         None => (None, None),
     };
-    let mut stmt = tx.prepare_cached(
-        "INSERT INTO turns (stop_reason, provider, model) VALUES (?1, ?2, ?3)",
-    )?;
+    let mut stmt =
+        tx.prepare_cached("INSERT INTO turns (stop_reason, provider, model) VALUES (?1, ?2, ?3)")?;
     stmt.execute(rusqlite::params![stop_reason, provider, id])?;
     Ok(tx.last_insert_rowid())
 }

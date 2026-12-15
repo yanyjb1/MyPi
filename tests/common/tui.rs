@@ -16,7 +16,10 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::widgets::Paragraph;
 
-const TUI_SIZE: TermSize = TermSize { cols: 120, rows: 40 };
+const TUI_SIZE: TermSize = TermSize {
+    cols: 120,
+    rows: 40,
+};
 
 pub struct TestTui {
     session: Arc<Session>,
@@ -98,7 +101,8 @@ impl TestTui {
 
     pub fn send_key(&mut self, code: KeyCode, mods: Mods) {
         self.drain_and_render();
-        self.app.input(Input::Action(Action::Key(Key { code, mods })));
+        self.app
+            .input(Input::Action(Action::Key(Key { code, mods })));
         self.app.tick();
         draw(&mut self.app, &mut self.term);
     }
@@ -154,7 +158,10 @@ impl TestTui {
                 }
             }
         }
-        anyhow::bail!("TestTui run_turn timed out; screen:\n{}", self.screen_text())
+        anyhow::bail!(
+            "TestTui run_turn timed out; screen:\n{}",
+            self.screen_text()
+        )
     }
 
     pub fn wait_screen_contains(&mut self, needle: &str, timeout: Duration) -> Result<String> {
@@ -167,7 +174,10 @@ impl TestTui {
             }
             std::thread::sleep(Duration::from_millis(15));
         }
-        anyhow::bail!("screen did not contain {needle:?}; screen:\n{}", self.screen_text())
+        anyhow::bail!(
+            "screen did not contain {needle:?}; screen:\n{}",
+            self.screen_text()
+        )
     }
 
     pub fn screen_text(&self) -> String {

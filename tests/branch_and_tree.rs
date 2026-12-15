@@ -49,8 +49,10 @@ fn fork_rewind_shares_prefix_and_gc_only_sweeps_unreferenced_blocks() {
         .as_i64()
         .unwrap();
     rpc.watch(Some(root)).unwrap();
-    rpc.submit_and_wait(root, "question-one", Duration::from_secs(10)).unwrap();
-    rpc.submit_and_wait(root, "question-two", Duration::from_secs(10)).unwrap();
+    rpc.submit_and_wait(root, "question-one", Duration::from_secs(10))
+        .unwrap();
+    rpc.submit_and_wait(root, "question-two", Duration::from_secs(10))
+        .unwrap();
 
     let root_init = rpc.call("init", json!({ "session": root })).unwrap();
     let turns = extract_turns(&root_init);
@@ -117,7 +119,8 @@ fn root_fork_and_prune_at_first_block() {
         .as_i64()
         .unwrap();
     rpc.watch(Some(root)).unwrap();
-    rpc.submit_and_wait(root, "first-question", Duration::from_secs(10)).unwrap();
+    rpc.submit_and_wait(root, "first-question", Duration::from_secs(10))
+        .unwrap();
 
     let init = rpc.call("init", json!({ "session": root })).unwrap();
     let turns = extract_turns(&init);
@@ -144,7 +147,10 @@ fn root_fork_and_prune_at_first_block() {
     });
     let prpc = prune_env.rpc().unwrap();
     let proot = prpc
-        .post("init", json!({ "cwd": prune_env.work_dir.to_string_lossy() }))
+        .post(
+            "init",
+            json!({ "cwd": prune_env.work_dir.to_string_lossy() }),
+        )
         .unwrap()["session"]
         .as_i64()
         .unwrap();
@@ -185,8 +191,10 @@ fn usage_cost_survives_switching_to_old_branch() {
         .as_i64()
         .unwrap();
     rpc.watch(Some(root)).unwrap();
-    rpc.submit_and_wait(root, "u1", Duration::from_secs(10)).unwrap();
-    rpc.submit_and_wait(root, "u2", Duration::from_secs(10)).unwrap();
+    rpc.submit_and_wait(root, "u1", Duration::from_secs(10))
+        .unwrap();
+    rpc.submit_and_wait(root, "u2", Duration::from_secs(10))
+        .unwrap();
 
     let init = rpc.call("init", json!({ "session": root })).unwrap();
     let turns = extract_turns(&init);
@@ -223,8 +231,11 @@ fn tui_tree_merges_tools_keeps_selection_across_filter_and_toggles_user_expand()
     });
 
     let mut tui = env.open_tui(None).unwrap();
-    tui.run_turn("firstline-marker\nsecondline-hidden-until-expand", Duration::from_secs(15))
-        .unwrap();
+    tui.run_turn(
+        "firstline-marker\nsecondline-hidden-until-expand",
+        Duration::from_secs(15),
+    )
+    .unwrap();
 
     // Open TreeZone via double Esc.
     tui.send_key(KeyCode::Esc, Mods::default());
