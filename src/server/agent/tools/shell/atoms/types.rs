@@ -35,14 +35,19 @@ pub(crate) struct Atom {
     pub piped_in: bool,
     // Whether this command feeds into a pipe.
     pub piped_out: bool,
+    // Whether this command carries a POSIX heredoc (`<<`/`<<-`) or PowerShell here-string (`@"..."@`/`@'...'@`).
+    pub has_heredoc: bool,
 }
+
+// Maximum nesting depth for recursive subcommand / `-c` / `eval` extraction.
+pub(super) const MAX_DEPTH: u8 = 8;
 
 // Split one command line into every atomic command it would run, including nested command substitutions.
 pub(crate) fn parse(command: &str, dialect: Dialect) -> Vec<Atom> {
     let mut out = Vec::new();
     match dialect {
-        Dialect::Posix => posix::parse(command, &mut out),
-        Dialect::Pwsh => pwsh::parse(command, &mut out),
+        Dialect::Posix => posix::parse(command, 0, &mut out),
+        Dialect::Pwsh => pwsh::parse(command, 0, &mut out),
     }
     out
 }

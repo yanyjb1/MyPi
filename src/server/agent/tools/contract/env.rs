@@ -455,17 +455,27 @@ pub struct AuditRequest<'a> {
     pub stop: &'a Arc<crate::platform::stop::Stop>,
 }
 
-// Approval hook for warn-tier actions when `auditYourself` is enabled.
+// One layer of tool audit rules loaded from `audit.json`: allowlist, warn/ask list, and blocklist.
+#[derive(Debug, Clone, Default)]
+pub struct AuditRules {
+    pub allow: Vec<String>,
+    pub warn: Vec<String>,
+    pub block: Vec<String>,
+}
+
+// Effective audit policy for one tool: project rules override global rules, plus session allow/block lists.
+#[derive(Debug, Clone, Default)]
+pub struct AuditPolicy {
+    pub session_allow: Vec<String>,
+    pub session_block: Vec<String>,
+    pub project: AuditRules,
+    pub global: AuditRules,
+}
+
+// Approval hook for warn-tier actions when `auditYourself` is enabled, plus layered `audit.json` policy lookup.
 pub trait Auditor: Send + Sync {
-    // Whether `candidate` is already covered by a session, project, or global wildcard approval for `tool`.
-    fn permitted(
-        &self,
-        session: i64,
-        tool: &str,
-        cwd: &Path,
-        candidate: &str,
-        case_insensitive: bool,
-    ) -> bool;
+    // Load the active session, project, and global policy for `tool`.
+    fn policy(&self, session: i64, tool: &str, cwd: &Path) -> AuditPolicy;
 
     // Ask the user to approve one action; blocks until answered, interrupted, or disconnected.
     fn audit(&self, req: AuditRequest<'_>) -> anyhow::Result<AuditDecision>;

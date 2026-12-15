@@ -5,6 +5,7 @@ pub(crate) mod alias;
 pub(crate) mod atoms;
 pub(crate) mod guard;
 pub(crate) mod pattern;
+pub(crate) mod policy;
 pub(crate) mod runner;
 pub(crate) mod segment;
 pub(crate) mod tool;

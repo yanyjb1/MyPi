@@ -1,17 +1,21 @@
 // POSIX shell atomic command splitter: quotes, escapes, comments, heredocs and recursive command substitutions.
 
-use super::types::{Atom, take_balanced_paren};
+use super::types::{Atom, MAX_DEPTH, take_balanced_paren};
 
 // Leading shell keywords that introduce a new command in statement position.
 const LEAD_KEYWORDS: &[&str] = &[
     "if", "then", "elif", "else", "do", "while", "until", "time", "coproc", "!",
 ];
 
-// Standalone control keywords that carry no command of their own.
-const DROP_KEYWORDS: &[&str] = &["fi", "done", "esac", "in"];
+// Standalone control keywords or loop headers that carry no command of their own.
+const DROP_KEYWORDS: &[&str] = &["fi", "done", "esac", "in", "for", "case"];
 
-// Parse POSIX shell text into flat atoms, recursively extracting `$(...)`, `<(...)`, `>(...)`, and `` `...` ``.
-pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
+// Parse POSIX shell text into flat atoms, recursively extracting `$(...)`, `<(...)`, `>(...)`, `` `...` ``, `-c`, and `eval`.
+pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    let start_len = out.len();
     let mut subs: Vec<String> = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
@@ -21,6 +25,7 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
     let mut in_word = false;
     let mut expect_redir: Option<bool> = None;
     let mut piped_in = false;
+    let mut has_heredoc = false;
     let mut pending_heredocs: Vec<(String, bool)> = Vec::new();
 
     let flush_word = |word: &mut String,
@@ -46,14 +51,17 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                       cur_redirs: &mut Vec<String>,
                       piped_in: &mut bool,
                       piped_out: bool,
+                      has_heredoc: &mut bool,
                       out: &mut Vec<Atom>| {
         strip_leads(cur_words);
-        if !cur_words.is_empty() || !cur_redirs.is_empty() {
+        let heredoc = std::mem::take(has_heredoc);
+        if !cur_words.is_empty() || !cur_redirs.is_empty() || heredoc {
             out.push(Atom {
                 words: std::mem::take(cur_words),
                 redirects: std::mem::take(cur_redirs),
                 piped_in: *piped_in,
                 piped_out,
+                has_heredoc: heredoc,
             });
         }
         *piped_in = piped_out;
@@ -217,6 +225,7 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                 }
                 let (delim, quoted, end) = take_heredoc_delim(src, i);
                 if !delim.is_empty() {
+                    has_heredoc = true;
                     pending_heredocs.push((delim, quoted));
                 }
                 i = end;
@@ -267,10 +276,24 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut expect_redir,
                 );
                 if rest.starts_with("||") {
-                    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                    flush_atom(
+                        &mut cur_words,
+                        &mut cur_redirs,
+                        &mut piped_in,
+                        false,
+                        &mut has_heredoc,
+                        out,
+                    );
                     i += 2;
                 } else {
-                    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, true, out);
+                    flush_atom(
+                        &mut cur_words,
+                        &mut cur_redirs,
+                        &mut piped_in,
+                        true,
+                        &mut has_heredoc,
+                        out,
+                    );
                     i += if rest.starts_with("|&") { 2 } else { 1 };
                 }
             }
@@ -289,7 +312,14 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     expect_redir = Some(true);
                     i += 2;
                 } else {
-                    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                    flush_atom(
+                        &mut cur_words,
+                        &mut cur_redirs,
+                        &mut piped_in,
+                        false,
+                        &mut has_heredoc,
+                        out,
+                    );
                     i += if rest.starts_with("&&") { 2 } else { 1 };
                 }
             }
@@ -301,7 +331,14 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut cur_redirs,
                     &mut expect_redir,
                 );
-                flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                flush_atom(
+                    &mut cur_words,
+                    &mut cur_redirs,
+                    &mut piped_in,
+                    false,
+                    &mut has_heredoc,
+                    out,
+                );
                 i += 1;
             }
             '\n' | '\r' => {
@@ -312,7 +349,14 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut cur_redirs,
                     &mut expect_redir,
                 );
-                flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                flush_atom(
+                    &mut cur_words,
+                    &mut cur_redirs,
+                    &mut piped_in,
+                    false,
+                    &mut has_heredoc,
+                    out,
+                );
                 i += if ch == '\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
                     2
                 } else {
@@ -350,10 +394,74 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
         &mut cur_redirs,
         &mut expect_redir,
     );
-    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+    flush_atom(
+        &mut cur_words,
+        &mut cur_redirs,
+        &mut piped_in,
+        false,
+        &mut has_heredoc,
+        out,
+    );
+
+    // Unpack inline shell strings from `sh/bash/zsh -c "..."` and `eval "..."`.
+    for atom in &out[start_len..] {
+        collect_inline_shell(&atom.words, &mut subs);
+    }
 
     for sub in subs {
-        parse(&sub, out);
+        parse(&sub, depth + 1, out);
+    }
+}
+
+// Extract nested command text passed to `sh/bash/zsh/dash -c "..."` or `eval ...`.
+fn collect_inline_shell(words: &[String], subs: &mut Vec<String>) {
+    let mut i = 0usize;
+    while i < words.len() {
+        let base = words[i].rsplit('/').next().unwrap_or(&words[i]);
+        if matches!(
+            base,
+            "sudo" | "doas" | "pkexec" | "env" | "nohup" | "command" | "exec" | "time" | "nice"
+        ) || (words[i].contains('=') && !words[i].starts_with('-'))
+        {
+            i += 1;
+            continue;
+        }
+        if base == "eval" {
+            let rest = words[i + 1..]
+                .iter()
+                .skip_while(|w| w.as_str() == "--")
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !rest.trim().is_empty() {
+                subs.push(rest);
+            }
+            return;
+        }
+        if matches!(base, "sh" | "bash" | "zsh" | "dash") {
+            let mut j = i + 1;
+            while j < words.len() {
+                let arg = words[j].as_str();
+                if arg == "--" {
+                    break;
+                }
+                if arg == "-c"
+                    || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'))
+                {
+                    if let Some(script) = words.get(j + 1)
+                        && !script.trim().is_empty()
+                    {
+                        subs.push(script.clone());
+                    }
+                    return;
+                }
+                if !arg.starts_with('-') {
+                    break;
+                }
+                j += 1;
+            }
+        }
+        return;
     }
 }
 

@@ -8,11 +8,12 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::platform::log;
 use crate::server::agent::tools::contract::env::{
-    AuditDecision, AuditRequest, Auditor, glob_matches,
+    AuditDecision, AuditPolicy, AuditRequest, AuditRules, Auditor,
 };
 
 use super::relay::{Relay, Signal};
@@ -35,6 +36,8 @@ struct State {
     pending: HashMap<String, Pending>,
     // Session-scoped wildcard patterns approved by the user, keyed by `(session, group)`.
     allowed: HashMap<(i64, String), Vec<String>>,
+    // Session-scoped wildcard patterns blocked by the user, keyed by `(session, group)`.
+    blocked: HashMap<(i64, String), Vec<String>>,
 }
 
 // One process-wide approval coordinator shared between `Api` and `Loop`.
@@ -84,13 +87,29 @@ impl AuditHub {
                         entry.push(pat.clone());
                     }
                 }
+            } else if matches!(decision, "deny_session" | "deny_project") && !p.patterns.is_empty()
+            {
+                let entry = state.blocked.entry((session, p.group.clone())).or_default();
+                for pat in &p.patterns {
+                    if !entry.contains(pat) {
+                        entry.push(pat.clone());
+                    }
+                }
             }
             p
         };
 
         if decision == "allow_project" && !pending.patterns.is_empty() {
             let path = project_file(&pending.cwd);
-            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns) {
+            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns, false) {
+                log::warn(
+                    "audit",
+                    format!("failed to write {}: {err:#}", path.display()),
+                );
+            }
+        } else if decision == "deny_project" && !pending.patterns.is_empty() {
+            let path = project_file(&pending.cwd);
+            if let Err(err) = persist_patterns(&path, &pending.group, &pending.patterns, true) {
                 log::warn(
                     "audit",
                     format!("failed to write {}: {err:#}", path.display()),
@@ -102,6 +121,12 @@ impl AuditHub {
             "allow" => AuditDecision::Allow,
             "allow_session" | "allow_pattern" | "allow_project" => {
                 AuditDecision::AllowPattern(pending.patterns)
+            }
+            "deny_session" => AuditDecision::Deny(
+                reason.or_else(|| Some("blocked for this session".to_string())),
+            ),
+            "deny_project" => {
+                AuditDecision::Deny(reason.or_else(|| Some("blocked in project".to_string())))
             }
             _ => AuditDecision::Deny(reason),
         };
@@ -118,6 +143,7 @@ impl AuditHub {
     pub(crate) fn drop_session(&self, session: i64) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.allowed.retain(|(s, _), _| *s != session);
+        state.blocked.retain(|(s, _), _| *s != session);
         let ids: Vec<String> = state
             .pending
             .iter()
@@ -135,36 +161,27 @@ impl AuditHub {
 }
 
 impl Auditor for AuditHub {
-    fn permitted(
-        &self,
-        session: i64,
-        tool: &str,
-        cwd: &Path,
-        candidate: &str,
-        case_insensitive: bool,
-    ) -> bool {
-        // 1. Check in-memory session allowlist.
-        {
+    fn policy(&self, session: i64, tool: &str, cwd: &Path) -> AuditPolicy {
+        let (session_allow, session_block) = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(patterns) = state.allowed.get(&(session, tool.to_string()))
-                && patterns
-                    .iter()
-                    .any(|p| glob_matches(p, candidate, case_insensitive))
-            {
-                return true;
-            }
+            let key = (session, tool.to_string());
+            (
+                state.allowed.get(&key).cloned().unwrap_or_default(),
+                state.blocked.get(&key).cloned().unwrap_or_default(),
+            )
+        };
+        let project = load_rules(&project_file(cwd), tool);
+        let global = self
+            .global_file
+            .as_deref()
+            .map(|path| load_rules(path, tool))
+            .unwrap_or_default();
+        AuditPolicy {
+            session_allow,
+            session_block,
+            project,
+            global,
         }
-        // 2. Check project allowlist (`<cwd>/.mypi/audit.json`).
-        if file_permits(&project_file(cwd), tool, candidate, case_insensitive) {
-            return true;
-        }
-        // 3. Check global allowlist (`~/.config/mypi/audit.json`).
-        if let Some(global) = self.global_file.as_deref()
-            && file_permits(global, tool, candidate, case_insensitive)
-        {
-            return true;
-        }
-        false
     }
 
     fn audit(&self, req: AuditRequest<'_>) -> Result<AuditDecision> {
@@ -242,32 +259,76 @@ impl Auditor for AuditHub {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct FileRules {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    allow: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    warn: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    block: Vec<String>,
+}
+
+// Accept both `{ "allow": [...], "warn": [...], "block": [...] }` and legacy flat `[...]` allowlists.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum FileEntry {
+    Rules(FileRules),
+    LegacyAllow(Vec<String>),
+}
+
+impl FileEntry {
+    fn into_rules(self) -> FileRules {
+        match self {
+            FileEntry::Rules(r) => r,
+            FileEntry::LegacyAllow(allow) => FileRules {
+                allow,
+                warn: Vec::new(),
+                block: Vec::new(),
+            },
+        }
+    }
+}
+
 fn project_file(cwd: &Path) -> PathBuf {
     cwd.join(".mypi").join(AUDIT_FILE)
 }
 
-fn load_table(path: &Path) -> BTreeMap<String, Vec<String>> {
+fn load_table(path: &Path) -> BTreeMap<String, FileRules> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
-    serde_json::from_str::<BTreeMap<String, Vec<String>>>(&text).unwrap_or_default()
+    let Ok(raw) = serde_json::from_str::<BTreeMap<String, FileEntry>>(&text) else {
+        return BTreeMap::new();
+    };
+    raw.into_iter()
+        .map(|(k, v)| (k, v.into_rules()))
+        .collect()
 }
 
-fn file_permits(path: &Path, tool: &str, candidate: &str, case_insensitive: bool) -> bool {
+fn load_rules(path: &Path, tool: &str) -> AuditRules {
     let table = load_table(path);
-    table.get(tool).is_some_and(|patterns| {
-        patterns
-            .iter()
-            .any(|p| glob_matches(p, candidate, case_insensitive))
-    })
+    match table.get(tool) {
+        Some(r) => AuditRules {
+            allow: r.allow.clone(),
+            warn: r.warn.clone(),
+            block: r.block.clone(),
+        },
+        None => AuditRules::default(),
+    }
 }
 
-fn persist_patterns(path: &Path, group: &str, patterns: &[String]) -> Result<()> {
+fn persist_patterns(path: &Path, group: &str, patterns: &[String], block: bool) -> Result<()> {
     let mut table = load_table(path);
     let entry = table.entry(group.to_string()).or_default();
+    let target = if block {
+        &mut entry.block
+    } else {
+        &mut entry.allow
+    };
     for pat in patterns {
-        if !entry.contains(pat) {
-            entry.push(pat.clone());
+        if !target.contains(pat) {
+            target.push(pat.clone());
         }
     }
     if let Some(dir) = path.parent() {

@@ -33,7 +33,12 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
         .map(unverbatim)
         .unwrap_or_else(|_| cwd.clone());
     let dialect = Dialect::of(shell);
-    match guard::classify(&cmd, &zone, dialect) {
+    let policy = env
+        .auditor
+        .as_ref()
+        .map(|a| a.policy(env.session, "shell", &cwd))
+        .unwrap_or_default();
+    match guard::classify(&cmd, &zone, dialect, &policy) {
         guard::Verdict::Block(hits) => {
             let ids = dedup_ids(&hits);
             bail!("denied: {ids}")
@@ -49,18 +54,9 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
                 let ids = dedup_ids(&hits);
                 bail!("audit required ({ids}), but no approval handler is attached");
             };
-            let ci = dialect.case_insensitive();
-            // Filter out hits whose atomic command already matches a session, project, or global pattern approval.
-            let pending: Vec<&guard::RuleHit> = hits
-                .iter()
-                .filter(|h| !auditor.permitted(env.session, "shell", &cwd, &h.atom_text, ci))
-                .collect();
-            if pending.is_empty() {
-                return Ok(Admitted { cmd, warn: None });
-            }
-            let ids = dedup_hit_refs(&pending);
+            let ids = dedup_ids(&hits);
             let mut patterns: Vec<String> = Vec::new();
-            for h in &pending {
+            for h in &hits {
                 if let Some(p) = &h.pattern
                     && !patterns.contains(p)
                 {
@@ -99,18 +95,8 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
 fn dedup_ids(hits: &[guard::RuleHit]) -> String {
     let mut out: Vec<&str> = Vec::new();
     for h in hits {
-        if !out.contains(&h.rule_id) {
-            out.push(h.rule_id);
-        }
-    }
-    out.join("+")
-}
-
-fn dedup_hit_refs(hits: &[&guard::RuleHit]) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for h in hits {
-        if !out.contains(&h.rule_id) {
-            out.push(h.rule_id);
+        if !out.contains(&h.rule_id.as_str()) {
+            out.push(h.rule_id.as_str());
         }
     }
     out.join("+")

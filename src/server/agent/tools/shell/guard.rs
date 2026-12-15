@@ -4,11 +4,13 @@ use std::path::Path;
 
 use super::atoms::{Atom, Dialect, parse};
 use super::pattern::{format_atom, suggest};
+use super::policy::{Action, is_inline_script, is_null_sink, resolve_custom, resolve_rule};
+use crate::server::agent::tools::contract::env::AuditPolicy;
 
 // One classified hit. `atom_text` and `pattern` support per-atom session wildcard approvals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleHit {
-    pub rule_id: &'static str,
+    pub rule_id: String,
     pub tier: &'static str,
     pub atom_text: String,
     pub pattern: Option<String>,
@@ -101,23 +103,99 @@ fn verb_index(words: &[String]) -> Option<usize> {
     None
 }
 
-fn critical(rule_id: &'static str, atom_text: String) -> RuleHit {
+fn critical(rule_id: impl Into<String>, atom_text: String) -> RuleHit {
     RuleHit {
-        rule_id,
+        rule_id: rule_id.into(),
         tier: "critical",
         atom_text,
         pattern: None,
     }
 }
 
-fn high(rule_id: &'static str, atom: &Atom, dialect: Dialect) -> RuleHit {
+fn high(rule_id: impl Into<String>, atom: &Atom, dialect: Dialect) -> RuleHit {
+    let id = rule_id.into();
     let atom_text = format_atom(atom);
-    let pattern = suggest(atom, rule_id, dialect);
+    let pattern = suggest(atom, &id, dialect);
     RuleHit {
-        rule_id,
+        rule_id: id,
         tier: "high",
         atom_text,
         pattern,
+    }
+}
+
+struct Collector<'a> {
+    policy: &'a AuditPolicy,
+    dialect: Dialect,
+    blocked: Vec<RuleHit>,
+    warned: Vec<RuleHit>,
+}
+
+impl<'a> Collector<'a> {
+    fn new(policy: &'a AuditPolicy, dialect: Dialect) -> Self {
+        Self {
+            policy,
+            dialect,
+            blocked: Vec::new(),
+            warned: Vec::new(),
+        }
+    }
+
+    fn rule(&mut self, rule_id: &str, default_action: Action, atom: &Atom) {
+        let atom_text = format_atom(atom);
+        match resolve_rule(
+            self.policy,
+            rule_id,
+            default_action,
+            &atom_text,
+            self.dialect.case_insensitive(),
+        ) {
+            Action::Block => self.blocked.push(critical(rule_id, atom_text)),
+            Action::Warn => self.warned.push(high(rule_id, atom, self.dialect)),
+            Action::Allow => {}
+        }
+    }
+
+    fn raw_rule(&mut self, rule_id: &str, default_action: Action, command: &str) {
+        match resolve_rule(
+            self.policy,
+            rule_id,
+            default_action,
+            command,
+            self.dialect.case_insensitive(),
+        ) {
+            Action::Block => self.blocked.push(critical(rule_id, command.to_string())),
+            Action::Warn => self.warned.push(RuleHit {
+                rule_id: rule_id.to_string(),
+                tier: "high",
+                atom_text: command.to_string(),
+                pattern: None,
+            }),
+            Action::Allow => {}
+        }
+    }
+
+    fn custom(&mut self, atom: &Atom, verb: &str) {
+        let atom_text = format_atom(atom);
+        let ci = self.dialect.case_insensitive();
+        if let Some((action, entry)) = resolve_custom(self.policy, &atom_text, verb, ci) {
+            match action {
+                Action::Block => self.blocked.push(critical(entry, atom_text)),
+                Action::Warn => self.warned.push(high(entry, atom, self.dialect)),
+                Action::Allow => {}
+            }
+        }
+    }
+
+    fn finish(mut self) -> Verdict {
+        if !self.blocked.is_empty() {
+            self.blocked.extend(self.warned);
+            Verdict::Block(self.blocked)
+        } else if !self.warned.is_empty() {
+            Verdict::Warn(self.warned)
+        } else {
+            Verdict::Allow
+        }
     }
 }
 
@@ -528,78 +606,92 @@ fn is_shell_exec_verb(verb: &str) -> bool {
     )
 }
 
-// Classify one command line using dialect-aware atomic command parsing. `zone` MUST be canonicalized by the caller.
-pub(crate) fn classify(command: &str, zone: &Path, dialect: Dialect) -> Verdict {
+// Classify one command line using dialect-aware atomic command parsing and layered `audit.json` policy. `zone` MUST be canonicalized by the caller.
+pub(crate) fn classify(
+    command: &str,
+    zone: &Path,
+    dialect: Dialect,
+    policy: &AuditPolicy,
+) -> Verdict {
     let atoms = parse(command, dialect);
     let raw_lower = command.to_ascii_lowercase();
-
-    let mut blocked: Vec<RuleHit> = Vec::new();
-    let mut warned: Vec<RuleHit> = Vec::new();
+    let mut hits = Collector::new(policy, dialect);
 
     if check_fork_bomb(&raw_lower) {
-        blocked.push(critical("fork-bomb", command.to_string()));
+        hits.raw_rule("fork-bomb", Action::Block, command);
     }
     if check_reverse_shell(&raw_lower) {
-        blocked.push(critical("reverse-shell", command.to_string()));
+        hits.raw_rule("reverse-shell", Action::Block, command);
     }
 
     // Track whether an earlier piped segment downloaded remote content for pipe-to-shell detection.
     let mut saw_download_pipe = false;
 
     for atom in &atoms {
-        let atom_text = format_atom(atom);
+        if atom.has_heredoc {
+            hits.rule("heredoc", Action::Allow, atom);
+        }
+        if atom.redirects.iter().any(|r| !is_null_sink(r)) {
+            hits.rule("redirect-write", Action::Allow, atom);
+        }
+
         let Some(vpos) = verb_index(&atom.words) else {
             // Even without a verb, a bare redirection like `> /etc/passwd` can overwrite a credential file.
             if check_credential_write(atom, "", 0) {
-                blocked.push(critical("credential-write", atom_text.clone()));
+                hits.rule("credential-write", Action::Block, atom);
             }
             if check_device_write(atom, "") {
-                blocked.push(critical("device-write", atom_text));
+                hits.rule("device-write", Action::Block, atom);
             }
             saw_download_pipe = false;
             continue;
         };
         let verb = verb_key(&atom.words[vpos]);
 
+        if is_inline_script(atom, &verb, vpos) {
+            hits.rule("inline-script", Action::Allow, atom);
+        }
+        hits.custom(atom, &verb);
+
         // Critical tier checks.
         if is_rm_verb(&verb, dialect) {
             let (sys, out_zone, rec) = check_rm(atom, vpos, zone, dialect);
             if sys {
-                blocked.push(critical("rm-system-root", atom_text.clone()));
+                hits.rule("rm-system-root", Action::Block, atom);
             }
             if out_zone {
-                warned.push(high("rm-out-of-zone", atom, dialect));
+                hits.rule("rm-out-of-zone", Action::Warn, atom);
             }
             if rec {
-                warned.push(high("rm-recursive", atom, dialect));
+                hits.rule("rm-recursive", Action::Warn, atom);
             }
         }
         if is_mv_verb(&verb, dialect) && check_mv_out_of_zone(atom, vpos, zone, dialect) {
-            warned.push(high("mv-out-of-zone", atom, dialect));
+            hits.rule("mv-out-of-zone", Action::Warn, atom);
         }
         if matches!(verb.as_str(), "find" | "fd" | "fdfind") && check_bulk_delete(atom, vpos, zone)
         {
-            warned.push(high("bulk-delete-out-of-zone", atom, dialect));
+            hits.rule("bulk-delete-out-of-zone", Action::Warn, atom);
         }
         if check_device_write(atom, &verb) {
-            blocked.push(critical("device-write", atom_text.clone()));
+            hits.rule("device-write", Action::Block, atom);
         }
         if check_disk_wipe(atom, &verb) {
-            blocked.push(critical("disk-wipe", atom_text.clone()));
+            hits.rule("disk-wipe", Action::Block, atom);
         }
         if check_process_termination(atom, &verb, vpos) {
-            blocked.push(critical("process-termination", atom_text.clone()));
+            hits.rule("process-termination", Action::Block, atom);
         }
         if check_credential_write(atom, &verb, vpos) {
-            blocked.push(critical("credential-write", atom_text.clone()));
+            hits.rule("credential-write", Action::Block, atom);
         }
         if check_system_shutdown(atom, &verb, vpos) {
-            blocked.push(critical("system-shutdown", atom_text.clone()));
+            hits.rule("system-shutdown", Action::Block, atom);
         }
 
         // High tier checks.
         if saw_download_pipe && atom.piped_in && is_shell_exec_verb(&verb) {
-            warned.push(high("pipe-to-shell", atom, dialect));
+            hits.rule("pipe-to-shell", Action::Warn, atom);
         }
         if matches!(
             atom.words.first().map(|w| verb_key(w)).as_deref(),
@@ -614,30 +706,23 @@ pub(crate) fn classify(command: &str, zone: &Path, dialect: Dialect) -> Verdict 
                 || l.contains("$(irm")
                 || l.contains("$(invoke-webrequest")
         }) {
-            warned.push(high("pipe-to-shell", atom, dialect));
+            hits.rule("pipe-to-shell", Action::Warn, atom);
         }
         if check_privilege_elevation(atom, &verb, vpos) {
-            warned.push(high("privilege-elevation", atom, dialect));
+            hits.rule("privilege-elevation", Action::Warn, atom);
         }
         if check_permission_escalation(atom, &verb, vpos) {
-            warned.push(high("permission-escalation", atom, dialect));
+            hits.rule("permission-escalation", Action::Warn, atom);
         }
         if check_killall(atom, &verb, vpos) {
-            warned.push(high("killall", atom, dialect));
+            hits.rule("killall", Action::Warn, atom);
         }
         if check_git_destructive(atom, &verb, vpos) {
-            warned.push(high("git-destructive", atom, dialect));
+            hits.rule("git-destructive", Action::Warn, atom);
         }
 
         saw_download_pipe = atom.piped_out && is_download_verb(&verb);
     }
 
-    if !blocked.is_empty() {
-        blocked.extend(warned);
-        Verdict::Block(blocked)
-    } else if !warned.is_empty() {
-        Verdict::Warn(warned)
-    } else {
-        Verdict::Allow
-    }
+    hits.finish()
 }

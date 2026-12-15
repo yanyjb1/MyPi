@@ -10,7 +10,7 @@ pub(crate) fn format_atom(atom: &Atom) -> String {
 // Suggest a focused wildcard pattern for an atomic command that triggered a warn-tier rule.
 pub(crate) fn suggest(atom: &Atom, rule_id: &str, dialect: Dialect) -> Option<String> {
     if atom.words.is_empty() {
-        return None;
+        return matches!(rule_id, "heredoc" | "redirect-write").then(|| rule_id.to_string());
     }
     let head = atom.words[0].as_str();
     let head_lower = head.to_ascii_lowercase();
@@ -130,6 +130,9 @@ fn suggest_permission(words: &[String]) -> Option<String> {
 
 fn suggest_generic(words: &[String]) -> Option<String> {
     let head = words.first()?;
+    if words.len() == 1 {
+        return Some(head.clone());
+    }
     if let Some(second) = words.get(1)
         && !second.starts_with('-')
         && !second.contains('/')

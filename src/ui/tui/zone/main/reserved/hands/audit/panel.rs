@@ -39,6 +39,11 @@ const KEYS: &[Claim] = &[
     key(KeyCode::Char('N')),
     shifted(KeyCode::Char('N')),
     key(KeyCode::Char('4')),
+    key(KeyCode::Char('d')),
+    key(KeyCode::Char('5')),
+    key(KeyCode::Char('D')),
+    shifted(KeyCode::Char('D')),
+    key(KeyCode::Char('6')),
 ];
 
 #[derive(Debug, Default)]
@@ -133,12 +138,18 @@ impl Hand for AuditHand {
             KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Char('4') | KeyCode::Esc => {
                 self.decide("deny");
             }
+            KeyCode::Char('d') | KeyCode::Char('5') if has_pattern => {
+                self.decide("deny_session");
+            }
+            KeyCode::Char('D') | KeyCode::Char('6') if has_pattern => {
+                self.decide("deny_project");
+            }
             _ => {}
         }
         None
     }
 
-    fn draw(&self, width: u16, rows: u16, accent: &Accent) -> Vec<Line<'static>> {
+    fn draw(&self, width: u16, rows: u16, _accent: &Accent) -> Vec<Line<'static>> {
         let Some(ask) = self.queue.front() else {
             return Vec::new();
         };
@@ -148,34 +159,28 @@ impl Hand for AuditHand {
         }
         let max_w = usize::from(width).max(1);
 
-        let opt_allow = "allow this time (y/1)".to_string();
-        let opt_session = if ask.patterns.is_empty() {
-            None
-        } else {
-            Some(format!(
-                "allow this session: {} (s/2)",
-                ask.patterns.join(", ")
-            ))
-        };
-        let opt_project = if ask.patterns.is_empty() {
-            None
-        } else {
-            Some(format!(
-                "allow in project: {} (Y/3)",
-                ask.patterns.join(", ")
-            ))
-        };
-        let opt_deny = "deny (n/4/esc)".to_string();
+        let pattern_line = (!ask.patterns.is_empty())
+            .then(|| format!("pattern: {}", ask.patterns.join(", ")));
 
-        let mut options: Vec<String> = Vec::with_capacity(4);
-        options.push(opt_allow);
-        if let Some(s) = opt_session {
-            options.push(s);
+        // Symmetric two-column action rows: allow (1/2/3) left-aligned, deny (4/5/6) right-aligned.
+        let mut pairs: Vec<(&'static str, &'static str)> = Vec::with_capacity(3);
+        pairs.push(("allow this time (y/1)", "deny this time (n/4/esc)"));
+        if !ask.patterns.is_empty() {
+            pairs.push(("allow this session (s/2)", "deny this session (d/5)"));
+            pairs.push(("allow in project (Y/3)", "deny in project (D/6)"));
         }
-        if let Some(p) = opt_project {
-            options.push(p);
-        }
-        options.push(opt_deny);
+        const COL_GAP: usize = 4;
+        let min_two_col_w = pairs
+            .iter()
+            .map(|(l, r)| display_width(l) + COL_GAP + display_width(r))
+            .max()
+            .unwrap_or(0);
+        let split_cols = min_two_col_w <= max_w;
+        let option_row_count = if split_cols {
+            pairs.len()
+        } else {
+            pairs.len() * 2
+        };
 
         let queue_tag = if self.queue.len() > 1 {
             format!(" [1/{}]", self.queue.len())
@@ -184,10 +189,17 @@ impl Hand for AuditHand {
         };
         let base_head = format!("{} · {}{}", ask.tool, ask.reasons, queue_tag);
 
-        // Compute natural width from header, options and command lines, then center within strip.
+        // Compute natural width from header, pattern hint, option rows and command lines, then center within strip.
         let mut natural = display_width(&base_head);
-        for opt in &options {
-            natural = natural.max(display_width(opt));
+        if let Some(p) = &pattern_line {
+            natural = natural.max(display_width(p));
+        }
+        if split_cols {
+            natural = natural.max(min_two_col_w);
+        } else {
+            for (l, r) in &pairs {
+                natural = natural.max(display_width(l)).max(display_width(r));
+            }
         }
         for raw_line in ask.detail.lines() {
             natural = natural.max(display_width(raw_line));
@@ -206,8 +218,9 @@ impl Hand for AuditHand {
             cmd_lines.push(Vec::new());
         }
 
-        // Row budget: 1 header row + option rows; remaining rows display the scrollable command.
-        let fixed_rows = 1 + options.len();
+        // Row budget: 1 header row + optional pattern row + option rows; remaining rows display the scrollable command.
+        let footer_rows = usize::from(pattern_line.is_some()) + option_row_count;
+        let fixed_rows = 1 + footer_rows;
         let cmd_rows = total_rows.saturating_sub(fixed_rows).max(1);
         let max_scroll = cmd_lines.len().saturating_sub(cmd_rows);
         let offset = self.scroll.min(max_scroll);
@@ -229,9 +242,11 @@ impl Hand for AuditHand {
         out.push(muted(format!("{pad}{}", clip(&head_text, placed.width))));
 
         for segs in &cmd_lines[offset..visible_end] {
+            let seg_w: usize = segs.iter().map(|(t, _)| display_width(t)).sum();
+            let center_lead = placed.lead + placed.width.saturating_sub(seg_w) / 2;
             let mut spans = Vec::with_capacity(segs.len() + 1);
-            if !pad.is_empty() {
-                spans.push(Span::raw(pad.clone()));
+            if center_lead > 0 {
+                spans.push(Span::raw(" ".repeat(center_lead)));
             }
             for (text, color) in segs {
                 spans.push(match color {
@@ -243,19 +258,38 @@ impl Hand for AuditHand {
         }
         let shown_cmd = visible_end - offset;
         for _ in shown_cmd..cmd_rows {
-            if out.len() + options.len() < total_rows {
+            if out.len() + footer_rows < total_rows {
                 out.push(Line::default());
             }
         }
 
-        for (idx, opt) in options.iter().enumerate() {
-            let line_text = format!("{pad}{}", clip(opt, placed.width));
-            if idx == 0 {
-                out.push(Line::from(accent.span(line_text)));
-            } else if idx + 1 == options.len() {
-                out.push(muted(line_text));
-            } else {
-                out.push(Line::from(Span::raw(line_text)));
+        if let Some(p) = pattern_line {
+            out.push(muted(format!("{pad}{}", clip(&p, placed.width))));
+        }
+
+        if split_cols {
+            for (left, right) in &pairs {
+                let gap = placed
+                    .width
+                    .saturating_sub(display_width(left) + display_width(right));
+                let row = format!("{left}{}{right}", " ".repeat(gap));
+                out.push(Line::from(Span::raw(format!(
+                    "{pad}{}",
+                    clip(&row, placed.width)
+                ))));
+            }
+        } else {
+            for (left, _) in &pairs {
+                out.push(Line::from(Span::raw(format!(
+                    "{pad}{}",
+                    clip(left, placed.width)
+                ))));
+            }
+            for (_, right) in &pairs {
+                out.push(Line::from(Span::raw(format!(
+                    "{pad}{}",
+                    clip(right, placed.width)
+                ))));
             }
         }
 

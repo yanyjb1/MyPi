@@ -1,9 +1,19 @@
 // PowerShell atomic command splitter: quotes, here-strings, `#` / `<#...#>` comments, backtick escapes and `$(...)`.
 
-use super::types::{Atom, take_balanced_paren};
+use super::types::{Atom, MAX_DEPTH, take_balanced_paren};
 
-// Parse PowerShell text into flat atoms, recursively extracting `$(...)` and `@(...)` subexpressions.
-pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
+// Leading PowerShell control keywords that introduce a clause rather than a command verb.
+const LEAD_KEYWORDS: &[&str] = &[
+    "if", "elseif", "else", "foreach", "for", "while", "until", "switch", "try", "catch",
+    "finally", "do",
+];
+
+// Parse PowerShell text into flat atoms, recursively extracting `$(...)`, `@(...)`, `-Command`, `-EncodedCommand`, and `iex`.
+pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    let start_len = out.len();
     let mut subs: Vec<String> = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
@@ -13,6 +23,7 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
     let mut in_word = false;
     let mut expect_redir = false;
     let mut piped_in = false;
+    let mut has_heredoc = false;
 
     let flush_word = |word: &mut String,
                       in_word: &mut bool,
@@ -36,21 +47,27 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                       cur_redirs: &mut Vec<String>,
                       piped_in: &mut bool,
                       piped_out: bool,
+                      has_heredoc: &mut bool,
                       out: &mut Vec<Atom>| {
-        // Drop leading call/dot-source operators (`& cmd`, `. script.ps1`).
-        while cur_words
-            .first()
-            .is_some_and(|w| matches!(w.as_str(), "&" | "."))
-            && cur_words.len() > 1
-        {
-            cur_words.remove(0);
+        // Drop leading call/dot-source operators (`& cmd`, `. script.ps1`) and control-flow keywords.
+        while let Some(first) = cur_words.first() {
+            let lower = first.to_ascii_lowercase();
+            let drop_op = matches!(first.as_str(), "&" | ".") && cur_words.len() > 1;
+            let drop_kw = LEAD_KEYWORDS.contains(&lower.as_str());
+            if drop_op || drop_kw {
+                cur_words.remove(0);
+                continue;
+            }
+            break;
         }
-        if !cur_words.is_empty() || !cur_redirs.is_empty() {
+        let heredoc = std::mem::take(has_heredoc);
+        if !cur_words.is_empty() || !cur_redirs.is_empty() || heredoc {
             out.push(Atom {
                 words: std::mem::take(cur_words),
                 redirects: std::mem::take(cur_redirs),
                 piped_in: *piped_in,
                 piped_out,
+                has_heredoc: heredoc,
             });
         }
         *piped_in = piped_out;
@@ -88,6 +105,7 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
 
         // Here-strings `@'...'@` and `@"..."@`.
         if rest.starts_with("@'") || rest.starts_with("@\"") {
+            has_heredoc = true;
             let quote = bytes[i + 1];
             in_word = true;
             i += 2;
@@ -220,10 +238,24 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut expect_redir,
                 );
                 if rest.starts_with("||") {
-                    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                    flush_atom(
+                        &mut cur_words,
+                        &mut cur_redirs,
+                        &mut piped_in,
+                        false,
+                        &mut has_heredoc,
+                        out,
+                    );
                     i += 2;
                 } else {
-                    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, true, out);
+                    flush_atom(
+                        &mut cur_words,
+                        &mut cur_redirs,
+                        &mut piped_in,
+                        true,
+                        &mut has_heredoc,
+                        out,
+                    );
                     i += 1;
                 }
             }
@@ -235,7 +267,14 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut cur_redirs,
                     &mut expect_redir,
                 );
-                flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                flush_atom(
+                    &mut cur_words,
+                    &mut cur_redirs,
+                    &mut piped_in,
+                    false,
+                    &mut has_heredoc,
+                    out,
+                );
                 i += 2;
             }
             ';' | '(' | ')' | '{' | '}' | '\n' | '\r' => {
@@ -246,7 +285,14 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
                     &mut cur_redirs,
                     &mut expect_redir,
                 );
-                flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+                flush_atom(
+                    &mut cur_words,
+                    &mut cur_redirs,
+                    &mut piped_in,
+                    false,
+                    &mut has_heredoc,
+                    out,
+                );
                 i += if ch == '\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
                     2
                 } else {
@@ -278,11 +324,109 @@ pub(super) fn parse(src: &str, out: &mut Vec<Atom>) {
         &mut cur_redirs,
         &mut expect_redir,
     );
-    flush_atom(&mut cur_words, &mut cur_redirs, &mut piped_in, false, out);
+    flush_atom(
+        &mut cur_words,
+        &mut cur_redirs,
+        &mut piped_in,
+        false,
+        &mut has_heredoc,
+        out,
+    );
+
+    // Unpack inline PowerShell strings from `pwsh/powershell -c/-Command/-EncodedCommand` and `iex`.
+    for atom in &out[start_len..] {
+        collect_inline_pwsh(&atom.words, &mut subs);
+    }
 
     for sub in subs {
-        parse(&sub, out);
+        parse(&sub, depth + 1, out);
     }
+}
+
+fn collect_inline_pwsh(words: &[String], subs: &mut Vec<String>) {
+    let Some(first) = words.first() else {
+        return;
+    };
+    let base = first.rsplit(['/', '\\']).next().unwrap_or(first);
+    let lower = base.to_ascii_lowercase();
+    let verb = lower.strip_suffix(".exe").unwrap_or(&lower);
+    if matches!(verb, "iex" | "invoke-expression") {
+        let rest = words[1..]
+            .iter()
+            .filter(|w| !w.eq_ignore_ascii_case("-command"))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !rest.trim().is_empty() {
+            subs.push(rest);
+        }
+        return;
+    }
+    if matches!(verb, "pwsh" | "powershell") {
+        let mut j = 1usize;
+        while j < words.len() {
+            let flag = words[j].to_ascii_lowercase();
+            if matches!(flag.as_str(), "-c" | "-cmd" | "-command") {
+                if let Some(script) = words.get(j + 1)
+                    && !script.trim().is_empty()
+                {
+                    subs.push(script.clone());
+                }
+                return;
+            }
+            if matches!(
+                flag.as_str(),
+                "-e" | "-ec" | "-enc" | "-encodedcommand" | "-encoded"
+            ) {
+                if let Some(encoded) = words.get(j + 1)
+                    && let Some(decoded) = decode_utf16le_base64(encoded)
+                    && !decoded.trim().is_empty()
+                {
+                    subs.push(decoded);
+                }
+                return;
+            }
+            j += 1;
+        }
+    }
+}
+
+// Decode a PowerShell `-EncodedCommand` payload (standard Base64 over UTF-16LE bytes).
+fn decode_utf16le_base64(input: &str) -> Option<String> {
+    let mut raw: Vec<u8> = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u8;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            raw.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    let (pairs, rem) = raw.as_chunks::<2>();
+    if pairs.is_empty() || !rem.is_empty() {
+        return None;
+    }
+    let units: Vec<u16> = pairs
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
+        .collect();
+    String::from_utf16(&units).ok()
 }
 
 fn extract_subs(text: &str, subs: &mut Vec<String>) {
