@@ -81,18 +81,10 @@ impl Source for Db {
 
     fn aliases(&self, session: i64) -> Result<BTreeMap<String, String>> {
         let reader = self.reader()?;
-        let ranges = reader.ranges(session)?;
-        let rows = reader.query(
-            &Query::new(Sheet::Aliases)
-                .columns(&["id", "name", "command"])
-                .filter(vec![Cond::Within("anchor", ranges)])
-                .order("id", Order::Asc),
-        )?;
+        let ranges = merge_ranges(reader.ranges(session)?);
         let mut out = BTreeMap::new();
-        for row in rows {
-            if let (Some(name), Some(command)) = (row["name"].as_str(), row["command"].as_str()) {
-                out.insert(name.to_string(), command.to_string());
-            }
+        for (name, command) in reader.aliases_in(&ranges)? {
+            out.insert(name, command);
         }
         Ok(out)
     }
@@ -227,26 +219,16 @@ impl MemoRead for Memos {
         name: Option<&str>,
     ) -> Result<MemoView> {
         let reader = self.reader.reader()?;
-        let mut filter = match scope {
-            MemoScope::Current => vec![Cond::Within("anchor", reader.ranges(session)?)],
-            MemoScope::Global => vec![Cond::Null("anchor")],
+        let merged = match scope {
+            MemoScope::Current => Some(merge_ranges(reader.ranges(session)?)),
+            MemoScope::Global => None,
         };
-        if let Some(name) = name {
-            filter.push(Cond::Eq("name", Val::Text(name.to_string())));
-        }
-        let rows = reader.query(
-            &Query::new(Sheet::Memos)
-                .columns(&["id", "name", "content", "ts"])
-                .filter(filter)
-                .order("id", Order::Asc),
-        )?;
+        let rows = reader.memos_in(merged.as_deref(), name)?;
         Ok(match op {
             MemoReadOp::List => {
                 let mut names = BTreeSet::new();
-                for row in &rows {
-                    if let Some(name) = row["name"].as_str() {
-                        names.insert(name.to_string());
-                    }
+                for (_, row_name, _, _) in rows {
+                    names.insert(row_name);
                 }
                 MemoView::Names(names.into_iter().collect())
             }
@@ -254,27 +236,16 @@ impl MemoRead for Memos {
                 let name = name.ok_or_else(|| anyhow!("a memo name is required"))?;
                 let found = rows
                     .last()
-                    .and_then(|row| row["content"].as_str())
+                    .map(|(_, _, content, _)| content.clone())
                     .ok_or_else(|| anyhow!("no memo named {name}"))?;
-                MemoView::Content(found.to_string())
+                MemoView::Content(found)
             }
             MemoReadOp::History => {
                 let name = name.ok_or_else(|| anyhow!("a memo name is required"))?;
-                let mut out = Vec::new();
-                for row in &rows {
-                    let (Some(id), Some(content), Some(ts)) = (
-                        row["id"].as_i64(),
-                        row["content"].as_str(),
-                        row["ts"].as_str(),
-                    ) else {
-                        continue;
-                    };
-                    out.push(MemoVersion {
-                        id,
-                        content: content.to_string(),
-                        ts: ts.to_string(),
-                    });
-                }
+                let out: Vec<MemoVersion> = rows
+                    .into_iter()
+                    .map(|(id, _, content, ts)| MemoVersion { id, content, ts })
+                    .collect();
                 if out.is_empty() {
                     return Err(anyhow!("no memo named {name}"));
                 }

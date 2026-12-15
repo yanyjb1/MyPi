@@ -19,6 +19,16 @@ pub struct UsageStamp {
     pub cache_write: i64,
 }
 
+// One session turn's typed metadata for usage and context estimation without JSON round-trips.
+#[derive(Debug, Clone)]
+pub struct TurnUsage {
+    pub turn_id: i64,
+    pub ranges: Vec<[i64; 2]>,
+    pub is_compaction: bool,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
 impl Reader {
     // Walk `sessions.parent` up to the root session id, guarding against cycles.
     pub fn tree_root(&self, session: i64) -> Result<i64> {
@@ -182,6 +192,144 @@ impl Reader {
             }
         }
         Ok(out)
+    }
+
+    // Read one session's ordered turns joined with session_turns as typed structs for usage and context estimation.
+    pub fn turn_usages(&self, session: i64) -> Result<Vec<TurnUsage>> {
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT st.turn_id, t.blocks, st.is_compaction, t.provider, t.model
+               FROM session_turns st
+               JOIN turns t ON t.turn_id = st.turn_id
+              WHERE st.session_id = ?1
+              ORDER BY st.idx",
+        )?;
+        let rows = stmt.query_map([session], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)? != 0,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (turn_id, raw_blocks, is_compaction, provider, model) = row?;
+            out.push(TurnUsage {
+                turn_id,
+                ranges: parse_blocks(&raw_blocks)?,
+                is_compaction,
+                provider,
+                model,
+            });
+        }
+        Ok(out)
+    }
+
+    // Read aliases whose anchor falls within sorted disjoint `ranges` using a cached bounded scan.
+    pub fn aliases_in(&self, ranges: &[[i64; 2]]) -> Result<Vec<(String, String)>> {
+        if ranges.is_empty() {
+            return Ok(Vec::new());
+        }
+        let min_id = ranges[0][0];
+        let max_id = ranges[ranges.len() - 1][1];
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT anchor, name, command
+               FROM aliases
+              WHERE anchor BETWEEN ?1 AND ?2
+              ORDER BY id",
+        )?;
+        let rows = stmt.query_map([min_id, max_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (anchor, name, command) = row?;
+            if contains_range_id(ranges, anchor) {
+                out.push((name, command));
+            }
+        }
+        Ok(out)
+    }
+
+    // Read memos for either global scope (`ranges = None`) or visible session ranges (`Some(ranges)`), optionally filtered by name.
+    pub fn memos_in(
+        &self,
+        ranges: Option<&[[i64; 2]]>,
+        name: Option<&str>,
+    ) -> Result<Vec<(i64, String, String, String)>> {
+        match (ranges, name) {
+            (None, None) => {
+                let mut stmt = self.conn().prepare_cached(
+                    "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL ORDER BY id",
+                )?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            }
+            (None, Some(name)) => {
+                let mut stmt = self.conn().prepare_cached(
+                    "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL AND name = ?1 ORDER BY id",
+                )?;
+                let rows = stmt.query_map([name], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            }
+            (Some(ranges), None) => {
+                if ranges.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let min_id = ranges[0][0];
+                let max_id = ranges[ranges.len() - 1][1];
+                let mut stmt = self.conn().prepare_cached(
+                    "SELECT id, anchor, name, content, ts
+                       FROM memos
+                      WHERE anchor BETWEEN ?1 AND ?2
+                      ORDER BY id",
+                )?;
+                let rows = stmt.query_map([min_id, max_id], |r| {
+                    Ok((r.get(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?;
+                let mut out = Vec::new();
+                for row in rows {
+                    let (id, anchor, name, content, ts) = row?;
+                    if contains_range_id(ranges, anchor) {
+                        out.push((id, name, content, ts));
+                    }
+                }
+                Ok(out)
+            }
+            (Some(ranges), Some(name)) => {
+                if ranges.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let min_id = ranges[0][0];
+                let max_id = ranges[ranges.len() - 1][1];
+                let mut stmt = self.conn().prepare_cached(
+                    "SELECT id, anchor, name, content, ts
+                       FROM memos
+                      WHERE anchor BETWEEN ?1 AND ?2 AND name = ?3
+                      ORDER BY id",
+                )?;
+                let rows = stmt.query_map(rusqlite::params![min_id, max_id, name], |r| {
+                    Ok((r.get(0)?, r.get::<_, i64>(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?;
+                let mut out = Vec::new();
+                for row in rows {
+                    let (id, anchor, name, content, ts) = row?;
+                    if contains_range_id(ranges, anchor) {
+                        out.push((id, name, content, ts));
+                    }
+                }
+                Ok(out)
+            }
+        }
     }
 
     // List every subagent session id paired with its anchor block id.

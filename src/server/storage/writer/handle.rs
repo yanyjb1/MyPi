@@ -22,10 +22,25 @@ impl Store {
         Self { conn }
     }
 
-    // Reclaim freed pages, merge the log back, and shut: the one exit that returns the file to its real size and takes the sidecar files with it.
+    // Reclaim freed pages only when fragmentation is meaningful, then truncate the WAL sidecar.
     pub(crate) fn shut(self) -> Result<()> {
-        self.conn
-            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        let freelist: i64 = self
+            .conn
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let pages: i64 = self
+            .conn
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap_or(0);
+        let page_size: i64 = self
+            .conn
+            .query_row("PRAGMA page_size", [], |r| r.get(0))
+            .unwrap_or(4096);
+        let free_bytes = freelist.saturating_mul(page_size);
+        if free_bytes >= 4 * 1024 * 1024 || (pages > 0 && freelist.saturating_mul(10) >= pages) {
+            self.conn.execute_batch("VACUUM;")?;
+        }
+        self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         self.conn.close().map_err(|(_, e)| anyhow::Error::from(e))
     }
 }

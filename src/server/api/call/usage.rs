@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
 use crate::server::config::ResolvedModel;
-use crate::server::storage::{Reader, UsageStamp};
+use crate::server::storage::{Reader, TurnUsage, UsageStamp};
 
 use super::estimate;
 
@@ -34,42 +34,25 @@ struct Quote {
 
 pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     let reader = api.reader()?;
-    let turns = reader.turns(session)?;
-    // The list names the rounds; the round rows carry the intervals and how each ended. The estimate needs both, so it reads the joined view rather than the bare list.
-    let list = reader.list(session)?;
-    let rounds: BTreeMap<i64, &Value> = turns
-        .iter()
-        .filter_map(|turn| Some((turn["turn_id"].as_i64()?, turn)))
-        .collect();
-    let ordered: Vec<Value> = list
-        .iter()
-        .filter_map(|row| {
-            let turn = row["turn_id"].as_i64()?;
-            let round = rounds.get(&turn)?;
-            Some(json!({
-                "turn_id": turn,
-                "is_compaction": row["is_compaction"].clone(),
-                "ranges": round["ranges"].clone(),
-                "stop_reason": round["stop_reason"].clone(),
-            }))
-        })
-        .collect();
+    let turns = reader.turn_usages(session)?;
     let baseline = baseline_prompt(&reader, session);
 
     let root = reader.tree_root(session)?;
     let tree_sessions = reader.tree_descendants(root)?;
 
-    // Collect every branch's turns once so both usage aggregation and subagent lookup share the same merged intervals.
-    let mut extra_turns: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
+    // Collect every branch's typed turns once so both usage aggregation and subagent lookup share the same merged intervals.
+    let mut extra_turns: BTreeMap<i64, Vec<TurnUsage>> = BTreeMap::new();
     let mut all_ranges: Vec<[i64; 2]> = Vec::new();
     for &branch_id in &tree_sessions {
-        let slice: &[Value] = if branch_id == session {
+        let slice: &[TurnUsage] = if branch_id == session {
             &turns
         } else {
-            extra_turns.entry(branch_id).or_insert(reader.turns(branch_id)?)
+            extra_turns
+                .entry(branch_id)
+                .or_insert(reader.turn_usages(branch_id)?)
         };
-        for (_, span) in spans(slice) {
-            all_ranges.push(span);
+        for turn in slice {
+            all_ranges.extend(turn.ranges.iter().copied().filter(|[lo, hi]| hi >= lo));
         }
     }
     let merged_ranges = merge_ranges(all_ranges);
@@ -78,19 +61,24 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     // Context estimation stays scoped to the active branch; spend and token totals aggregate the whole session tree without double-counting shared blocks.
     let mut stamps: Vec<estimate::Stamp> = Vec::new();
     let mut active_seen: HashSet<i64> = HashSet::new();
-    for (turn, span) in spans(&turns) {
+    for turn in &turns {
         if pair_of(turn).is_none() {
             continue;
         }
-        for block in stamps_in(&tree_stamps, span) {
-            if !active_seen.insert(block.id) {
+        for &span in &turn.ranges {
+            if span[1] < span[0] {
                 continue;
             }
-            stamps.push(estimate::Stamp {
-                at: block.id,
-                prompt: block.prompt as u64,
-                completion: block.completion as u64,
-            });
+            for block in stamps_in(&tree_stamps, span) {
+                if !active_seen.insert(block.id) {
+                    continue;
+                }
+                stamps.push(estimate::Stamp {
+                    at: block.id,
+                    prompt: block.prompt as u64,
+                    completion: block.completion as u64,
+                });
+            }
         }
     }
     // Stamps in block order: a compaction's borrowed rounds sit after the summary in the list but carry older blocks, and the cut is a block id.
@@ -98,37 +86,35 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
 
     let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
     let mut seen_blocks: HashSet<i64> = HashSet::new();
-    let mut seen_turns: HashSet<(String, String)> = HashSet::new();
+    let mut seen_turns: HashSet<(&str, &str, &[[i64; 2]])> = HashSet::new();
     for &branch_id in &tree_sessions {
         let slice = extra_turns
             .get(&branch_id)
             .map(Vec::as_slice)
             .unwrap_or(&turns);
         for turn in slice {
-            let Some((provider, model)) = pair_of(turn) else {
-                continue;
-            };
-            let address = format!("{provider}:{model}");
-            let key = (address.clone(), turn["ranges"].to_string());
-            if seen_turns.insert(key) {
-                groups.entry(address).or_default().rounds += 1;
-            }
-        }
-        for (turn, span) in spans(slice) {
             // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
             let Some((provider, model)) = pair_of(turn) else {
                 continue;
             };
             let address = format!("{provider}:{model}");
-            for block in stamps_in(&tree_stamps, span) {
-                if !seen_blocks.insert(block.id) {
+            if seen_turns.insert((provider, model, &turn.ranges)) {
+                groups.entry(address.clone()).or_default().rounds += 1;
+            }
+            for &span in &turn.ranges {
+                if span[1] < span[0] {
                     continue;
                 }
-                let tally = groups.entry(address.clone()).or_default();
-                tally.prompt += block.prompt;
-                tally.completion += block.completion;
-                tally.cached += block.cached;
-                tally.written += block.cache_write;
+                for block in stamps_in(&tree_stamps, span) {
+                    if !seen_blocks.insert(block.id) {
+                        continue;
+                    }
+                    let tally = groups.entry(address.clone()).or_default();
+                    tally.prompt += block.prompt;
+                    tally.completion += block.completion;
+                    tally.cached += block.cached;
+                    tally.written += block.cache_write;
+                }
             }
         }
     }
@@ -208,10 +194,9 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     }
     by_share(&mut sub_rows);
 
-    let (context, estimated) = estimate::context(&ordered, &stamps, baseline);
+    let (context, estimated) = estimate::context(&turns, &stamps, baseline);
+    drop(extra_turns);
     drop(turns);
-    drop(list);
-    drop(ordered);
     drop(stamps);
     crate::platform::mem::reclaim();
 
@@ -237,33 +222,8 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
 }
 
 // `(provider, model)` of a round row, when it asked at all.
-fn pair_of(turn: &Value) -> Option<(&str, &str)> {
-    Some((turn["provider"].as_str()?, turn["model"].as_str()?))
-}
-
-// Every round's block intervals, paired with its row, in turn order.
-fn spans(turns: &[Value]) -> Vec<(&Value, [i64; 2])> {
-    let mut out = Vec::new();
-    for turn in turns {
-        let Some(items) = turn["ranges"].as_array() else {
-            continue;
-        };
-        for item in items {
-            let Some(pair) = item.as_array() else {
-                continue;
-            };
-            let (Some(lo), Some(hi)) = (
-                pair.first().and_then(Value::as_i64),
-                pair.get(1).and_then(Value::as_i64),
-            ) else {
-                continue;
-            };
-            if hi >= lo {
-                out.push((turn, [lo, hi]));
-            }
-        }
-    }
-    out
+fn pair_of(turn: &TurnUsage) -> Option<(&str, &str)> {
+    Some((turn.provider.as_deref()?, turn.model.as_deref()?))
 }
 
 // Merge overlapping or adjacent closed intervals into sorted disjoint ranges.
@@ -316,30 +276,34 @@ fn collect_subagents(reader: &Reader, tree_ranges: &[[i64; 2]]) -> Result<BTreeM
         if !seen_children.insert(child) {
             continue;
         }
-        let turns = reader.turns(child)?;
+        let turns = reader.turn_usages(child)?;
+        let mut child_all = Vec::new();
         for turn in &turns {
-            if let Some((provider, model)) = pair_of(turn) {
-                out.entry(format!("{provider}:{model}")).or_default().rounds += 1;
-            }
+            child_all.extend(turn.ranges.iter().copied().filter(|[lo, hi]| hi >= lo));
         }
-        let child_spans = spans(&turns);
-        let child_ranges = merge_ranges(child_spans.iter().map(|(_, span)| *span).collect());
+        let child_ranges = merge_ranges(child_all);
         let child_stamps = reader.usage_stamps(&child_ranges)?;
-        for (turn, span) in child_spans {
+        for turn in &turns {
             // The same rule as the session's own bill: a round with no model is a borrowed one.
             let Some((provider, model)) = pair_of(turn) else {
                 continue;
             };
             let address = format!("{provider}:{model}");
-            for block in stamps_in(&child_stamps, span) {
-                if !seen_blocks.insert(block.id) {
+            out.entry(address.clone()).or_default().rounds += 1;
+            for &span in &turn.ranges {
+                if span[1] < span[0] {
                     continue;
                 }
-                let tally = out.entry(address.clone()).or_default();
-                tally.prompt += block.prompt;
-                tally.completion += block.completion;
-                tally.cached += block.cached;
-                tally.written += block.cache_write;
+                for block in stamps_in(&child_stamps, span) {
+                    if !seen_blocks.insert(block.id) {
+                        continue;
+                    }
+                    let tally = out.entry(address.clone()).or_default();
+                    tally.prompt += block.prompt;
+                    tally.completion += block.completion;
+                    tally.cached += block.cached;
+                    tally.written += block.cache_write;
+                }
             }
         }
     }

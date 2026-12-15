@@ -11,16 +11,15 @@ pub(crate) fn append_list_row(
     session_id: i64,
     turn_id: i64,
 ) -> Result<i64> {
-    let idx: i64 = tx.query_row(
+    let mut sel = tx.prepare_cached(
         "SELECT COALESCE(MAX(idx) + 1, 0) FROM session_turns WHERE session_id = ?1",
-        [session_id],
-        |r| r.get(0),
     )?;
-    tx.execute(
+    let idx: i64 = sel.query_row([session_id], |r| r.get(0))?;
+    let mut ins = tx.prepare_cached(
         "INSERT INTO session_turns (session_id, idx, turn_id)
          VALUES (?1, ?2, ?3)",
-        rusqlite::params![session_id, idx, turn_id],
     )?;
+    ins.execute(rusqlite::params![session_id, idx, turn_id])?;
     Ok(idx)
 }
 
@@ -45,13 +44,9 @@ pub(crate) fn in_ranges(ranges: &[[i64; 2]], id: i64) -> bool {
 
 /// The session a round belongs to (`None` = the round is not in any list).
 pub(crate) fn session_of_turn(conn: &Connection, turn_id: i64) -> Result<Option<i64>> {
-    Ok(conn
-        .query_row(
-            "SELECT session_id FROM session_turns WHERE turn_id = ?1 LIMIT 1",
-            [turn_id],
-            |r| r.get(0),
-        )
-        .optional()?)
+    let mut stmt =
+        conn.prepare_cached("SELECT session_id FROM session_turns WHERE turn_id = ?1 LIMIT 1")?;
+    Ok(stmt.query_row([turn_id], |r| r.get(0)).optional()?)
 }
 
 /// The session whose list intervals cover this block (`None` = no session holds it).
@@ -74,13 +69,12 @@ pub(crate) fn is_compaction(
     session_id: i64,
     turn_id: i64,
 ) -> Result<bool> {
-    Ok(tx
-        .query_row(
-            "SELECT is_compaction FROM session_turns
-              WHERE session_id = ?1 AND turn_id = ?2 LIMIT 1",
-            rusqlite::params![session_id, turn_id],
-            |r| r.get::<_, i64>(0),
-        )
+    let mut stmt = tx.prepare_cached(
+        "SELECT is_compaction FROM session_turns
+          WHERE session_id = ?1 AND turn_id = ?2 LIMIT 1",
+    )?;
+    Ok(stmt
+        .query_row(rusqlite::params![session_id, turn_id], |r| r.get::<_, i64>(0))
         .optional()?
         .is_some_and(|marked| marked != 0))
 }

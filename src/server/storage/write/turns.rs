@@ -14,10 +14,10 @@ pub(crate) fn insert(
         Some((provider, id)) => (Some(provider.as_str()), Some(id.as_str())),
         None => (None, None),
     };
-    tx.execute(
+    let mut stmt = tx.prepare_cached(
         "INSERT INTO turns (stop_reason, provider, model) VALUES (?1, ?2, ?3)",
-        rusqlite::params![stop_reason, provider, id],
     )?;
+    stmt.execute(rusqlite::params![stop_reason, provider, id])?;
     Ok(tx.last_insert_rowid())
 }
 
@@ -27,18 +27,15 @@ pub(crate) fn settle(
     turn: i64,
     stop_reason: Option<&str>,
 ) -> Result<()> {
-    tx.execute(
-        "UPDATE turns SET stop_reason = ?1 WHERE turn_id = ?2",
-        rusqlite::params![stop_reason, turn],
-    )?;
+    let mut stmt = tx.prepare_cached("UPDATE turns SET stop_reason = ?1 WHERE turn_id = ?2")?;
+    stmt.execute(rusqlite::params![stop_reason, turn])?;
     Ok(())
 }
 
 /// `turns.blocks`: the intervals this round occupies.
 pub(crate) fn ranges(tx: &rusqlite::Transaction<'_>, turn: i64) -> Result<Vec<[i64; 2]>> {
-    let raw: String = tx.query_row("SELECT blocks FROM turns WHERE turn_id = ?1", [turn], |r| {
-        r.get(0)
-    })?;
+    let mut stmt = tx.prepare_cached("SELECT blocks FROM turns WHERE turn_id = ?1")?;
+    let raw: String = stmt.query_row([turn], |r| r.get(0))?;
     parse_blocks(&raw)
 }
 
@@ -48,9 +45,7 @@ pub(crate) fn set_blocks(
     turn: i64,
     ranges: &[[i64; 2]],
 ) -> Result<()> {
-    tx.execute(
-        "UPDATE turns SET blocks = ?1 WHERE turn_id = ?2",
-        rusqlite::params![encode_blocks(ranges), turn],
-    )?;
+    let mut stmt = tx.prepare_cached("UPDATE turns SET blocks = ?1 WHERE turn_id = ?2")?;
+    stmt.execute(rusqlite::params![encode_blocks(ranges), turn])?;
     Ok(())
 }

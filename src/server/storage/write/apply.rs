@@ -14,8 +14,12 @@ pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
     let tx = conn.transaction()?;
     let mut ids = vec![0i64; submit.rows.len()];
     let mut pieces: Vec<Structure> = Vec::new();
+    let mut pending_blocks: HashMap<i64, Vec<i64>> = HashMap::new();
     for (at, row) in submit.rows.iter().enumerate() {
-        ids[at] = one(&tx, row, &ids, &mut pieces)?;
+        ids[at] = one(&tx, row, &ids, &mut pieces, &mut pending_blocks)?;
+    }
+    for (turn, block_ids) in pending_blocks {
+        blocks::append_ids(&tx, turn, &block_ids)?;
     }
     rebuild_dirty(&tx, &submit.rows, &ids)?;
     tx.commit()?;
@@ -127,6 +131,7 @@ fn one(
     row: &Row,
     ids: &[i64],
     pieces: &mut Vec<Structure>,
+    pending_blocks: &mut HashMap<i64, Vec<i64>>,
 ) -> Result<i64> {
     Ok(match row {
         Row::Session {
@@ -178,6 +183,9 @@ fn one(
         }
         Row::Settle { turn, stop_reason } => {
             let turn = id_of(ids, turn)?;
+            if let Some(block_ids) = pending_blocks.remove(&turn) {
+                blocks::append_ids(tx, turn, &block_ids)?;
+            }
             turns::settle(tx, turn, stop_reason.as_deref())?;
             if let Some(session) = shared::session_of_turn(tx, turn)? {
                 pieces.push(Structure {
@@ -196,7 +204,9 @@ fn one(
         }
         Row::Block { turn, block } => {
             let turn = id_of(ids, turn)?;
-            blocks::insert(tx, turn, block)?.id
+            let id = blocks::insert_row(tx, block)?;
+            pending_blocks.entry(turn).or_default().push(id);
+            id
         }
         Row::Artifact {
             block,
@@ -243,7 +253,9 @@ fn one(
             0
         }
         Row::Borrow { turn, ranges } => {
-            turns::set_blocks(tx, id_of(ids, turn)?, ranges)?;
+            let turn = id_of(ids, turn)?;
+            pending_blocks.remove(&turn);
+            turns::set_blocks(tx, turn, ranges)?;
             0
         }
     })
