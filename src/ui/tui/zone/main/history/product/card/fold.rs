@@ -1,9 +1,9 @@
-//! A long run of rows cut down to a head and a tail.
+// A long run of rows cut down to a head and a tail.
 
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row};
 
-/// Head row, a placeholder, then the newest rows. Fits: untouched.
+// Head row, a placeholder, then the newest rows. Fits: untouched.
 pub fn fold(rows: Vec<Row>, budget: usize, expanded: bool, running: bool) -> Vec<Row> {
     let budget = budget.max(3);
     if expanded || rows.len() <= budget {

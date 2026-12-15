@@ -155,6 +155,7 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         "mcp" => mcp::inline(&args, outcome),
         "final" => draft::inline(&args, outcome),
         "browser" => browser::inline(&args, outcome),
+        "skill" => Some(skill_line(&args, outcome)),
         _ => None,
     };
     let rows = match inline {
@@ -189,6 +190,23 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         }
     };
     done(rows, block)
+}
+
+// One-line form for `skill`: the skill name, plus any error underneath.
+fn skill_line(args: &Args<'_>, result: Option<ToolOutcome<'_>>) -> Vec<Row> {
+    let state = super::State::of(result);
+    let mut runs = super::head(state, "Skill");
+    if let Some(name) = args.text("name").filter(|n| !n.trim().is_empty()) {
+        let ink = if state == super::State::Err {
+            fixed::ERR
+        } else {
+            fixed::TOOL_PATH
+        };
+        runs.push(Run::fixed(format!(": {}", one_line(&name)), ink));
+    }
+    let mut out = vec![Row::line(runs)];
+    out.extend(super::error_under(result));
+    out
 }
 
 // The truncation line: after the family's own rows, outside every fold.

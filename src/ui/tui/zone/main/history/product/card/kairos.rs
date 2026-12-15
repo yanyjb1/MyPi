@@ -9,7 +9,7 @@ use super::frame::Canvas;
 use super::tree;
 use super::{
     Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, command_rows, error_under,
-    head, one_line,
+    failed_section, head, one_line,
 };
 use crate::ui::tui::theme::fixed;
 
@@ -36,10 +36,13 @@ pub(crate) fn inline(b: &ToolBlock<'_>) -> Option<Vec<Row>> {
         }
         _ => {
             let mut runs = head(state, "Kairos-Rescind");
-            runs.push(Run::fixed(
-                format!(": {} canceled", b.args.text("id").unwrap_or_default()),
-                fixed::MUTED,
-            ));
+            let id = b.args.text("id").unwrap_or_default();
+            let note = if state == State::Ok {
+                format!(": {id} canceled")
+            } else {
+                format!(": {id}")
+            };
+            runs.push(Run::fixed(note, fixed::MUTED));
             runs
         }
     };
@@ -61,6 +64,9 @@ impl ToolRenderer for Payload {
     }
 
     fn result_sections(&self, _b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
+        if let Some(failed) = failed_section(&o) {
+            return failed;
+        }
         Section::one(body(o.text, Body::Out))
     }
 }
@@ -114,7 +120,15 @@ fn receipt(item: &Value, op: &str, result: Option<ToolOutcome<'_>>, index: usize
     else {
         return match result.and_then(|o| o.items.get(index)) {
             Some(one) if one.ok => Vec::new(),
-            _ => error_under(result),
+            Some(one) => one
+                .error
+                .as_deref()
+                .map(|err| body(err, Body::Err))
+                .unwrap_or_default(),
+            None => result
+                .filter(|o| o.ok == Some(false))
+                .map(|o| body(&o.failure_text(), Body::Err))
+                .unwrap_or_default(),
         };
     };
     let mut runs = vec![

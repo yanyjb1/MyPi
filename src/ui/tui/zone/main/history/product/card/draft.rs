@@ -3,7 +3,7 @@
 use super::super::super::row::Row;
 use super::{
     Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, edit, error_under,
-    file, head,
+    failed_section, file, head,
 };
 
 // The one-line form; only `submit` has one.
@@ -35,9 +35,15 @@ impl ToolRenderer for Draft {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
-        match b.args.op().as_str() {
+        let op = b.args.op();
+        if op == "edit" {
+            return edit::Edit.result_sections(b, o);
+        }
+        if let Some(failed) = failed_section(&o) {
+            return failed;
+        }
+        match op.as_str() {
             "read" => Section::one(file::read_body(o, b.syntax)),
-            "edit" => edit::Edit.result_sections(b, o),
             _ => Section::one(body(o.text, Body::Out)),
         }
     }

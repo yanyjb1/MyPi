@@ -8,7 +8,8 @@ use super::super::super::row::{Ink, Row, Run};
 use super::super::super::spans::Spans;
 use super::frame::{GUTTER_MIN, expand_tabs, glyphs, markdown_numbered};
 use super::{
-    Args, State, ToolBlock, ToolOutcome, ToolRenderer, head, one_line, path_of, relativize,
+    Args, State, ToolBlock, ToolOutcome, ToolRenderer, error_under, head, one_line, path_of,
+    relativize,
 };
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
@@ -37,7 +38,9 @@ impl ToolRenderer for FileTools {
 pub(crate) fn read_line(args: &Args<'_>, result: Option<ToolOutcome<'_>>, cwd: &str) -> Vec<Row> {
     let files = args.items("files");
     if files.is_empty() {
-        return vec![Row::line(head(State::of(result), "Read"))];
+        let mut out = vec![Row::line(head(State::of(result), "Read"))];
+        out.extend(error_under(result));
+        return out;
     }
     files
         .iter()
@@ -104,14 +107,17 @@ pub(crate) fn cd_line(args: &Args<'_>, result: Option<ToolOutcome<'_>>, cwd: &st
         };
         runs.push(Run::fixed(format!(" {}", relativize(base, &p)), ink));
     }
-    vec![Row::line(runs)]
+    let mut out = vec![Row::line(runs)];
+    out.extend(error_under(result));
+    out
 }
 
 // The `:start-limit` beside an ordinary window read.
 fn read_range(item: &Value) -> Option<String> {
-    let begin = item
-        .opt_str("start")
-        .and_then(|text| text.trim().parse::<u64>().ok());
+    let begin = item.u64("start").or_else(|| {
+        item.opt_str("start")
+            .and_then(|text| text.trim().parse::<u64>().ok())
+    });
     let limit = item.u64("limit");
     if begin.is_none() && limit.is_none() {
         return None;

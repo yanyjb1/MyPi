@@ -6,8 +6,8 @@ use super::super::super::Val;
 use super::super::super::row::{Row, Run};
 use super::tree;
 use super::{
-    Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, error_under, head,
-    item_error, loose,
+    Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, error_under,
+    failed_section, head, item_error, loose,
 };
 use crate::ui::tui::theme::fixed;
 
@@ -30,12 +30,29 @@ impl ToolRenderer for Call {
         (items.len() == 1).then(|| target(&items[0]))
     }
 
-    fn call_body(&self, _b: &ToolBlock<'_>) -> Vec<Row> {
-        Vec::new()
+    fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
+        if b.result.is_some() {
+            return Vec::new();
+        }
+        let calls = b.args.items("calls");
+        if calls.len() <= 1 {
+            return Vec::new();
+        }
+        calls
+            .iter()
+            .map(|item| {
+                let mut runs = head(State::Pending, "MCP");
+                runs.push(Run::fixed(format!(": {}", target(item)), fixed::MUTED));
+                Row::line(runs)
+            })
+            .collect()
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
         if o.items.len() <= 1 {
+            if let Some(failed) = failed_section(&o) {
+                return failed;
+            }
             return Section::one(body(o.text, Body::Out));
         }
         let calls = b.args.items("calls");

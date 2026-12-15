@@ -5,14 +5,16 @@ use serde_json::Value;
 use super::super::super::Val;
 use super::super::super::row::{Row, Run};
 use super::tree;
-use super::{Args, State, ToolOutcome, head, item_error, loose, relativize};
+use super::{Args, State, ToolOutcome, error_under, head, item_error, loose, relativize};
 use crate::ui::tui::theme::fixed;
 
 // The whole exchange: one line per child, each with its cwd and variables.
 pub(crate) fn block(args: &Args<'_>, result: Option<ToolOutcome<'_>>, cwd: &str) -> Vec<Row> {
     let tasks = args.items("tasks");
     if tasks.is_empty() {
-        return vec![Row::line(head(State::of(result), "task"))];
+        let mut out = vec![Row::line(head(State::of(result), "task"))];
+        out.extend(error_under(result));
+        return out;
     }
     let mut out = Vec::new();
     for (index, item) in tasks.iter().enumerate() {

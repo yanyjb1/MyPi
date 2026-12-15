@@ -1,4 +1,4 @@
-//! How a card is colored, by the state of the exchange.
+// How a card is colored, by the state of the exchange.
 
 use super::super::super::row::Ink;
 use super::ToolOutcome;
@@ -7,7 +7,7 @@ use crate::ui::tui::theme::fixed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
-    /// No settled result yet: the call is queued, its arguments still arrive, or its output streams.
+    // No settled result yet: the call is queued, its arguments still arrive, or its output streams.
     Pending,
     Ok,
     Err,
@@ -22,7 +22,7 @@ impl State {
         }
     }
 
-    /// One item's state: its own outcome, or the call's when the result carries none for it.
+    // One item's state: its own outcome, or the call's when the result carries none for it.
     pub(crate) fn of_item(result: Option<ToolOutcome<'_>>, index: usize) -> State {
         match result.and_then(|o| o.items.get(index)) {
             Some(item) if item.ok => State::Ok,

@@ -3,7 +3,7 @@
 use super::super::super::row::{Row, Run};
 use super::frame::wrap_rows;
 use super::tree;
-use super::{Section, ToolBlock, ToolOutcome, ToolRenderer, failed_section, one_line};
+use super::{Body, Section, ToolBlock, ToolOutcome, ToolRenderer, body, failed_section, one_line};
 use crate::ui::tui::theme::fixed;
 
 pub(crate) struct Search;
@@ -39,7 +39,11 @@ impl ToolRenderer for Search {
         if let Some(failed) = failed_section(&o) {
             return failed;
         }
-        Section::one(wrap_rows(branches(hits(o.text)), b.inner_width()))
+        let list = hits(o.text);
+        if list.is_empty() {
+            return Section::one(body(o.text, Body::Out));
+        }
+        Section::one(wrap_rows(branches(list), b.inner_width()))
     }
 }
 

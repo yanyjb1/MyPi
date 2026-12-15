@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::super::super::Val;
 use super::super::super::row::Row;
 use super::super::table;
-use super::{Args, Body, Section, ToolBlock, ToolOutcome, ToolRenderer, body};
+use super::{Args, Body, Section, ToolBlock, ToolOutcome, ToolRenderer, body, failed_section};
 
 pub(crate) struct Context;
 
@@ -31,6 +31,9 @@ impl ToolRenderer for Context {
     }
 
     fn result_sections(&self, b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Section> {
+        if let Some(failed) = failed_section(&o) {
+            return failed;
+        }
         let lines = match o.details.and_then(Value::as_array) {
             Some(rows) => table_of(b, rows),
             None => body(o.text, Body::Out),

@@ -119,7 +119,7 @@ fn row(line: &str, spans: Option<&Spans>, at: Option<usize>) -> Row {
     if line.starts_with("DOWNSHIFTED") {
         return Row::line(vec![Run::fixed(line, fixed::WARN)]);
     }
-    if line.starts_with("==> ") || line.starts_with("src/") {
+    if line.starts_with("==> ") || is_file_header(line) {
         return Row::line(vec![Run::fixed(line, fixed::TOOL_PATH)]);
     }
     if line.trim_start().starts_with("in: ") {
@@ -147,8 +147,10 @@ fn notice(line: &str, rest: &str) -> Row {
     if titled {
         return Row::line(vec![Run::fixed(line, fixed::TOOL_TITLE).bold()]);
     }
-    let capped =
-        rest.starts_with("scope]") || line.starts_with("[+") || line.starts_with("DOWNSHIFTED");
+    let capped = rest.starts_with("scope]")
+        || rest.starts_with("downshifted ")
+        || line.starts_with("[+")
+        || line.starts_with("DOWNSHIFTED");
     Row::line(vec![Run::fixed(
         line,
         if capped { fixed::WARN } else { fixed::DIM },
@@ -171,6 +173,19 @@ fn barred(line: &str) -> Option<(String, &str)> {
     match head.strip_suffix(' ') {
         Some(trimmed) => Some((trimmed.to_string(), body.strip_prefix(' ').unwrap_or(body))),
         None => Some((head.to_string(), body)),
+    }
+}
+
+// A file header line: `path` or `path:line` at column 0, with a file extension.
+fn is_file_header(line: &str) -> bool {
+    if line.starts_with([' ', '\t']) || line.contains(' ') {
+        return false;
+    }
+    match line.rsplit_once(':') {
+        Some((path, num)) => {
+            !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) && names_file(path)
+        }
+        None => names_file(line),
     }
 }
 

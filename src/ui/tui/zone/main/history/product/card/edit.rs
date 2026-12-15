@@ -25,28 +25,6 @@ impl ToolRenderer for Edit {
         path_of(b)
     }
 
-    fn meta(&self, b: &ToolBlock<'_>) -> Vec<String> {
-        let Some(o) = b.result.as_ref() else {
-            return Vec::new();
-        };
-        let (mut errs, mut warns) = (0usize, 0usize);
-        for (err, _) in notices(o.text) {
-            if err {
-                errs += 1;
-            } else {
-                warns += 1;
-            }
-        }
-        [(errs, "1 error", "errors"), (warns, "1 warn", "warns")]
-            .into_iter()
-            .filter_map(|(count, one, many)| match count {
-                0 => None,
-                1 => Some(one.to_string()),
-                n => Some(format!("{n} {many}")),
-            })
-            .collect()
-    }
-
     // Both `splice` and `edit` name the file they write and nothing else: the change itself is the body.
     fn quiet(&self, b: &ToolBlock<'_>) -> bool {
         b.name == "splice" || b.name == "edit"

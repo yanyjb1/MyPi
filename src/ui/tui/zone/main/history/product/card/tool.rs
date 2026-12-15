@@ -212,7 +212,7 @@ fn renderer_for(name: &str) -> &'static dyn ToolRenderer {
     match name {
         "shell" => &shell::Shell,
         "edit" | "splice" => &edit::Edit,
-        "read" | "write" | "cd" => &file::FileTools,
+        "write" => &file::FileTools,
         "grep" => &grep::Grep,
         "browser" => &browser::Browser,
         "search" => &search::Search,
