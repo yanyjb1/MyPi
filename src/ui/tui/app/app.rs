@@ -45,8 +45,8 @@ pub struct App {
     // Text waiting for the loop to write it to the clipboard.
     copy: Vec<String>,
 
-    // Who wrote every letter still owed an answer, in the order they left; `None` = this file.
-    pub(super) asking: VecDeque<Option<ZoneId>>,
+    // Who wrote every letter still owed an answer, with its expected kind and name; `None` = this file.
+    pub(super) asking: VecDeque<(Option<ZoneId>, String, String)>,
 
     // What the last draw showed: the owner's revision, and when it was drawn.
     drawn: Option<(u64, Instant)>,
@@ -204,13 +204,24 @@ impl App {
         self.flush();
     }
 
-    // A reply goes to the zone that wrote the letter; a push to the zone that shows.
+    // A reply goes to the zone that wrote the matching letter; a push to the zone that shows.
     fn route(&mut self, frame: &Frame) {
         if frame.kind == "stream" || frame.kind == "local" {
             self.deliver(frame);
             return;
         }
-        let Some(Some(to)) = self.asking.pop_front() else {
+        let Some(pos) = self
+            .asking
+            .iter()
+            .position(|(_, kind, name)| kind == &frame.kind && name == &frame.name)
+        else {
+            crate::platform::log::warn(
+                "tui",
+                format!("unmatched reply frame: {}/{}", frame.kind, frame.name),
+            );
+            return;
+        };
+        let Some((Some(to), _, _)) = self.asking.remove(pos) else {
             return;
         };
         let locals = self.zones[to.index()].event(frame);
@@ -300,8 +311,10 @@ impl App {
     // Every letter the zones posted leaves now; its writer is remembered for the answer.
     pub(super) fn flush(&mut self) {
         for (from, frame) in self.shared.mail.drain() {
+            let kind = frame.kind.clone();
+            let name = frame.name.clone();
             self.session.send(frame);
-            self.asking.push_back(Some(from));
+            self.asking.push_back((Some(from), kind, name));
         }
     }
 

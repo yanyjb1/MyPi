@@ -27,7 +27,8 @@ impl App {
         if let Some(id) = self.attached {
             self.session
                 .send(Frame::new("post", "mailbox", json!({"session": id})));
-            self.asking.push_back(None);
+            self.asking
+                .push_back((None, "post".to_string(), "mailbox".to_string()));
         }
         self.session.detach();
         self.session

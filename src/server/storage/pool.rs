@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags};
@@ -14,6 +15,9 @@ const CAP: usize = 4;
 // Per-connection page cache in KiB, and the memory map the kernel pages for a read scan.
 const CACHE_KIB: i64 = -2000;
 const MMAP_BYTES: i64 = 8_388_608;
+
+// How long shutdown waits for lent readers to return before giving up.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 // Prepared statements kept per connection: the fixed queries of the named accessors.
 const CACHED: usize = 32;
@@ -88,12 +92,25 @@ impl ReadPool {
         state.live -= idle.len();
         self.inner.changed.notify_all();
         drop(idle);
+        let deadline = Instant::now() + CLOSE_WAIT;
         while state.live > 0 {
-            state = self
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                crate::platform::log::warn(
+                    "storage",
+                    format!(
+                        "read pool close timed out with {} reader(s) still lent",
+                        state.live
+                    ),
+                );
+                break;
+            }
+            let (next, _) = self
                 .inner
                 .changed
-                .wait(state)
+                .wait_timeout(state, left)
                 .unwrap_or_else(|e| e.into_inner());
+            state = next;
         }
     }
 

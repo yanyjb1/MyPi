@@ -166,27 +166,35 @@ mod architecture {
         segs.join("::")
     }
 
-    // `crate::` reference paths in a source string. Comments are skipped — naming a layer is not depending on it — and a braced `use` is expanded so it cannot hide an edge.
+    // `crate::` reference paths in a source string. Comments are skipped — naming a layer is not depending on it — and a braced `use` (single-line or multi-line) is expanded so it cannot hide an edge.
     fn refs(src: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        for line in src.lines().filter(|l| !l.trim_start().starts_with("//")) {
-            let mut rest = line;
-            while let Some(pos) = rest.find("crate::") {
-                let after = &rest[pos + "crate::".len()..];
-                if let Some(group) = after.strip_prefix('{') {
-                    if let Some(close) = group.find('}') {
-                        for item in group[..close].split(',') {
-                            let item = item.trim();
-                            if !item.is_empty() {
-                                out.insert(item.replace(' ', ""));
-                            }
+        let mut cleaned = String::with_capacity(src.len());
+        for line in src.lines() {
+            if !line.trim_start().starts_with("//") {
+                cleaned.push_str(line);
+                cleaned.push('\n');
+            }
+        }
+        let mut rest = cleaned.as_str();
+        while let Some(pos) = rest.find("crate::") {
+            let after = &rest[pos + "crate::".len()..];
+            if let Some(group) = after.strip_prefix('{') {
+                if let Some(close) = group.find('}') {
+                    for item in group[..close].split(',') {
+                        let compact: String =
+                            item.chars().filter(|c| !c.is_whitespace()).collect();
+                        if !compact.is_empty() {
+                            out.insert(compact);
                         }
                     }
-                } else if let Some(chain) = ident_chain(after) {
-                    out.insert(chain);
+                    rest = &group[close + 1..];
+                    continue;
                 }
-                rest = after;
+            } else if let Some(chain) = ident_chain(after) {
+                out.insert(chain);
             }
+            rest = after;
         }
         out
     }
@@ -342,6 +350,11 @@ mod architecture {
         );
         assert_eq!(ident_chain("ansi"), Some("ansi".into()));
         assert_eq!(ident_chain("::x"), None);
+        let multiline = "use crate::{\n    server::api::Api,\n    // ui::tui::App,\n    platform::log,\n};\n";
+        let found = refs(multiline);
+        assert!(found.contains("server::api::Api"), "{found:?}");
+        assert!(found.contains("platform::log"), "{found:?}");
+        assert!(!found.contains("ui::tui::App"), "{found:?}");
     }
 
     #[test]

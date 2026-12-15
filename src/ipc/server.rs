@@ -116,10 +116,10 @@ pub fn serve(bound: Bound) -> Result<()> {
     while !api.idle_for(GRACE) {
         std::thread::sleep(Duration::from_millis(250));
     }
-    stopping.store(true, Ordering::Relaxed);
-    api.shutdown()?;
+    stopping.store(true, Ordering::Release);
     transport::unlink(&endpoint);
     endpoint::remove(&endpoint_file);
+    api.shutdown()?;
     Ok(())
 }
 
@@ -131,7 +131,7 @@ pub fn run(api: Api, db: &Path, endpoint: Endpoint, claim: Claim) -> Result<()> 
 fn accept_loop(listener: Listener, api: Arc<Api>, stopping: Arc<AtomicBool>) {
     let mut next = 0u64;
     loop {
-        if stopping.load(Ordering::Relaxed) {
+        if stopping.load(Ordering::Acquire) {
             return;
         }
         let stream = match listener.accept() {
@@ -141,6 +141,9 @@ fn accept_loop(listener: Listener, api: Arc<Api>, stopping: Arc<AtomicBool>) {
                 return;
             }
         };
+        if stopping.load(Ordering::Acquire) {
+            return;
+        }
         next += 1;
         let api = Arc::clone(&api);
         if let Err(e) = std::thread::Builder::new()

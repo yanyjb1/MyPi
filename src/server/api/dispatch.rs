@@ -38,7 +38,8 @@ impl Refuse {
 }
 
 impl From<anyhow::Error> for Refuse {
-    fn from(_: anyhow::Error) -> Self {
+    fn from(err: anyhow::Error) -> Self {
+        crate::platform::log::warn("api", format!("internal error: {err:#}"));
         Refuse::new("internal")
     }
 }
