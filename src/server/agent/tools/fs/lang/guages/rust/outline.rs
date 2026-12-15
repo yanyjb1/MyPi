@@ -255,16 +255,26 @@ pub(crate) fn table(_path: &Path, text: &str) -> Table {
     let code = strip(text, token);
     let ends = ends(&code, '{', '}');
     let mut table = Table::new(raw.len(), &LANGUAGE);
-    pieces(&raw, &code, &ends, &mut table);
+    let fn_bodies = pieces(&raw, &code, &ends, &mut table);
     hats(&raw, &code, &mut table);
-    control(&code, &ends, &mut table);
+    control(&code, &ends, &fn_bodies, &mut table);
     table
 }
 
 // Every declaration: the line it opens on, the line it ends on, and what it binds.
-fn pieces(raw: &[&str], code: &Code, ends: &[Option<usize>], table: &mut Table) {
+fn pieces(
+    raw: &[&str],
+    code: &Code,
+    ends: &[Option<usize>],
+    table: &mut Table,
+) -> Vec<(usize, usize)> {
+    let mut fn_bodies = Vec::new();
+    let mut skip_to: Option<usize> = None;
     let (lines, _) = code.lines();
     for (at, line) in lines.enumerate() {
+        if skip_to.is_some_and(|end| at <= end) {
+            continue;
+        }
         let Some(kind) = head_of(line.trim_start()) else {
             continue;
         };
@@ -279,7 +289,14 @@ fn pieces(raw: &[&str], code: &Code, ends: &[Option<usize>], table: &mut Table) 
             open
         };
         table.span(at, close, Some(label), exact);
+        if kind == "fn" && body && close > open + LONG {
+            fn_bodies.push((open, close));
+        }
+        if open > at {
+            skip_to = Some(open);
+        }
     }
+    fn_bodies
 }
 
 // Comment and attribute blocks: their first and last lines are key, whatever they hold.
@@ -314,11 +331,8 @@ fn hats(raw: &[&str], code: &Code, table: &mut Table) {
 }
 
 // A long function's own control-flow blocks: `if`, `match`, `loop`, and the closures after a `=`.
-fn control(code: &Code, ends: &[Option<usize>], table: &mut Table) {
-    for (open, close) in frames(code, '{', '}') {
-        if head_of(code.at(open).trim_start()) != Some("fn") || close <= open + LONG {
-            continue;
-        }
+fn control(code: &Code, ends: &[Option<usize>], fn_bodies: &[(usize, usize)], table: &mut Table) {
+    for &(open, close) in fn_bodies {
         let (lines, _) = code.lines();
         for (at, line) in lines.enumerate().take(close).skip(open + 1) {
             if !control_head(line.trim()) || table.key(at) {
@@ -330,9 +344,17 @@ fn control(code: &Code, ends: &[Option<usize>], table: &mut Table) {
     }
 }
 
-// The head word of a declaration, once its modifiers are behind it; `None` when the line opens no piece. `pub async fn` → `fn`, `pub(crate) mod` → `mod`.
+// The head word of a declaration, once its modifiers are behind it; `None` when the line opens no piece. `pub async fn` → `fn`, `pub(in crate::foo) const fn` → `fn`.
 fn head_of(line: &str) -> Option<&'static str> {
-    for raw in line.split_whitespace() {
+    let mut rest = line.trim_start();
+    if let Some(after_pub) = rest.strip_prefix("pub")
+        && let Some(after_paren) = after_pub.trim_start().strip_prefix('(')
+        && let Some(close) = after_paren.find(')')
+    {
+        rest = after_paren[close + 1..].trim_start();
+    }
+    let mut fallback: Option<&'static str> = None;
+    for raw in rest.split_whitespace() {
         if raw.starts_with('#') || raw.starts_with('!') {
             continue;
         }
@@ -343,15 +365,19 @@ fn head_of(line: &str) -> Option<&'static str> {
         if word.is_empty() {
             continue;
         }
-        if let Some(head) = HEADS.iter().find(|head| **head == word) {
+        if matches!(word.as_str(), "const" | "extern") {
+            fallback = HEADS.iter().copied().find(|head| *head == word);
+            continue;
+        }
+        if let Some(head) = HEADS.iter().copied().find(|head| *head == word) {
             return Some(head);
         }
         if MODIFIERS.contains(&word.as_str()) {
             continue;
         }
-        return None;
+        return fallback;
     }
-    None
+    fallback
 }
 
 // A header's ends: the line the body opens on, and whether there is a body at all. Brackets are counted, so a wrapped `where` clause and nested generics stay inside the header; `->` and `=>` contribute no closing angle.
@@ -375,7 +401,7 @@ fn span(code: &Code, start: usize) -> Option<(usize, bool)> {
                     }
                 }
                 '{' if paren <= 0 && square <= 0 && angle <= 0 => return Some((at, true)),
-                ';' if paren <= 0 && square <= 0 && angle <= 0 => return Some((at, false)),
+                ';' if paren <= 0 && square <= 0 => return Some((at, false)),
                 _ => {}
             }
             prev = c;
@@ -562,7 +588,7 @@ pub(super) fn token(blank: &mut Blank, c: char) -> bool {
             blank.skip_quote('"');
         }
         '\'' => return quote(blank),
-        'r' | 'b' => return prefixed(blank, c),
+        'r' | 'b' | 'c' => return prefixed(blank, c),
         _ => return false,
     }
     true
@@ -591,7 +617,7 @@ fn quote(blank: &mut Blank) -> bool {
     true
 }
 
-// `r"…"`, `r#"…"#`, `b"…"`, `b'…'`, `br#"…"#`: the prefixes that keep a literal whole.
+// `r"…"`, `r#"…"#`, `b"…"`, `b'…'`, `br#"…"#`, `c"…"`, `cr#"…"#`: the prefixes that keep a literal whole.
 fn prefixed(blank: &mut Blank, c: char) -> bool {
     if c == 'r' {
         let mut k = 1;
@@ -606,7 +632,7 @@ fn prefixed(blank: &mut Blank, c: char) -> bool {
             return true;
         }
     }
-    if c == 'b' {
+    if c == 'b' || c == 'c' {
         match blank.peek(1) {
             Some('"') => {
                 blank.skip(2);
@@ -614,7 +640,7 @@ fn prefixed(blank: &mut Blank, c: char) -> bool {
                 blank.skip_quote('"');
                 return true;
             }
-            Some('\'') => {
+            Some('\'') if c == 'b' => {
                 blank.skip(1);
                 return quote(blank);
             }

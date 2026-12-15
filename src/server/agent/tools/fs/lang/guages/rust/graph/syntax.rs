@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::super::outline;
-use crate::server::agent::tools::fs::lang::{self, Table};
+use crate::server::agent::tools::fs::lang;
 
 // One parsed `use` statement from a Rust source file.
 pub(super) struct UseStmt {
@@ -40,20 +40,13 @@ pub(super) fn declarations(text: &str) -> Vec<(usize, (String, String))> {
     let (lines, _) = code.lines();
     for (at, line) in lines.enumerate() {
         let raw = strip_attrs(line.trim_start());
-        let vis = if raw.starts_with("pub") {
-            let rest = strip_vis(raw);
-            if rest.len() < raw.len() {
-                let end = raw
-                    .find(')')
-                    .map_or_else(|| raw.find(' ').unwrap_or(raw.len()), |i| i + 1);
-                raw[..end].trim().to_string()
-            } else {
-                "pub".to_string()
-            }
+        let after_vis = strip_vis(raw);
+        let vis = if after_vis.len() < raw.len() {
+            raw[..raw.len() - after_vis.len()].trim().to_string()
         } else {
             "private".to_string()
         };
-        let Some(rest) = strip_vis(raw).strip_prefix("mod ") else {
+        let Some(rest) = after_vis.strip_prefix("mod ") else {
             continue;
         };
         let rest = rest.trim_end();
@@ -70,25 +63,24 @@ pub(super) fn declarations(text: &str) -> Vec<(usize, (String, String))> {
 
 // A file's `pub` items, signature only.
 pub(super) fn export_items(path: &Path, text: &str) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let table = lang::table(path, text);
+    let table = outline::table(path, text);
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let raw = strip_attrs(lines[i].trim_start());
-        if !raw.starts_with("pub") || !exportable(&table, i) {
-            i += 1;
+    for (_, line) in table.pieces() {
+        if matches!(
+            lang::shape(&table, line),
+            None | Some("use" | "impl" | "mod")
+        ) {
             continue;
         }
-        let mut buf = raw.to_string();
-        let mut j = i;
-        while !buf.contains('{') && !buf.contains(';') && j + 1 < lines.len() && j - i < 6 {
-            j += 1;
-            buf.push(' ');
-            buf.push_str(lines[j].trim());
+        let Some(exact) = line.exact.as_deref() else {
+            continue;
+        };
+        let raw = strip_attrs(exact);
+        if strip_vis(raw).len() == raw.len() {
+            continue;
         }
-        let cut = buf.find(['{', ';']).unwrap_or(buf.len());
-        let signature = buf[..cut]
+        let head = raw.split(['{', ';']).next().unwrap_or(raw);
+        let signature = head
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -96,19 +88,8 @@ pub(super) fn export_items(path: &Path, text: &str) -> Vec<String> {
             .replace(" )", ")")
             .replace(",)", ")");
         out.push(signature);
-        i = j + 1;
     }
     out
-}
-
-fn exportable(table: &Table, at: usize) -> bool {
-    table.line(at).is_some_and(|line| {
-        line.head()
-            && !matches!(
-                lang::shape(table, line),
-                None | Some("use" | "impl" | "mod")
-            )
-    })
 }
 
 // Unified scanner for every `use` statement (both private and `pub use`), collapsing multi-line trees.
@@ -118,8 +99,9 @@ pub(super) fn scan_uses(text: &str) -> Vec<UseStmt> {
     let mut i = 0;
     while i < code.len() {
         let raw = strip_attrs(code.at(i).trim_start());
-        let public = raw.starts_with("pub");
-        let Some(rest) = strip_vis(raw).strip_prefix("use ") else {
+        let after_vis = strip_vis(raw);
+        let public = after_vis.len() < raw.len();
+        let Some(rest) = after_vis.strip_prefix("use ") else {
             i += 1;
             continue;
         };
@@ -134,6 +116,7 @@ pub(super) fn scan_uses(text: &str) -> Vec<UseStmt> {
             i += 1;
             let next = code.at(i).trim();
             if public {
+                raw_buf.push(' ');
                 raw_buf.push_str(next);
             }
             body_buf.push(' ');
@@ -227,13 +210,13 @@ fn split_group(tree: &str) -> Option<(&str, &str)> {
     let open = tree.find('{')?;
     let mut depth = 0;
     let mut close = None;
-    for (at, ch) in tree.char_indices().skip(open) {
+    for (at, ch) in tree[open..].char_indices() {
         match ch {
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
                 if depth == 0 {
-                    close = Some(at);
+                    close = Some(open + at);
                     break;
                 }
             }
@@ -270,6 +253,9 @@ pub(crate) fn strip_vis(line: &str) -> &str {
     let Some(rest) = line.strip_prefix("pub") else {
         return line;
     };
+    if !matches!(rest.chars().next(), Some(c) if c.is_whitespace() || c == '(') {
+        return line;
+    }
     let rest = rest.trim_start();
     if let Some(inner) = rest.strip_prefix('(')
         && let Some(end) = inner.find(')')

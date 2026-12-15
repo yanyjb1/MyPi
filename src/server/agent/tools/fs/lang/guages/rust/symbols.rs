@@ -130,8 +130,20 @@ fn module_rows(
             let inline = end > index;
             let mut roots: Vec<PathBuf> = Vec::new();
             if !inline {
-                let dir = base.join(a);
-                let single = base.join(format!("{a}.rs"));
+                let mut search = base.to_path_buf();
+                let stem = src
+                    .path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                if !matches!(stem, "mod" | "lib" | "main" | "") {
+                    let beside = base.join(stem);
+                    if loader.is_dir(&beside) {
+                        search = beside;
+                    }
+                }
+                let dir = search.join(a);
+                let single = search.join(format!("{a}.rs"));
                 if loader.is_dir(&dir) {
                     roots.push(dir);
                 }
@@ -333,8 +345,21 @@ fn impl_names(header: &str) -> (Option<String>, Option<String>) {
 }
 
 fn after_word<'a>(header: &'a str, word: &str) -> Option<&'a str> {
-    let at = header.find(word)?;
-    Some(&header[at + word.len()..])
+    let bytes = header.as_bytes();
+    let mut from = 0;
+    while let Some(rel) = header[from..].find(word) {
+        let start = from + rel;
+        let end = start + word.len();
+        let before_ok = start == 0
+            || !bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'_';
+        let after_ok = end == bytes.len()
+            || !bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_';
+        if before_ok && after_ok {
+            return Some(&header[end..]);
+        }
+        from = end;
+    }
+    None
 }
 
 fn own_target(header: &str) -> Option<String> {

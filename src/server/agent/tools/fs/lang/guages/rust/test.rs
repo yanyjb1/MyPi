@@ -57,19 +57,47 @@ fn test_at(table: &Table, raw: &[&str], at: usize) -> Option<String> {
 fn block_start(raw: &[&str], at: usize) -> usize {
     let mut first = at;
     let mut probe = at;
+    let mut depth = 0i32;
     while probe > 0 {
         let above = raw[probe - 1].trim();
-        if above.is_empty() || above.starts_with("//") {
+        if depth == 0 && (above.is_empty() || above.starts_with("//")) {
             probe -= 1;
             continue;
         }
-        if !above.starts_with("#[") {
-            break;
+        let next = depth + close_delta(above);
+        if depth > 0 {
+            depth = next.max(0);
+            first = probe - 1;
+            probe -= 1;
+            continue;
         }
-        first = probe - 1;
-        probe -= 1;
+        if above.starts_with("#[") {
+            first = probe - 1;
+            probe -= 1;
+            continue;
+        }
+        if above.ends_with(']') && next > 0 {
+            depth = next;
+            first = probe - 1;
+            probe -= 1;
+            continue;
+        }
+        break;
     }
     first
+}
+
+fn close_delta(line: &str) -> i32 {
+    let code = line.split("//").next().unwrap_or(line);
+    let mut delta = 0i32;
+    for ch in code.chars() {
+        match ch {
+            ']' => delta += 1,
+            '[' => delta -= 1,
+            _ => {}
+        }
+    }
+    delta
 }
 
 // Whether one attribute makes its item a test: `#[test]`, `#[tokio::test]`, `#[actix_rt::test]`.
@@ -303,7 +331,7 @@ fn fault_of(root: &Path, files: &[PathBuf], name: &str, body: &[String]) -> Faul
     let mut line = 1usize;
     for text in body {
         let text = text.trim();
-        if text.is_empty() || text.starts_with("note:") {
+        if text.is_empty() || text.starts_with("note: run with ") {
             continue;
         }
         if let Some(at) = text.find(" panicked at ") {
@@ -375,6 +403,9 @@ fn target_of(root: &Path, file: &Path) -> Vec<String> {
     }
     if rel.starts_with("examples/") {
         return vec!["--examples".to_string()];
+    }
+    if rel.starts_with("benches/") {
+        return vec!["--benches".to_string()];
     }
     if root.join("src/lib.rs").is_file() {
         vec!["--lib".to_string()]

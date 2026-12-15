@@ -73,11 +73,16 @@ impl<'a> Painter<'a> {
                 self.begin(Ink::Comment);
                 self.block();
                 self.end();
-            } else if ch == '"' || (ch == 'b' && self.peek(1) == Some('"')) {
-                let lead = usize::from(ch == 'b');
+            } else if ch == '"' || (matches!(ch, 'b' | 'c') && self.peek(1) == Some('"')) {
+                let lead = usize::from(ch != '"');
                 self.begin(Ink::String);
                 self.eat(lead + 1);
                 self.until('"', 0);
+                self.end();
+            } else if ch == 'b' && self.peek(1) == Some('\'') {
+                self.begin(Ink::String);
+                self.eat(2);
+                self.until('\'', 0);
                 self.end();
             } else if ch == '\'' {
                 self.character();
@@ -89,7 +94,10 @@ impl<'a> Painter<'a> {
                 self.word();
             } else if "+-*/%=<>!&|^?~".contains(ch) {
                 self.begin(Ink::Operator);
-                while self.at < self.text.len() && "+-*/%=<>!&|^?~".contains(self.cur()) {
+                while self.at < self.text.len()
+                    && "+-*/%=<>!&|^?~".contains(self.cur())
+                    && !(self.cur() == '/' && matches!(self.peek(1), Some('/' | '*')))
+                {
                     self.eat(1);
                 }
                 self.end();
@@ -171,12 +179,14 @@ impl<'a> Painter<'a> {
 
     fn number(&mut self) {
         let mut last = '\0';
+        let mut dot = false;
         while self.at < self.text.len() {
             let ch = self.cur();
             if ch.is_alphanumeric() || ch == '_' {
                 last = ch;
                 self.eat(1);
-            } else if ch == '.' {
+            } else if ch == '.' && !dot && self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
+                dot = true;
                 self.eat(1);
                 last = ch;
             } else if (ch == '+' || ch == '-') && (last == 'e' || last == 'E') {

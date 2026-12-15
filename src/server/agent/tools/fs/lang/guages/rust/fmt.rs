@@ -89,7 +89,12 @@ fn edition_of(manifest: &str) -> Option<String> {
         let Some(value) = rest.strip_prefix('=') else {
             continue;
         };
-        let value = value.trim().trim_matches(['"', '\'']);
+        let value = value
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches(['"', '\'']);
         if matches!(value, "2015" | "2018" | "2021" | "2024") {
             return Some(value.to_string());
         }
@@ -103,7 +108,9 @@ fn parse_stderr(stderr: &str) -> Unparsed {
     for raw in stderr.lines() {
         let trimmed = raw.trim();
         if let Some(rest) = trimmed.strip_prefix("--> ") {
-            place = position(rest);
+            if place.is_none() {
+                place = position(rest);
+            }
             continue;
         }
         if message.is_some() {

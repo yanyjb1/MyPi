@@ -49,8 +49,8 @@ fn run(root: &Path, _touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         return Check::Unchecked("the turn was stopped".to_string());
     }
     let (mut faults, mut warns) = diagnostics(root, &ran.out);
-    faults.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
-    warns.dedup_by(|a, b| a.file == b.file && a.line == b.line && a.message == b.message);
+    dedup_faults(&mut faults);
+    dedup_faults(&mut warns);
     if faults.is_empty() && warns.is_empty() {
         // A cargo that failed before it compiled leaves no diagnostic behind: its exit code is the only evidence the crate was never checked.
         return if ran.code == Some(0) {
@@ -152,12 +152,7 @@ pub(super) fn diagnostics(root: &Path, out: &str) -> (Vec<Fault>, Vec<Fault>) {
             }
         }
         helps.truncate(2);
-        let file = Path::new(file);
-        let named = if file.is_absolute() {
-            file.to_path_buf()
-        } else {
-            root.join(file)
-        };
+        let named = resolve_diagnostic_path(root, Path::new(file));
         list.push(Fault {
             file: view::rel(root, &named),
             line,
@@ -186,12 +181,49 @@ fn package_name(manifest: &str) -> Option<String> {
         let Some(rest) = rest.trim_start().strip_prefix('=') else {
             continue;
         };
-        let value = rest.trim().trim_matches('"').trim_matches('\'');
+        let value = rest
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches(['"', '\'']);
         if !value.is_empty() {
             return Some(value.to_string());
         }
     }
     None
+}
+
+// Drop duplicate diagnostics even when they are not adjacent (e.g. lib + bin targets).
+fn dedup_faults(list: &mut Vec<Fault>) {
+    let mut seen: Vec<(String, usize, String)> = Vec::with_capacity(list.len());
+    list.retain(|fault| {
+        let key = (fault.file.clone(), fault.line, fault.message.clone());
+        if seen.contains(&key) {
+            false
+        } else {
+            seen.push(key);
+            true
+        }
+    });
+}
+
+// In a Cargo workspace, rustc emits paths relative to the workspace root rather than the member crate root.
+fn resolve_diagnostic_path(root: &Path, file: &Path) -> PathBuf {
+    if file.is_absolute() {
+        return file.to_path_buf();
+    }
+    let direct = root.join(file);
+    if direct.is_file() {
+        return direct;
+    }
+    for ancestor in root.ancestors().skip(1) {
+        let candidate = ancestor.join(file);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    direct
 }
 
 // The `cargo` to run: the one beside this executable first, then whatever PATH holds.
