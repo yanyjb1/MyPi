@@ -20,3 +20,11 @@ The built-in performance benchmark: it measures the real product's own latency, 
 1. It measures the stand-in, never a real network or a real model; provider latency is out of scope by design.
 2. Resource sampling is best effort and platform specific; on an unsupported platform a run still completes but yields no memory or CPU figures.
 3. It writes reports for a human and for comparison across runs; it does not gate a build, fail on a threshold, or run anywhere but when invoked.
+
+## 4. Methodology and workloads
+
+1. Startup probes: measures cold start from zero (spawning `mypi --server` plus a fresh TUI process until the first frame) and warm start (attaching a fresh TUI process to the already-running server).
+2. Staged multi-process workload: runs 5 concurrent standalone TUI worker processes across 5 HTTP-request milestones (`--quick`: `100, 250, 500, 1000, 2000`; full: `1000, 2000, 4000, 8000, 16000`). Between stages every active worker executes `/q` and resumes in a fresh process so resume first-frame latency is measured across growing histories.
+3. Realistic context and tool traffic: the local mock gateway serves SSE responses over keep-alive connections with 4 KB rolling prefix-cache tracking, randomized tool chains (`0..=200` calls per turn covering `grep`, `shell`, `read`, `splice`, and `todo`), randomized CJK thinking/body paragraphs (`0..=200` lines, up to `500` CJK chars per line, capped at `200,000` CJK chars per turn), and fixed `2,000`-char compaction summaries.
+4. Compaction thresholds: `--quick` configures a `1,000,000`-token window with compaction at `800,000` tokens (80%); full configures a `2,000,000`-token window with compaction at `1,600,000` tokens (80%).
+5. Rendering and idle sampling: each worker records 600 scroll frames per stage (`p80` / `p99` / `max`), a background sampler tracks OS-reported RSS and CPU for the server and every TUI process, and a final 1-second idle probe verifies 0% busy-loop CPU on the heaviest session. Reports are written to `bench_report.md` and `bench_report.json`.
