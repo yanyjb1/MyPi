@@ -3,6 +3,9 @@ name = "mypi"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+description = "A lightweight, low-memory, multi-client Rust coding agent with native TUI and zero-framework WebUI."
+repository = "https://github.com/yanyjb1/MyPi"
+readme = "README.md"
 [features]
 default = ["browser"]
 # 浏览器工具族：两套调试协议客户端、HTML 读取与转换、URL 解析。没有浏览器的机器用 --no-default-features 编。
