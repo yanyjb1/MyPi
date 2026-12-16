@@ -99,15 +99,14 @@ impl Request {
             &ctx.system,
             messages,
             tail,
-            ctx.tools_json.clone(),
+            ctx.tools_json.as_ref(),
             ctx.effort,
         );
         let line = Line::new(ctx.live.clone(), ctx.session);
         let mut forward = Forward::new(&line, sink, self.options.streaming);
         let mut round = super::transport::headers::Round::new(&ctx.headers);
-        let outcome = client.complete(&req, &mut forward, &line, &ctx.stop, &ctx.link, &mut round);
-        // The rebuilt conversation and its wire bytes were the request's largest blocks; the reply is in hand, neither is read again, so hand their pages back before the next lap rebuilds them.
-        drop(req);
+        let outcome = client.complete(req, &mut forward, &line, &ctx.stop, &ctx.link, &mut round);
+        // The wire bytes were the request's largest temporary buffer; hand freed pages back before the next lap.
         crate::platform::mem::reclaim();
         match outcome {
             Ok(message) => {

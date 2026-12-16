@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::{Value, json};
 
-use crate::server::agent::request::message::{AssistantMessage, WireMessage};
+use crate::server::agent::request::message::{
+    AssistantMessage, ImagePart, OutboundCall, WireMessage,
+};
 use crate::server::agent::request::protocol::{
     Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
 };
@@ -31,7 +32,7 @@ impl Default for Completion {
 }
 
 impl Protocol for Completion {
-    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest) -> Result<WireRequest> {
+    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireRequest> {
         let body = write_body(req)?;
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
         if endpoint.auth_header {
@@ -61,14 +62,25 @@ impl Protocol for Completion {
 }
 
 // The body is written straight into bytes, keys in sorted order so the bytes match the old map build: model, messages, streaming usage, the token ceiling, and the tools.
-fn write_body(req: &ProtocolRequest) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
+fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(req.estimated_body_bytes());
     serde_json::to_writer(&mut out, &Body { req })?;
     Ok(out)
 }
 
 struct Body<'a> {
-    req: &'a ProtocolRequest,
+    req: &'a ProtocolRequest<'a>,
+}
+
+struct IncludeUsage;
+
+impl Serialize for IncludeUsage {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(1))?;
+        map.serialize_entry("include_usage", &true)?;
+        map.end()
+    }
 }
 
 impl Serialize for Body<'_> {
@@ -78,7 +90,7 @@ impl Serialize for Body<'_> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("max_completion_tokens", &req.max_output_tokens)?;
         map.serialize_entry("messages", &Messages(&req.messages))?;
-        map.serialize_entry("model", &req.model)?;
+        map.serialize_entry("model", req.model)?;
         // `Auto` names no rung: the field stays off the body and the host keeps its default.
         if req.effort != Effort::Auto {
             map.serialize_entry("reasoning_effort", req.effort.as_str())?;
@@ -86,7 +98,7 @@ impl Serialize for Body<'_> {
         map.serialize_entry("stream", &req.stream)?;
         // Without this the stream names no usage at all, and there is no bill to keep.
         if req.stream {
-            map.serialize_entry("stream_options", &json!({ "include_usage": true }))?;
+            map.serialize_entry("stream_options", &IncludeUsage)?;
         }
         // An empty roster omits the field: strict hosts reject `"tools": []`.
         if req
@@ -94,60 +106,164 @@ impl Serialize for Body<'_> {
             .as_array()
             .is_some_and(|list| !list.is_empty())
         {
-            map.serialize_entry("tools", req.tools_json.as_ref())?;
+            map.serialize_entry("tools", req.tools_json)?;
         }
         map.end()
     }
 }
 
-// The message list, streamed one entry at a time so no whole-history tree is ever built.
-struct Messages<'a>(&'a [WireMessage]);
+// The message list, streamed directly into JSON without intermediate Value trees.
+struct Messages<'a>(&'a [WireMessage<'a>]);
 
 impl Serialize for Messages<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeSeq;
         let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
         for message in self.0 {
-            let value = serde_json::to_value(message).expect("Message serialization is infallible");
-            let value = with_tool_images(value);
-            seq.serialize_element(&value)?;
+            seq.serialize_element(&MessageEntry(message))?;
         }
         seq.end()
     }
 }
 
-// A tool result carrying images becomes the standard content-parts array; text alone stays a string, so a text-only request keeps its bytes untouched.
-fn with_tool_images(mut message: Value) -> Value {
-    let Some(object) = message.as_object_mut() else {
-        return message;
-    };
-    if object.get("role").and_then(Value::as_str) != Some("tool") {
-        return message;
+struct MessageEntry<'a>(&'a WireMessage<'a>);
+
+impl Serialize for MessageEntry<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self.0 {
+            WireMessage::System { content } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("content", content)?;
+                map.serialize_entry("role", "system")?;
+                map.end()
+            }
+            WireMessage::User { content } => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("content", content.as_ref())?;
+                map.serialize_entry("role", "user")?;
+                map.end()
+            }
+            WireMessage::Assistant {
+                content,
+                tool_calls,
+                ..
+            } => {
+                let len = if tool_calls.is_empty() { 2 } else { 3 };
+                let mut map = serializer.serialize_map(Some(len))?;
+                map.serialize_entry("content", content)?;
+                map.serialize_entry("role", "assistant")?;
+                if !tool_calls.is_empty() {
+                    map.serialize_entry("tool_calls", &CallList(tool_calls))?;
+                }
+                map.end()
+            }
+            WireMessage::Tool {
+                tool_call_id,
+                content,
+                images,
+            } => {
+                let mut map = serializer.serialize_map(Some(3))?;
+                if images.is_empty() {
+                    map.serialize_entry("content", content)?;
+                } else {
+                    map.serialize_entry("content", &ToolParts { text: content, images })?;
+                }
+                map.serialize_entry("role", "tool")?;
+                map.serialize_entry("tool_call_id", tool_call_id.as_ref())?;
+                map.end()
+            }
+        }
     }
-    let Some(raw) = object.remove("images") else {
-        return message;
-    };
-    let images = raw.as_array().cloned().unwrap_or_default();
-    if images.is_empty() {
-        return message;
+}
+
+struct CallList<'a>(&'a [OutboundCall<'a>]);
+
+impl Serialize for CallList<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for call in self.0 {
+            seq.serialize_element(&CallEntry(call))?;
+        }
+        seq.end()
     }
-    let text = object
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let mut parts = vec![json!({ "type": "text", "text": text })];
-    for image in images {
-        let format = image.get("format").and_then(Value::as_str).unwrap_or("png");
-        let data = image
-            .get("data")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        parts.push(json!({
-            "type": "image_url",
-            "image_url": { "url": format!("data:image/{format};base64,{data}") },
-        }));
+}
+
+struct CallEntry<'a>(&'a OutboundCall<'a>);
+
+impl Serialize for CallEntry<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry("function", &FunctionEntry(self.0))?;
+        map.serialize_entry("id", self.0.id.as_ref())?;
+        map.serialize_entry("type", "function")?;
+        map.end()
     }
-    object.insert("content".to_string(), Value::Array(parts));
-    message
+}
+
+struct FunctionEntry<'a>(&'a OutboundCall<'a>);
+
+impl Serialize for FunctionEntry<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("arguments", self.0.arguments)?;
+        map.serialize_entry("name", self.0.name)?;
+        map.end()
+    }
+}
+
+struct ToolParts<'a> {
+    text: &'a str,
+    images: &'a [ImagePart],
+}
+
+impl Serialize for ToolParts<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(1 + self.images.len()))?;
+        seq.serialize_element(&TextPart(self.text))?;
+        for image in self.images {
+            seq.serialize_element(&ImagePartEntry(image))?;
+        }
+        seq.end()
+    }
+}
+
+struct TextPart<'a>(&'a str);
+
+impl Serialize for TextPart<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("text", self.0)?;
+        map.serialize_entry("type", "text")?;
+        map.end()
+    }
+}
+
+struct ImagePartEntry<'a>(&'a ImagePart);
+
+impl Serialize for ImagePartEntry<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("image_url", &ImageUrlEntry(self.0))?;
+        map.serialize_entry("type", "image_url")?;
+        map.end()
+    }
+}
+
+struct ImageUrlEntry<'a>(&'a ImagePart);
+
+impl Serialize for ImageUrlEntry<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let url = format!("data:image/{};base64,{}", self.0.format, self.0.data);
+        let mut map = serializer.serialize_map(Some(1))?;
+        map.serialize_entry("url", &url)?;
+        map.end()
+    }
 }

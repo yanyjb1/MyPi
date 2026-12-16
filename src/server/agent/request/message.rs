@@ -1,5 +1,7 @@
 // The stored message and the wire message: one read-side shape, one outbound shape.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -38,35 +40,37 @@ pub enum Message {
 
 // ---- the outbound shapes ----
 
-// One conversation message; the role is its identity.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "role", rename_all = "snake_case")]
-pub enum WireMessage {
+// One conversation message on the wire; borrows stored text whenever no rewrite is needed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WireMessage<'a> {
     System {
-        content: String,
+        content: &'a str,
     },
     User {
-        content: String,
+        content: Cow<'a, str>,
     },
     Assistant {
-        #[serde(default)]
-        content: Option<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        tool_calls: Vec<WireCall>,
-        // Never serialized here: a protocol decides per host whether it goes out.
-        #[serde(skip)]
-        reasoning: Option<String>,
+        content: Option<&'a str>,
+        tool_calls: Vec<OutboundCall<'a>>,
+        // Never serialized by default: a protocol decides per host whether it goes out.
+        reasoning: Option<&'a str>,
     },
     Tool {
-        tool_call_id: String,
-        content: String,
-        // Images the tool attached; an empty list serializes nothing.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        images: Vec<ImagePart>,
+        tool_call_id: Cow<'a, str>,
+        content: &'a str,
+        images: &'a [ImagePart],
     },
 }
 
-// One call on the wire.
+// One outbound tool call, borrowing its name and raw JSON arguments from stored history.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutboundCall<'a> {
+    pub id: Cow<'a, str>,
+    pub name: &'a str,
+    pub arguments: &'a str,
+}
+
+// One call decoded from a stream.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WireCall {
     pub id: String,

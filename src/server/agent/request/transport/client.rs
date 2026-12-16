@@ -53,7 +53,7 @@ impl Client {
     // One call, retried per policy. A transport failure announces itself once; a torn tool call is resent silently before it settles.
     pub fn complete(
         &self,
-        req: &ProtocolRequest,
+        req: ProtocolRequest<'_>,
         out: &mut dyn Output,
         line: &Line,
         cancel: &Stop,
@@ -64,7 +64,9 @@ impl Client {
         let mut attempt = 0u32;
         let mut broken = 0u32;
 
-        let wire = self.protocol.request(&self.endpoint, req)?;
+        let wire = self.protocol.request(&self.endpoint, &req)?;
+        // Drop the borrowed message list before waiting on the network stream.
+        drop(req);
         loop {
             if cancel.is_stopped() {
                 break Err(anyhow::Error::new(Failure::Cancelled));
