@@ -1,13 +1,13 @@
-//! Storage schema: the SQLite layout and the connection's three settings.
-//! A version mismatch drops and rebuilds; there is no migration.
+// Storage schema: the SQLite layout and the connection's three settings.
+// A version mismatch drops and rebuilds; there is no migration.
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-/// Layout version. A mismatch wipes the database and rebuilds it.
-pub const SCHEMA_VERSION: i64 = 20;
+// Layout version. A mismatch wipes the database and rebuilds it.
+pub const SCHEMA_VERSION: i64 = 21;
 
-/// Open (or create) the database and make sure its layout is current.
+// Open (or create) the database and make sure its layout is current.
 pub fn prepare(path: &std::path::Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)

@@ -95,10 +95,16 @@ impl Serialize for Body<'_> {
         if req.effort != Effort::Auto {
             map.serialize_entry("reasoning_effort", req.effort.as_str())?;
         }
+        if let Some(seed) = req.sampling.seed {
+            map.serialize_entry("seed", &seed)?;
+        }
         map.serialize_entry("stream", &req.stream)?;
         // Without this the stream names no usage at all, and there is no bill to keep.
         if req.stream {
             map.serialize_entry("stream_options", &IncludeUsage)?;
+        }
+        if let Some(temperature) = req.sampling.temperature {
+            map.serialize_entry("temperature", &temperature)?;
         }
         // An empty roster omits the field: strict hosts reject `"tools": []`.
         if req
@@ -107,6 +113,9 @@ impl Serialize for Body<'_> {
             .is_some_and(|list| !list.is_empty())
         {
             map.serialize_entry("tools", req.tools_json)?;
+        }
+        if let Some(top_p) = req.sampling.top_p {
+            map.serialize_entry("top_p", &top_p)?;
         }
         map.end()
     }

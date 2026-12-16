@@ -1,18 +1,18 @@
-//! Decoding: a database row becomes a [`shape`](super::shape) value. It is internal to storage: the
-//! reader uses it, and no caller names a column.
+// Decoding: a database row becomes a `shape` value. It is internal to storage: the
+// reader uses it, and no caller names a column.
 
 use anyhow::{Context, Result};
 
 use super::shape::{Block, BlockKind, RequestMeta, SessionMeta, TurnRow};
 
-/// Decode a run of interval ids into `Vec<[i64; 2]>`. An unreadable value is
-/// a broken row: error, never silently empty.
+// Decode a run of interval ids into `Vec<[i64; 2]>`. An unreadable value is
+// a broken row: error, never silently empty.
 pub(crate) fn parse_blocks(raw: &str) -> Result<Vec<[i64; 2]>> {
     serde_json::from_str(raw)
         .with_context(|| format!("a round's block index is unreadable: {raw:.80}"))
 }
 
-/// Encode interval ids as JSON.
+// Encode interval ids as JSON.
 pub(crate) fn encode_blocks(blocks: &[[i64; 2]]) -> String {
     serde_json::to_string(blocks).expect("interval pairs always serialize")
 }
@@ -28,10 +28,11 @@ pub(crate) fn session_meta(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionMet
         anchor: r.get(6)?,
         meta: r.get(7)?,
         parent: r.get(8)?,
+        sampling: r.get(9)?,
     })
 }
 
-/// One block row, in [`BLOCK_COLS`] order.
+// One block row, in `BLOCK_COLS` order.
 pub(crate) fn block_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Block> {
     let raw: String = r.get(1)?;
     let kind = BlockKind::parse(&raw).map_err(|e| {
@@ -64,17 +65,17 @@ pub(crate) fn block_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Block> {
     })
 }
 
-/// A nullable integer column as an unsigned count.
+// A nullable integer column as an unsigned count.
 fn count(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<u64>> {
     Ok(r.get::<_, Option<i64>>(i)?.map(|v| v.max(0) as u64))
 }
 
-/// A nullable 0/1 column as a flag.
+// A nullable 0/1 column as a flag.
 fn flag(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<bool>> {
     Ok(r.get::<_, Option<i64>>(i)?.map(|v| v != 0))
 }
 
-/// A nullable JSON column, read as a value; an unreadable one is a broken row.
+// A nullable JSON column, read as a value; an unreadable one is a broken row.
 fn json(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<serde_json::Value>> {
     let Some(raw) = r.get::<_, Option<String>>(i)? else {
         return Ok(None);
@@ -103,15 +104,15 @@ pub(crate) const BLOCK_COLS: &str = "block_id, type, content, prefix, suffix,
      usage_total, usage_prompt, usage_completion, usage_cached, usage_cache_write,
      usage_reasoning, call_id, name, args, intent, text, first, ok, result, memo,
      duration_ms, ts, images";
-/// A session row's columns, in [`session_meta`] read order.
+// A session row's columns, in `session_meta` read order.
 pub(crate) const SESSION_COLS: &str =
-    "id, name, started_at, cwd, provider, model, anchor, meta, parent";
+    "id, name, started_at, cwd, provider, model, anchor, meta, parent, sampling";
 
-/// A request archive row's columns, in [`request_from_row`] read order.
+// A request archive row's columns, in `request_from_row` read order.
 pub(crate) const REQUEST_COLS: &str =
     "request_id, hash, model, provider, system, tools_json, baseline_prompt";
 
-/// One request archive row: its id, its hash, and the archive itself.
+// One request archive row: its id, its hash, and the archive itself.
 pub(crate) fn request_from_row(
     r: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<(i64, String, RequestMeta)> {
@@ -128,8 +129,8 @@ pub(crate) fn request_from_row(
     ))
 }
 
-/// A round row's columns, in [`turn_from_row`] read order.
+// A round row's columns, in `turn_from_row` read order.
 pub(crate) const TURN_COLS: &str = "t.turn_id, t.blocks, t.stop_reason, t.provider, t.model";
 
-/// The round table, aliased `t`.
+// The round table, aliased `t`.
 pub(crate) const TURN_FROM: &str = "FROM turns t";

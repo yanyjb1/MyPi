@@ -9,7 +9,7 @@ use super::live::Event;
 pub use super::message::Usage;
 use super::message::{ImagePart, Message};
 use super::transport::link::Link;
-use crate::server::config::Effort;
+use crate::server::config::{Effort, Sampling};
 
 // Where one request goes: which provider serves, which model answers.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -77,6 +77,7 @@ pub struct CallContext {
     pub headers: Arc<super::transport::headers::Session>,
     pub live: Sender<Event>,
     pub effort: Effort,
+    pub sampling: Sampling,
 }
 
 // One lap's input.

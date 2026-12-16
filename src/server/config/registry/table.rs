@@ -114,6 +114,12 @@ pub fn cost_fields() -> impl Iterator<Item = &'static str> {
         .map(|k| k.name)
 }
 
+pub fn sampling_fields() -> impl Iterator<Item = &'static str> {
+    KEYS.iter()
+        .filter(|k| k.head == "models" && k.path.starts_with("model.<address>.sampling"))
+        .map(|k| k.name)
+}
+
 pub fn model_suffixes() -> impl Iterator<Item = String> {
     KEYS.iter()
         .filter(|k| k.head == "models" && k.path.starts_with(MODEL_PREFIX))

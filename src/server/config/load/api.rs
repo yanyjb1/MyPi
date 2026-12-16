@@ -444,7 +444,7 @@ impl Config {
             .values
             .get(KEY_CONFIG_SERVER_PRUNE_ON_REWIND)
             .and_then(Value::as_bool)
-            .unwrap_or(true)
+            .unwrap_or(false)
     }
 
     // Characters a compaction keeps when the caller names no budget.

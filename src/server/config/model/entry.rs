@@ -1,4 +1,4 @@
-//! One model entry, parsed with warnings.
+// One model entry, parsed with warnings.
 
 use serde_json::json;
 use serde_yaml::{Mapping, Value as Yaml};
@@ -8,6 +8,7 @@ use crate::server::config::Effort;
 use super::super::notice::{ConfigNotice, warn, warn_args};
 use super::super::registry;
 use super::parse::unknown_keys;
+use super::sampling::Sampling;
 use super::types::{Cost, Currency, ModelEntry};
 
 pub(super) fn parse_model(
@@ -120,6 +121,10 @@ pub(super) fn parse_model(
         None => Cost::default(),
         Some(raw) => parse_cost(raw, &key, file, notices),
     };
+    let sampling = match map.get("sampling") {
+        None | Some(Yaml::Null) => Sampling::default(),
+        Some(raw) => parse_sampling(raw, &key, file, notices),
+    };
     Some(ModelEntry {
         id,
         name,
@@ -130,7 +135,59 @@ pub(super) fn parse_model(
         efforts,
         currency,
         cost,
+        sampling,
     })
+}
+
+fn parse_sampling(
+    raw: &Yaml,
+    base: &str,
+    file: &str,
+    notices: &mut Vec<ConfigNotice>,
+) -> Sampling {
+    let Some(map) = raw.as_mapping() else {
+        notices.push(warn(base, file, "config_sampling_not_mapping", "absent"));
+        return Sampling::default();
+    };
+    let allowed: Vec<&str> = registry::sampling_fields().collect();
+    unknown_keys(map, &allowed, &format!("{base}.sampling"), file, notices);
+    let mut sampling = Sampling::default();
+    for (field, slot) in [
+        ("temperature", &mut sampling.temperature),
+        ("top_p", &mut sampling.top_p),
+    ] {
+        let Some(value) = map.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        match value.as_f64() {
+            Some(number) if number.is_finite() => *slot = Some(number),
+            _ => notices.push(warn_args(
+                base,
+                file,
+                "config_sampling_not_number",
+                "absent",
+                json!({"field": field}),
+            )),
+        }
+    }
+    if let Some(value) = map.get("seed")
+        && !value.is_null()
+    {
+        match value.as_i64() {
+            Some(number) => sampling.seed = Some(number),
+            None => notices.push(warn_args(
+                base,
+                file,
+                "config_sampling_not_int",
+                "absent",
+                json!({"field": "seed"}),
+            )),
+        }
+    }
+    sampling
 }
 
 fn parse_cost(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNotice>) -> Cost {

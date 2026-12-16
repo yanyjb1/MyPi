@@ -37,6 +37,8 @@ pub struct Birth {
     pub compact: String,
     // How hard this session's laps ask the model to think; a child inherits it.
     pub effort: crate::server::config::Effort,
+    // Effective sampling parameters for this session; empty leaves all fields off the wire.
+    pub sampling: crate::server::config::Sampling,
     // Whether this session's model takes image parts on the wire.
     pub vision: bool,
     pub meta: Option<i64>,

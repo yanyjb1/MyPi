@@ -84,6 +84,7 @@ impl Store {
             None,
             source.meta,
             Some(t.session),
+            source.sampling.as_deref(),
         )?;
 
         let prefix: Vec<(

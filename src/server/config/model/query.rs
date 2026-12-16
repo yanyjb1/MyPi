@@ -105,6 +105,18 @@ impl ModelsConfig {
                 "cost.output" => Ok(Value::Float(entry.cost.output)),
                 "cost.cacheRead" => Ok(Value::Float(entry.cost.cache_read)),
                 "cost.cacheWrite" => Ok(Value::Float(entry.cost.cache_write)),
+                "sampling.temperature" => Ok(match entry.sampling.temperature {
+                    Some(v) => Value::Float(v),
+                    None => Value::Null,
+                }),
+                "sampling.top_p" => Ok(match entry.sampling.top_p {
+                    Some(v) => Value::Float(v),
+                    None => Value::Null,
+                }),
+                "sampling.seed" => Ok(match entry.sampling.seed {
+                    Some(v) => Value::Int(v),
+                    None => Value::Null,
+                }),
                 _ => Err(format!("unknown model field: {suffix}")),
             };
         }

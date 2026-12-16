@@ -16,6 +16,8 @@ pub enum Change {
         model: String,
         // Whether the new model takes image parts; a switch reaches the tool side too.
         vision: bool,
+        // Effective sampling for the new model (model default merged with session override).
+        sampling: crate::server::config::Sampling,
     },
     Cwd(PathBuf),
 }
@@ -28,6 +30,7 @@ pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Optio
             provider,
             model,
             vision,
+            sampling,
         } => {
             if inner.settings.scrooge {
                 anyhow::bail!("this loop does not allow a model change mid-session");
@@ -38,6 +41,7 @@ pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Optio
                     config.provider = provider.clone();
                     config.model = model.clone();
                     config.effort = crate::server::config::Effort::Auto;
+                    config.sampling = sampling;
                 }
                 // A new model is a new session for the headers: nothing minted survives the switch.
                 handle.headers.renew_session();

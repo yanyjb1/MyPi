@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use crate::platform::stop::Stop;
-use crate::server::config::{Effort, ProtocolId};
+use crate::server::config::{Effort, ProtocolId, Sampling};
 
 use super::super::contract::Block;
 use super::super::live::Stream;
@@ -42,6 +42,8 @@ pub struct ProtocolRequest<'a> {
     pub tools_json: &'a serde_json::Value,
     // How hard to think; `Auto` leaves the field off the body.
     pub effort: Effort,
+    // Optional sampling parameters; absent fields stay off the body.
+    pub sampling: Sampling,
 }
 
 impl ProtocolRequest<'_> {

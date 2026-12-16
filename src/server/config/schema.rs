@@ -47,7 +47,7 @@ keys! {
     KEY_CONFIG_SERVER_PLATFORM_STAMP_SUFFIX = "config", "server.platform.stamp", "suffix", Text, DefaultValue::Text("\nSent From {now}"), "Template placed after the user's text.", true;
     KEY_CONFIG_SERVER_PLATFORM_HOME = "config", "server.platform", "home", Text, DefaultValue::Null, "What `~` stands for everywhere; empty = this platform's own home directory.", true;
     KEY_CONFIG_SERVER_PLATFORM_IPC = "config", "server.platform", "ipc", Text, DefaultValue::Text("os"), "Cross-process endpoint: os, or unix/pipe on the matching platform.", true;
-    KEY_CONFIG_SERVER_PRUNE_ON_REWIND = "config", "server", "pruneOnRewind", Bool, DefaultValue::Bool(true), "On a rewind, true prunes in place and false forks a new branch.", true;
+    KEY_CONFIG_SERVER_PRUNE_ON_REWIND = "config", "server", "pruneOnRewind", Bool, DefaultValue::Bool(false), "On a rewind, true prunes in place and false forks a new branch.", true;
     KEY_CONFIG_UI_LANG = "config", "ui", "lang", Text, DefaultValue::Text("en"), "The terminal front end's display language: en or zh; anything else keeps en.", true;
     KEY_CONFIG_UI_TUI_HISTORY_CACHE_MARGIN = "config", "ui.tui.zone.main.history", "cacheMargin", Int, DefaultValue::Int(64), "Blocks kept in the history zone's product layer.", true;
     KEY_CONFIG_UI_TUI_HISTORY_FOCUS_LINE = "config", "ui.tui.zone.main.history", "focusLine", Int, DefaultValue::Int(3), "Screen row the sight line sits on, counted from the top of the history zone.", true;
@@ -81,4 +81,7 @@ keys! {
     PATTERN_MODELS_MODEL_COST_OUTPUT = "models", "model.<address>.cost", "output", Float, DefaultValue::Float(0.0), "Output price per 1M tokens.", true;
     PATTERN_MODELS_MODEL_COST_CACHE_READ = "models", "model.<address>.cost", "cacheRead", Float, DefaultValue::Float(0.0), "Cache-read price per 1M tokens.", true;
     PATTERN_MODELS_MODEL_COST_CACHE_WRITE = "models", "model.<address>.cost", "cacheWrite", Float, DefaultValue::Float(0.0), "Cache-write price per 1M tokens.", true;
+    PATTERN_MODELS_MODEL_SAMPLING_TEMPERATURE = "models", "model.<address>.sampling", "temperature", Float, DefaultValue::Null, "Default sampling temperature; absent leaves it off the request.", true;
+    PATTERN_MODELS_MODEL_SAMPLING_TOP_P = "models", "model.<address>.sampling", "top_p", Float, DefaultValue::Null, "Default nucleus sampling top_p; absent leaves it off the request.", true;
+    PATTERN_MODELS_MODEL_SAMPLING_SEED = "models", "model.<address>.sampling", "seed", Int, DefaultValue::Null, "Default sampling seed; absent leaves it off the request.", true;
 }

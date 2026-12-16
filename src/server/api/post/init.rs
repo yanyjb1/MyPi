@@ -1,5 +1,6 @@
 // `init` — the session row, its request archive, and the loop's booking.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use crate::server::agent::tools::registry;
 use crate::server::agent::tools::subagent::FINAL;
 use crate::server::api::route::{opt_str_of, str_of};
 use crate::server::api::{Api, Refuse};
+use crate::server::config::Sampling;
 use crate::server::storage::{Ref, RequestMeta, Row, Submit};
 
 use super::emit;
@@ -41,6 +43,12 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         Some(value) if !value.is_null() => Some(emit::model_of(value)?),
         _ => None,
     };
+    let vars = parse_vars(ask.get("vars"))?;
+    let session_sampling = parse_sampling(ask.get("sampling"))?;
+    let sampling_json = (!session_sampling.is_empty())
+        .then(|| serde_json::to_string(&session_sampling))
+        .transpose()
+        .map_err(|_| Refuse::new("internal"))?;
 
     let cfg = api.cfg();
     let resolved = cfg.resolve_profile(profile.as_deref(), &cwd)?;
@@ -63,7 +71,10 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
     let manuals = Arc::new(registry::roster(&tools));
     let tools_json = serde_json::to_string(&*manuals).map_err(|_| Refuse::new("internal"))?;
 
-    let mut system = resolved.system;
+    let mut system = match vars.as_ref() {
+        Some(map) if !map.is_empty() => render_vars(&resolved.system, map),
+        _ => resolved.system,
+    };
     if cfg.skill_auto_injection() {
         let index = crate::server::agent::tools::skill::index(&cwd);
         if !index.is_empty() {
@@ -90,6 +101,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
                 anchor: None,
                 meta: Some(Ref::Batch(0)),
                 parent: None,
+                sampling: sampling_json,
             },
         ],
     })?;
@@ -99,11 +111,16 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         return Err(Refuse::new("no_session_row"));
     }
 
-    let vision = api
-        .cfg()
-        .model_by_id(&format!("{provider}:{model}"))
+    let resolved_model = api.cfg().model_by_id(&format!("{provider}:{model}"));
+    let vision = resolved_model
+        .as_ref()
         .map(|resolved| resolved.entry.vision)
         .unwrap_or(false);
+    let sampling = resolved_model
+        .as_ref()
+        .map(|resolved| resolved.entry.sampling)
+        .unwrap_or_default()
+        .merge(session_sampling);
     api.ledger().book(Birth {
         session,
         provider,
@@ -113,6 +130,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         manuals,
         compact: resolved.compact_instruction,
         effort,
+        sampling,
         vision,
         meta: Some(archive),
         cwd,
@@ -122,4 +140,120 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         reply["cwd"] = Value::String(relanded);
     }
     Ok(reply)
+}
+
+fn parse_vars(raw: Option<&Value>) -> Result<Option<HashMap<String, String>>, Refuse> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let Some(map) = value.as_object() else {
+        return Err(Refuse::new("payload_key_bad").args(json!({"key": "vars"})));
+    };
+    let mut out = HashMap::with_capacity(map.len());
+    for (k, v) in map {
+        let Some(text) = v.as_str() else {
+            return Err(Refuse::new("payload_key_bad").args(json!({"key": "vars"})));
+        };
+        out.insert(k.clone(), text.to_string());
+    }
+    Ok(Some(out))
+}
+
+fn parse_sampling(raw: Option<&Value>) -> Result<Sampling, Refuse> {
+    let Some(value) = raw else {
+        return Ok(Sampling::default());
+    };
+    if value.is_null() {
+        return Ok(Sampling::default());
+    }
+    let Some(map) = value.as_object() else {
+        return Err(Refuse::new("payload_key_bad").args(json!({"key": "sampling"})));
+    };
+    let mut out = Sampling::default();
+    for (k, v) in map {
+        if v.is_null() {
+            continue;
+        }
+        match k.as_str() {
+            "temperature" => match v.as_f64() {
+                Some(n) if n.is_finite() => out.temperature = Some(n),
+                _ => return Err(Refuse::new("payload_key_bad").args(json!({"key": "sampling"}))),
+            },
+            "top_p" => match v.as_f64() {
+                Some(n) if n.is_finite() => out.top_p = Some(n),
+                _ => return Err(Refuse::new("payload_key_bad").args(json!({"key": "sampling"}))),
+            },
+            "seed" => match v.as_i64() {
+                Some(n) => out.seed = Some(n),
+                None => return Err(Refuse::new("payload_key_bad").args(json!({"key": "sampling"}))),
+            },
+            _ => return Err(Refuse::new("payload_key_bad").args(json!({"key": "sampling"}))),
+        }
+    }
+    Ok(out)
+}
+
+// Single-pass `{{key}}` replacement; keys absent from `vars` stay untouched.
+fn render_vars(template: &str, vars: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        let Some(close) = after.find("}}") else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let key = &after[..close];
+        if let Some(value) = vars.get(key) {
+            out.push_str(value);
+        } else {
+            out.push_str("{{");
+            out.push_str(key);
+            out.push_str("}}");
+        }
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::{parse_sampling, render_vars};
+    use crate::server::config::Sampling;
+    use serde_json::json;
+
+    #[test]
+    fn render_vars_replaces_known_only_in_single_pass() {
+        let vars = HashMap::from([
+            ("name".to_string(), "阿Q".to_string()),
+            ("card".to_string(), "含{{name}}字样".to_string()),
+        ]);
+        let rendered = render_vars("你是{{name}}，身份：{{card}}，保留{{unknown}}和{{unclosed", &vars);
+        assert_eq!(
+            rendered,
+            "你是阿Q，身份：含{{name}}字样，保留{{unknown}}和{{unclosed"
+        );
+    }
+
+    #[test]
+    fn parse_sampling_validates_fields() {
+        let parsed = parse_sampling(Some(&json!({"temperature": 0.6, "seed": 7}))).ok().unwrap();
+        assert_eq!(
+            parsed,
+            Sampling {
+                temperature: Some(0.6),
+                top_p: None,
+                seed: Some(7),
+            }
+        );
+        assert!(parse_sampling(Some(&json!({"unknown": 1}))).is_err());
+        assert!(parse_sampling(Some(&json!({"seed": 1.5}))).is_err());
+    }
 }

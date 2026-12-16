@@ -13,7 +13,7 @@ use crate::ipc::contract::Text;
 use crate::server::agent::r#loop::{Birth, Loop, Settings};
 use crate::server::agent::request::message::ToolDef;
 use crate::server::agent::request::{Options, Request, RetryPolicy, Streaming};
-use crate::server::config::Config;
+use crate::server::config::{Config, Sampling};
 use crate::server::storage::{ReadPool, Reader, Writer};
 
 use super::audit::AuditHub;
@@ -243,6 +243,11 @@ impl Api {
             .as_str()
             .map(PathBuf::from)
             .ok_or_else(|| Refuse::new("no_cwd"))?;
+        let session_sampling: Sampling = row
+            .get("sampling")
+            .filter(|v| !v.is_null())
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
         drop(reader);
 
         let cfg = self.cfg();
@@ -257,10 +262,16 @@ impl Api {
             }
         };
 
-        let vision = cfg
-            .model_by_id(&format!("{provider}:{model}"))
+        let resolved_model = cfg.model_by_id(&format!("{provider}:{model}"));
+        let vision = resolved_model
+            .as_ref()
             .map(|resolved| resolved.entry.vision)
             .unwrap_or(false);
+        let sampling = resolved_model
+            .as_ref()
+            .map(|resolved| resolved.entry.sampling)
+            .unwrap_or_default()
+            .merge(session_sampling);
         self.ledger.book(Birth {
             session,
             provider,
@@ -270,6 +281,7 @@ impl Api {
             manuals,
             compact: profile.compact_instruction,
             effort: crate::server::config::Effort::Auto,
+            sampling,
             vision,
             meta,
             cwd,

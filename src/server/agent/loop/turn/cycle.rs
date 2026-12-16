@@ -120,6 +120,7 @@ fn call_ctx(
         headers: handle.headers.clone(),
         live: inner.out.clone(),
         effort: config.effort,
+        sampling: config.sampling,
     }
 }
 
@@ -268,6 +269,7 @@ fn laps(
                     manuals: spec.manuals,
                     compact: config.compact.clone(),
                     effort: config.effort,
+                    sampling: config.sampling,
                     vision: spec.vision,
                     meta: Some(meta),
                     cwd: spec.cwd,
@@ -437,6 +439,7 @@ fn effects(
                             anchor: Some(anchor),
                             meta: Some(Ref::Batch(meta_at)),
                             parent: None,
+                            sampling: None,
                         },
                     ]);
                     children.push((

@@ -101,6 +101,7 @@ impl Request {
             tail,
             ctx.tools_json.as_ref(),
             ctx.effort,
+            ctx.sampling,
         );
         let line = Line::new(ctx.live.clone(), ctx.session);
         let mut forward = Forward::new(&line, sink, self.options.streaming);

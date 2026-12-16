@@ -5,6 +5,7 @@ use std::sync::Arc;
 use super::effort::Effort;
 use super::header::Header;
 use super::protocol::ProtocolId;
+use super::sampling::Sampling;
 
 #[derive(Debug, Clone)]
 pub struct ModelsConfig {
@@ -40,6 +41,7 @@ pub struct ModelEntry {
     pub efforts: Vec<Effort>,
     pub currency: Currency,
     pub cost: Cost,
+    pub sampling: Sampling,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
