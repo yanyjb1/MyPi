@@ -51,3 +51,7 @@
 语义检查器 -> cargo check
 测试支持 -> cargo test
 支持的最低版本 -> 2018
+
+## bench测试
+
+bench的readme需要让读者知道bench的测试规则，因此，允许它的readme包含额外内容。
