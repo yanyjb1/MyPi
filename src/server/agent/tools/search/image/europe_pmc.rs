@@ -6,9 +6,9 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use regex::Regex;
 
+use super::super::http;
 use super::dispatch::Ctx;
 use super::hit::ImageHit;
-use super::http;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "IMAGE:europe_pmc";

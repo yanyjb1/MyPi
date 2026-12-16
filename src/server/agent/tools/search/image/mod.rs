@@ -6,7 +6,6 @@ mod dispatch;
 mod europe_pmc;
 mod gbif;
 mod hit;
-mod http;
 mod inaturalist;
 mod met;
 mod nasa;

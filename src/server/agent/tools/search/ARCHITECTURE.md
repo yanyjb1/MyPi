@@ -2,19 +2,21 @@
 
 ## Dependency boundaries
 
-1. The entry consumes only the tool contract, the environment it is handed, and the browser domain when the build carries it; it opens no storage of its own.
-2. A tab-driven image source and the text engines may reach the browser domain only under its feature; a build without it offers neither and must not publish them.
-3. Nothing here is reached directly: the registry and the tool table call the entry, and no other module reads a source or the provider set.
+1. It is reached only through the tool table, which hands it the environment and one call and takes back one rendered answer; no other module reads a source, a name set or the register of names.
+2. Inward it may use the tool contract, the environment it is handed, and the browser domain when the build carries it; nothing here opens storage, configuration or a session of its own.
+3. The in-house side reaches only platform services — the outbound HTTP client, the HTML tree, entity decoding and query encoding — and never the browser domain.
+4. A source that walks a rendered page or drives a browser tab may reach the browser domain only under its feature; a build without the browser must publish neither the source nor its name.
 
 ## Internal roles
 
-1. The entry owns the parameter table, the accepted provider set, the schema prose and the text/image branch; it holds no source of its own.
-2. The image side holds every picture source behind one trait and answers one query with one batch of hits, so the entry never learns how a source names itself.
-3. The environment carries the session and its stop signal into the entry and on into the image side, so a blocked read ends when the turn does rather than being polled.
+1. The entry owns the accepted name set, the parameter table and schema prose, and the branch that turns a name's shape onto the path that answers it; it holds no source of its own.
+2. The text side and the image side each gather their sources behind one trait and answer one query with one batch, so the entry never learns how a source names itself or reads its provider.
+3. Within a side, the dispatch resolves a name to its one source and renders that source's batch, while each source only declares its own name and reads its provider's index into uniform hits.
+4. The shared pieces beside them own the one notion each side reuses: a cleaned single-line caption or title, a usable-size filter on pictures, and one render shape per side.
+5. The environment carries the session and its stop into the entry and on into every source, and the one HTTP walk underneath makes the request each in-house source needs, so a blocked read ends when the turn does rather than being polled.
 
 ## Must stay in step
 
-1. The accepted provider set and what every build publishes: the engines plus the open image names plus the browser contribution, laid end to end, so no source is offered that no build compiles and none compiled is unreachable.
-2. The `IMAGE:` prefix and the branch: the prefix in a chosen name is what turns a query onto the image path, so a source's own name must carry it.
-3. The provider description and the accepted set: every offered source is described once with its own phrase, and no name is described that is not offered.
-4. `pages` and the browser's page walk: the tool passes the count and the domain decides when a page adds nothing new.
+1. The accepted name set and what each build publishes: no source is offered that the build cannot answer, and none compiled is unreachable.
+2. A source's own name and the branch that reads it: the name's shape is what turns a query onto the in-house, image or browser path.
+3. A source's description and its offering: every offered name is described once with its own phrase, and no phrase describes a name that is not offered.

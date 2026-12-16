@@ -1,6 +1,4 @@
-// Image search dispatch: the source contract, the run context, the name-to-source table and one query's run.
-
-use std::sync::Arc;
+// Image search dispatch: the source contract, the name-to-source table and one query's run.
 
 use anyhow::{Result, anyhow};
 
@@ -12,6 +10,7 @@ use super::{
     wikimedia, zenodo,
 };
 use crate::server::agent::tools::contract::env::Env;
+pub(super) use crate::server::agent::tools::search::ctx::Ctx;
 
 // The open HTTP sources, read here without a browser.
 pub(crate) const NAMES: &[&str] = &[
@@ -36,17 +35,6 @@ pub(crate) const BING: &str = bing::NAME;
 pub(super) trait Source: Sync {
     fn name(&self) -> &'static str;
     fn images(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<ImageHit>>;
-}
-
-// The conditions a source runs under: the session's environment, whose stop flag cuts a blocked read.
-pub(super) struct Ctx<'a> {
-    pub env: &'a Env,
-}
-
-impl Ctx<'_> {
-    pub(super) fn stop(&self) -> &Arc<crate::platform::stop::Stop> {
-        &self.env.stop
-    }
 }
 
 // The one source behind a name, or none for an unknown one.

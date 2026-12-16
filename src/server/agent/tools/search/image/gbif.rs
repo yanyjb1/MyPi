@@ -3,9 +3,9 @@
 use anyhow::Result;
 use serde_json::Value;
 
+use super::super::http;
 use super::dispatch::Ctx;
 use super::hit::{ImageHit, overscan};
-use super::http;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "IMAGE:gbif";

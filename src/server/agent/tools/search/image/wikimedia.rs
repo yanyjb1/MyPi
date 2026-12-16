@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 
+use super::super::http;
 use super::dispatch::Ctx;
 use super::hit::{ImageHit, MIN_SIDE, overscan};
-use super::http;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "IMAGE:wikimedia";
