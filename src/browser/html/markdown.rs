@@ -2,7 +2,7 @@
 
 use ::url::Url;
 
-use super::tree::{self, Dom};
+use crate::platform::html::{self as tree, Dom};
 
 // A page can nest deeper than the call stack holds, so past this depth a node answers its text alone.
 const DEPTH: usize = 200;

@@ -2,9 +2,8 @@
 
 use super::super::hit::Hit;
 use super::super::provider::SearchProvider;
-use crate::browser::html::tree;
-use crate::browser::url::percent_decode;
-use crate::platform::url::encode_query;
+use crate::platform::html as tree;
+use crate::platform::url::{decode_url, encode_query};
 
 pub(super) const NAME: &str = "bing";
 
@@ -38,7 +37,7 @@ fn unwrap_tracking_href(href: &str) -> String {
     if let Some(pos) = href.find("&u=http") {
         let rest = &href[pos + 3..];
         let end = rest.find('&').unwrap_or(rest.len());
-        return percent_decode(&rest[..end]);
+        return decode_url(&rest[..end]);
     }
     href.to_string()
 }

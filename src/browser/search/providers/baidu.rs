@@ -2,7 +2,7 @@
 
 use super::super::hit::Hit;
 use super::super::provider::{SearchProvider, absolute};
-use crate::browser::html::tree::{self, Dom};
+use crate::platform::html::{self as tree, Dom};
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "baidu";

@@ -225,6 +225,7 @@ impl Dom {
         }
     }
 
+    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
     pub(crate) fn text(&self, node: usize) -> Option<&str> {
         match self.nodes.get(node)? {
             Node::Text(text) => Some(text),
@@ -328,6 +329,7 @@ impl Dom {
     }
 
     // The subtree's text as it stood, for a block that keeps its own spacing.
+    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
     pub(crate) fn raw_text(&self, node: usize) -> String {
         let mut raw = String::new();
         self.gather(node, &mut raw);
