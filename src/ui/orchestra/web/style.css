@@ -328,8 +328,8 @@ body[data-probes="open"] {
 }
 
 .msg-badge.thought {
-  background: rgb(var(--raise));
-  color: rgb(var(--ink-4));
+  background: rgb(168 85 247 / 0.18);
+  color: rgb(192 132 252);
 }
 
 .bubble {
@@ -349,9 +349,10 @@ body[data-probes="open"] {
 }
 
 .bubble.thought {
-  background: transparent;
+  background: rgb(168 85 247 / 0.08);
   border-style: dashed;
-  color: rgb(var(--ink-3));
+  border-color: rgb(168 85 247 / 0.35);
+  color: rgb(var(--ink-2));
   font-style: italic;
 }
 

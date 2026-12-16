@@ -7,9 +7,11 @@
   const state = {
     meta: null,
     humanRole: null,
+    humanDefaultTarget: null,
     view: "god",
     target: "",
     tick: 0,
+    lastSeq: -1,
     waking: new Set(),
     pending: null,
     done: false,
@@ -40,6 +42,7 @@
     renderSidebar();
     renderFeed();
     renderProbes();
+    updateComposer();
   }
 
   function setTarget(tgt) {
@@ -62,7 +65,7 @@
     if (ev.type === "org") return true;
     if (ev.type === "relation") return ev.a === me || ev.b === me;
     if (ev.type !== "message") return false;
-    if (ev.kind === "thought") return ev.from === me;
+    if (ev.kind === "thought") return false;
     if (ev.kind === "narrate") {
       return ev.to.includes("all") || ev.to.includes(me) || ev.to.some((t) => isHumanInCircle(t));
     }
@@ -117,8 +120,11 @@
       }
     }
 
-    $("raw-target-wrap").hidden = !state.humanRole;
-    $("target-raw").onclick = () => setTarget("");
+    const showRaw = Boolean(state.humanRole && !state.humanDefaultTarget);
+    $("raw-target-wrap").hidden = !showRaw;
+    if (showRaw) {
+      $("target-raw").onclick = () => setTarget("");
+    }
     setTarget(state.target);
   }
 
@@ -242,21 +248,22 @@
       return;
     }
     composerEl.hidden = false;
+    inputEl.disabled = state.done;
     if (state.pending) {
       composerEl.dataset.state = "active";
-      inputEl.disabled = false;
       sendBtn.disabled = false;
       $("composer-hint").textContent = `轮到你（${state.pending.role}）发言！Enter 发送`;
-      inputEl.focus();
+      if (document.activeElement !== inputEl) {
+        inputEl.focus();
+      }
     } else {
       composerEl.dataset.state = "idle";
-      inputEl.disabled = true;
       sendBtn.disabled = true;
       const hint = state.done
         ? "实验已结束"
         : state.waking.size
-          ? `等待 ${Array.from(state.waking).join("、")} 思考中…`
-          : "等待下一回合…";
+          ? `等待 ${Array.from(state.waking).join("、")} 思考中…（可先打草稿）`
+          : "等待下一回合…（可先打草稿）";
       $("composer-hint").textContent = hint;
     }
   }
@@ -285,7 +292,6 @@
       }
     }
     const role = state.pending.role;
-    inputEl.disabled = true;
     sendBtn.disabled = true;
     const res = await fetch("/api/reply", {
       method: "POST",
@@ -298,7 +304,6 @@
       updateComposer();
       updateStatus();
     } else {
-      inputEl.disabled = false;
       sendBtn.disabled = false;
     }
   }
@@ -342,6 +347,7 @@
     const human = state.meta.roles.find((r) => r.human);
     if (human) {
       state.humanRole = human.name;
+      state.humanDefaultTarget = human.default_target || null;
       state.target = human.default_target || (state.meta.circles[0]?.name ?? "");
       state.view = "player";
     } else {
@@ -358,6 +364,10 @@
     const es = new EventSource("/events");
     es.onmessage = (msg) => {
       const ev = JSON.parse(msg.data);
+      if (typeof ev.seq === "number") {
+        if (ev.seq <= state.lastSeq) return;
+        state.lastSeq = ev.seq;
+      }
       if (ev.type === "tick") {
         state.tick = ev.tick;
         state.waking = new Set(ev.wake || []);

@@ -254,8 +254,12 @@ impl WebHub {
         }
     }
 
-    fn push(&self, value: Value) {
+    fn push(&self, mut value: Value) {
         let mut hist = self.history.lock().unwrap();
+        let seq = hist.len();
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("seq".to_string(), json!(seq));
+        }
         hist.push(value);
         self.notify.notify_all();
     }
