@@ -1,16 +1,14 @@
-// Zero-latency local OpenAI-compatible mock gateway with keep-alive, 4KB prefix caching, dual tokenizers, and tail-only parsing.
+// Local OpenAI-compatible mock gateway with keep-alive, chunked SSE streaming, dual tokenizers, and tail-only parsing.
 
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-const CACHE_TTL: Duration = Duration::from_secs(300);
-const CACHE_BLOCK: usize = 4096;
+const SSE_GAP: Duration = Duration::from_millis(1);
 const TAIL_BYTES: usize = 131_072;
 const COMPACT_OUTPUT_CHARS: usize = 2000;
 const TURN_MAX_CHARS: usize = 200_000;
@@ -22,7 +20,6 @@ const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径�
 pub(crate) struct Gateway {
     pub url: String,
     pub requests: Arc<AtomicU64>,
-    pub cache_hits: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     addr: std::net::SocketAddr,
 }
@@ -34,13 +31,10 @@ impl Gateway {
         listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(AtomicU64::new(0));
-        let cache_hits = Arc::new(AtomicU64::new(0));
-        let cache: Arc<Mutex<HashMap<u64, Instant>>> = Arc::new(Mutex::new(HashMap::new()));
         let fixtures = Arc::new(fixture_files);
 
         let stop_bg = Arc::clone(&stop);
         let req_bg = Arc::clone(&requests);
-        let hit_bg = Arc::clone(&cache_hits);
         std::thread::Builder::new()
             .name("bench-gateway".to_string())
             .spawn(move || {
@@ -48,13 +42,11 @@ impl Gateway {
                     match listener.accept() {
                         Ok((stream, _)) => {
                             let reqs = Arc::clone(&req_bg);
-                            let hits = Arc::clone(&hit_bg);
-                            let cache = Arc::clone(&cache);
                             let files = Arc::clone(&fixtures);
                             let _ = std::thread::Builder::new()
                                 .name("bench-gw-conn".to_string())
                                 .spawn(move || {
-                                    let _ = handle_conn(stream, reqs, hits, cache, files);
+                                    let _ = handle_conn(stream, reqs, files);
                                 });
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -68,7 +60,6 @@ impl Gateway {
         Ok(Self {
             url: format!("http://{addr}/v1"),
             requests,
-            cache_hits,
             stop,
             addr,
         })
@@ -83,8 +74,6 @@ impl Gateway {
 fn handle_conn(
     stream: TcpStream,
     requests: Arc<AtomicU64>,
-    cache_hits: Arc<AtomicU64>,
-    cache: Arc<Mutex<HashMap<u64, Instant>>>,
     fixtures: Arc<Vec<String>>,
 ) -> anyhow::Result<()> {
     stream.set_nodelay(true)?;
@@ -100,82 +89,62 @@ fn handle_conn(
         let model = extract_model(&body);
         let prompt_tokens = count_tokens_bytes(&model, &body);
 
-        let cached_tokens = check_prefix_cache(&cache, &body, prompt_tokens);
-        if cached_tokens > 0 {
-            cache_hits.fetch_add(1, Ordering::Relaxed);
-        }
-
         let tail = tail_str(&body);
         let last_role = find_last_role(tail);
         let is_compact = last_role == "user" && is_compaction_tail(tail);
 
         let chunks = if is_compact {
-            build_compact_sse(&model, seq, prompt_tokens, cached_tokens)
+            build_compact_sse(&model, seq, prompt_tokens)
         } else if last_role == "user" {
             let budget = parse_user_tool_budget(tail);
             let step_cap = TURN_MAX_CHARS / (budget + 1);
             if budget == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, step_cap)
+                build_final_text_sse(&model, seq, prompt_tokens, step_cap)
             } else {
-                build_tool_call_sse(
-                    &model,
-                    seq,
-                    prompt_tokens,
-                    cached_tokens,
-                    &fixtures,
-                    budget - 1,
-                    step_cap,
-                )
+                build_tool_call_sse(&model, seq, prompt_tokens, &fixtures, budget - 1, step_cap)
             }
         } else if last_role == "tool" {
             let (step_cap, rem) = parse_tool_call_state(tail);
             if rem == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, step_cap)
+                build_final_text_sse(&model, seq, prompt_tokens, step_cap)
             } else if let Some(path) = last_read_fixture_path(tail, &fixtures) {
-                build_splice_after_read_sse(
-                    &model,
-                    seq,
-                    prompt_tokens,
-                    cached_tokens,
-                    &path,
-                    rem - 1,
-                    step_cap,
-                )
+                build_splice_after_read_sse(&model, seq, prompt_tokens, &path, rem - 1, step_cap)
             } else {
-                build_tool_call_sse(
-                    &model,
-                    seq,
-                    prompt_tokens,
-                    cached_tokens,
-                    &fixtures,
-                    rem - 1,
-                    step_cap,
-                )
+                build_tool_call_sse(&model, seq, prompt_tokens, &fixtures, rem - 1, step_cap)
             }
         } else {
-            build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, TURN_MAX_CHARS)
+            build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
         };
-
-        let payload_cap: usize = chunks.iter().map(String::len).sum::<usize>() + 16;
-        let mut payload = String::with_capacity(payload_cap);
-        for chunk in chunks {
-            payload.push_str(&chunk);
-        }
-        payload.push_str("data: [DONE]\n\n");
 
         let conn_hdr = if keep_alive { "keep-alive" } else { "close" };
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
-            payload.len(),
-            conn_hdr
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\nConnection: {conn_hdr}\r\n\r\n"
         );
         writer.write_all(header.as_bytes())?;
-        writer.write_all(payload.as_bytes())?;
+        writer.flush()?;
+
+        for (idx, chunk) in chunks.iter().enumerate() {
+            if idx > 0 {
+                std::thread::sleep(SSE_GAP);
+            }
+            write_chunk(&mut writer, chunk.as_bytes())?;
+            writer.flush()?;
+        }
+        write_chunk(&mut writer, b"data: [DONE]\n\n")?;
+        writer.flush()?;
+        writer.write_all(b"0\r\n\r\n")?;
         writer.flush()?;
         if !keep_alive {
             return Ok(());
         }
     }
+}
+
+fn write_chunk(writer: &mut TcpStream, data: &[u8]) -> anyhow::Result<()> {
+    writer.write_all(format!("{:x}\r\n", data.len()).as_bytes())?;
+    writer.write_all(data)?;
+    writer.write_all(b"\r\n")?;
+    Ok(())
 }
 
 fn read_http_request(reader: &mut BufReader<TcpStream>) -> anyhow::Result<Option<(Vec<u8>, bool)>> {
@@ -298,64 +267,6 @@ fn count_tokens_bytes(model: &str, body: &[u8]) -> u64 {
     }
 }
 
-fn fnv1a_step(mut h: u64, bytes: &[u8]) -> u64 {
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().unwrap());
-        h ^= word;
-        h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    }
-    for &b in chunks.remainder() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x1000_0000_01b3);
-    }
-    h
-}
-
-// Fixed 4KB rolling prefix cache with 5-minute TTL so growing conversations hit cached history blocks.
-fn check_prefix_cache(
-    cache: &Mutex<HashMap<u64, Instant>>,
-    body: &[u8],
-    prompt_tokens: u64,
-) -> u64 {
-    let blocks = body.len() / CACHE_BLOCK;
-    if blocks == 0 {
-        return 0;
-    }
-    let now = Instant::now();
-    let mut hashes = Vec::with_capacity(blocks);
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for i in 0..blocks {
-        let lo = i * CACHE_BLOCK;
-        h = fnv1a_step(h, &body[lo..lo + CACHE_BLOCK]);
-        hashes.push(h);
-    }
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.len() > 20_000 {
-        guard.retain(|_, ts| now.saturating_duration_since(*ts) < CACHE_TTL);
-    }
-    let mut matched = 0usize;
-    let mut still_hitting = true;
-    for key in hashes {
-        if still_hitting {
-            if let Some(ts) = guard.get(&key)
-                && now.saturating_duration_since(*ts) < CACHE_TTL
-            {
-                matched += 1;
-            } else {
-                still_hitting = false;
-            }
-        }
-        guard.insert(key, now);
-    }
-    if matched == 0 {
-        return 0;
-    }
-    let matched_bytes = (matched * CACHE_BLOCK) as u128;
-    let total_bytes = body.len().max(1) as u128;
-    ((matched_bytes * prompt_tokens as u128) / total_bytes) as u64
-}
-
 fn find_last_role(tail: &str) -> &str {
     let mut best: Option<(usize, &str)> = None;
     for needle in ["\"role\":\"", "\"role\": \""] {
@@ -461,7 +372,7 @@ fn sse_data(v: Value) -> String {
     format!("data: {v}\n\n")
 }
 
-fn usage_chunk(model: &str, prompt: u64, completion: u64, cached: u64) -> String {
+fn usage_chunk(model: &str, prompt: u64, completion: u64) -> String {
     sse_data(json!({
         "id": "bench",
         "object": "chat.completion.chunk",
@@ -471,7 +382,7 @@ fn usage_chunk(model: &str, prompt: u64, completion: u64, cached: u64) -> String
             "prompt_tokens": prompt,
             "completion_tokens": completion,
             "total_tokens": prompt + completion,
-            "prompt_tokens_details": { "cached_tokens": cached }
+            "prompt_tokens_details": { "cached_tokens": 0 }
         }
     }))
 }
@@ -533,7 +444,7 @@ fn gen_cjk_paragraphs(seed: u64, max_chars: usize, non_empty: bool) -> String {
     out
 }
 
-fn build_compact_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<String> {
+fn build_compact_sse(model: &str, seq: u64, prompt: u64) -> Vec<String> {
     let prefix = format!("COMPACT_SUMMARY_FIXED_LEN_{seq:06}: ");
     let prefix_chars = prefix.chars().count();
     let pad_chars = COMPACT_OUTPUT_CHARS.saturating_sub(prefix_chars);
@@ -547,7 +458,7 @@ fn build_compact_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<Str
         sse_data(
             json!({"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
         ),
-        usage_chunk(model, prompt, comp, cached),
+        usage_chunk(model, prompt, comp),
     ]
 }
 
@@ -555,7 +466,6 @@ fn build_tool_call_sse(
     model: &str,
     seq: u64,
     prompt: u64,
-    cached: u64,
     fixtures: &[String],
     rem: usize,
     step_cap: usize,
@@ -631,7 +541,7 @@ fn build_tool_call_sse(
             "finish_reason": "tool_calls"
         }]
     })));
-    chunks.push(usage_chunk(model, prompt, comp, cached));
+    chunks.push(usage_chunk(model, prompt, comp));
     chunks
 }
 
@@ -639,7 +549,6 @@ fn build_splice_after_read_sse(
     model: &str,
     seq: u64,
     prompt: u64,
-    cached: u64,
     path: &str,
     rem: usize,
     step_cap: usize,
@@ -672,7 +581,7 @@ fn build_splice_after_read_sse(
                 "finish_reason": "tool_calls"
             }]
         })),
-        usage_chunk(model, prompt, comp, cached),
+        usage_chunk(model, prompt, comp),
     ]
 }
 
@@ -680,7 +589,6 @@ fn build_final_text_sse(
     model: &str,
     seq: u64,
     prompt: u64,
-    cached: u64,
     step_cap: usize,
 ) -> Vec<String> {
     let half = (step_cap / 2).max(1);
@@ -703,6 +611,6 @@ fn build_final_text_sse(
     chunks.push(sse_data(
         json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
     ));
-    chunks.push(usage_chunk(model, prompt, comp, cached));
+    chunks.push(usage_chunk(model, prompt, comp));
     chunks
 }

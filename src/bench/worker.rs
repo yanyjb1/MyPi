@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::driver::HeadlessTui;
-use super::metrics::process_cpu_ms;
+use super::metrics::{process_cpu_ms, read_peak_rss_mb};
 use crate::ipc::endpoint;
 
 pub const WORKER_ENV: &str = "MYPI_BENCH_WORKER";
@@ -38,6 +38,7 @@ pub(crate) struct WorkerResult {
     pub scroll_us: Vec<u64>,
     pub cpu_total_ms: f64,
     pub idle_cpu_pct: Option<f64>,
+    pub peak_rss_mb: f64,
 }
 
 pub fn run_worker(spec_path: &Path) -> Result<()> {
@@ -76,6 +77,7 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
             scroll_us: Vec::new(),
             cpu_total_ms,
             idle_cpu_pct,
+            peak_rss_mb: read_peak_rss_mb(std::process::id()).unwrap_or(0.0),
         };
         std::fs::write(&spec.out_path, serde_json::to_vec(&res)?)?;
         return Ok(());
@@ -156,6 +158,7 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
         scroll_us,
         cpu_total_ms,
         idle_cpu_pct: None,
+        peak_rss_mb: read_peak_rss_mb(std::process::id()).unwrap_or(0.0),
     };
     std::fs::write(&spec.out_path, serde_json::to_vec(&res)?)?;
     Ok(())

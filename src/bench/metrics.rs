@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub(crate) struct LatencyStats {
@@ -64,7 +65,6 @@ pub(crate) struct BenchReport {
     pub cold_start_with_server_ms: f64,
     pub cold_start_warm_server_ms: f64,
     pub total_http_requests: u64,
-    pub cache_hits: u64,
     pub wall_secs: f64,
     pub server_proc: ProcStats,
     pub tui_proc: ProcStats,
@@ -219,6 +219,18 @@ fn read_rss_mb(pid: u32) -> Option<f64> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn read_peak_rss_mb(pid: u32) -> Option<f64> {
+    let raw = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb as f64 / 1024.0);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
 fn read_cpu_ticks(pid: u32) -> Option<u64> {
     let raw = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after = raw.rsplit_once(')')?.1;
@@ -299,6 +311,23 @@ mod win32 {
             let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
             CloseHandle(handle);
             (ok != 0).then(|| counters.working_set_size as f64 / (1024.0 * 1024.0))
+        }
+    }
+
+    pub fn read_peak_rss_mb(pid: u32) -> Option<f64> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle == 0 {
+                return None;
+            }
+            let handle = handle as *mut c_void;
+            let mut counters = ProcessMemoryCounters {
+                cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+                ..Default::default()
+            };
+            let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+            CloseHandle(handle);
+            (ok != 0).then(|| counters.peak_working_set_size as f64 / (1024.0 * 1024.0))
         }
     }
 
@@ -434,67 +463,151 @@ fn ticks_per_sec() -> f64 {
     1000.0
 }
 
-pub(crate) fn render_markdown(r: &BenchReport) -> String {
-    let mut s = String::new();
-    s.push_str(&format!(
-        "# MyPi Benchmark Report ({} · {})\n\n",
-        r.mode, r.platform
-    ));
-    s.push_str(&format!(
-        "- Cold start (with server): {:.2} ms\n",
-        r.cold_start_with_server_ms
-    ));
-    s.push_str(&format!(
-        "- Cold start (warm server): {:.2} ms\n",
-        r.cold_start_warm_server_ms
-    ));
-    s.push_str(&format!(
-        "- Total HTTP requests: {} (cache hits: {}, wall: {:.2} s)\n",
-        r.total_http_requests, r.cache_hits, r.wall_secs
-    ));
-    s.push_str(&format!(
-        "- Server RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%\n",
-        r.server_proc.rss_avg_mb,
-        r.server_proc.rss_peak_mb,
-        r.server_proc.cpu_avg_pct,
-        r.server_proc.cpu_peak_pct,
-        r.server_idle_cpu_pct
-    ));
-    s.push_str(&format!(
-        "- Server CPU cost: {:.2} ms/req (est. daily @10s/req: {:.2}%)\n",
-        r.server_cpu_ms_per_req, r.server_daily_cpu_pct
-    ));
-    s.push_str(&format!(
-        "- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%\n",
-        r.tui_proc.rss_avg_mb,
-        r.tui_proc.rss_peak_mb,
-        r.tui_proc.cpu_avg_pct,
-        r.tui_proc.cpu_peak_pct,
-        r.tui_idle_cpu_pct
-    ));
-    s.push_str(&format!(
-        "- TUI CPU cost: {:.2} ms/req (est. continuous 60fps scroll: {:.2}%)\n\n",
-        r.tui_cpu_ms_per_req, r.tui_scroll_60fps_cpu_pct
-    ));
-    s.push_str("| Milestone | Sessions | Resume 1st p80/p99/max (ms) | >200ms | Scroll p80/p99/max (ms) | Scroll Samples |\n");
-    s.push_str("|---:|---:|---:|---:|---:|---:|\n");
-    for st in &r.stages {
-        let rf = &st.resume_first_frame;
-        let sc = &st.scroll_frames;
-        s.push_str(&format!(
-            "| {} | {} | {:.2} / {:.2} / {:.2} | {} | {:.2} / {:.2} / {:.2} | {} |\n",
-            st.milestone,
-            st.sessions_active,
-            rf.p80_ms,
-            rf.p99_ms,
-            rf.max_ms,
-            rf.over_200ms,
-            sc.p80_ms,
-            sc.p99_ms,
-            sc.max_ms,
-            sc.samples
-        ));
+#[cfg(target_os = "windows")]
+pub(crate) fn read_peak_rss_mb(pid: u32) -> Option<f64> {
+    win32::read_peak_rss_mb(pid)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn read_peak_rss_mb(_pid: u32) -> Option<f64> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub(crate) fn read_peak_rss_mb(_pid: u32) -> Option<f64> {
+    None
+}
+
+fn summary_lines(r: &BenchReport) -> Vec<String> {
+    vec![
+        format!("- Cold start (with server): {:.2} ms", r.cold_start_with_server_ms),
+        format!("- Cold start (warm server): {:.2} ms", r.cold_start_warm_server_ms),
+        format!(
+            "- Total HTTP requests: {} (wall: {:.2} s)",
+            r.total_http_requests, r.wall_secs
+        ),
+        format!(
+            "- Server RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
+            r.server_proc.rss_avg_mb,
+            r.server_proc.rss_peak_mb,
+            r.server_proc.cpu_avg_pct,
+            r.server_proc.cpu_peak_pct,
+            r.server_idle_cpu_pct
+        ),
+        format!(
+            "- Server CPU cost: {:.2} ms/req (est. daily @10s/req: {:.2}%)",
+            r.server_cpu_ms_per_req, r.server_daily_cpu_pct
+        ),
+        format!(
+            "- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
+            r.tui_proc.rss_avg_mb,
+            r.tui_proc.rss_peak_mb,
+            r.tui_proc.cpu_avg_pct,
+            r.tui_proc.cpu_peak_pct,
+            r.tui_idle_cpu_pct
+        ),
+        format!(
+            "- TUI CPU cost: {:.2} ms/req (est. continuous 60fps scroll: {:.2}%)",
+            r.tui_cpu_ms_per_req, r.tui_scroll_60fps_cpu_pct
+        ),
+    ]
+}
+
+const STAGE_HEADERS: [&str; 6] = [
+    "Milestone",
+    "Sessions",
+    "Resume 1st p80/p99/max (ms)",
+    ">200ms",
+    "Scroll p80/p99/max (ms)",
+    "Scroll Samples",
+];
+
+fn stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
+    r.stages
+        .iter()
+        .map(|st| {
+            let rf = &st.resume_first_frame;
+            let sc = &st.scroll_frames;
+            vec![
+                st.milestone.to_string(),
+                st.sessions_active.to_string(),
+                format!("{:.2} / {:.2} / {:.2}", rf.p80_ms, rf.p99_ms, rf.max_ms),
+                rf.over_200ms.to_string(),
+                format!("{:.2} / {:.2} / {:.2}", sc.p80_ms, sc.p99_ms, sc.max_ms),
+                sc.samples.to_string(),
+            ]
+        })
+        .collect()
+}
+
+fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+    let cols = headers.len();
+    let mut widths: Vec<usize> = headers.iter().map(|h| h.width()).collect();
+    let mut numeric: Vec<bool> = vec![true; cols];
+    for row in rows {
+        for (i, cell) in row.iter().enumerate().take(cols) {
+            widths[i] = widths[i].max(cell.width());
+            numeric[i] &= cell.parse::<f64>().is_ok();
+        }
     }
+    let line = |cells: &[String]| -> String {
+        let mut out = String::new();
+        for (i, cell) in cells.iter().enumerate().take(cols) {
+            if i > 0 {
+                out.push_str(" │ ");
+            }
+            let pad = " ".repeat(widths[i].saturating_sub(cell.width()));
+            if numeric[i] {
+                out.push_str(&pad);
+                out.push_str(cell);
+            } else {
+                out.push_str(cell);
+                out.push_str(&pad);
+            }
+        }
+        out
+    };
+    let head: Vec<String> = headers.iter().map(|h| h.to_string()).collect();
+    let mut out = line(&head);
+    out.push('\n');
+    for (i, w) in widths.iter().enumerate() {
+        if i > 0 {
+            out.push_str("─┼─");
+        }
+        out.push_str(&"─".repeat(*w));
+    }
+    out.push('\n');
+    for row in rows {
+        out.push_str(&line(row));
+        out.push('\n');
+    }
+    out
+}
+
+pub(crate) fn render_markdown(r: &BenchReport) -> String {
+    let mut s = format!("# MyPi Benchmark Report ({} · {})\n\n", r.mode, r.platform);
+    for line in summary_lines(r) {
+        s.push_str(&line);
+        s.push('\n');
+    }
+    s.push('\n');
+    s.push_str(&format!("| {} |\n", STAGE_HEADERS.join(" | ")));
+    let rule: Vec<&str> = STAGE_HEADERS.iter().map(|_| "---:").collect();
+    s.push_str(&format!("|{}|\n", rule.join("|")));
+    for row in stage_cells(r) {
+        s.push_str(&format!("| {} |\n", row.join(" | ")));
+    }
+    s
+}
+
+pub(crate) fn render_terminal(r: &BenchReport) -> String {
+    let mut s = String::new();
+    for line in summary_lines(r) {
+        s.push_str(&line);
+        s.push('\n');
+    }
+    s.push('\n');
+    s.push_str(&render_table(&STAGE_HEADERS, &stage_cells(r)));
     s
 }
 
@@ -503,7 +616,7 @@ pub(crate) fn write_reports(report: &BenchReport, dir: &Path) -> anyhow::Result<
     let md_path = dir.join("bench_report.md");
     std::fs::write(&json_path, serde_json::to_string_pretty(report)?)?;
     std::fs::write(&md_path, render_markdown(report))?;
-    println!("{}", render_markdown(report));
+    println!("{}", render_terminal(report));
     println!(
         "Reports saved to {} and {}",
         json_path.display(),

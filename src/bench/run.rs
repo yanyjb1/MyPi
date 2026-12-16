@@ -10,7 +10,8 @@ use anyhow::{Context, Result};
 
 use super::gateway::Gateway;
 use super::metrics::{
-    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, write_reports,
+    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, read_peak_rss_mb,
+    write_reports,
 };
 use super::worker::{WORKER_ENV, WorkerResult, WorkerSpec};
 use crate::ipc::endpoint::{self, Endpoint};
@@ -124,6 +125,7 @@ pub fn run(quick: bool) -> Result<()> {
     let mut stages = Vec::new();
     let mut tui_cpu_total_ms = 0.0_f64;
     let mut all_scroll_us = Vec::new();
+    let mut tui_peak_rss_mb = 0.0_f64;
 
     for (stage_idx, &milestone) in targets.iter().enumerate() {
         let stage_t0 = Instant::now();
@@ -189,6 +191,7 @@ pub fn run(quick: bool) -> Result<()> {
             }
             completed_laps[res.slot] += res.laps_done;
             tui_cpu_total_ms += res.cpu_total_ms;
+            tui_peak_rss_mb = tui_peak_rss_mb.max(res.peak_rss_mb);
             if is_resume {
                 resume_samples.push(res.first_frame_us);
             }
@@ -220,6 +223,14 @@ pub fn run(quick: bool) -> Result<()> {
         tui_proc.cpu_total_ms = tui_cpu_total_ms;
     }
 
+    let mut server_proc = server_proc;
+    if let Some(peak) = read_peak_rss_mb(server_pid) {
+        server_proc.rss_peak_mb = peak;
+    }
+    if tui_peak_rss_mb > 0.0 {
+        tui_proc.rss_peak_mb = tui_peak_rss_mb;
+    }
+
     // 1-second idle check on the heaviest session to catch busy-loops without slowing down the main run.
     let (server_idle_cpu_pct, tui_idle_cpu_pct) = measure_idle(
         &cfg_dir,
@@ -233,7 +244,6 @@ pub fn run(quick: bool) -> Result<()> {
 
     keepalive.hang_up();
     let total_http_requests = gateway.requests.load(Ordering::Relaxed);
-    let cache_hits = gateway.cache_hits.load(Ordering::Relaxed);
     gateway.stop();
     if let Some(mut child) = guard.server.take() {
         let _ = child.kill();
@@ -253,7 +263,6 @@ pub fn run(quick: bool) -> Result<()> {
         cold_start_with_server_ms,
         cold_start_warm_server_ms,
         total_http_requests,
-        cache_hits,
         wall_secs: wall_start.elapsed().as_secs_f64(),
         server_proc,
         tui_proc,
