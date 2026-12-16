@@ -44,6 +44,8 @@ You can run `mypi --bench --quick` on your own machine anytime to test it yourse
 
 Download the prebuilt single binary for Linux, Windows, or macOS from GitHub Releases and place it on your `PATH`. No runtime files or external dependencies are required.
 
+Windows prerequisite: on Windows, MyPi only supports PowerShell 7+ (`pwsh.exe`, not the legacy Windows PowerShell 5.1) or niubash (`niu.exe`, a Rust-based shell). Because the default profile enables the `shell` tool, MyPi will fail to start under the default configuration unless at least one of them is installed and on `PATH`.
+
 To compile from source instead, see "Build from Source" below.
 
 ### 2. Configure a Model

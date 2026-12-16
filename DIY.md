@@ -1,6 +1,6 @@
 # MyPi DIY 指南
 
-MyPi 的设计目标之一就是“好拆好改”：绝大多数定制都不需要重新编译 Rust，只要编辑 `~/.config/mypi/` 下的纯文本配置、Markdown、JSON、CSS 或 JS 即可生效。本文按模块列出所有可以自由魔改的入口。
+MyPi 的设计目标之一就是“好拆好改”：绝大多数定制都不需要重新编译 Rust，只要编辑 `~/.config/mypi/` 下的纯文本配置、Markdown、JSON、CSS 或 JS 即可生效。日常改配置、换主题或调 WebUI 也可以直接在 MyPi 里运行 `/skills diy-mypi` 让代理代劳；本文按模块列出所有可以自由魔改的入口。
 
 ---
 

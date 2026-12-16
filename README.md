@@ -44,6 +44,8 @@
 
 推荐直接从 GitHub Releases 下载对应平台的预编译单文件二进制（Linux / Windows / macOS），放入 `PATH` 即可运行，无需安装任何运行时依赖。
 
+Windows 平台前置要求：MyPi 在 Windows 上仅支持 PowerShell 7+（`pwsh.exe`，不支持系统自带的旧版 Windows PowerShell 5.1）或 niubash（`niu.exe`，Rust 生态的 Shell）。由于默认 Profile 启用了 `shell` 工具，如果未安装上述任一 Shell 并加入 `PATH`，默认配置下将无法启动。
+
 如果你希望从源码构建，请参见下文「从源码构建」。
 
 ### 2. 配置模型

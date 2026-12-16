@@ -9,9 +9,12 @@ ABOUT*
 .codeartsdoer/
 
 # An adapter's own secrets and caches
-adapters/*/token.txt
+**/token.txt
 adapters/*/telegram-bridge.json
 adapters/pigeon/cache/
 __pycache__/
 *.pyc
 .mypi/answers/**
+GEMINI.md
+bench_report.md
+bench_report.json
