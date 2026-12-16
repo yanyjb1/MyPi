@@ -109,6 +109,63 @@ jobs:
           name: nightly-${{ matrix.target }}
           path: dist-out/*
           if-no-files-found: error
+          retention-days: 7
+
+  # Run the quick benchmark on representative native platforms, reusing the freshly built
+  # binaries so the numbers describe the same artifacts the nightly release ships.
+  bench:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: mypi-linux-x86_64.tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: mypi-windows-x86_64.zip
+          - os: macos-15
+            target: aarch64-apple-darwin
+            asset: mypi-macos-arm64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: nightly-${{ matrix.target }}
+          path: pkg
+
+      - name: Unpack binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -Path "pkg/${{ matrix.asset }}" -DestinationPath bin -Force
+
+      - name: Unpack binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          tar -xzf "pkg/${{ matrix.asset }}" -C bin
+
+      - name: Run quick benchmark (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./bin/mypi.exe --bench --quick
+
+      - name: Run quick benchmark (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: ./bin/mypi --bench --quick
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.target }}
+          path: |
+            bench_report.json
+            bench_report.md
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: build
@@ -117,6 +174,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
+          pattern: nightly-*
           path: dist
           merge-multiple: true
 
@@ -130,3 +188,43 @@ jobs:
               --title "nightly" --notes "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."
           fi
           gh release upload nightly dist/* --clobber
+
+  # Fold every platform's benchmark into one table, keep the repo file behind the README link
+  # current, and mirror the same table into the nightly release description.
+  report:
+    needs: [bench, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: bench-*
+          path: bench-reports
+
+      - name: Combine into one table
+        run: python3 scripts/combine_bench.py bench-reports BENCHMARK.md
+
+      - name: Commit repo file if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- BENCHMARK.md BENCHMARK.en.md; then
+            echo "repo files unchanged"
+            exit 0
+          fi
+          git add BENCHMARK.md BENCHMARK.en.md
+          git commit -m "chore: 更新夜间三端性能汇总"
+          git push
+
+      - name: Mirror table into nightly release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          { echo "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."; echo; cat BENCHMARK.en.md; } > release_notes.md
+          gh release edit nightly --notes-file release_notes.md

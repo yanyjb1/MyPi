@@ -30,17 +30,7 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 
 ## Benchmarks
 
-Measured on a Linux x86_64 test machine via `mypi --bench --quick` (5 concurrent standalone TUI processes, 3,850 HTTP requests total, 1M context window / 800k auto-compaction, up to 200k CJK chars per turn):
-
-| Metric | Result |
-| --- | --- |
-| Cold start (including server boot) | 30.93 ms |
-| Warm start (attaching to running server) | 10.07 ms |
-| Server RSS (5 concurrent sessions, avg / peak) | 34.7 / 56.9 MB |
-| Per-process TUI RSS (avg / peak) | 11.2 / 28.8 MB |
-| Session resume first-frame latency | 7.72 ~ 20.38 ms |
-| History scroll frame time (p80 / p99) | 0.34 ~ 0.47 / 1.21 ~ 1.95 ms |
-| Idle CPU (server / TUI) | 0.00% / 0.00% |
+Cross-platform (Linux / Windows / macOS) figures are generated each nightly by running `mypi --bench --quick` on the freshly built binaries; see [BENCHMARK.en.md](BENCHMARK.en.md) for the combined table.
 
 You can run `mypi --bench --quick` on your own machine anytime to test it yourself.
 

@@ -370,11 +370,11 @@ fn ticks_per_sec() -> f64 {
 mod macos {
     use std::ffi::c_void;
 
-    const RUSAGE_INFO_V0: i32 = 0;
+    const RUSAGE_INFO_V4: i32 = 4;
 
     #[repr(C)]
     #[derive(Default)]
-    struct RusageInfoV0 {
+    struct RusageInfoV4 {
         ri_uuid: [u8; 16],
         ri_user_time: u64,
         ri_system_time: u64,
@@ -386,6 +386,31 @@ mod macos {
         ri_phys_footprint: u64,
         ri_proc_start_abstime: u64,
         ri_proc_exit_abstime: u64,
+        ri_child_user_time: u64,
+        ri_child_system_time: u64,
+        ri_child_pkg_idle_wkups: u64,
+        ri_child_interrupt_wkups: u64,
+        ri_child_pageins: u64,
+        ri_child_elapsed_abstime: u64,
+        ri_diskio_bytesread: u64,
+        ri_diskio_byteswritten: u64,
+        ri_cpu_time_qos_default: u64,
+        ri_cpu_time_qos_maintenance: u64,
+        ri_cpu_time_qos_background: u64,
+        ri_cpu_time_qos_utility: u64,
+        ri_cpu_time_qos_legacy: u64,
+        ri_cpu_time_qos_user_initiated: u64,
+        ri_cpu_time_qos_user_interactive: u64,
+        ri_billed_system_time: u64,
+        ri_serviced_system_time: u64,
+        ri_logical_writes: u64,
+        ri_lifetime_max_phys_footprint: u64,
+        ri_instructions: u64,
+        ri_cycles: u64,
+        ri_billed_energy: u64,
+        ri_serviced_energy: u64,
+        ri_interval_max_phys_footprint: u64,
+        ri_runnable_time: u64,
     }
 
     #[repr(C)]
@@ -400,16 +425,21 @@ mod macos {
         fn mach_timebase_info(info: *mut MachTimebaseInfo) -> i32;
     }
 
-    fn info(pid: u32) -> Option<RusageInfoV0> {
-        let mut buf = RusageInfoV0::default();
+    fn info(pid: u32) -> Option<RusageInfoV4> {
+        let mut buf = RusageInfoV4::default();
+        // V4 writes the whole struct, so the buffer must cover every field or the kernel overruns it.
         let rc = unsafe {
             proc_pid_rusage(
                 pid as i32,
-                RUSAGE_INFO_V0,
-                (&mut buf as *mut RusageInfoV0).cast(),
+                RUSAGE_INFO_V4,
+                (&mut buf as *mut RusageInfoV4).cast(),
             )
         };
         (rc == 0).then_some(buf)
+    }
+
+    fn to_mb(bytes: u64) -> f64 {
+        bytes as f64 / (1024.0 * 1024.0)
     }
 
     pub fn read_rss_mb(pid: u32) -> Option<f64> {
@@ -419,7 +449,12 @@ mod macos {
         } else {
             r.ri_resident_size
         };
-        Some(bytes as f64 / (1024.0 * 1024.0))
+        Some(to_mb(bytes))
+    }
+
+    pub fn peak_rss_mb(pid: u32) -> Option<f64> {
+        let r = info(pid)?;
+        Some(to_mb(r.ri_lifetime_max_phys_footprint))
     }
 
     pub fn read_cpu_ms(pid: u32) -> Option<u64> {
@@ -469,8 +504,8 @@ pub(crate) fn read_peak_rss_mb(pid: u32) -> Option<f64> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn read_peak_rss_mb(_pid: u32) -> Option<f64> {
-    None
+pub(crate) fn read_peak_rss_mb(pid: u32) -> Option<f64> {
+    macos::peak_rss_mb(pid)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
