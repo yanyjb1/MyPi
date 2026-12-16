@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
@@ -14,14 +15,35 @@ use super::log::{self, BranchLog, EventRecord, IndexRecord, ProbeRecord};
 use super::narrate::Narrator;
 use super::pool::Pool;
 use super::spec::{self, BranchSpec, Experiment, ProbeSpec, RoleSpec};
+use super::web::WebHub;
 use super::world::World;
 
-// Entry point for `mypi run <name>.orchestrator.yml`.
-pub fn run(endpoint: Endpoint, path: &Path) -> Result<()> {
+// Entry point for `mypi run <name>.orchestrator.yml [--web]`.
+pub fn run(endpoint: Endpoint, path: &Path, web: bool) -> Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let exp = spec::load(path)?;
     let out_dir = cwd.join("runs").join(&exp.name);
-    run_experiment(endpoint, &exp, &cwd, &out_dir)
+    let hub = if web {
+        let h = WebHub::start(&exp)?;
+        eprintln!("[orchestra web] 观战与交互页面已启动：{}", h.url());
+        Some(h)
+    } else {
+        None
+    };
+    let res = run_experiment(endpoint, &exp, &cwd, &out_dir, hub.as_ref());
+    if let Some(h) = hub {
+        h.push_done();
+        if res.is_ok() {
+            eprintln!(
+                "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
+                h.url()
+            );
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+    res
 }
 
 fn run_experiment(
@@ -29,6 +51,7 @@ fn run_experiment(
     exp: &Experiment,
     cwd: &Path,
     out_dir: &Path,
+    hub: Option<&Arc<WebHub>>,
 ) -> Result<()> {
     let index_rows: Vec<IndexRecord<'_>> = exp
         .branches
@@ -51,8 +74,18 @@ fn run_experiment(
             let exp_name = exp.name.as_str();
             let base_dir = exp.base_dir.as_path();
             let branch_dir = out_dir.join(&branch.branch_id);
+            let branch_hub = hub.cloned();
             handles.push(scope.spawn(move || {
-                run_branch(ep, exp_name, base_dir, cwd, &branch_dir, branch, &pool)
+                run_branch(
+                    ep,
+                    exp_name,
+                    base_dir,
+                    cwd,
+                    &branch_dir,
+                    branch,
+                    &pool,
+                    branch_hub.as_deref(),
+                )
             }));
         }
         handles
@@ -70,6 +103,7 @@ fn run_experiment(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_branch(
     endpoint: Endpoint,
     exp_name: &str,
@@ -78,6 +112,7 @@ fn run_branch(
     branch_dir: &Path,
     branch: &BranchSpec,
     pool: &Pool,
+    hub: Option<&WebHub>,
 ) -> Result<()> {
     let cards = load_cards(base_dir, branch)?;
     let mut sessions = create_role_sessions(endpoint.clone(), exp_name, cwd, branch, &cards, pool)?;
@@ -106,8 +141,19 @@ fn run_branch(
             None => (None, false),
         };
         let snapshots = world.take_snapshots(wake_list, force_wake);
+        if let Some(h) = hub {
+            let waking: Vec<String> = snapshots.iter().map(|(name, _)| name.clone()).collect();
+            h.push_tick(tick, &waking);
+        }
         let replies = if !snapshots.is_empty() {
-            let replies = infer_tick(&endpoint, &sessions, &branch.spec.roles, snapshots, pool)?;
+            let replies = infer_tick(
+                &endpoint,
+                &sessions,
+                &branch.spec.roles,
+                snapshots,
+                pool,
+                hub,
+            )?;
             world.settle_outbox(tick, replies.clone(), &narrator, &mut events);
             replies
         } else {
@@ -137,6 +183,11 @@ fn run_branch(
 
         if !events.is_empty() {
             branch_log.write_events(&events)?;
+            if let Some(h) = hub {
+                for ev in &events {
+                    h.push_event(ev);
+                }
+            }
         }
 
         if let Some(probe) = &branch.spec.probe
@@ -149,6 +200,7 @@ fn run_branch(
                 &mut sessions,
                 pool,
                 &mut branch_log,
+                hub,
             )?;
         }
 
@@ -232,6 +284,7 @@ fn infer_tick(
     roles: &BTreeMap<String, RoleSpec>,
     snapshots: Vec<(String, String)>,
     pool: &Pool,
+    hub: Option<&WebHub>,
 ) -> Result<Vec<(String, String)>> {
     let mut ai_snapshots = Vec::new();
     let mut human_snapshots = Vec::new();
@@ -273,10 +326,31 @@ fn infer_tick(
         let default_target = roles
             .get(&role_name)
             .and_then(|r| r.default_target.as_deref());
-        let reply = read_human_reply(&role_name, &prompt, default_target)?;
+        let reply = if let Some(h) = hub {
+            let raw = h.request_human_reply(&role_name, &prompt, default_target)?;
+            apply_default_target(&raw, default_target)
+        } else {
+            read_human_reply(&role_name, &prompt, default_target)?
+        };
         out.push((role_name, reply));
     }
     Ok(out)
+}
+
+fn apply_default_target(raw: &str, default_target: Option<&str>) -> String {
+    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let has_at = lines
+        .iter()
+        .any(|l| l.trim_start().starts_with('@') || l.trim_start().starts_with('＠'));
+    if !has_at
+        && let Some(target) = default_target
+    {
+        return format!("@{target} {}", lines.join(" "));
+    }
+    lines.join("\n")
 }
 
 fn read_human_reply(
@@ -337,6 +411,7 @@ fn run_probes(
     sessions: &mut BTreeMap<String, i64>,
     pool: &Pool,
     branch_log: &mut BranchLog,
+    hub: Option<&WebHub>,
 ) -> Result<()> {
     // Different roles can be probed concurrently; each role's own questions run sequentially
     // because every rewind advances that role's main-line session id.
@@ -390,6 +465,9 @@ fn run_probes(
         sessions.insert(who, next_session);
         for rec in &records {
             branch_log.write_probe(rec)?;
+            if let Some(h) = hub {
+                h.push_probe(rec);
+            }
         }
     }
     Ok(())

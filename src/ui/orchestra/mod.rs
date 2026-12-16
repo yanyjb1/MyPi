@@ -9,6 +9,7 @@ mod pool;
 mod run;
 mod spec;
 mod syntax;
+mod web;
 mod world;
 
 pub use run::run;

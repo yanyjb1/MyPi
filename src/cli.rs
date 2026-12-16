@@ -10,6 +10,8 @@ pub struct Cli {
     pub attach: Option<i64>,
     // Run an orchestrator experiment file (`mypi run <name>.orchestrator.yml`).
     pub run: Option<PathBuf>,
+    // Open the built-in web UI when running an experiment (`--web`).
+    pub web: bool,
     // Open the resume picker immediately (--resume).
     pub resume: bool,
     // Model override for this session (`provider:id`).
@@ -31,7 +33,7 @@ Usage:
   mypi [options]             the whole product: a server if none is running,
                              then a front end on this terminal
   mypi attach <id>           attach the front end to a stored session
-  mypi run <file>            run an experiment (<name>.orchestrator.yml)
+  mypi run <file> [--web]    run an experiment (<name>.orchestrator.yml)
   mypi --server              run the server alone (it exits when the last
                              front end is gone)
   mypi --bridge [--lan]      run the HTTP door for other front ends: the
@@ -42,6 +44,7 @@ Options:
   -V, --version     Print version and exit
   --resume          Open the session-resume picker on startup
   --model <p:id>    Session model override (provider:id, not persisted)
+  --web             With `run`: serve a local web UI for watching and human turns
   --lan             With `--bridge`: listen on the local network, not just this machine
   --bench           Run the built-in performance benchmark suite
   --quick           With `--bench`: run the scaled-down quick regression profile
@@ -86,6 +89,7 @@ impl Cli {
                 "--resume" => cli.resume = true,
                 "--lan" => cli.lan = true,
                 "--bridge" => cli.bridge = true,
+                "--web" => cli.web = true,
                 "--bench" => cli.bench = true,
                 "--quick" => cli.quick = true,
                 "--model" => {

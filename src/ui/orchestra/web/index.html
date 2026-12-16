@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <script>
+    try {
+      if (localStorage.getItem("mypi.theme") === "light") {
+        document.documentElement.dataset.theme = "light";
+      }
+    } catch {}
+  </script>
+  <title>mypi orchestra</title>
+  <link rel="stylesheet" href="/reset.css" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body data-probes="closed">
+  <aside id="rail">
+    <header class="rail-head">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span id="exp-name" class="brand-title">orchestra</span>
+      </div>
+    </header>
+    <div class="rail-scroll">
+      <div class="rail-section">
+        <div class="rail-label">频道</div>
+        <ul id="circle-list" class="nav-list"></ul>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">角色</div>
+        <ul id="role-list" class="nav-list"></ul>
+      </div>
+      <div class="rail-section" id="raw-target-wrap" hidden>
+        <div class="rail-label">特殊</div>
+        <ul class="nav-list">
+          <li class="nav-item" id="target-raw" data-target="">
+            <span class="dot muted"></span>
+            <span class="nav-name">秘密指令 / 心里话</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <div class="top-left">
+        <span id="tick-badge" class="pill">Tick 0</span>
+        <span id="status-text" class="status-text">连接中…</span>
+      </div>
+      <div class="top-right">
+        <div class="seg" role="group" aria-label="视角切换">
+          <button type="button" id="view-player" class="seg-btn">玩家视角</button>
+          <button type="button" id="view-god" class="seg-btn">上帝视角</button>
+        </div>
+        <button type="button" id="theme-btn" class="icon-btn" title="切换亮暗主题">◐</button>
+        <button type="button" id="probes-btn" class="pill-btn" title="探针大实话">
+          探针 <span id="probe-count" class="count-badge">0</span>
+        </button>
+      </div>
+    </header>
+
+    <section id="feed" aria-live="polite"></section>
+
+    <footer id="composer" data-state="idle">
+      <div class="composer-box">
+        <div class="composer-bar">
+          <span class="target-chip" id="target-chip">发送至：@聊天室</span>
+          <span class="composer-hint" id="composer-hint">等待开局…</span>
+        </div>
+        <div class="composer-row">
+          <textarea
+            id="input"
+            rows="2"
+            placeholder="轮到你发言时，直接在这里打字（Enter 发送，Shift+Enter 换行）"
+            disabled
+          ></textarea>
+          <button type="button" id="send-btn" class="send-btn" disabled>发送</button>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <aside id="probes-panel">
+    <header class="probes-head">
+      <span>探针大实话</span>
+      <button type="button" id="probes-close" class="icon-btn" title="关闭">✕</button>
+    </header>
+    <div id="probes-body" class="probes-body"></div>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -40,7 +40,7 @@ fn main() -> anyhow::Result<()> {
         return run_bridge(&cfg, &cli, &file);
     }
     if let Some(path) = &cli.run {
-        return run_orchestra(&file, path);
+        return run_orchestra(&file, path, cli.web);
     }
     // A leftover endpoint file whose server is gone is no reason to refuse to start.
     if let Ok(running) = endpoint::read(&file)
@@ -141,11 +141,11 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
     })
 }
 
-// `mypi run <name>.orchestrator.yml`: drive a multi-role experiment over IPC.
-fn run_orchestra(file: &Path, path: &Path) -> anyhow::Result<()> {
+// `mypi run <name>.orchestrator.yml [--web]`: drive a multi-role experiment over IPC.
+fn run_orchestra(file: &Path, path: &Path, web: bool) -> anyhow::Result<()> {
     mypi::platform::mem::tune();
     let endpoint = ensure_server(file)?;
-    orchestra::run(endpoint, path)
+    orchestra::run(endpoint, path, web)
 }
 
 // The endpoint kind this process asks for.

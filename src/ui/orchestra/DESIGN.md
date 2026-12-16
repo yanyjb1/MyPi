@@ -6,7 +6,7 @@
 
 核心运行方式：
 
-- 启动命令：`mypi run <实验名>.orchestrator.yml`
+- 启动命令：`mypi run <实验名>.orchestrator.yml`（加 `--web` 可启动内置本地 WebUI 观战与真人交互页面）
 - 每个角色对应后端 SQLite 里的一个独立会话。
 - 平时角色会话处于断开状态，后端会自动卸载内存；轮到某个角色发言时，编排者才带着记好的 `session_id` 新开连接发消息，后端自动从 SQLite 重新 `book` 进内存跑完这一轮，编排者收齐回复后立即断开。
 - 所有实验分支共享一个全局并发池，同时在线的 IPC 连接数不超过 `concurrency`。
