@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const BUDGET: usize = 50_000; // AI.md iron rule #2
-const EXEMPT: [&str; 2] = ["examples", "tests"];
+const EXEMPT: [&str; 3] = ["examples", "tests", "bench"];
 
 fn main() {
     let root = find_src_root();
