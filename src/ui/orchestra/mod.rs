@@ -10,4 +10,4 @@ mod spec;
 mod syntax;
 mod world;
 
-pub use run::{run, run_to};
+pub use run::run;

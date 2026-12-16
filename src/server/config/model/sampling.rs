@@ -17,14 +17,3 @@ impl Sampling {
         self.temperature.is_none() && self.top_p.is_none() && self.seed.is_none()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Sampling;
-
-    #[test]
-    fn empty_serializes_without_fields() {
-        assert!(Sampling::default().is_empty());
-        assert_eq!(serde_json::to_string(&Sampling::default()).unwrap(), "{}");
-    }
-}

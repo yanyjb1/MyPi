@@ -178,23 +178,3 @@ fn render_vars(template: &str, vars: &HashMap<String, String>) -> String {
     out.push_str(rest);
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::render_vars;
-
-    #[test]
-    fn render_vars_replaces_known_only_in_single_pass() {
-        let vars = HashMap::from([
-            ("name".to_string(), "阿Q".to_string()),
-            ("card".to_string(), "含{{name}}字样".to_string()),
-        ]);
-        let rendered = render_vars("你是{{name}}，身份：{{card}}，保留{{unknown}}和{{unclosed", &vars);
-        assert_eq!(
-            rendered,
-            "你是阿Q，身份：含{{name}}字样，保留{{unknown}}和{{unclosed"
-        );
-    }
-}

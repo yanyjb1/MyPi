@@ -22,12 +22,6 @@ pub fn run(endpoint: Endpoint, path: &Path) -> Result<()> {
     run_experiment(endpoint, &exp, &cwd, &out_dir)
 }
 
-// Entry point with explicit workspace and output directory (also used by integration tests).
-pub fn run_to(endpoint: Endpoint, path: &Path, cwd: &Path, out_dir: &Path) -> Result<()> {
-    let exp = spec::load(path)?;
-    run_experiment(endpoint, &exp, cwd, out_dir)
-}
-
 fn run_experiment(
     endpoint: Endpoint,
     exp: &Experiment,

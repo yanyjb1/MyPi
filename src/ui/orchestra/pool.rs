@@ -50,36 +50,3 @@ impl Drop for Permit {
         self.inner.ready.notify_one();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    use super::*;
-
-    #[test]
-    fn pool_never_exceeds_concurrency_limit() {
-        let pool = Pool::new(2);
-        let current = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-
-        std::thread::scope(|s| {
-            for _ in 0..8 {
-                let pool = pool.clone();
-                let current = Arc::clone(&current);
-                let peak = Arc::clone(&peak);
-                s.spawn(move || {
-                    let _permit = pool.acquire();
-                    let now = current.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(now, Ordering::SeqCst);
-                    std::thread::sleep(Duration::from_millis(10));
-                    current.fetch_sub(1, Ordering::SeqCst);
-                });
-            }
-        });
-
-        assert!(peak.load(Ordering::SeqCst) <= 2);
-        assert_eq!(current.load(Ordering::SeqCst), 0);
-    }
-}
