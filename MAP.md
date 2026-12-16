@@ -5,7 +5,6 @@
 ```text
 adapters/ 接入的各种奇怪的前端。以及一些其它胶水脚本所在。
   telegram/   桥接的前端：把会话带到 telegram，只认桥的门
-  pigeon/     本机两个 Agent 之间的信箱，命令行投递与取信，取完即删
 src/
   ansi.rs      剥掉终端转义序列，取纯文本
   cli.rs       命令行参数解析
@@ -35,6 +34,7 @@ src/
       http/  HTTP&WebSocket服务
       manager/  多会话管理
   browser/     浏览器本体：CDP 驱动、进程与标签调度、html 转换、ops 操作、search 搜索
+  bench/  双端性能测试。
 ```
 
 # 工具指南
