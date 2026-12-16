@@ -144,27 +144,49 @@ impl World {
         }
     }
 
-    // Drain every non-empty inbox into a single user prompt (narrator first, then by sender id).
-    pub(crate) fn take_snapshots(&mut self) -> Vec<(String, String)> {
+    // Drain eligible inboxes into user prompts (narrator first, then by sender id).
+    // When `wake` is `Some`, only listed roles are drained; everyone else keeps accumulating mail.
+    pub(crate) fn take_snapshots(
+        &mut self,
+        wake: Option<&[String]>,
+        force_wake: bool,
+    ) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for (role, mails) in &mut self.inboxes {
-            if mails.is_empty() {
-                continue;
+        match wake {
+            None => {
+                for (role, mails) in &mut self.inboxes {
+                    if mails.is_empty() {
+                        continue;
+                    }
+                    out.push((role.clone(), drain_mails(mails)));
+                }
             }
-            mails.sort_by(|a, b| {
-                b.is_narrator
-                    .cmp(&a.is_narrator)
-                    .then_with(|| a.sender.cmp(&b.sender))
-                    .then_with(|| a.seq.cmp(&b.seq))
-            });
-            let merged = mails
-                .drain(..)
-                .map(|m| m.text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            out.push((role.clone(), merged));
+            Some(list) => {
+                let mut seen = BTreeSet::new();
+                for role in list {
+                    if !seen.insert(role.as_str()) {
+                        continue;
+                    }
+                    let Some(mails) = self.inboxes.get_mut(role) else {
+                        continue;
+                    };
+                    if !mails.is_empty() {
+                        out.push((role.clone(), drain_mails(mails)));
+                    } else if force_wake {
+                        out.push((role.clone(), "[旁白] 轮到你发言。".to_string()));
+                    }
+                }
+            }
         }
         out
+    }
+
+    // Current circle membership snapshot for external judge scripts.
+    pub(crate) fn circle_members(&self) -> BTreeMap<String, Vec<String>> {
+        self.circles
+            .iter()
+            .map(|(name, c)| (name.clone(), c.members.iter().cloned().collect()))
+            .collect()
     }
 
     // True when every role's inbox is currently empty.
@@ -400,24 +422,34 @@ impl World {
         }
         if let (Some(to), Some(say)) = (&rule.to, &rule.say) {
             let text = narrate::render_say(say, tick);
-            let rendered = format!("[旁白] {text}");
-            let recipients = self.resolve_narrate_targets(to);
-            for recipient in &recipients {
-                self.push_narrator(recipient, rendered.clone());
-            }
-            events.push(EventRecord::message(
-                tick,
-                "旁白",
-                recipients,
-                false,
-                true,
-                None,
-                &text,
-            ));
+            self.apply_say(tick, to, &text, events);
         }
     }
 
-    fn apply_join(&mut self, tick: usize, act: &CircleAction, events: &mut Vec<EventRecord>) {
+    pub(crate) fn apply_say(
+        &mut self,
+        tick: usize,
+        to: &str,
+        text: &str,
+        events: &mut Vec<EventRecord>,
+    ) {
+        let rendered = format!("[旁白] {text}");
+        let recipients = self.resolve_narrate_targets(to);
+        for recipient in &recipients {
+            self.push_narrator(recipient, rendered.clone());
+        }
+        events.push(EventRecord::message(
+            tick,
+            "旁白",
+            recipients,
+            false,
+            true,
+            None,
+            text,
+        ));
+    }
+
+    pub(crate) fn apply_join(&mut self, tick: usize, act: &CircleAction, events: &mut Vec<EventRecord>) {
         let Some(circle) = self.circles.get_mut(&act.circle) else {
             return;
         };
@@ -443,7 +475,7 @@ impl World {
         }
     }
 
-    fn apply_leave(&mut self, tick: usize, act: &CircleAction, events: &mut Vec<EventRecord>) {
+    pub(crate) fn apply_leave(&mut self, tick: usize, act: &CircleAction, events: &mut Vec<EventRecord>) {
         let Some(circle) = self.circles.get_mut(&act.circle) else {
             return;
         };
@@ -607,6 +639,20 @@ impl World {
         );
         lines.join("\n")
     }
+}
+
+fn drain_mails(mails: &mut Vec<Mail>) -> String {
+    mails.sort_by(|a, b| {
+        b.is_narrator
+            .cmp(&a.is_narrator)
+            .then_with(|| a.sender.cmp(&b.sender))
+            .then_with(|| a.seq.cmp(&b.seq))
+    });
+    mails
+        .drain(..)
+        .map(|m| m.text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn render_direct(sender: &str, recipient: &str, all_people: &[String], body: &str) -> String {

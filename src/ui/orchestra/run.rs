@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use crate::ipc::endpoint::Endpoint;
 
 use super::driver;
+use super::judge::{self, Judge, JudgeInput};
 use super::log::{self, BranchLog, EventRecord, IndexRecord, ProbeRecord};
 use super::narrate::Narrator;
 use super::pool::Pool;
@@ -82,6 +83,11 @@ fn run_branch(
     let mut branch_log = BranchLog::open(branch_dir)?;
     let narrator = Narrator::compile(&branch.spec.narrate)?;
     let mut world = World::new(&branch.spec, branch.seed);
+    let mut judge = match &branch.spec.judge {
+        Some(cmd) => Some(Judge::spawn(cmd, base_dir, &branch.branch_id, branch.seed)?),
+        None => None,
+    };
+    let mut next_wake: Option<(Vec<String>, bool)> = None;
 
     // Tick 0 opens with factual self/circle/acquaintance introductions for every role.
     world.seed_intro();
@@ -90,10 +96,42 @@ fn run_branch(
         let mut events: Vec<EventRecord> = Vec::new();
         world.apply_scheduled_narrate(tick, &narrator, &mut events);
 
-        let snapshots = world.take_snapshots();
-        if !snapshots.is_empty() {
+        let (wake_list, force_wake) = match &next_wake {
+            Some((list, force)) => (Some(list.as_slice()), *force),
+            None if !branch.spec.order.is_empty() => {
+                let idx = tick % branch.spec.order.len();
+                (Some(&branch.spec.order[idx..=idx]), false)
+            }
+            None => (None, false),
+        };
+        let snapshots = world.take_snapshots(wake_list, force_wake);
+        let replies = if !snapshots.is_empty() {
             let replies = infer_tick(&endpoint, &sessions, snapshots, pool)?;
-            world.settle_outbox(tick, replies, &narrator, &mut events);
+            world.settle_outbox(tick, replies.clone(), &narrator, &mut events);
+            replies
+        } else {
+            Vec::new()
+        };
+
+        let mut judge_stop = false;
+        if let Some(j) = judge.as_mut() {
+            let input = JudgeInput {
+                tick,
+                replies: judge::summarize_replies(&replies),
+                circles: world.circle_members(),
+            };
+            let cmd = j.step(&input)?;
+            for leave in &cmd.leave {
+                world.apply_leave(tick, leave, &mut events);
+            }
+            for join in &cmd.join {
+                world.apply_join(tick, join, &mut events);
+            }
+            for say in &cmd.say {
+                world.apply_say(tick, &say.to, &say.text, &mut events);
+            }
+            next_wake = cmd.wake.map(|w| (w, true));
+            judge_stop = cmd.stop;
         }
 
         if !events.is_empty() {
@@ -113,7 +151,11 @@ fn run_branch(
             )?;
         }
 
-        if tick < branch.spec.max_ticks
+        if judge_stop {
+            break;
+        }
+        if judge.is_none()
+            && tick < branch.spec.max_ticks
             && world.all_inboxes_empty()
             && !narrator.has_future_scheduled(tick, branch.spec.max_ticks)
         {

@@ -45,6 +45,10 @@ pub(crate) struct Spec {
     pub drop: f64,
     #[serde(default)]
     pub intro: Option<String>,
+    #[serde(default)]
+    pub order: Vec<String>,
+    #[serde(default)]
+    pub judge: Option<String>,
     pub roles: BTreeMap<String, RoleSpec>,
     #[serde(default)]
     pub circles: BTreeMap<String, CircleSpec>,
@@ -271,6 +275,17 @@ fn validate(spec: &mut Spec) -> Result<()> {
                 }
             }
         }
+    }
+
+    for who in &spec.order {
+        if !spec.roles.contains_key(who) {
+            bail!("`order` references unknown role `{who}`");
+        }
+    }
+    if let Some(cmd) = &spec.judge
+        && cmd.trim().is_empty()
+    {
+        bail!("`judge` command cannot be empty");
     }
 
     for (idx, pair) in spec.knows.iter().enumerate() {
