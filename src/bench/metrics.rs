@@ -619,8 +619,14 @@ fn summary_lines(r: &BenchReport) -> Vec<String> {
             "- Host: {} ({} cores / {:.1} GB RAM)",
             r.platform, r.host.cpu_cores, r.host.mem_gb
         ),
-        format!("- Cold start (with server): {:.2} ms", r.cold_start_with_server_ms),
-        format!("- Cold start (warm server): {:.2} ms", r.cold_start_warm_server_ms),
+        format!(
+            "- Cold start (with server): {:.2} ms",
+            r.cold_start_with_server_ms
+        ),
+        format!(
+            "- Cold start (warm server): {:.2} ms",
+            r.cold_start_warm_server_ms
+        ),
         format!(
             "- Total HTTP requests: {} (wall: {:.2} s)",
             r.total_http_requests, r.wall_secs

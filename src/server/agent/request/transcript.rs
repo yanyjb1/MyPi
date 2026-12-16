@@ -22,7 +22,11 @@ fn bump<'a>(counts: &mut BTreeMap<&'a str, u32>, key: &'a str) -> u32 {
 }
 
 // A user message's text: borrows directly when no injected prefix or suffix is attached.
-fn user_text<'a>(prefix: Option<&'a str>, content: &'a str, suffix: Option<&'a str>) -> Cow<'a, str> {
+fn user_text<'a>(
+    prefix: Option<&'a str>,
+    content: &'a str,
+    suffix: Option<&'a str>,
+) -> Cow<'a, str> {
     if prefix.is_none() && suffix.is_none() {
         return Cow::Borrowed(content);
     }

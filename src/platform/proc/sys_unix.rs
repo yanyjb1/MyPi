@@ -17,7 +17,10 @@ const EPERM: i32 = 1;
 pub const CONTAINER: &str = "group";
 
 // A new session: no controlling terminal, and the child leads its own group.
-#[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(unused_variables))]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "android")),
+    allow(unused_variables)
+)]
 pub fn prepare(cmd: &mut Command, follow: Follow) {
     use std::os::unix::process::CommandExt as _;
     // SAFETY: `setsid` is one syscall, and the child has not execed yet.

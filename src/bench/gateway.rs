@@ -585,12 +585,7 @@ fn build_splice_after_read_sse(
     ]
 }
 
-fn build_final_text_sse(
-    model: &str,
-    seq: u64,
-    prompt: u64,
-    step_cap: usize,
-) -> Vec<String> {
+fn build_final_text_sse(model: &str, seq: u64, prompt: u64, step_cap: usize) -> Vec<String> {
     let half = (step_cap / 2).max(1);
     let think = gen_cjk_paragraphs(seq ^ 0x1122_3344_5566_7788, half, false);
     let body = gen_cjk_paragraphs(seq ^ 0x8877_6655_4433_2211, half, true);

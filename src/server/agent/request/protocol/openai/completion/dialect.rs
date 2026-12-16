@@ -167,7 +167,13 @@ impl Serialize for MessageEntry<'_> {
                 if images.is_empty() {
                     map.serialize_entry("content", content)?;
                 } else {
-                    map.serialize_entry("content", &ToolParts { text: content, images })?;
+                    map.serialize_entry(
+                        "content",
+                        &ToolParts {
+                            text: content,
+                            images,
+                        },
+                    )?;
                 }
                 map.serialize_entry("role", "tool")?;
                 map.serialize_entry("tool_call_id", tool_call_id.as_ref())?;
