@@ -8,10 +8,16 @@
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Platform: Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
 
-<!-- 在此处放入 TUI 与 WebUI 实机截图，例如：
-![MyPi TUI](docs/screenshot-tui.png)
-![MyPi WebUI](docs/screenshot-webui.png)
--->
+![MyPi TUI 对话演示](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/random_demo.png)
+
+<details>
+<summary>更多界面截图（工具调用与启动主界面）</summary>
+
+![MyPi 代码检索与工具卡片](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/grep_full.png)
+
+![MyPi 启动主界面](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
+
+</details>
 
 ## 为什么选择 MyPi
 

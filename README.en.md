@@ -8,10 +8,16 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Platform: Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
 
-<!-- Add real TUI and WebUI screenshots here, e.g.:
-![MyPi TUI](docs/screenshot-tui.png)
-![MyPi WebUI](docs/screenshot-webui.png)
--->
+![MyPi TUI Demo](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/random_demo.png)
+
+<details>
+<summary>More screenshots (tool cards and startup view)</summary>
+
+![MyPi Grep and Tool Cards](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/grep_full.png)
+
+![MyPi Startup View](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
+
+</details>
 
 ## Why MyPi
 
