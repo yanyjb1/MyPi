@@ -83,6 +83,9 @@ roles:
     model: hw:deepseek-v4.1-flash-1017     # 可选，格式 provider:model_id（采样参数在 models.yml 里配）
     card: cards/p1.md                      # 可选，身份卡文件路径（相对实验文件目录）
     title: 1号                             # 可选，公开称呼，圈子喊话时显示给听众
+  四号:
+    human: true                            # 可选，设为 true 时由终端真人接管，不经网关建会话（仅支持单分支）
+    title: 4号
 ```
 
 建会话时，编排者会自动把 `name`（角色名）和 `card`（身份卡正文）作为模板变量传给后端，在 profile 的 `system.md` 里用 `{{name}}` 和 `{{card}}` 即可展开。

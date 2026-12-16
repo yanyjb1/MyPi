@@ -64,6 +64,8 @@ pub(crate) struct Spec {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoleSpec {
     #[serde(default)]
+    pub human: bool,
+    #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
@@ -208,6 +210,12 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
             params,
             spec,
         });
+    }
+    let has_human = branches
+        .iter()
+        .any(|b| b.spec.roles.values().any(|r| r.human));
+    if has_human && branches.len() > 1 {
+        bail!("experiments with `human: true` roles must expand to a single branch");
     }
     let concurrency = branches
         .first()

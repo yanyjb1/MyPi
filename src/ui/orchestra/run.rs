@@ -1,6 +1,7 @@
 // Experiment driver: branch fan-out, tick barrier loop, probe execution, and graceful termination.
 
 use std::collections::BTreeMap;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -206,6 +207,9 @@ fn create_role_sessions(
 ) -> Result<BTreeMap<String, i64>> {
     let mut sessions = BTreeMap::new();
     for (role_name, role) in &branch.spec.roles {
+        if role.human {
+            continue;
+        }
         let _permit = pool.acquire();
         let session_name = format!("{exp_name}/{}/{role_name}", branch.branch_id);
         let card_text = cards.get(role_name).map(String::as_str).unwrap_or("");
@@ -228,9 +232,19 @@ fn infer_tick(
     snapshots: Vec<(String, String)>,
     pool: &Pool,
 ) -> Result<Vec<(String, String)>> {
+    let mut ai_snapshots = Vec::new();
+    let mut human_snapshots = Vec::new();
+    for item in snapshots {
+        if sessions.contains_key(&item.0) {
+            ai_snapshots.push(item);
+        } else {
+            human_snapshots.push(item);
+        }
+    }
+
     let results: Vec<Result<(String, String)>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(snapshots.len());
-        for (role_name, prompt) in snapshots {
+        let mut handles = Vec::with_capacity(ai_snapshots.len());
+        for (role_name, prompt) in ai_snapshots {
             let session_id = sessions[&role_name];
             let ep = endpoint.clone();
             let pool = pool.clone();
@@ -250,11 +264,44 @@ fn infer_tick(
             .collect()
     });
 
-    let mut out = Vec::with_capacity(results.len());
+    let mut out = Vec::with_capacity(results.len() + human_snapshots.len());
     for res in results {
         out.push(res?);
     }
+    for (role_name, prompt) in human_snapshots {
+        let reply = read_human_reply(&role_name, &prompt)?;
+        out.push((role_name, reply));
+    }
     Ok(out)
+}
+
+fn read_human_reply(role_name: &str, prompt: &str) -> Result<String> {
+    let mut err = std::io::stderr().lock();
+    writeln!(err, "\n==================== 轮到你发言（{role_name}）====================")?;
+    if !prompt.trim().is_empty() {
+        writeln!(err, "{prompt}")?;
+        writeln!(err, "------------------------------------------------------------")?;
+    }
+    writeln!(err, "请输入你的回复（可多行，空行回车发送；直接回车表示保持沉默）：")?;
+    write!(err, "> ")?;
+    err.flush()?;
+
+    let mut stdin = std::io::stdin().lock();
+    let mut lines = Vec::new();
+    let mut buf = String::new();
+    loop {
+        buf.clear();
+        let n = stdin.read_line(&mut buf).context("failed to read human input")?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
+        if trimmed.is_empty() {
+            break;
+        }
+        lines.push(trimmed.to_string());
+    }
+    Ok(lines.join("\n"))
 }
 
 fn run_probes(
@@ -270,7 +317,7 @@ fn run_probes(
     let targets: Vec<(String, i64)> = probe
         .who
         .iter()
-        .map(|who| (who.clone(), sessions[who]))
+        .filter_map(|who| sessions.get(who).map(|id| (who.clone(), *id)))
         .collect();
 
     let per_role: Vec<Result<(String, i64, Vec<ProbeRecord>)>> = std::thread::scope(|scope| {
