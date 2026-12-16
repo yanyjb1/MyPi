@@ -1,4 +1,4 @@
-// One submission is one transaction: the rows run in order, either all or none.
+//! One submission is one transaction: the rows run in order, either all or none.
 
 use std::collections::{HashMap, HashSet};
 
@@ -8,8 +8,8 @@ use rusqlite::Connection;
 use super::super::shape::{BlockKind, Landed, Ref, Row, Structure, Submit};
 use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
 
-// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
-// the closed turns produced.
+/// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
+/// the closed turns produced.
 pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
     let tx = conn.transaction()?;
     let mut ids = vec![0i64; submit.rows.len()];
@@ -125,7 +125,7 @@ fn rebuild_dirty(tx: &rusqlite::Transaction<'_>, rows: &[Row], ids: &[i64]) -> R
     Ok(())
 }
 
-// Carry one row out, returning the id it produced (`0` when it produced none).
+/// Carry one row out, returning the id it produced (`0` when it produced none).
 fn one(
     tx: &rusqlite::Transaction<'_>,
     row: &Row,
@@ -142,7 +142,6 @@ fn one(
             anchor,
             meta,
             parent,
-            sampling,
         } => {
             let anchor = match anchor {
                 Some(a) => Some(id_of(ids, a)?),
@@ -165,7 +164,6 @@ fn one(
                 anchor,
                 meta,
                 parent,
-                sampling.as_deref(),
             )?
         }
         Row::Rename { session, name } => {
@@ -263,7 +261,7 @@ fn one(
     })
 }
 
-// The id a reference names: a number the caller knew, or an earlier row's own id.
+/// The id a reference names: a number the caller knew, or an earlier row's own id.
 fn id_of(ids: &[i64], r: &Ref) -> Result<i64> {
     match r {
         Ref::Known(id) => Ok(*id),

@@ -7,8 +7,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     model          TEXT,
     anchor         INTEGER,
     meta           INTEGER,
-    parent         INTEGER,
-    sampling       TEXT
+    parent         INTEGER
 );
 CREATE TABLE IF NOT EXISTS session_stats (
     session_id INTEGER PRIMARY KEY,

@@ -1,8 +1,8 @@
-// Session rows and the working-directory history.
+//! Session rows and the working-directory history.
 
 use anyhow::Result;
 
-// A new session row.
+/// A new session row.
 pub(crate) fn insert(
     tx: &rusqlite::Transaction<'_>,
     started_at: &str,
@@ -12,21 +12,20 @@ pub(crate) fn insert(
     anchor: Option<i64>,
     meta: Option<i64>,
     parent: Option<i64>,
-    sampling: Option<&str>,
 ) -> Result<i64> {
     let (provider, id) = match model {
         Some((p, m)) => (Some(p.as_str()), Some(m.as_str())),
         None => (None, None),
     };
     tx.execute(
-        "INSERT INTO sessions (started_at, cwd, provider, model, name, anchor, meta, parent, sampling)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        rusqlite::params![started_at, cwd, provider, id, name, anchor, meta, parent, sampling],
+        "INSERT INTO sessions (started_at, cwd, provider, model, name, anchor, meta, parent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![started_at, cwd, provider, id, name, anchor, meta, parent],
     )?;
     Ok(tx.last_insert_rowid())
 }
 
-// `sessions.name` (`None` = clear it).
+/// `sessions.name` (`None` = clear it).
 pub(crate) fn rename(
     tx: &rusqlite::Transaction<'_>,
     session: i64,
@@ -39,7 +38,7 @@ pub(crate) fn rename(
     Ok(())
 }
 
-// `sessions.provider` + `sessions.model` (`None` = follow the configured default).
+/// `sessions.provider` + `sessions.model` (`None` = follow the configured default).
 pub(crate) fn switch(
     tx: &rusqlite::Transaction<'_>,
     session: i64,
@@ -56,7 +55,7 @@ pub(crate) fn switch(
     Ok(())
 }
 
-// `sessions.cwd`.
+/// `sessions.cwd`.
 pub(crate) fn move_cwd(tx: &rusqlite::Transaction<'_>, session: i64, cwd: &str) -> Result<()> {
     tx.execute(
         "UPDATE sessions SET cwd = ?1 WHERE id = ?2",
@@ -65,7 +64,7 @@ pub(crate) fn move_cwd(tx: &rusqlite::Transaction<'_>, session: i64, cwd: &str) 
     Ok(())
 }
 
-// One `cwd_history` row: this round's working directory.
+/// One `cwd_history` row: this round's working directory.
 pub(crate) fn cwd_row(
     tx: &rusqlite::Transaction<'_>,
     session: i64,

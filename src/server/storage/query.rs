@@ -1,7 +1,7 @@
-// A generic read plan: a sheet, some columns, a conjunction of conditions. The reader turns it
-// into SQL; callers bind names and values and never write SQL.
+//! A generic read plan: a sheet, some columns, a conjunction of conditions. The reader turns it
+//! into SQL; callers bind names and values and never write SQL.
 
-// One table that may be read this way.
+/// One table that may be read this way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
     Blocks,
@@ -24,7 +24,7 @@ impl Sheet {
         }
     }
 
-    // Logical name → column. The logical side is what a row's JSON carries.
+    /// Logical name → column. The logical side is what a row's JSON carries.
     pub fn columns(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Sheet::Blocks => &[
@@ -75,7 +75,6 @@ impl Sheet {
                 ("anchor", "anchor"),
                 ("meta", "meta"),
                 ("parent", "parent"),
-                ("sampling", "sampling"),
             ],
             Sheet::Turns => &[
                 ("turn_id", "turn_id"),
@@ -90,7 +89,7 @@ impl Sheet {
         }
     }
 
-    // The SQL column a logical name stands for.
+    /// The SQL column a logical name stands for.
     pub fn column(self, logical: &str) -> Option<&'static str> {
         self.columns()
             .iter()
@@ -99,21 +98,21 @@ impl Sheet {
     }
 }
 
-// One value a condition carries.
+/// One value a condition carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Val {
     Int(i64),
     Text(String),
 }
 
-// One condition. All conditions are ANDed.
+/// One condition. All conditions are ANDed.
 #[derive(Debug, Clone)]
 pub enum Cond {
     Eq(&'static str, Val),
     In(&'static str, Vec<Val>),
-    // `LIKE '%text%'`.
+    /// `LIKE '%text%'`.
     Contains(&'static str, String),
-    // Membership in any of the intervals.
+    /// Membership in any of the intervals.
     Within(&'static str, Vec<[i64; 2]>),
     Null(&'static str),
 }
@@ -124,11 +123,11 @@ pub enum Order {
     Desc,
 }
 
-// One read.
+/// One read.
 #[derive(Debug, Clone)]
 pub struct Query {
     pub sheet: Sheet,
-    // Logical column names; empty means every column of the sheet.
+    /// Logical column names; empty means every column of the sheet.
     pub columns: Vec<&'static str>,
     pub filter: Vec<Cond>,
     pub order: Option<(&'static str, Order)>,
