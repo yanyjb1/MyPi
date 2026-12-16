@@ -66,6 +66,8 @@ pub(crate) struct RoleSpec {
     #[serde(default)]
     pub human: bool,
     #[serde(default)]
+    pub default_target: Option<String>,
+    #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
@@ -282,6 +284,15 @@ fn validate(spec: &mut Spec) -> Result<()> {
                     circle.members.push(who.clone());
                 }
             }
+        }
+    }
+
+    for (name, role) in &spec.roles {
+        if let Some(target) = &role.default_target
+            && !spec.roles.contains_key(target)
+            && !spec.circles.contains_key(target)
+        {
+            bail!("role `{name}` default_target references unknown target `{target}`");
         }
     }
 

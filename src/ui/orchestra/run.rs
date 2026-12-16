@@ -13,7 +13,7 @@ use super::judge::{self, Judge, JudgeInput};
 use super::log::{self, BranchLog, EventRecord, IndexRecord, ProbeRecord};
 use super::narrate::Narrator;
 use super::pool::Pool;
-use super::spec::{self, BranchSpec, Experiment, ProbeSpec};
+use super::spec::{self, BranchSpec, Experiment, ProbeSpec, RoleSpec};
 use super::world::World;
 
 // Entry point for `mypi run <name>.orchestrator.yml`.
@@ -107,7 +107,7 @@ fn run_branch(
         };
         let snapshots = world.take_snapshots(wake_list, force_wake);
         let replies = if !snapshots.is_empty() {
-            let replies = infer_tick(&endpoint, &sessions, snapshots, pool)?;
+            let replies = infer_tick(&endpoint, &sessions, &branch.spec.roles, snapshots, pool)?;
             world.settle_outbox(tick, replies.clone(), &narrator, &mut events);
             replies
         } else {
@@ -229,6 +229,7 @@ fn create_role_sessions(
 fn infer_tick(
     endpoint: &Endpoint,
     sessions: &BTreeMap<String, i64>,
+    roles: &BTreeMap<String, RoleSpec>,
     snapshots: Vec<(String, String)>,
     pool: &Pool,
 ) -> Result<Vec<(String, String)>> {
@@ -269,20 +270,34 @@ fn infer_tick(
         out.push(res?);
     }
     for (role_name, prompt) in human_snapshots {
-        let reply = read_human_reply(&role_name, &prompt)?;
+        let default_target = roles
+            .get(&role_name)
+            .and_then(|r| r.default_target.as_deref());
+        let reply = read_human_reply(&role_name, &prompt, default_target)?;
         out.push((role_name, reply));
     }
     Ok(out)
 }
 
-fn read_human_reply(role_name: &str, prompt: &str) -> Result<String> {
+fn read_human_reply(
+    role_name: &str,
+    prompt: &str,
+    default_target: Option<&str>,
+) -> Result<String> {
     let mut err = std::io::stderr().lock();
     writeln!(err, "\n==================== 轮到你发言（{role_name}）====================")?;
     if !prompt.trim().is_empty() {
         writeln!(err, "{prompt}")?;
         writeln!(err, "------------------------------------------------------------")?;
     }
-    writeln!(err, "请输入你的回复（可多行，空行回车发送；直接回车表示保持沉默）：")?;
+    if let Some(target) = default_target {
+        writeln!(
+            err,
+            "请输入你的回复（直接打字默认发到 @{target}；可多行，空行回车发送；直接回车沉默）："
+        )?;
+    } else {
+        writeln!(err, "请输入你的回复（可多行，空行回车发送；直接回车表示保持沉默）：")?;
+    }
     write!(err, "> ")?;
     err.flush()?;
 
@@ -300,6 +315,17 @@ fn read_human_reply(role_name: &str, prompt: &str) -> Result<String> {
             break;
         }
         lines.push(trimmed.to_string());
+    }
+    if lines.is_empty() {
+        return Ok(String::new());
+    }
+    let has_at = lines
+        .iter()
+        .any(|l| l.trim_start().starts_with('@') || l.trim_start().starts_with('＠'));
+    if !has_at
+        && let Some(target) = default_target
+    {
+        return Ok(format!("@{target} {}", lines.join(" ")));
     }
     Ok(lines.join("\n"))
 }
