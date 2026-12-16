@@ -4,14 +4,20 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const CACHE_BLOCK: usize = 4096;
-const TAIL_BYTES: usize = 65536;
+const TAIL_BYTES: usize = 131_072;
+const COMPACT_OUTPUT_CHARS: usize = 2000;
+const TURN_MAX_CHARS: usize = 200_000;
+const MAX_CJK_LINE_CHARS: usize = 500;
+const MAX_PARAGRAPH_LINES: usize = 200;
+// 25 three-byte CJK scalars (75 UTF-8 bytes) so any char count slices cleanly at `n * 3`.
+const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径与内存占用情况，";
 
 pub(crate) struct Gateway {
     pub url: String,
@@ -107,8 +113,9 @@ fn handle_conn(
             build_compact_sse(&model, seq, prompt_tokens, cached_tokens)
         } else if last_role == "user" {
             let budget = parse_user_tool_budget(tail);
+            let step_cap = TURN_MAX_CHARS / (budget + 1);
             if budget == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
+                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, step_cap)
             } else {
                 build_tool_call_sse(
                     &model,
@@ -117,12 +124,13 @@ fn handle_conn(
                     cached_tokens,
                     &fixtures,
                     budget - 1,
+                    step_cap,
                 )
             }
         } else if last_role == "tool" {
-            let rem = parse_rem_from_tool_call_id(tail);
+            let (step_cap, rem) = parse_tool_call_state(tail);
             if rem == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
+                build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, step_cap)
             } else if let Some(path) = last_read_fixture_path(tail, &fixtures) {
                 build_splice_after_read_sse(
                     &model,
@@ -131,6 +139,7 @@ fn handle_conn(
                     cached_tokens,
                     &path,
                     rem - 1,
+                    step_cap,
                 )
             } else {
                 build_tool_call_sse(
@@ -140,13 +149,15 @@ fn handle_conn(
                     cached_tokens,
                     &fixtures,
                     rem - 1,
+                    step_cap,
                 )
             }
         } else {
-            build_final_text_sse(&model, seq, prompt_tokens, cached_tokens)
+            build_final_text_sse(&model, seq, prompt_tokens, cached_tokens, TURN_MAX_CHARS)
         };
 
-        let mut payload = String::with_capacity(512);
+        let payload_cap: usize = chunks.iter().map(String::len).sum::<usize>() + 16;
+        let mut payload = String::with_capacity(payload_cap);
         for chunk in chunks {
             payload.push_str(&chunk);
         }
@@ -388,7 +399,7 @@ fn parse_user_tool_budget(tail: &str) -> usize {
     rest[..end].trim().parse::<usize>().unwrap_or(0)
 }
 
-fn parse_rem_from_tool_call_id(tail: &str) -> usize {
+fn parse_tool_call_state(tail: &str) -> (usize, usize) {
     let mut best: Option<(usize, &str)> = None;
     for needle in ["\"tool_call_id\":\"", "\"tool_call_id\": \""] {
         if let Some(pos) = tail.rfind(needle) {
@@ -401,12 +412,21 @@ fn parse_rem_from_tool_call_id(tail: &str) -> usize {
         }
     }
     let Some((_, id)) = best else {
-        return 0;
+        return (TURN_MAX_CHARS, 0);
     };
-    let Some(pos) = id.rfind("_rem_") else {
-        return 0;
-    };
-    id[pos + 5..].parse::<usize>().unwrap_or(0)
+    let rem = id
+        .rfind("_rem_")
+        .and_then(|pos| id[pos + 5..].parse::<usize>().ok())
+        .unwrap_or(0);
+    let cap = id
+        .rfind("_cap_")
+        .and_then(|pos| {
+            let rest = &id[pos + 5..];
+            let end = rest.find('_').unwrap_or(rest.len());
+            rest[..end].parse::<usize>().ok()
+        })
+        .unwrap_or(TURN_MAX_CHARS);
+    (cap, rem)
 }
 
 fn last_read_fixture_path(tail: &str, fixtures: &[String]) -> Option<String> {
@@ -456,11 +476,71 @@ fn usage_chunk(model: &str, prompt: u64, completion: u64, cached: u64) -> String
     }))
 }
 
+fn cjk_pool() -> &'static str {
+    static POOL: OnceLock<String> = OnceLock::new();
+    POOL.get_or_init(|| CJK_UNIT.repeat(84))
+}
+
+fn next_rand(state: &mut u64) -> u64 {
+    let mut x = *state;
+    if x == 0 {
+        x = 0x9e37_79b9_7f4a_7c15;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
+// Generate 0..=200 lines of CJK paragraphs, each line up to 500 CJK chars, capped at `max_chars` total.
+fn gen_cjk_paragraphs(seed: u64, max_chars: usize, non_empty: bool) -> String {
+    if max_chars == 0 {
+        return if non_empty {
+            "完成。".to_string()
+        } else {
+            String::new()
+        };
+    }
+    let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
+    let max_lines = (max_chars / 100).clamp(1, MAX_PARAGRAPH_LINES);
+    let lines = (next_rand(&mut rng) % (max_lines as u64 + 1)) as usize;
+    if lines == 0 {
+        return if non_empty {
+            "完成。".to_string()
+        } else {
+            String::new()
+        };
+    }
+    let pool = cjk_pool();
+    let mut out = String::with_capacity((lines * 768).min(max_chars * 3 + lines));
+    let mut remaining = max_chars;
+    for idx in 0..lines {
+        if remaining == 0 {
+            break;
+        }
+        if idx > 0 {
+            out.push('\n');
+        }
+        let wanted = (next_rand(&mut rng) % MAX_CJK_LINE_CHARS as u64 + 1) as usize;
+        let chars = wanted.min(remaining);
+        let offset_chars = (next_rand(&mut rng) % 25) as usize;
+        let start = offset_chars * 3;
+        let end = start + chars * 3;
+        out.push_str(&pool[start..end]);
+        remaining -= chars;
+    }
+    out
+}
+
 fn build_compact_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<String> {
-    let text = format!(
-        "COMPACT_SUMMARY_FIXED_LEN_{seq:06}: {}",
-        "摘要要点。".repeat(32)
-    );
+    let prefix = format!("COMPACT_SUMMARY_FIXED_LEN_{seq:06}: ");
+    let prefix_chars = prefix.chars().count();
+    let pad_chars = COMPACT_OUTPUT_CHARS.saturating_sub(prefix_chars);
+    let pool = cjk_pool();
+    let mut text = String::with_capacity(prefix.len() + pad_chars * 3);
+    text.push_str(&prefix);
+    text.push_str(&pool[..pad_chars * 3]);
     let comp = count_tokens(model, &text);
     vec![
         sse_data(json!({"id": "c", "choices": [{"index": 0, "delta": {"content": text}}]})),
@@ -478,11 +558,9 @@ fn build_tool_call_sse(
     cached: u64,
     fixtures: &[String],
     rem: usize,
+    step_cap: usize,
 ) -> Vec<String> {
-    let think = format!(
-        "思考步骤 #{seq} (剩余工具 {rem}): 检查上下文并规划下一步工具调用。{}",
-        "分析渲染路径。".repeat(4)
-    );
+    let think = gen_cjk_paragraphs(seq ^ 0xA1B2_C3D4_E5F6_0123, step_cap, false);
     let (name, args) = match seq % 4 {
         0 => {
             let queries = ["HistoryZone", "Structure", "TreeZone", "bench_fn"];
@@ -526,29 +604,35 @@ fn build_tool_call_sse(
             .to_string(),
         ),
     };
-    let call_id = format!("call_{seq}_rem_{rem}");
-    let comp = count_tokens(model, &think) + count_tokens(model, &args);
-    vec![
-        sse_data(
+    let call_id = format!("call_{seq}_cap_{step_cap}_rem_{rem}");
+    let comp = if think.is_empty() {
+        count_tokens(model, &args)
+    } else {
+        count_tokens(model, &think) + count_tokens(model, &args)
+    };
+    let mut chunks = Vec::with_capacity(3);
+    if !think.is_empty() {
+        chunks.push(sse_data(
             json!({"id": "r", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
-        ),
-        sse_data(json!({
-            "id": "r",
-            "choices": [{
-                "index": 0,
-                "delta": {
-                    "tool_calls": [{
-                        "index": 0,
-                        "id": call_id,
-                        "type": "function",
-                        "function": { "name": name, "arguments": args }
-                    }]
-                },
-                "finish_reason": "tool_calls"
-            }]
-        })),
-        usage_chunk(model, prompt, comp, cached),
-    ]
+        ));
+    }
+    chunks.push(sse_data(json!({
+        "id": "r",
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "id": call_id,
+                    "type": "function",
+                    "function": { "name": name, "arguments": args }
+                }]
+            },
+            "finish_reason": "tool_calls"
+        }]
+    })));
+    chunks.push(usage_chunk(model, prompt, comp, cached));
+    chunks
 }
 
 fn build_splice_after_read_sse(
@@ -558,6 +642,7 @@ fn build_splice_after_read_sse(
     cached: u64,
     path: &str,
     rem: usize,
+    step_cap: usize,
 ) -> Vec<String> {
     let line_no = ((seq % 20) + 1) as usize;
     let anchor = format!("{line_no} L{line_no:04}");
@@ -569,7 +654,7 @@ fn build_splice_after_read_sse(
         "edits": [{"start": anchor, "end": anchor, "new": replacement}]
     })
     .to_string();
-    let call_id = format!("call_splice_{seq}_rem_{rem}");
+    let call_id = format!("call_splice_{seq}_cap_{step_cap}_rem_{rem}");
     let comp = count_tokens(model, &args);
     vec![
         sse_data(json!({
@@ -591,21 +676,33 @@ fn build_splice_after_read_sse(
     ]
 }
 
-fn build_final_text_sse(model: &str, seq: u64, prompt: u64, cached: u64) -> Vec<String> {
-    let think = format!("复核第 {seq} 轮结果，准备输出正文。");
-    let body = format!(
-        "第 {seq} 轮响应正文：{}\n```rust\nfn bench_round_{seq}() -> usize {{ {seq} }}\n```\n完成。",
-        "性能基准测试样本文本用于检验终端换行与渲染开销。".repeat(4)
-    );
-    let comp = count_tokens(model, &think) + count_tokens(model, &body);
-    vec![
-        sse_data(
+fn build_final_text_sse(
+    model: &str,
+    seq: u64,
+    prompt: u64,
+    cached: u64,
+    step_cap: usize,
+) -> Vec<String> {
+    let half = (step_cap / 2).max(1);
+    let think = gen_cjk_paragraphs(seq ^ 0x1122_3344_5566_7788, half, false);
+    let body = gen_cjk_paragraphs(seq ^ 0x8877_6655_4433_2211, half, true);
+    let comp = if think.is_empty() {
+        count_tokens(model, &body)
+    } else {
+        count_tokens(model, &think) + count_tokens(model, &body)
+    };
+    let mut chunks = Vec::with_capacity(4);
+    if !think.is_empty() {
+        chunks.push(sse_data(
             json!({"id": "f", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
-        ),
-        sse_data(json!({"id": "f", "choices": [{"index": 0, "delta": {"content": body}}]})),
-        sse_data(
-            json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
-        ),
-        usage_chunk(model, prompt, comp, cached),
-    ]
+        ));
+    }
+    chunks.push(sse_data(
+        json!({"id": "f", "choices": [{"index": 0, "delta": {"content": body}}]}),
+    ));
+    chunks.push(sse_data(
+        json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+    ));
+    chunks.push(usage_chunk(model, prompt, comp, cached));
+    chunks
 }

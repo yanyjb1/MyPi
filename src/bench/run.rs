@@ -18,10 +18,10 @@ use crate::server::storage::DB_FILE;
 
 const QUICK_TARGETS: [usize; 5] = [100, 250, 500, 1000, 2000];
 const FULL_TARGETS: [usize; 5] = [1000, 2000, 4000, 8000, 16000];
-const QUICK_CONTEXT_WINDOW: u64 = 2_000_000;
-const QUICK_COMPACT_AT: u64 = 1_600_000;
-const FULL_CONTEXT_WINDOW: u64 = 10_000_000;
-const FULL_COMPACT_AT: u64 = 8_000_000;
+const QUICK_CONTEXT_WINDOW: u64 = 1_000_000;
+const QUICK_COMPACT_AT: u64 = 800_000;
+const FULL_CONTEXT_WINDOW: u64 = 2_000_000;
+const FULL_COMPACT_AT: u64 = 1_600_000;
 const SCROLL_FRAMES_PER_SESSION: usize = 600;
 
 struct BenchGuard {
