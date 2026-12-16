@@ -13,4 +13,4 @@ Generated each nightly by running `mypi --bench --quick` on the freshly built bi
 | History scroll frame time (p80 / p99 range) | 0.48 ~ 0.89 / 0.89 ~ 4.65 ms | 0.53 ~ 6.82 / 2.27 ~ 36.20 ms | 0.69 ~ 1.84 / 3.94 ~ 30.22 ms |
 | Idle CPU (server / TUI) | 0.00% / 0.00% | 0.00% / 0.00% | 0.00% / 0.00% |
 
-Run `mypi --bench --quick` on any machine to reproduce the numbers locally.
+Running `mypi --bench --quick` locally yields a set of performance numbers for the machine it runs on.
