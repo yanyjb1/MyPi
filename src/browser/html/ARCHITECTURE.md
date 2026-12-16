@@ -2,13 +2,13 @@
 
 ## Dependency boundary
 
-1. Allowed inward: the site-rule region shape from configuration, and the artifact writer that stores a control list too long to show inline.
-2. Allowed outward: the address parser that resolves a relative address, the JSON reader that splits the scan's answer, and the error type for an answer that cannot be read.
-3. Forbidden: this area knows nothing about tabs, pages, navigation, the driver or the front end.
+1. Allowed inward: the site-rule region shape handed in as a value by the caller, the artifact writer that stores a control list too long to show inline, and the platform's HTML tree and text folding that the Markdown walk reads.
+2. Allowed outward: the address library that resolves a relative address against the page, the JSON reader that splits the scan's answer, and the error type for an answer that cannot be read.
+3. Forbidden: this area knows nothing of tabs, pages, navigation, the driver, the session or the front end; it is handed markup and an address and answers text.
 
 ## Internal flow
 
-1. Kept markup is parsed once into one tree that can be walked down, up or across without re-reading the source; the tree is the only owner of parsed markup, and the Markdown writer and the search providers both ask it.
-2. One decoder owns character references, so a reference means the same thing in text and in an attribute.
-3. One global filter lists what no page is ever read for, and both halves of a read consult it before any site rule runs.
-4. The page-side scan applies the site rule and answers the kept markup plus every control that survived; the control list is shown inline or written to a file, while the Markdown writer writes prose alone and never names a control.
+1. The scan side applies the global filter, then the site rule, and answers the kept markup together with every control that survived; the prose it measures and the controls it lists always describe the same kept DOM.
+2. The control list is shown inline when short and written whole to a file when not, while the Markdown walk writes prose alone and never names a control.
+3. The Markdown walk reads the platform's parsed tree once and turns it into prose, resolving each relative address against the page it was handed.
+4. The global filter is consulted before any site rule runs, so a subtree dropped there never reaches either half.

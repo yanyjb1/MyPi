@@ -3,7 +3,7 @@
 ## Dependency boundary
 
 1. Allowed inward: the configuration value types for browser options, site rules and their region parts, all handed in by the caller as values; nothing here opens a configuration file.
-2. Allowed outward: platform services for the data directory, the process tree, the stop signal, address encoding and entity decoding, plus the network and encoding libraries a protocol and a screenshot need.
+2. Allowed outward: platform services for the data directory, the process tree, the stop signal, outbound HTTP, the parsed markup tree a page becomes, address encoding and entity decoding, plus the encoding libraries a protocol and a screenshot need.
 3. Forbidden: this domain touches no api door, no storage and no front end, and a lower layer never reaches back up to the tool layer that called it.
 4. The search loop knows no engine's internals: each engine keeps its own page details, and the loop only walks pages and removes duplicates.
 
