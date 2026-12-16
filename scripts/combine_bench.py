@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fold per-platform bench_report.json files into bilingual Markdown comparison tables."""
+"""Fold per-platform bench_report.json files into bilingual Markdown comparison reports."""
 
 import json
 import os
@@ -8,11 +8,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # Stable column order regardless of artifact download order.
-PLATFORM_ORDER = ["linux-x86_64", "linux-aarch64", "windows-x86_64", "macos-aarch64", "macos-x86_64"]
+PLATFORM_ORDER = [
+    "linux-x86_64",
+    "linux-aarch64",
+    "linux-x86",
+    "windows-x86_64",
+    "windows-x86",
+    "macos-aarch64",
+    "macos-x86_64",
+]
 PLATFORM_LABEL = {
     "linux-x86_64": "Linux x86_64",
     "linux-aarch64": "Linux aarch64",
+    "linux-x86": "Linux i686",
     "windows-x86_64": "Windows x86_64",
+    "windows-x86": "Windows i686",
     "macos-aarch64": "macOS arm64",
     "macos-x86_64": "macOS x86_64",
 }
@@ -32,11 +42,21 @@ def pair(a, b, unit, digits=1):
     return f"{a:.{digits}f} / {b:.{digits}f} {unit}"
 
 
-def stage_range(stages, key, field):
-    vals = [s[key][field] for s in stages if s[key].get("samples")]
-    if not vals:
-        return None
-    return min(vals), max(vals)
+def stage_vals(stages, key, field):
+    return [s[key][field] for s in stages if s.get(key, {}).get("samples")]
+
+
+def row_host(r):
+    h = r.get("host") or {}
+    cores, mem = h.get("cpu_cores"), h.get("mem_gb")
+    if not cores and not mem:
+        return "—"
+    parts = []
+    if cores:
+        parts.append(f"{cores}C")
+    if mem:
+        parts.append(f"{mem:.1f} GB")
+    return " / ".join(parts)
 
 
 def row_cold_server(r):
@@ -47,11 +67,41 @@ def row_cold_warm(r):
     return num(r.get("cold_start_warm_server_ms"), "ms")
 
 
-def row_requests(r):
+def row_wall(r):
     req, wall = r.get("total_http_requests"), r.get("wall_secs")
     if req is None or wall is None:
         return "—"
-    return f"{req} / {wall:.1f}s"
+    return f"{wall:.1f}s ({req} req)"
+
+
+def row_server_cpu_cost(r):
+    ms, pct = r.get("server_cpu_ms_per_req"), r.get("server_daily_cpu_pct")
+    if ms is None or pct is None:
+        return "—"
+    return f"{ms:.2f} ms / {pct:.2f}%"
+
+
+def row_tui_cpu_cost(r):
+    ms, pct = r.get("tui_cpu_ms_per_req"), r.get("tui_scroll_60fps_cpu_pct")
+    if ms is None or pct is None:
+        return "—"
+    return f"{ms:.2f} ms / {pct:.2f}%"
+
+
+def row_server_burst_cpu(r):
+    p = r.get("server_proc", {})
+    a, b = p.get("cpu_avg_pct"), p.get("cpu_peak_pct")
+    if a is None or b is None:
+        return "—"
+    return f"{a:.1f}% / {b:.1f}%"
+
+
+def row_tui_burst_cpu(r):
+    p = r.get("tui_proc", {})
+    a, b = p.get("cpu_avg_pct"), p.get("cpu_peak_pct")
+    if a is None or b is None:
+        return "—"
+    return f"{a:.1f}% / {b:.1f}%"
 
 
 def row_server_rss(r):
@@ -64,19 +114,6 @@ def row_tui_rss(r):
     return pair(p.get("rss_avg_mb"), p.get("rss_peak_mb"), "MB")
 
 
-def row_resume(r):
-    rr = stage_range(r.get("stages", []), "resume_first_frame", "p80_ms")
-    return "—" if rr is None else f"{rr[0]:.2f} ~ {rr[1]:.2f} ms"
-
-
-def row_scroll(r):
-    p80 = stage_range(r.get("stages", []), "scroll_frames", "p80_ms")
-    p99 = stage_range(r.get("stages", []), "scroll_frames", "p99_ms")
-    if p80 is None or p99 is None:
-        return "—"
-    return f"{p80[0]:.2f} ~ {p80[1]:.2f} / {p99[0]:.2f} ~ {p99[1]:.2f} ms"
-
-
 def row_idle(r):
     s, t = r.get("server_idle_cpu_pct"), r.get("tui_idle_cpu_pct")
     if s is None or t is None:
@@ -84,67 +121,210 @@ def row_idle(r):
     return f"{s:.2f}% / {t:.2f}%"
 
 
+def row_resume_p80(r):
+    vals = stage_vals(r.get("stages", []), "resume_first_frame", "p80_ms")
+    if not vals:
+        return "—"
+    return f"{min(vals):.2f} ~ {max(vals):.2f} ms"
+
+
+def row_resume_over200(r):
+    stages = r.get("stages", [])
+    total = sum(s.get("resume_first_frame", {}).get("samples", 0) for s in stages)
+    over = sum(s.get("resume_first_frame", {}).get("over_200ms", 0) for s in stages)
+    if total == 0:
+        return "—"
+    return f"{over} / {total}"
+
+
+def row_scroll_field(r, field):
+    stages = r.get("stages", [])
+    vals = stage_vals(stages, "scroll_frames", field)
+    if not vals:
+        return "—"
+    # Last stage is the heaviest single-session milestone; max across stages reflects peak contention.
+    last = next((s["scroll_frames"][field] for s in reversed(stages) if s.get("scroll_frames", {}).get("samples")), None)
+    peak = max(vals)
+    if last is None:
+        return f"{peak:.2f} ms"
+    return f"{last:.2f} / {peak:.2f} ms"
+
+
+def row_scroll_p80(r):
+    return row_scroll_field(r, "p80_ms")
+
+
+def row_scroll_p99(r):
+    return row_scroll_field(r, "p99_ms")
+
+
 ROWS = [
+    ("host", row_host),
     ("cold_server", row_cold_server),
     ("cold_warm", row_cold_warm),
-    ("requests", row_requests),
+    ("wall", row_wall),
+    ("server_cpu_cost", row_server_cpu_cost),
+    ("tui_cpu_cost", row_tui_cpu_cost),
+    ("server_burst_cpu", row_server_burst_cpu),
+    ("tui_burst_cpu", row_tui_burst_cpu),
     ("server_rss", row_server_rss),
     ("tui_rss", row_tui_rss),
-    ("resume", row_resume),
-    ("scroll", row_scroll),
     ("idle", row_idle),
+    ("resume_p80", row_resume_p80),
+    ("resume_over200", row_resume_over200),
+    ("scroll_p80", row_scroll_p80),
+    ("scroll_p99", row_scroll_p99),
 ]
 
 LABELS = {
     "zh": {
-        "title": "# MyPi 三端性能汇总",
-        "intro": "由 nightly 自动构建的二进制分别运行 `mypi {arg}` 实测生成，{meta}。",
+        "title": "# MyPi 跨平台性能基准",
+        "intro": "由 nightly 自动构建的各平台二进制运行 `mypi {arg}` 实测生成，{meta}。",
         "stamp": "最后更新：{stamp}",
         "sha": "（{sha}）",
-        "footer": "在本地运行 `mypi --bench --quick` 即可测得一份本机性能数据。",
+        "workload": (
+            "压测工况：5 个独立 TUI 进程并发连接同一后台服务，跨越 5 个里程碑（100 / 250 / 500 / 1000 / 2000 轮）累计完成 3850 次 HTTP 请求，"
+            "覆盖工具调用、上下文压缩、模型切换、退出恢复与 9000 帧随机滚动。"
+        ),
+        "notes": (
+            "说明：Android Termux 产物因无原生 CI 环境未计入；Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销以及系统默认 15.6 ms 时钟粒度影响，"
+            "评估 MyPi 自身效率请重点参考单请求 CPU 成本与内存占用。"
+        ),
+        "metric_head": "指标",
+        "host": "测试机规格（核心 / 内存）",
         "cold_server": "冷启动（含拉起后台服务）",
         "cold_warm": "热启动（复用已运行后台）",
-        "requests": "总 HTTP 请求 / 墙钟",
+        "wall": "压测总耗时（请求数）",
+        "server_cpu_cost": "服务端单请求 CPU（ms/req / 日常 @10s）",
+        "tui_cpu_cost": "TUI 单请求 CPU（ms/req / 60fps 滚动）",
+        "server_burst_cpu": "服务端压测突发 CPU（均值 / 峰值）",
+        "tui_burst_cpu": "单 TUI 压测突发 CPU（均值 / 峰值）",
         "server_rss": "服务端 RSS（均值 / 峰值）",
         "tui_rss": "单 TUI 进程 RSS（均值 / 峰值）",
-        "resume": "恢复历史会话首帧延迟（p80 范围）",
-        "scroll": "历史区滚动帧耗时（p80 / p99 范围）",
         "idle": "空闲状态 CPU（服务端 / TUI）",
+        "resume_p80": "恢复历史首帧延迟 p80（250~2000 轮）",
+        "resume_over200": "恢复首帧超 200ms 次数",
+        "scroll_p80": "历史滚动帧耗时 p80（2000 轮单会话 / 并发峰值）",
+        "scroll_p99": "历史滚动帧耗时 p99（2000 轮单会话 / 并发峰值）",
+        "stage_title": "## 各平台分阶段明细",
+        "stage_summary": "{label} 分阶段明细（{host}）",
+        "stage_summary_no_host": "{label} 分阶段明细",
+        "stage_headers": [
+            "里程碑",
+            "并发会话",
+            "恢复首帧 p80 / p99 / max (ms)",
+            ">200ms",
+            "滚动帧 p80 / p99 / max (ms)",
+            "滚动采样帧数",
+        ],
+        "footer": "在本地运行 `mypi --bench --quick` 即可测得本机性能数据；运行 `mypi --bench` 可执行完整压测（最高 16000 轮）。",
     },
     "en": {
         "title": "# MyPi Cross-Platform Benchmark",
         "intro": "Generated each nightly by running `mypi {arg}` on the freshly built binaries, {meta}.",
         "stamp": "last updated {stamp}",
         "sha": " ({sha})",
-        "footer": "Running `mypi --bench --quick` locally yields a set of performance numbers for the machine it runs on.",
+        "workload": (
+            "Workload: 5 independent TUI processes connected concurrently to one local server across 5 milestones (100 / 250 / 500 / 1000 / 2000 turns), "
+            "totaling 3,850 HTTP requests with tool calls, context compaction, model switching, session resume, and 9,000 randomized scroll frames."
+        ),
+        "notes": (
+            "Notes: Android Termux is excluded because GitHub Actions has no native Android runner. "
+            "Windows wall time includes ~900 `shell` tool invocations spawning `pwsh.exe` plus Windows' default 15.6 ms timer granularity; "
+            "use per-request CPU cost and RSS to compare MyPi's own overhead."
+        ),
+        "metric_head": "Metric",
+        "host": "Runner spec (cores / RAM)",
         "cold_server": "Cold start (including server boot)",
         "cold_warm": "Warm start (attaching to running server)",
-        "requests": "Total HTTP requests / wall time",
+        "wall": "Total wall time (requests)",
+        "server_cpu_cost": "Server CPU cost (ms/req / est. @10s)",
+        "tui_cpu_cost": "TUI CPU cost (ms/req / est. 60fps scroll)",
+        "server_burst_cpu": "Server burst CPU (avg / peak)",
+        "tui_burst_cpu": "Per-process TUI burst CPU (avg / peak)",
         "server_rss": "Server RSS (avg / peak)",
         "tui_rss": "Per-process TUI RSS (avg / peak)",
-        "resume": "Session resume first-frame latency (p80 range)",
-        "scroll": "History scroll frame time (p80 / p99 range)",
         "idle": "Idle CPU (server / TUI)",
+        "resume_p80": "Session resume first-frame p80 (250~2000 turns)",
+        "resume_over200": "Session resume frames >200ms",
+        "scroll_p80": "History scroll p80 (2000-turn single / contention peak)",
+        "scroll_p99": "History scroll p99 (2000-turn single / contention peak)",
+        "stage_title": "## Per-Stage Breakdown",
+        "stage_summary": "{label} per-stage breakdown ({host})",
+        "stage_summary_no_host": "{label} per-stage breakdown",
+        "stage_headers": [
+            "Milestone",
+            "Sessions",
+            "Resume 1st p80 / p99 / max (ms)",
+            ">200ms",
+            "Scroll p80 / p99 / max (ms)",
+            "Scroll Samples",
+        ],
+        "footer": "Run `mypi --bench --quick` locally to benchmark your own machine, or `mypi --bench` for the full suite (up to 16,000 turns).",
     },
 }
+
+
+def render_stage_block(lang, label, r):
+    t = LABELS[lang]
+    stages = r.get("stages") or []
+    if not stages:
+        return []
+    host = row_host(r)
+    if host != "—":
+        summary = t["stage_summary"].format(label=label, host=host)
+    else:
+        summary = t["stage_summary_no_host"].format(label=label)
+    headers = t["stage_headers"]
+    lines = [
+        "<details>",
+        f"<summary>{summary}</summary>",
+        "",
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---:" for _ in headers) + " |",
+    ]
+    for st in stages:
+        rf = st.get("resume_first_frame", {})
+        sc = st.get("scroll_frames", {})
+        rf_cell = (
+            f"{rf['p80_ms']:.2f} / {rf['p99_ms']:.2f} / {rf['max_ms']:.2f}"
+            if rf.get("samples")
+            else "—"
+        )
+        sc_cell = (
+            f"{sc['p80_ms']:.2f} / {sc['p99_ms']:.2f} / {sc['max_ms']:.2f}"
+            if sc.get("samples")
+            else "—"
+        )
+        lines.append(
+            f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | "
+            f"{rf_cell} | {rf.get('over_200ms', 0)} | {sc_cell} | {sc.get('samples', 0)} |"
+        )
+    lines += ["", "</details>", ""]
+    return lines
 
 
 def render(lang, columns, arg, stamp, sha):
     t = LABELS[lang]
     meta = t["stamp"].format(stamp=stamp) + (t["sha"].format(sha=sha) if sha else "")
-    # Header row: first cell is the metric column title, then one cell per platform.
-    metric_head = "指标" if lang == "zh" else "Metric"
     lines = [
         t["title"],
         "",
         t["intro"].format(arg=arg, meta=meta),
         "",
-        "| " + metric_head + " | " + " | ".join(label for label, _ in columns) + " |",
-        "| --- | " + " | ".join("---" for _ in columns) + " |",
+        t["workload"],
+        "",
+        t["notes"],
+        "",
+        "| " + t["metric_head"] + " | " + " | ".join(label for label, _ in columns) + " |",
+        "| --- | " + " | ".join("---:" for _ in columns) + " |",
     ]
     for key, fn in ROWS:
         lines.append(f"| {t[key]} | " + " | ".join(fn(r) for _, r in columns) + " |")
-    lines += ["", t["footer"], ""]
+    lines += ["", t["stage_title"], ""]
+    for label, r in columns:
+        lines.extend(render_stage_block(lang, label, r))
+    lines += [t["footer"], ""]
     return "\n".join(lines)
 
 
@@ -167,6 +347,7 @@ def main():
     mode = "/".join(sorted({r.get("mode", "?") for r in reports}))
     arg = "--bench --quick" if mode == "quick" else "--bench"
 
+    out.parent.mkdir(parents=True, exist_ok=True)
     stem = out.with_suffix("")
     zh_path = Path(f"{stem}.md")
     en_path = Path(f"{stem}.en.md")

@@ -30,7 +30,7 @@
 
 ## 性能实测
 
-三端（Linux / Windows / macOS）性能数据由 nightly 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](BENCHMARK.md)。
+跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 nightly 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
 
 你可以随时在本机运行 `mypi --bench --quick` 测试你自己的机器。
 

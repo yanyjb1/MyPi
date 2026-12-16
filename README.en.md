@@ -30,7 +30,7 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 
 ## Benchmarks
 
-Cross-platform (Linux / Windows / macOS) figures are generated each nightly by running `mypi --bench --quick` on the freshly built binaries; see [BENCHMARK.en.md](BENCHMARK.en.md) for the combined table.
+Cross-platform (Linux / Windows / macOS across x86_64 / arm64 / i686) figures are generated each nightly by running `mypi --bench --quick` on the freshly built binaries; see [BENCHMARK.en.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.en.md) for the full report.
 
 You can run `mypi --bench --quick` on your own machine anytime to test it yourself.
 

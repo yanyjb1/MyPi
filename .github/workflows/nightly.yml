@@ -111,8 +111,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Run the quick benchmark on representative native platforms, reusing the freshly built
-  # binaries so the numbers describe the same artifacts the nightly release ships.
+  # Run the quick benchmark on every native-runnable platform (7 of 8 targets; Android Termux has
+  # no native CI runner), reusing the freshly built binaries shipped in the nightly release.
   bench:
     needs: build
     strategy:
@@ -122,9 +122,21 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             asset: mypi-linux-x86_64.tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: mypi-linux-aarch64.tar.gz
+          - os: ubuntu-latest
+            target: i686-unknown-linux-musl
+            asset: mypi-linux-i686-musl.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: mypi-windows-x86_64.zip
+          - os: windows-latest
+            target: i686-pc-windows-msvc
+            asset: mypi-windows-i686.zip
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: mypi-macos-x86_64.tar.gz
           - os: macos-15
             target: aarch64-apple-darwin
             asset: mypi-macos-arm64.tar.gz
@@ -189,8 +201,8 @@ jobs:
           fi
           gh release upload nightly dist/* --clobber
 
-  # Fold every platform's benchmark into one table, keep the repo file behind the README link
-  # current, and mirror the same table into the nightly release description.
+  # Fold every platform's benchmark into one report, publish it to the dedicated `bench` branch
+  # so `main` stays free of bot commits, and mirror the English report into the nightly release notes.
   report:
     needs: [bench, publish]
     runs-on: ubuntu-latest
@@ -205,26 +217,33 @@ jobs:
           pattern: bench-*
           path: bench-reports
 
-      - name: Combine into one table
-        run: python3 scripts/combine_bench.py bench-reports BENCHMARK.md
+      - name: Combine into bilingual reports
+        run: python3 scripts/combine_bench.py bench-reports /tmp/bench-out/BENCHMARK.md
 
-      - name: Commit repo file if changed
+      - name: Push reports to bench branch
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- BENCHMARK.md BENCHMARK.en.md; then
-            echo "repo files unchanged"
+          if git fetch origin bench --depth=1 2>/dev/null; then
+            git checkout -B bench FETCH_HEAD
+          else
+            git checkout --orphan bench
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp /tmp/bench-out/BENCHMARK.md /tmp/bench-out/BENCHMARK.en.md .
+          git add BENCHMARK.md BENCHMARK.en.md
+          if git diff --cached --quiet; then
+            echo "bench branch unchanged"
             exit 0
           fi
-          git add BENCHMARK.md BENCHMARK.en.md
-          git commit -m "chore: 更新夜间三端性能汇总"
-          git push
+          git commit -m "chore: 更新夜间跨平台性能基准 (${GITHUB_SHA:0:7})"
+          git push origin HEAD:bench
 
-      - name: Mirror table into nightly release notes
+      - name: Mirror report into nightly release notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          { echo "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."; echo; cat BENCHMARK.en.md; } > release_notes.md
+          { echo "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."; echo; cat /tmp/bench-out/BENCHMARK.en.md; } > release_notes.md
           gh release edit nightly --notes-file release_notes.md

@@ -58,10 +58,17 @@ pub(crate) struct StageReport {
     pub scroll_frames: LatencyStats,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub(crate) struct HostInfo {
+    pub cpu_cores: usize,
+    pub mem_gb: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct BenchReport {
     pub mode: String,
     pub platform: String,
+    pub host: HostInfo,
     pub cold_start_with_server_ms: f64,
     pub cold_start_warm_server_ms: f64,
     pub total_http_requests: u64,
@@ -241,6 +248,21 @@ fn read_cpu_ticks(pid: u32) -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
+fn read_total_mem_gb() -> f64 {
+    let Ok(raw) = std::fs::read_to_string("/proc/meminfo") else {
+        return 0.0;
+    };
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            if let Ok(kb) = rest.split_whitespace().next().unwrap_or("").parse::<u64>() {
+                return kb as f64 / (1024.0 * 1024.0);
+            }
+        }
+    }
+    0.0
+}
+
+#[cfg(target_os = "linux")]
 fn ticks_per_sec() -> f64 {
     100.0
 }
@@ -279,8 +301,23 @@ mod win32 {
         peak_pagefile_usage: usize,
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetProcessTimes(
@@ -349,6 +386,25 @@ mod win32 {
             (ok != 0).then(|| (k.as_u64() + u.as_u64()) / 10_000)
         }
     }
+
+    pub fn read_total_mem_gb() -> f64 {
+        unsafe {
+            let mut st = MemoryStatusEx {
+                dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+                ..Default::default()
+            };
+            if GlobalMemoryStatusEx(&mut st) != 0 {
+                st.ull_total_phys as f64 / (1024.0 * 1024.0 * 1024.0)
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn read_total_mem_gb() -> f64 {
+    win32::read_total_mem_gb()
 }
 
 #[cfg(target_os = "windows")]
@@ -423,6 +479,13 @@ mod macos {
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
         fn mach_timebase_info(info: *mut MachTimebaseInfo) -> i32;
+        fn sysctlbyname(
+            name: *const std::ffi::c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *const c_void,
+            newlen: usize,
+        ) -> i32;
     }
 
     fn info(pid: u32) -> Option<RusageInfoV4> {
@@ -466,6 +529,30 @@ mod macos {
         let ns = ((r.ri_user_time as u128 + r.ri_system_time as u128) * numer) / denom;
         Some((ns / 1_000_000) as u64)
     }
+
+    pub fn read_total_mem_gb() -> f64 {
+        let mut bytes: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        let rc = unsafe {
+            sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                (&mut bytes as *mut u64).cast(),
+                &mut len,
+                std::ptr::null(),
+                0,
+            )
+        };
+        if rc == 0 {
+            bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn read_total_mem_gb() -> f64 {
+    macos::read_total_mem_gb()
 }
 
 #[cfg(target_os = "macos")]
@@ -513,8 +600,25 @@ pub(crate) fn read_peak_rss_mb(_pid: u32) -> Option<f64> {
     None
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn read_total_mem_gb() -> f64 {
+    0.0
+}
+
+pub(crate) fn read_host_info() -> HostInfo {
+    let cpu_cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(0);
+    let mem_gb = (read_total_mem_gb() * 10.0).round() / 10.0;
+    HostInfo { cpu_cores, mem_gb }
+}
+
 fn summary_lines(r: &BenchReport) -> Vec<String> {
     vec![
+        format!(
+            "- Host: {} ({} cores / {:.1} GB RAM)",
+            r.platform, r.host.cpu_cores, r.host.mem_gb
+        ),
         format!("- Cold start (with server): {:.2} ms", r.cold_start_with_server_ms),
         format!("- Cold start (warm server): {:.2} ms", r.cold_start_warm_server_ms),
         format!(

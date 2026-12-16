@@ -10,8 +10,8 @@ use anyhow::{Context, Result};
 
 use super::gateway::Gateway;
 use super::metrics::{
-    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, read_peak_rss_mb,
-    write_reports,
+    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, read_host_info,
+    read_peak_rss_mb, write_reports,
 };
 use super::worker::{WORKER_ENV, WorkerResult, WorkerSpec};
 use crate::ipc::endpoint::{self, Endpoint};
@@ -260,6 +260,7 @@ pub fn run(quick: bool) -> Result<()> {
     let report = BenchReport {
         mode: mode.to_string(),
         platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        host: read_host_info(),
         cold_start_with_server_ms,
         cold_start_warm_server_ms,
         total_http_requests,

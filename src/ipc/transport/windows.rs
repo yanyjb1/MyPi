@@ -1,5 +1,6 @@
 // Windows named pipes: one instance per accepted front end.
 
+use std::collections::VecDeque;
 use std::ffi::{OsStr, c_void};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -29,6 +30,7 @@ const WAIT_OBJECT_0: u32 = 0;
 const INFINITE: u32 = 0xFFFF_FFFF;
 
 const BUFFER: u32 = 64 * 1024;
+const BACKLOG: usize = 8;
 const RETRIES: usize = 50;
 
 // The C layout the kernel writes into during overlapped I/O.
@@ -182,10 +184,10 @@ impl Overlapped {
     }
 }
 
-// The listening end. One instance is kept ready for the next front end.
+// The listening end. A small backlog of unused instances stays ready so concurrent front ends do not collide on ERROR_PIPE_BUSY.
 pub struct Listener {
     name: String,
-    pending: Mutex<usize>, // the next instance; 0 means none, usize keeps the Listener Send
+    pending: Mutex<VecDeque<usize>>, // raw HANDLEs stored as usize to keep Listener Send
 }
 
 // One connected end.
@@ -235,23 +237,35 @@ impl Clone for Stream {
 }
 
 pub fn bind(name: &str) -> io::Result<Listener> {
-    let handle = instance(name)?;
+    let mut queue = VecDeque::with_capacity(BACKLOG);
+    queue.push_back(instance(name)? as usize);
+    for _ in 1..BACKLOG {
+        match instance(name) {
+            Ok(h) => queue.push_back(h as usize),
+            Err(_) => break,
+        }
+    }
     Ok(Listener {
         name: name.to_string(),
-        pending: Mutex::new(handle as usize),
+        pending: Mutex::new(queue),
     })
 }
 
 impl Listener {
     pub fn accept(&self) -> io::Result<Stream> {
-        let pending = {
-            let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::replace(&mut *slot, 0)
-        };
-        let handle = if pending == 0 {
-            instance(&self.name)?
-        } else {
-            pending as *mut c_void
+        let handle = {
+            let mut queue = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            // Refill before waiting so a burst of clients always finds a ready pipe instance.
+            while queue.len() < BACKLOG {
+                match instance(&self.name) {
+                    Ok(h) => queue.push_back(h as usize),
+                    Err(_) => break,
+                }
+            }
+            match queue.pop_front() {
+                Some(raw) => raw as *mut c_void,
+                None => instance(&self.name)?,
+            }
         };
         let handle = Handle(handle);
         let mut overlapped = Overlapped::new()?;
@@ -277,9 +291,14 @@ impl Listener {
                 _ => return Err(error),
             }
         }
-        // Have the next instance waiting before the loop comes back.
+        // Keep the backlog topped up for the next burst.
         if let Ok(next) = instance(&self.name) {
-            *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = next as usize;
+            let mut queue = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            if queue.len() < BACKLOG {
+                queue.push_back(next as usize);
+            } else {
+                unsafe { CloseHandle(next) };
+            }
         }
         Stream::new(handle)
     }
@@ -287,12 +306,11 @@ impl Listener {
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        let handle = std::mem::replace(
-            &mut *self.pending.lock().unwrap_or_else(|e| e.into_inner()),
-            0,
-        );
-        if handle != 0 {
-            unsafe { CloseHandle(handle as *mut c_void) };
+        let mut queue = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        while let Some(handle) = queue.pop_front() {
+            if handle != 0 {
+                unsafe { CloseHandle(handle as *mut c_void) };
+            }
         }
     }
 }
@@ -319,9 +337,11 @@ pub fn connect(name: &str) -> io::Result<Stream> {
         }
         let error = io::Error::last_os_error();
         if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < RETRIES {
-            // Every instance is taken: the server is between accepts. Wait for the next one.
-            unsafe { WaitNamedPipeW(wide.as_ptr(), 20) };
-            std::thread::sleep(Duration::from_millis(10));
+            // Every instance is taken: wait for the server to publish the next one, and only back off on wait failure.
+            let ready = unsafe { WaitNamedPipeW(wide.as_ptr(), 50) };
+            if ready == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             tries += 1;
             continue;
         }
