@@ -37,6 +37,7 @@
     state.view = mode;
     $("view-player").classList.toggle("active", mode === "player");
     $("view-god").classList.toggle("active", mode === "god");
+    renderSidebar();
     renderFeed();
     renderProbes();
   }
@@ -108,6 +109,12 @@
         li.addEventListener("click", () => setTarget(r.name));
       }
       rList.appendChild(li);
+      if (state.view === "god" && r.card) {
+        const cardEl = document.createElement("div");
+        cardEl.className = "role-card-preview";
+        cardEl.textContent = r.card;
+        rList.appendChild(cardEl);
+      }
     }
 
     $("raw-target-wrap").hidden = !state.humanRole;

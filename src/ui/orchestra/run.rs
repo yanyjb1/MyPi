@@ -184,9 +184,7 @@ fn run_branch(
         if !events.is_empty() {
             branch_log.write_events(&events)?;
             if let Some(h) = hub {
-                for ev in &events {
-                    h.push_event(ev);
-                }
+                h.push_events(&events);
             }
         }
 

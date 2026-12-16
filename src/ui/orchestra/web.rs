@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::log::{EventRecord, ProbeRecord};
 use super::spec::{CircleKind, Experiment};
+use super::syntax::{self, Line};
 
 const RESET_CSS: &str = include_str!("../bridge/adapter/web/styles/01-reset.css");
 const TOKENS_CSS: &str = include_str!("../bridge/adapter/web/styles/02-tokens.css");
@@ -30,6 +31,7 @@ struct RoleMeta {
     title: String,
     human: bool,
     default_target: Option<String>,
+    card: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,8 +106,94 @@ impl WebHub {
         self.push(json!({ "type": "tick", "tick": tick, "wake": wake }));
     }
 
-    pub(crate) fn push_event(&self, event: &EventRecord) {
-        self.push(json!({ "type": "event", "event": event }));
+    pub(crate) fn push_events(&self, events: &[EventRecord]) {
+        let total_roles = self.meta.roles.len();
+        let mut seen_circle = std::collections::BTreeSet::new();
+        for ev in events {
+            match ev {
+                EventRecord::Org { tick, op, who, circle } => {
+                    self.push(json!({
+                        "type": "event",
+                        "event": { "type": "org", "tick": tick, "op": op, "who": who, "circle": circle }
+                    }));
+                }
+                EventRecord::Relation { tick, a, b, by } => {
+                    self.push(json!({
+                        "type": "event",
+                        "event": { "type": "relation", "tick": tick, "a": a, "b": b, "by": by }
+                    }));
+                }
+                EventRecord::Message { tick, from, targets, thought, delivered, raw, .. } => {
+                    if *thought {
+                        self.push(json!({
+                            "type": "event",
+                            "event": {
+                                "type": "message",
+                                "tick": tick,
+                                "kind": "thought",
+                                "from": from,
+                                "to": [],
+                                "text": raw,
+                            }
+                        }));
+                        continue;
+                    }
+                    if from == "旁白" {
+                        let to: Vec<String> = if targets.len() >= total_roles && total_roles > 0 {
+                            vec!["all".to_string()]
+                        } else {
+                            targets.clone()
+                        };
+                        self.push(json!({
+                            "type": "event",
+                            "event": {
+                                "type": "message",
+                                "tick": tick,
+                                "kind": "narrate",
+                                "from": from,
+                                "to": to,
+                                "text": raw,
+                            }
+                        }));
+                        continue;
+                    }
+                    if !*delivered {
+                        continue;
+                    }
+                    let body = strip_at_prefix(raw);
+                    if let Some(first) = targets.first()
+                        && let Some((circle, _)) = first.split_once(':')
+                    {
+                        if !seen_circle.insert((*tick, from.clone(), circle.to_string(), raw.clone())) {
+                            continue;
+                        }
+                        self.push(json!({
+                            "type": "event",
+                            "event": {
+                                "type": "message",
+                                "tick": tick,
+                                "kind": "circle",
+                                "from": from,
+                                "to": [circle],
+                                "text": body,
+                            }
+                        }));
+                    } else {
+                        self.push(json!({
+                            "type": "event",
+                            "event": {
+                                "type": "message",
+                                "tick": tick,
+                                "kind": "direct",
+                                "from": from,
+                                "to": targets,
+                                "text": body,
+                            }
+                        }));
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn push_probe(&self, probe: &ProbeRecord) {
@@ -194,11 +282,27 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
         .spec
         .roles
         .iter()
-        .map(|(name, r)| RoleMeta {
-            name: name.clone(),
-            title: r.title.clone().unwrap_or_else(|| name.clone()),
-            human: r.human,
-            default_target: r.default_target.clone(),
+        .map(|(name, r)| {
+            let card = r
+                .card
+                .as_deref()
+                .and_then(|rel| {
+                    let p = std::path::Path::new(rel);
+                    let full = if p.is_absolute() {
+                        p.to_path_buf()
+                    } else {
+                        exp.base_dir.join(p)
+                    };
+                    std::fs::read_to_string(full).ok()
+                })
+                .unwrap_or_default();
+            RoleMeta {
+                name: name.clone(),
+                title: r.title.clone().unwrap_or_else(|| name.clone()),
+                human: r.human,
+                default_target: r.default_target.clone(),
+                card: card.trim().to_string(),
+            }
         })
         .collect();
     let circles = first
@@ -218,6 +322,13 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
         name: exp.name.clone(),
         roles,
         circles,
+    }
+}
+
+fn strip_at_prefix(raw: &str) -> String {
+    match syntax::parse_reply(raw).into_iter().next() {
+        Some(Line::Speech { body, .. }) => body,
+        _ => raw.to_string(),
     }
 }
 
