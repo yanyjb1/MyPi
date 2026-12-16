@@ -1,11 +1,15 @@
 // CLI argument parsing, hand-rolled: the shapes a command line can take are `USAGE` below.
 
+use std::path::PathBuf;
+
 // Parsed command line.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Cli {
     // Run the server alone (--server).
     pub server: bool,
     pub attach: Option<i64>,
+    // Run an orchestrator experiment file (`mypi run <name>.orchestrator.yml`).
+    pub run: Option<PathBuf>,
     // Open the resume picker immediately (--resume).
     pub resume: bool,
     // Model override for this session (`provider:id`).
@@ -27,6 +31,7 @@ Usage:
   mypi [options]             the whole product: a server if none is running,
                              then a front end on this terminal
   mypi attach <id>           attach the front end to a stored session
+  mypi run <file>            run an experiment (<name>.orchestrator.yml)
   mypi --server              run the server alone (it exits when the last
                              front end is gone)
   mypi --bridge [--lan]      run the HTTP door for other front ends: the
@@ -99,6 +104,17 @@ impl Cli {
                     cli.attach = Some(v.parse().map_err(|_| {
                         anyhow::anyhow!("attach expects a numeric session id, got `{v}`")
                     })?);
+                }
+                "run" => {
+                    let v = it.next().ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "run needs an experiment file: mypi run <name>.orchestrator.yml"
+                        )
+                    })?;
+                    if !v.ends_with(".orchestrator.yml") {
+                        anyhow::bail!("run expects a `.orchestrator.yml` file, got `{v}`");
+                    }
+                    cli.run = Some(PathBuf::from(v));
                 }
                 other => anyhow::bail!("unknown argument `{other}` — see `mypi --help`"),
             }

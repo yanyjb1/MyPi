@@ -114,6 +114,10 @@ mod architecture {
                 "ui::session",
             ],
         ),
+        (
+            "ui::orchestra",
+            &["ipc::contract", "ipc::endpoint", "platform", "ui::session"],
+        ),
         // The built-in benchmark driver wires the local server and headless TUI together.
         (
             "bench",

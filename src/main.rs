@@ -16,6 +16,7 @@ use mypi::server::config::{
 };
 use mypi::server::storage;
 use mypi::ui::bridge;
+use mypi::ui::orchestra;
 use mypi::ui::tui;
 
 fn main() -> anyhow::Result<()> {
@@ -37,6 +38,9 @@ fn main() -> anyhow::Result<()> {
     let file = Endpoint::file_path(&db);
     if cli.bridge {
         return run_bridge(&cfg, &cli, &file);
+    }
+    if let Some(path) = &cli.run {
+        return run_orchestra(&file, path);
     }
     // A leftover endpoint file whose server is gone is no reason to refuse to start.
     if let Ok(running) = endpoint::read(&file)
@@ -135,6 +139,13 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
         webui,
         lan: cli.lan,
     })
+}
+
+// `mypi run <name>.orchestrator.yml`: drive a multi-role experiment over IPC.
+fn run_orchestra(file: &Path, path: &Path) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
+    let endpoint = ensure_server(file)?;
+    orchestra::run(endpoint, path)
 }
 
 // The endpoint kind this process asks for.
