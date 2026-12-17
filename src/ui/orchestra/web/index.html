@@ -25,22 +25,13 @@
       </div>
     </header>
     <div class="rail-scroll">
-      <div class="rail-section">
-        <div class="rail-label">频道</div>
-        <ul id="circle-list" class="nav-list"></ul>
+      <div class="rail-section" id="branch-section" hidden>
+        <div class="rail-label">分支</div>
+        <ul id="branch-list" class="nav-list"></ul>
       </div>
       <div class="rail-section">
         <div class="rail-label">角色</div>
         <ul id="role-list" class="nav-list"></ul>
-      </div>
-      <div class="rail-section" id="raw-target-wrap" hidden>
-        <div class="rail-label">特殊</div>
-        <ul class="nav-list">
-          <li class="nav-item" id="target-raw" data-target="">
-            <span class="dot muted"></span>
-            <span class="nav-name">秘密指令 / 心里话</span>
-          </li>
-        </ul>
       </div>
     </div>
   </aside>
@@ -52,12 +43,12 @@
         <span id="status-text" class="status-text">连接中…</span>
       </div>
       <div class="top-right">
-        <div class="seg" role="group" aria-label="视角切换">
+        <fieldset class="seg" aria-label="视角切换">
           <button type="button" id="view-player" class="seg-btn">玩家视角</button>
           <button type="button" id="view-god" class="seg-btn">上帝视角</button>
-        </div>
+        </fieldset>
         <button type="button" id="theme-btn" class="icon-btn" title="切换亮暗主题">◐</button>
-        <button type="button" id="probes-btn" class="pill-btn" title="探针大实话">
+        <button type="button" id="probes-btn" class="pill-btn" title="探针记录">
           探针 <span id="probe-count" class="count-badge">0</span>
         </button>
       </div>
@@ -65,10 +56,10 @@
 
     <section id="feed" aria-live="polite"></section>
 
-    <footer id="composer" data-state="idle">
+    <footer id="composer" data-state="idle" hidden>
       <div class="composer-box">
         <div class="composer-bar">
-          <span class="target-chip" id="target-chip">发送至：@聊天室</span>
+          <span class="target-chip" id="role-chip">真人角色</span>
           <span class="composer-hint" id="composer-hint">等待开局…</span>
         </div>
         <div class="composer-row">
@@ -85,7 +76,7 @@
 
   <aside id="probes-panel">
     <header class="probes-head">
-      <span>探针大实话</span>
+      <span>探针记录</span>
       <button type="button" id="probes-close" class="icon-btn" title="关闭">✕</button>
     </header>
     <div id="probes-body" class="probes-body"></div>
