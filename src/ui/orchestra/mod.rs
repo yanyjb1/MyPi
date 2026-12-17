@@ -1,10 +1,12 @@
-// Multi-role tick-based experiment orchestrator front end (`mypi run <name>.orchestrator.yml`).
+// Multi-role tick-based experiment conductor front end (`mypi conduct <name>.orchestrator.yml`).
 
+mod checkpoint;
+mod exec;
 mod log;
+mod narrate;
 mod run;
 mod runtime;
 mod spec;
 mod web;
-mod world;
 
-pub use run::run;
+pub use run::{Options, conduct};

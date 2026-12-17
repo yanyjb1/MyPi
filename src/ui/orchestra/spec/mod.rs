@@ -3,6 +3,4 @@
 mod matrix;
 mod schema;
 
-pub(crate) use schema::{
-    BranchSpec, CircleAction, CircleKind, Experiment, NarrateRule, ProbeSpec, RoleSpec, Spec, load,
-};
+pub(crate) use schema::{BranchSpec, Experiment, NarrateRule, ProbeSpec, RoleSpec, load};

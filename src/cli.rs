@@ -8,11 +8,13 @@ pub struct Cli {
     // Run the server alone (--server).
     pub server: bool,
     pub attach: Option<i64>,
-    // Run an orchestrator experiment file (`mypi run <name>.orchestrator.yml`).
-    pub run: Option<PathBuf>,
-    // Open the built-in web UI when running an experiment (`--web`).
+    // Conduct an orchestrator experiment file (`mypi conduct <name>.orchestrator.yml`).
+    pub conduct: Option<PathBuf>,
+    // Open the built-in web UI when conducting an experiment (`--web`).
     pub web: bool,
-    // Open the resume picker immediately (--resume).
+    // Resume directory for `conduct --resume <dir>`.
+    pub resume_dir: Option<PathBuf>,
+    // Open the resume picker immediately (--resume), or resume default run dir with `conduct`.
     pub resume: bool,
     // Model override for this session (`provider:id`).
     pub model: Option<String>,
@@ -30,25 +32,26 @@ const USAGE: &str = "\
 mypi — coding agent (server + front end)
 
 Usage:
-  mypi [options]             the whole product: a server if none is running,
-                             then a front end on this terminal
-  mypi attach <id>           attach the front end to a stored session
-  mypi run <file> [--web]    run an experiment (<name>.orchestrator.yml)
-  mypi --server              run the server alone (it exits when the last
-                             front end is gone)
-  mypi --bridge [--lan]      run the HTTP door for other front ends: the
-                             webui is there the moment one connects
+  mypi [options]                            the whole product: a server if none is running,
+                                            then a front end on this terminal
+  mypi attach <id>                          attach the front end to a stored session
+  mypi conduct <file> [--web] [--resume [dir]]
+                                            conduct an experiment (<name>.orchestrator.yml)
+  mypi --server                             run the server alone (it exits when the last
+                                            front end is gone)
+  mypi --bridge [--lan]                     run the HTTP door for other front ends: the
+                                            webui is there the moment one connects
 
 Options:
-  -h, --help        Print this help and exit
-  -V, --version     Print version and exit
-  --resume          Open the session-resume picker on startup
-  --model <p:id>    Session model override (provider:id, not persisted)
-  --web             With `run`: serve a local web UI for watching and human turns
-  --lan             With `--bridge`: listen on the local network, not just this machine
-  --bench           Run the built-in performance benchmark suite
-  --quick           With `--bench`: run the scaled-down quick regression profile
-  --licenses        Print the bundled third-party licenses and exit
+  -h, --help          Print this help and exit
+  -V, --version       Print version and exit
+  --resume [dir]      Open the session-resume picker, or with `conduct`, resume a paused run
+  --model <p:id>      Session model override (provider:id, not persisted)
+  --web               With `conduct`: serve a local web UI for watching and human turns
+  --lan               With `--bridge`: listen on the local network, not just this machine
+  --bench             Run the built-in performance benchmark suite
+  --quick             With `--bench`: run the scaled-down quick regression profile
+  --licenses          Print the bundled third-party licenses and exit
 
 Configuration: ~/.config/mypi/{config.yaml, models.yml, adapters.yml}, seeded on
                the first start and yours afterwards
@@ -65,7 +68,7 @@ impl Cli {
     // `--resune` is said out loud instead of silently ignored.
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> anyhow::Result<Self> {
         let mut cli = Cli::default();
-        let mut it = args.into_iter();
+        let mut it = args.into_iter().peekable();
         while let Some(a) = it.next() {
             match a.as_str() {
                 "-h" | "--help" => {
@@ -86,7 +89,15 @@ impl Cli {
                     std::process::exit(0);
                 }
                 "--server" => cli.server = true,
-                "--resume" => cli.resume = true,
+                "--resume" => {
+                    cli.resume = true;
+                    if cli.conduct.is_some()
+                        && it.peek().is_some_and(|next| !next.starts_with('-'))
+                        && let Some(dir) = it.next()
+                    {
+                        cli.resume_dir = Some(PathBuf::from(dir));
+                    }
+                }
                 "--lan" => cli.lan = true,
                 "--bridge" => cli.bridge = true,
                 "--web" => cli.web = true,
@@ -109,16 +120,16 @@ impl Cli {
                         anyhow::anyhow!("attach expects a numeric session id, got `{v}`")
                     })?);
                 }
-                "run" => {
+                "conduct" => {
                     let v = it.next().ok_or_else(|| {
                         anyhow::anyhow!(
-                            "run needs an experiment file: mypi run <name>.orchestrator.yml"
+                            "conduct needs an experiment file: mypi conduct <name>.orchestrator.yml"
                         )
                     })?;
                     if !v.ends_with(".orchestrator.yml") {
-                        anyhow::bail!("run expects a `.orchestrator.yml` file, got `{v}`");
+                        anyhow::bail!("conduct expects a `.orchestrator.yml` file, got `{v}`");
                     }
-                    cli.run = Some(PathBuf::from(v));
+                    cli.conduct = Some(PathBuf::from(v));
                 }
                 other => anyhow::bail!("unknown argument `{other}` — see `mypi --help`"),
             }

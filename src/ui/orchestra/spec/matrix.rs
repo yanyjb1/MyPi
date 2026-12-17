@@ -23,9 +23,10 @@ pub(crate) fn expand(raw: &Value) -> Result<Vec<ExpandedBranch>> {
     let repeat = parse_repeat(map)?;
     let combos = cartesian(parse_matrix(map)?)?;
 
-    // Strip `matrix` before substituting so parameter arrays are not traversed.
+    // Strip `matrix` and `repeat` before substituting so expanded specs stay lean.
     let mut base = map.clone();
     base.remove(Value::String("matrix".to_string()));
+    base.remove(Value::String("repeat".to_string()));
     let base_val = Value::Mapping(base);
 
     let total_combos = combos.len();

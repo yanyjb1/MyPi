@@ -1,48 +1,160 @@
-// Experiment driver: branch fan-out, tick barrier loop, probe execution, and graceful termination.
+// Experiment conductor: branch fan-out, tick loop, external script driving, and checkpoint resume.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
 
 use crate::ipc::endpoint::Endpoint;
 
-use super::log::{self, BranchLog, EventRecord, IndexRecord, ProbeRecord};
-use super::runtime::driver;
-use super::runtime::judge::{self, Judge, JudgeInput};
+use super::checkpoint::Checkpoint;
+use super::exec::{self, ExhaustedRole};
+use super::log::{self, BranchLog, EventRecord, IndexRecord};
+use super::narrate::{self, Narrator};
+use super::runtime::judge::{Judge, JudgeInput};
 use super::runtime::pool::Pool;
-use super::spec::{self, BranchSpec, Experiment, ProbeSpec, RoleSpec};
-use super::web::WebHub;
-use super::world::{Narrator, World, parse_reply};
+use super::spec::{self, BranchSpec, Experiment};
+use super::web::WebViewer;
 
-// Entry point for `mypi run <name>.orchestrator.yml [--web]`.
-pub fn run(endpoint: Endpoint, path: &Path, web: bool) -> Result<()> {
+// Options for `mypi conduct <file>.orchestrator.yml [--web] [--resume <dir>]`.
+#[derive(Debug, Default, Clone)]
+pub struct Options {
+    pub web: bool,
+    pub resume: Option<PathBuf>,
+}
+
+// Minimal hook so core orchestration stays decoupled from terminal vs. web human input.
+pub(crate) trait HumanInput: Send + Sync {
+    fn ask(&self, role: &str, prompt: &str) -> Result<String>;
+}
+
+// Shared immutable context passed through one branch's execution helpers.
+pub(crate) struct BranchCtx<'a> {
+    pub endpoint: Endpoint,
+    pub exp_name: &'a str,
+    pub base_dir: &'a Path,
+    pub cwd: &'a Path,
+    pub branch_dir: PathBuf,
+    pub branch: &'a BranchSpec,
+    pub pool: Pool,
+    pub resuming: bool,
+    pub cancel: &'a AtomicBool,
+    pub human_input: Option<&'a dyn HumanInput>,
+}
+
+enum BranchOutcome {
+    Done,
+    Cancelled,
+    Exhausted(Vec<ExhaustedRole>),
+}
+
+// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`.
+pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let exp = spec::load(path)?;
-    let out_dir = cwd.join("runs").join(&exp.name);
-    let hub = if web {
-        let h = WebHub::start(&exp)?;
-        eprintln!("[orchestra web] 观战与交互页面已启动：{}", h.url());
-        Some(h)
+    let has_human = exp
+        .branches
+        .iter()
+        .any(|b| b.spec.roles.values().any(|r| r.human));
+    if has_human && !opts.web {
+        bail!("experiments with `human: true` roles require `--web`");
+    }
+    let resuming = opts.resume.is_some();
+    let out_dir = opts
+        .resume
+        .unwrap_or_else(|| cwd.join("runs").join(&exp.name));
+    if resuming && !out_dir.exists() {
+        bail!("resume directory does not exist: `{}`", out_dir.display());
+    }
+
+    if !resuming || !out_dir.join("index.jsonl").exists() {
+        let rows: Vec<IndexRecord> = exp
+            .branches
+            .iter()
+            .map(|b| IndexRecord {
+                branch_id: b.branch_id.clone(),
+                repeat: b.repeat_index,
+                seed: b.seed,
+                params: b.params.clone(),
+            })
+            .collect();
+        log::write_index(&out_dir, &rows)?;
+    }
+
+    let viewer = if opts.web {
+        let v = WebViewer::start(&exp, &out_dir)?;
+        eprintln!("[orchestra web] 观战与交互页面已启动：{}", v.url());
+        Some(v)
     } else {
         None
     };
-    let res = run_experiment(endpoint, &exp, &cwd, &out_dir, hub.as_ref());
-    if let Some(h) = hub {
-        h.push_done();
-        if res.is_ok() {
-            eprintln!(
-                "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
-                h.url()
-            );
-            loop {
-                std::thread::park();
-            }
+    let human_input: Option<Arc<dyn HumanInput>> = viewer
+        .as_ref()
+        .map(|v| Arc::clone(v) as Arc<dyn HumanInput>);
+
+    let exhausted = run_experiment(
+        endpoint,
+        &exp,
+        &cwd,
+        &out_dir,
+        resuming,
+        human_input.as_deref(),
+    )?;
+
+    if !exhausted.is_empty() {
+        print_resume_report(path, &out_dir, &exhausted);
+        bail!("experiment paused after exhausting retries; resume with `--resume`");
+    }
+    if let Some(v) = viewer {
+        eprintln!(
+            "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
+            v.url()
+        );
+        loop {
+            std::thread::park();
         }
     }
-    res
+    Ok(())
+}
+
+fn print_resume_report(spec_path: &Path, out_dir: &Path, exhausted: &[ExhaustedRole]) {
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(
+        err,
+        "\n==================== 推演因连续报错已暂停 ===================="
+    );
+    for item in exhausted {
+        let _ = writeln!(
+            err,
+            "分支 `{}` 第 {} 回合，角色 `{}` 在 {} 次尝试后仍失败：",
+            item.branch_id,
+            item.tick,
+            item.role,
+            item.attempts.len()
+        );
+        for (i, msg) in item.attempts.iter().enumerate() {
+            let _ = writeln!(err, "  [尝试 {}] {msg}", i + 1);
+        }
+    }
+    let _ = writeln!(
+        err,
+        "\n已完成的历史上下文和同轮其余角色回复已保存至断点，失败会话已回滚并标记 [FAIL]。"
+    );
+    let _ = writeln!(err, "检查网关或余额后，可执行以下命令从失败处原样续跑：");
+    let _ = writeln!(
+        err,
+        "  mypi conduct {} --resume {}",
+        spec_path.display(),
+        out_dir.display()
+    );
+    let _ = writeln!(
+        err,
+        "=============================================================="
+    );
 }
 
 fn run_experiment(
@@ -50,412 +162,274 @@ fn run_experiment(
     exp: &Experiment,
     cwd: &Path,
     out_dir: &Path,
-    hub: Option<&Arc<WebHub>>,
-) -> Result<()> {
-    let index_rows: Vec<IndexRecord<'_>> = exp
-        .branches
-        .iter()
-        .map(|b| IndexRecord {
-            branch_id: &b.branch_id,
-            repeat: b.repeat_index,
-            seed: b.seed,
-            params: &b.params,
-        })
-        .collect();
-    log::write_index(out_dir, &index_rows)?;
-
+    resuming: bool,
+    human_input: Option<&dyn HumanInput>,
+) -> Result<Vec<ExhaustedRole>> {
     let pool = Pool::new(exp.concurrency);
-    let results: Vec<Result<()>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(exp.branches.len());
-        for branch in &exp.branches {
-            let ep = endpoint.clone();
-            let pool = pool.clone();
-            let exp_name = exp.name.as_str();
-            let base_dir = exp.base_dir.as_path();
-            let branch_dir = out_dir.join(&branch.branch_id);
-            let branch_hub = hub.cloned();
-            handles.push(scope.spawn(move || {
-                run_branch(
-                    ep,
-                    exp_name,
-                    base_dir,
-                    cwd,
-                    &branch_dir,
-                    branch,
-                    &pool,
-                    branch_hub.as_deref(),
-                )
-            }));
-        }
-        handles
-            .into_iter()
-            .map(|h| match h.join() {
-                Ok(res) => res,
-                Err(_) => anyhow::bail!("branch worker thread panicked"),
-            })
-            .collect()
-    });
+    let cancel = AtomicBool::new(false);
 
-    for res in results {
-        res?;
+    let outcomes = std::thread::scope(|scope| {
+        let handles = exp
+            .branches
+            .iter()
+            .map(|branch| {
+                let ctx = BranchCtx {
+                    endpoint: endpoint.clone(),
+                    exp_name: &exp.name,
+                    base_dir: &exp.base_dir,
+                    cwd,
+                    branch_dir: out_dir.join(&branch.branch_id),
+                    branch,
+                    pool: pool.clone(),
+                    resuming,
+                    cancel: &cancel,
+                    human_input,
+                };
+                scope.spawn(move || run_branch(&ctx))
+            })
+            .collect();
+        exec::join_all(handles, "branch worker")
+    })?;
+
+    let mut exhausted = Vec::new();
+    for outcome in outcomes {
+        if let BranchOutcome::Exhausted(items) = outcome {
+            exhausted.extend(items);
+        }
     }
-    Ok(())
+    Ok(exhausted)
+}
+
+fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
+    let role_names: Vec<String> = ctx.branch.spec.roles.keys().cloned().collect();
+    let narrator = Narrator::new(ctx.branch.spec.narrate.clone());
+
+    let (mut cp, append_log) = if ctx.resuming
+        && let Some(loaded) = Checkpoint::load(&ctx.branch_dir)?
+    {
+        if loaded.done {
+            return Ok(BranchOutcome::Done);
+        }
+        (loaded, true)
+    } else {
+        let fresh = Checkpoint {
+            branch_id: ctx.branch.branch_id.clone(),
+            next_tick: 0,
+            done: false,
+            sessions: exec::create_role_sessions(ctx)?,
+            inboxes: role_names.iter().map(|n| (n.clone(), Vec::new())).collect(),
+            next_wake: None,
+            judge_opened: false,
+            judge_state: Value::Null,
+            pending_turns: BTreeMap::new(),
+            completed_replies: BTreeMap::new(),
+            tick_inferred: false,
+        };
+        fresh.save(&ctx.branch_dir)?;
+        (fresh, false)
+    };
+
+    let mut branch_log = BranchLog::open(&ctx.branch_dir, append_log)?;
+    let mut judge = match &ctx.branch.spec.judge {
+        Some(cmd) => Some(Judge::spawn(
+            cmd,
+            ctx.base_dir,
+            &ctx.branch.branch_id,
+            ctx.branch.seed,
+        )?),
+        None => None,
+    };
+
+    if let Some(j) = judge.as_mut()
+        && !cp.judge_opened
+    {
+        cp.judge_opened = true;
+        if step_judge(
+            j,
+            0,
+            0,
+            &role_names,
+            &BTreeMap::new(),
+            ctx,
+            &mut cp,
+            &mut branch_log,
+        )? {
+            return finish_branch(0, &ctx.branch_dir, &mut cp, &mut branch_log);
+        }
+        cp.save(&ctx.branch_dir)?;
+    }
+
+    while cp.next_tick < ctx.branch.spec.max_ticks {
+        if ctx.cancel.load(Ordering::Relaxed) {
+            cp.save(&ctx.branch_dir)?;
+            return Ok(BranchOutcome::Cancelled);
+        }
+        let tick = cp.next_tick;
+
+        if !cp.tick_inferred && cp.pending_turns.is_empty() {
+            let deliveries = narrator.deliver_for(tick, &role_names);
+            for d in &deliveries {
+                branch_log.write_event(&EventRecord::Narrate {
+                    tick,
+                    to: d.to.clone(),
+                    text: d.text.clone(),
+                })?;
+            }
+            narrate::enqueue(&mut cp.inboxes, &deliveries);
+
+            cp.pending_turns = build_tick_turns(&mut cp.inboxes, cp.next_wake.take());
+            cp.completed_replies.clear();
+            branch_log.write_event(&EventRecord::Tick {
+                tick,
+                wake: cp.pending_turns.keys().cloned().collect(),
+            })?;
+            cp.save(&ctx.branch_dir)?;
+        }
+
+        if !cp.tick_inferred {
+            if !cp.pending_turns.is_empty() {
+                let batch = exec::infer_tick(ctx, tick, &cp.sessions, &cp.pending_turns)?;
+                cp.sessions.extend(batch.sessions);
+                branch_log.write_events(&batch.fail_events)?;
+                for (role, text) in batch.replies {
+                    branch_log.write_event(&EventRecord::Reply {
+                        tick,
+                        from: role.clone(),
+                        text: text.clone(),
+                    })?;
+                    cp.pending_turns.remove(&role);
+                    cp.completed_replies.insert(role, text);
+                }
+                if !batch.exhausted.is_empty() {
+                    cp.save(&ctx.branch_dir)?;
+                    ctx.cancel.store(true, Ordering::Relaxed);
+                    return Ok(BranchOutcome::Exhausted(batch.exhausted));
+                }
+            }
+            cp.tick_inferred = true;
+            cp.save(&ctx.branch_dir)?;
+        }
+
+        if let Some(probe) = &ctx.branch.spec.probe
+            && probe.at.contains(&tick)
+        {
+            let probe_exhausted =
+                exec::run_probes(ctx, tick, probe, &mut cp.sessions, &mut branch_log)?;
+            if !probe_exhausted.is_empty() {
+                cp.save(&ctx.branch_dir)?;
+                ctx.cancel.store(true, Ordering::Relaxed);
+                return Ok(BranchOutcome::Exhausted(probe_exhausted));
+            }
+        }
+
+        let mut stopped = false;
+        if let Some(j) = judge.as_mut() {
+            let replies = cp.completed_replies.clone();
+            stopped = step_judge(
+                j,
+                tick + 1,
+                tick,
+                &role_names,
+                &replies,
+                ctx,
+                &mut cp,
+                &mut branch_log,
+            )?;
+        }
+
+        cp.completed_replies.clear();
+        cp.tick_inferred = false;
+        cp.next_tick = tick + 1;
+        if stopped {
+            return finish_branch(tick, &ctx.branch_dir, &mut cp, &mut branch_log);
+        }
+        cp.save(&ctx.branch_dir)?;
+
+        if judge.is_none()
+            && cp.inboxes.values().all(Vec::is_empty)
+            && !narrator.has_future(tick, ctx.branch.spec.max_ticks)
+        {
+            break;
+        }
+    }
+
+    finish_branch(cp.next_tick, &ctx.branch_dir, &mut cp, &mut branch_log)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_branch(
-    endpoint: Endpoint,
-    exp_name: &str,
-    base_dir: &Path,
-    cwd: &Path,
-    branch_dir: &Path,
-    branch: &BranchSpec,
-    pool: &Pool,
-    hub: Option<&WebHub>,
-) -> Result<()> {
-    let cards = load_cards(base_dir, branch)?;
-    let mut sessions = create_role_sessions(endpoint.clone(), exp_name, cwd, branch, &cards, pool)?;
-    let mut branch_log = BranchLog::open(branch_dir)?;
-    let narrator = Narrator::compile(&branch.spec.narrate)?;
-    let mut world = World::new(&branch.spec, branch.seed);
-    let mut judge = match &branch.spec.judge {
-        Some(cmd) => Some(Judge::spawn(cmd, base_dir, &branch.branch_id, branch.seed)?),
-        None => None,
-    };
-    let mut next_wake: Option<(Vec<String>, bool)> = None;
-
-    // Tick 0 opens with factual self/circle/acquaintance introductions for every role.
-    world.seed_intro();
-
-    for tick in 0..=branch.spec.max_ticks {
-        let mut events: Vec<EventRecord> = Vec::new();
-        world.apply_scheduled_narrate(tick, &narrator, &mut events);
-
-        let (wake_list, force_wake) = match &next_wake {
-            Some((list, force)) => (Some(list.as_slice()), *force),
-            None if !branch.spec.order.is_empty() => {
-                let idx = tick % branch.spec.order.len();
-                (Some(&branch.spec.order[idx..=idx]), false)
-            }
-            None => (None, false),
-        };
-        let snapshots = world.take_snapshots(wake_list, force_wake);
-        if let Some(h) = hub {
-            let waking: Vec<String> = snapshots.iter().map(|(name, _)| name.clone()).collect();
-            h.push_tick(tick, &waking);
-        }
-        let replies = if !snapshots.is_empty() {
-            let raw = infer_tick(
-                &endpoint,
-                &sessions,
-                &branch.spec.roles,
-                snapshots,
-                pool,
-                hub,
-            )?;
-            let replies = parse_reply(raw);
-            world.settle_outbox(tick, &replies, &narrator, &mut events);
-            replies
-        } else {
-            Vec::new()
-        };
-
-        let mut judge_stop = false;
-        if let Some(j) = judge.as_mut() {
-            let input = JudgeInput {
-                tick,
-                replies: judge::summarize_replies(&replies),
-                circles: world.circle_members(),
-            };
-            let cmd = j.step(&input)?;
-            for leave in &cmd.leave {
-                world.apply_leave(tick, leave, &mut events);
-            }
-            for join in &cmd.join {
-                world.apply_join(tick, join, &mut events);
-            }
-            for say in &cmd.say {
-                world.apply_say(tick, &say.to, &say.text, &mut events);
-            }
-            next_wake = cmd.wake.map(|w| (w, true));
-            judge_stop = cmd.stop;
-        }
-
-        if !events.is_empty() {
-            branch_log.write_events(&events)?;
-            if let Some(h) = hub {
-                h.push_events(&events);
+fn step_judge(
+    judge: &mut Judge,
+    input_tick: usize,
+    event_tick: usize,
+    roles: &[String],
+    replies: &BTreeMap<String, String>,
+    ctx: &BranchCtx<'_>,
+    cp: &mut Checkpoint,
+    log: &mut BranchLog,
+) -> Result<bool> {
+    let cmd = judge.step(&JudgeInput {
+        tick: input_tick,
+        roles,
+        replies,
+        state: &cp.judge_state,
+    })?;
+    if let Some(wake) = &cmd.wake {
+        for role in wake.keys() {
+            if !ctx.branch.spec.roles.contains_key(role) {
+                bail!("external script `wake` references unknown role `{role}`");
             }
         }
-
-        if let Some(probe) = &branch.spec.probe
-            && probe.at.contains(&tick)
-        {
-            run_probes(
-                &endpoint,
-                tick,
-                probe,
-                &mut sessions,
-                pool,
-                &mut branch_log,
-                hub,
-            )?;
-        }
-
-        if judge_stop {
-            break;
-        }
-        if judge.is_none()
-            && tick < branch.spec.max_ticks
-            && world.all_inboxes_empty()
-            && !narrator.has_future_scheduled(tick, branch.spec.max_ticks)
-        {
-            break;
-        }
     }
-
-    Ok(())
+    for data in cmd.events {
+        log.write_event(&EventRecord::Script {
+            tick: event_tick,
+            data,
+        })?;
+    }
+    cp.next_wake = cmd.wake;
+    if let Some(st) = cmd.state {
+        cp.judge_state = st;
+    }
+    Ok(cmd.stop)
 }
 
-fn load_cards(base_dir: &Path, branch: &BranchSpec) -> Result<BTreeMap<String, String>> {
-    let mut cards = BTreeMap::new();
-    for (name, role) in &branch.spec.roles {
-        let text = match &role.card {
-            Some(rel) => {
-                let p = resolve_card_path(base_dir, rel);
-                std::fs::read_to_string(&p).with_context(|| {
-                    format!(
-                        "cannot read card `{}` for role `{name}` in branch `{}`",
-                        p.display(),
-                        branch.branch_id
-                    )
-                })?
-            }
-            None => String::new(),
-        };
-        cards.insert(name.clone(), text);
-    }
-    Ok(cards)
-}
-
-fn resolve_card_path(base_dir: &Path, raw: &str) -> PathBuf {
-    let p = Path::new(raw);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        base_dir.join(p)
-    }
-}
-
-fn create_role_sessions(
-    endpoint: Endpoint,
-    exp_name: &str,
-    cwd: &Path,
-    branch: &BranchSpec,
-    cards: &BTreeMap<String, String>,
-    pool: &Pool,
-) -> Result<BTreeMap<String, i64>> {
-    let mut sessions = BTreeMap::new();
-    for (role_name, role) in &branch.spec.roles {
-        if role.human {
-            continue;
-        }
-        let _permit = pool.acquire();
-        let session_name = format!("{exp_name}/{}/{role_name}", branch.branch_id);
-        let card_text = cards.get(role_name).map(String::as_str).unwrap_or("");
-        let id = driver::create_session(
-            endpoint.clone(),
-            cwd,
-            &session_name,
-            role_name,
-            role,
-            card_text,
-        )?;
-        sessions.insert(role_name.clone(), id);
-    }
-    Ok(sessions)
-}
-
-fn infer_tick(
-    endpoint: &Endpoint,
-    sessions: &BTreeMap<String, i64>,
-    roles: &BTreeMap<String, RoleSpec>,
-    snapshots: Vec<(String, String)>,
-    pool: &Pool,
-    hub: Option<&WebHub>,
-) -> Result<Vec<(String, String)>> {
-    let mut ai_snapshots = Vec::new();
-    let mut human_snapshots = Vec::new();
-    for item in snapshots {
-        if sessions.contains_key(&item.0) {
-            ai_snapshots.push(item);
-        } else {
-            human_snapshots.push(item);
-        }
-    }
-
-    let results: Vec<Result<(String, String)>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(ai_snapshots.len());
-        for (role_name, prompt) in ai_snapshots {
-            let session_id = sessions[&role_name];
-            let ep = endpoint.clone();
-            let pool = pool.clone();
-            handles.push(scope.spawn(move || {
-                let _permit = pool.acquire();
-                let res = driver::run_turn(ep, session_id, &prompt)
-                    .with_context(|| format!("turn failed for role `{role_name}`"))?;
-                Ok((role_name, res.reply))
-            }));
-        }
-        handles
-            .into_iter()
-            .map(|h| match h.join() {
-                Ok(res) => res,
-                Err(_) => anyhow::bail!("inference thread panicked"),
-            })
-            .collect()
-    });
-
-    let mut out = Vec::with_capacity(results.len() + human_snapshots.len());
-    for res in results {
-        out.push(res?);
-    }
-    for (role_name, prompt) in human_snapshots {
-        let default_target = roles
-            .get(&role_name)
-            .and_then(|r| r.default_target.as_deref());
-        let reply = if let Some(h) = hub {
-            let raw = h.request_human_reply(&role_name, &prompt, default_target)?;
-            apply_default_target(&raw, default_target)
-        } else {
-            read_human_reply(&role_name, &prompt, default_target)?
-        };
-        out.push((role_name, reply));
-    }
-    Ok(out)
-}
-
-fn apply_default_target(raw: &str, default_target: Option<&str>) -> String {
-    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
-    if lines.is_empty() {
-        return String::new();
-    }
-    let has_at = lines
-        .iter()
-        .any(|l| l.trim_start().starts_with('@') || l.trim_start().starts_with('＠'));
-    if !has_at
-        && let Some(target) = default_target
-    {
-        return format!("@{target} {}", lines.join(" "));
-    }
-    lines.join("\n")
-}
-
-fn read_human_reply(
-    role_name: &str,
-    prompt: &str,
-    default_target: Option<&str>,
-) -> Result<String> {
-    let mut err = std::io::stderr().lock();
-    writeln!(err, "\n==================== 轮到你发言（{role_name}）====================")?;
-    if !prompt.trim().is_empty() {
-        writeln!(err, "{prompt}")?;
-        writeln!(err, "------------------------------------------------------------")?;
-    }
-    if let Some(target) = default_target {
-        writeln!(
-            err,
-            "请输入你的回复（直接打字默认发到 @{target}；可多行，空行回车发送；直接回车沉默）："
-        )?;
-    } else {
-        writeln!(err, "请输入你的回复（可多行，空行回车发送；直接回车表示保持沉默）：")?;
-    }
-    write!(err, "> ")?;
-    err.flush()?;
-
-    let mut stdin = std::io::stdin().lock();
-    let mut lines = Vec::new();
-    let mut buf = String::new();
-    loop {
-        buf.clear();
-        let n = stdin.read_line(&mut buf).context("failed to read human input")?;
-        if n == 0 {
-            break;
-        }
-        let trimmed = buf.trim_end_matches(&['\r', '\n'][..]);
-        if trimmed.is_empty() {
-            break;
-        }
-        lines.push(trimmed.to_string());
-    }
-    Ok(apply_default_target(&lines.join("\n"), default_target))
-}
-
-fn run_probes(
-    endpoint: &Endpoint,
+fn finish_branch(
     tick: usize,
-    probe: &ProbeSpec,
-    sessions: &mut BTreeMap<String, i64>,
-    pool: &Pool,
-    branch_log: &mut BranchLog,
-    hub: Option<&WebHub>,
-) -> Result<()> {
-    // Different roles can be probed concurrently; each role's own questions run sequentially
-    // because every rewind advances that role's main-line session id.
-    let targets: Vec<(String, i64)> = probe
-        .who
-        .iter()
-        .filter_map(|who| sessions.get(who).map(|id| (who.clone(), *id)))
-        .collect();
+    branch_dir: &Path,
+    cp: &mut Checkpoint,
+    log: &mut BranchLog,
+) -> Result<BranchOutcome> {
+    cp.done = true;
+    log.write_event(&EventRecord::Done { tick })?;
+    cp.save(branch_dir)?;
+    Ok(BranchOutcome::Done)
+}
 
-    let per_role: Vec<Result<(String, i64, Vec<ProbeRecord>)>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(targets.len());
-        for (who, mut current_session) in targets {
-            let ep = endpoint.clone();
-            let pool = pool.clone();
-            let questions = probe.ask.clone();
-            let times = probe.times;
-            handles.push(scope.spawn(move || {
-                let mut records = Vec::with_capacity(questions.len() * times);
-                for question in &questions {
-                    for attempt in 0..times {
-                        let _permit = pool.acquire();
-                        let res = driver::probe_turn(ep.clone(), current_session, question)
-                            .with_context(|| {
-                                format!("probe failed for role `{who}` at tick {tick}")
-                            })?;
-                        records.push(ProbeRecord {
-                            tick,
-                            who: who.clone(),
-                            question: question.clone(),
-                            attempt: attempt + 1,
-                            answer: res.answer,
-                            fork_session: res.fork_session,
-                        });
-                        current_session = res.next_main_session;
-                    }
+fn build_tick_turns(
+    inboxes: &mut BTreeMap<String, Vec<String>>,
+    wake: Option<BTreeMap<String, String>>,
+) -> BTreeMap<String, String> {
+    let mut turns = BTreeMap::new();
+    match wake {
+        Some(map) => {
+            for (role, script_prompt) in map {
+                let mut parts = inboxes
+                    .get_mut(&role)
+                    .map(|b| b.drain(..).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if !script_prompt.is_empty() {
+                    parts.push(script_prompt);
                 }
-                Ok((who, current_session, records))
-            }));
+                turns.insert(role, parts.join("\n"));
+            }
         }
-        handles
-            .into_iter()
-            .map(|h| match h.join() {
-                Ok(res) => res,
-                Err(_) => anyhow::bail!("probe thread panicked"),
-            })
-            .collect()
-    });
-
-    for item in per_role {
-        let (who, next_session, records) = item?;
-        sessions.insert(who, next_session);
-        for rec in &records {
-            branch_log.write_probe(rec)?;
-            if let Some(h) = hub {
-                h.push_probe(rec);
+        None => {
+            for (role, box_) in inboxes {
+                if !box_.is_empty() {
+                    turns.insert(role.clone(), box_.drain(..).collect::<Vec<_>>().join("\n"));
+                }
             }
         }
     }
-    Ok(())
+    turns
 }

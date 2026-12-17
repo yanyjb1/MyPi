@@ -1,10 +1,9 @@
 // Experiment YAML loading, typed schema, and static validation.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use regex::Regex;
 use serde::Deserialize;
 use serde_yaml::Value;
 
@@ -38,22 +37,11 @@ pub(crate) struct Spec {
     pub max_ticks: usize,
     #[serde(default = "default_concurrency")]
     pub concurrency: usize,
-    #[serde(default = "default_repeat")]
-    #[allow(dead_code)]
-    pub repeat: usize,
-    #[serde(default)]
-    pub drop: f64,
-    #[serde(default)]
-    pub intro: Option<String>,
-    #[serde(default)]
-    pub order: Vec<String>,
+    #[serde(default = "default_retries")]
+    pub retries: usize,
     #[serde(default)]
     pub judge: Option<String>,
     pub roles: BTreeMap<String, RoleSpec>,
-    #[serde(default)]
-    pub circles: BTreeMap<String, CircleSpec>,
-    #[serde(default)]
-    pub knows: Vec<Vec<String>>,
     #[serde(default)]
     pub narrate: Vec<NarrateRule>,
     #[serde(default)]
@@ -66,8 +54,6 @@ pub(crate) struct RoleSpec {
     #[serde(default)]
     pub human: bool,
     #[serde(default)]
-    pub default_target: Option<String>,
-    #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
@@ -77,23 +63,6 @@ pub(crate) struct RoleSpec {
     pub title: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum CircleKind {
-    Private,
-    Public,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CircleSpec {
-    pub kind: CircleKind,
-    #[serde(default)]
-    pub speak: Vec<String>,
-    #[serde(default)]
-    pub members: Vec<String>,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NarrateRule {
@@ -101,32 +70,8 @@ pub(crate) struct NarrateRule {
     pub at: Option<usize>,
     #[serde(default)]
     pub every: Option<usize>,
-    #[serde(default)]
-    pub when: Option<WhenRule>,
-    #[serde(default)]
-    pub to: Option<String>,
-    #[serde(default)]
-    pub say: Option<String>,
-    #[serde(default)]
-    pub join: Option<CircleAction>,
-    #[serde(default)]
-    pub leave: Option<CircleAction>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct WhenRule {
-    #[serde(default)]
-    pub from: Option<String>,
-    #[serde(rename = "match")]
-    pub pattern: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CircleAction {
-    pub who: String,
-    pub circle: String,
+    pub to: String,
+    pub say: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -147,8 +92,8 @@ fn default_concurrency() -> usize {
     16
 }
 
-fn default_repeat() -> usize {
-    1
+fn default_retries() -> usize {
+    3
 }
 
 fn default_probe_times() -> usize {
@@ -180,7 +125,7 @@ pub(crate) fn load(path: &Path) -> Result<Experiment> {
     parse_str(name, base_dir, &text)
 }
 
-// Parse and validate from YAML text (shared by file loading and tests).
+// Parse and validate from YAML text.
 pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Experiment> {
     let raw: Value = serde_yaml::from_str(text).context("invalid orchestrator YAML")?;
     let map = raw
@@ -202,9 +147,9 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
         doc,
     } in expanded
     {
-        let mut spec: Spec = serde_yaml::from_value(doc)
+        let spec: Spec = serde_yaml::from_value(doc)
             .with_context(|| format!("invalid spec in branch `{branch_id}`"))?;
-        validate(&mut spec).with_context(|| format!("validation failed in branch `{branch_id}`"))?;
+        validate(&spec).with_context(|| format!("validation failed in branch `{branch_id}`"))?;
         branches.push(BranchSpec {
             branch_id,
             repeat_index,
@@ -231,7 +176,7 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
     })
 }
 
-fn validate(spec: &mut Spec) -> Result<()> {
+fn validate(spec: &Spec) -> Result<()> {
     if spec.mode != "tick" {
         bail!("unsupported mode `{}`; only `tick` is supported", spec.mode);
     }
@@ -241,17 +186,12 @@ fn validate(spec: &mut Spec) -> Result<()> {
     if spec.concurrency == 0 {
         bail!("`concurrency` must be at least 1");
     }
-    if !(0.0..=1.0).contains(&spec.drop) || !spec.drop.is_finite() {
-        bail!("`drop` must be a finite number in [0.0, 1.0], got {}", spec.drop);
-    }
     if spec.roles.is_empty() {
         bail!("`roles` cannot be empty");
     }
 
-    let mut namespace = BTreeSet::new();
     for (name, role) in &spec.roles {
-        check_entity_name(name, "role")?;
-        namespace.insert(name.clone());
+        check_role_name(name)?;
         if let Some(m) = &role.model
             && !m.contains(':')
         {
@@ -259,68 +199,10 @@ fn validate(spec: &mut Spec) -> Result<()> {
         }
     }
 
-    for (cname, circle) in &mut spec.circles {
-        check_entity_name(cname, "circle")?;
-        if !namespace.insert(cname.clone()) {
-            bail!("circle `{cname}` collides with an existing role name");
-        }
-        if circle.kind == CircleKind::Private && !circle.speak.is_empty() {
-            bail!("private circle `{cname}` cannot define `speak`");
-        }
-        for who in &circle.speak {
-            if !spec.roles.contains_key(who) {
-                bail!("circle `{cname}` speak references unknown role `{who}`");
-            }
-        }
-        for who in &circle.members {
-            if !spec.roles.contains_key(who) {
-                bail!("circle `{cname}` members references unknown role `{who}`");
-            }
-        }
-        // In a public circle, everyone listed in `speak` is automatically a member.
-        if circle.kind == CircleKind::Public {
-            for who in &circle.speak {
-                if !circle.members.contains(who) {
-                    circle.members.push(who.clone());
-                }
-            }
-        }
-    }
-
-    for (name, role) in &spec.roles {
-        if let Some(target) = &role.default_target
-            && !spec.roles.contains_key(target)
-            && !spec.circles.contains_key(target)
-        {
-            bail!("role `{name}` default_target references unknown target `{target}`");
-        }
-    }
-
-    for who in &spec.order {
-        if !spec.roles.contains_key(who) {
-            bail!("`order` references unknown role `{who}`");
-        }
-    }
     if let Some(cmd) = &spec.judge
         && cmd.trim().is_empty()
     {
         bail!("`judge` command cannot be empty");
-    }
-
-    for (idx, pair) in spec.knows.iter().enumerate() {
-        if pair.len() != 2 {
-            bail!("`knows[{idx}]` must contain exactly 2 role names");
-        }
-        let (a, b) = (&pair[0], &pair[1]);
-        if !spec.roles.contains_key(a) {
-            bail!("`knows[{idx}]` references unknown role `{a}`");
-        }
-        if !spec.roles.contains_key(b) {
-            bail!("`knows[{idx}]` references unknown role `{b}`");
-        }
-        if a == b {
-            bail!("`knows[{idx}]` cannot pair role `{a}` with itself");
-        }
     }
 
     for (idx, rule) in spec.narrate.iter().enumerate() {
@@ -351,74 +233,26 @@ fn validate(spec: &mut Spec) -> Result<()> {
 }
 
 fn validate_narrate(idx: usize, rule: &NarrateRule, spec: &Spec) -> Result<()> {
-    if rule.at.is_none() && rule.every.is_none() && rule.when.is_none() {
-        bail!("`narrate[{idx}]` needs at least one trigger (`at`, `every`, or `when`)");
+    if rule.at.is_none() && rule.every.is_none() {
+        bail!("`narrate[{idx}]` needs a schedule (`at` or `every`)");
     }
     if let Some(step) = rule.every
         && step == 0
     {
         bail!("`narrate[{idx}].every` must be at least 1");
     }
-    if let Some(when) = &rule.when {
-        if let Some(from) = &when.from
-            && !spec.roles.contains_key(from)
-        {
-            bail!("`narrate[{idx}].when.from` references unknown role `{from}`");
-        }
-        Regex::new(&when.pattern)
-            .with_context(|| format!("`narrate[{idx}].when.match` is not a valid regex"))?;
-    }
-    if rule.say.is_none() && rule.join.is_none() && rule.leave.is_none() {
-        bail!("`narrate[{idx}]` needs at least one action (`say`, `join`, or `leave`)");
-    }
-    if rule.say.is_some() {
-        let Some(to) = &rule.to else {
-            bail!("`narrate[{idx}]` has `say` without `to`");
-        };
-        if to != "all" && !spec.roles.contains_key(to) && !spec.circles.contains_key(to) {
-            bail!("`narrate[{idx}].to` references unknown target `{to}`");
-        }
-    }
-    if let Some(act) = &rule.join {
-        validate_circle_action(idx, "join", act, spec)?;
-    }
-    if let Some(act) = &rule.leave {
-        validate_circle_action(idx, "leave", act, spec)?;
+    if rule.to != "all" && !spec.roles.contains_key(&rule.to) {
+        bail!("`narrate[{idx}].to` references unknown role `{}`", rule.to);
     }
     Ok(())
 }
 
-fn validate_circle_action(idx: usize, op: &str, act: &CircleAction, spec: &Spec) -> Result<()> {
-    if !spec.roles.contains_key(&act.who) {
-        bail!("`narrate[{idx}].{op}.who` references unknown role `{}`", act.who);
-    }
-    let Some(circle) = spec.circles.get(&act.circle) else {
-        bail!(
-            "`narrate[{idx}].{op}.circle` references unknown circle `{}`",
-            act.circle
-        );
-    };
-    if circle.kind == CircleKind::Private {
-        bail!(
-            "`narrate[{idx}].{op}` cannot modify private circle `{}`",
-            act.circle
-        );
-    }
-    Ok(())
-}
-
-fn check_entity_name(name: &str, kind: &str) -> Result<()> {
+fn check_role_name(name: &str) -> Result<()> {
     if name.is_empty() {
-        bail!("{kind} name cannot be empty");
+        bail!("role name cannot be empty");
     }
     if name == "all" {
-        bail!("{kind} name cannot be `all` (reserved for narrate)");
-    }
-    if name
-        .chars()
-        .any(|c| c.is_whitespace() || matches!(c, '@' | '＠' | ':' | '：'))
-    {
-        bail!("{kind} name `{name}` cannot contain whitespace, `@`, or `:`");
+        bail!("role name cannot be `all` (reserved for narrate)");
     }
     Ok(())
 }

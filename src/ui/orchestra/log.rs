@@ -6,88 +6,54 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-#[derive(Debug, Serialize)]
-pub(crate) struct IndexRecord<'a> {
-    pub branch_id: &'a str,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct IndexRecord {
+    pub branch_id: String,
     pub repeat: usize,
     pub seed: u64,
-    pub params: &'a BTreeMap<String, serde_json::Value>,
+    pub params: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+// Every line in `events.jsonl` is self-contained and consumed directly by post-run tools or the web viewer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub(crate) enum EventRecord {
-    Message {
+    Tick {
+        tick: usize,
+        wake: Vec<String>,
+    },
+    Narrate {
+        tick: usize,
+        to: String,
+        text: String,
+    },
+    Reply {
         tick: usize,
         from: String,
-        targets: Vec<String>,
-        thought: bool,
-        delivered: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        drop_reason: Option<String>,
-        raw: String,
-        #[serde(skip)]
-        body: String,
+        text: String,
     },
-    Relation {
+    Fail {
         tick: usize,
-        a: String,
-        b: String,
-        by: String,
-    },
-    Public {
-        tick: usize,
-        op: String,
         who: String,
-        circle: String,
+        attempt: usize,
+        failed_session: i64,
+        next_session: i64,
+        error: String,
+    },
+    // Structured event emitted verbatim by the external script (e.g. routed speech, status changes).
+    Script {
+        tick: usize,
+        data: Value,
+    },
+    Done {
+        tick: usize,
     },
 }
 
-impl EventRecord {
-    pub(crate) fn message(
-        tick: usize,
-        from: &str,
-        targets: Vec<String>,
-        thought: bool,
-        delivered: bool,
-        drop_reason: Option<&str>,
-        body: &str,
-        raw: &str,
-    ) -> Self {
-        EventRecord::Message {
-            tick,
-            from: from.to_string(),
-            targets,
-            thought,
-            delivered,
-            drop_reason: drop_reason.map(str::to_string),
-            body: body.to_string(),
-            raw: raw.to_string(),
-        }
-    }
-
-    pub(crate) fn relation(tick: usize, a: &str, b: &str, by: &str) -> Self {
-        EventRecord::Relation {
-            tick,
-            a: a.to_string(),
-            b: b.to_string(),
-            by: by.to_string(),
-        }
-    }
-
-    pub(crate) fn public(tick: usize, op: &str, who: &str, circle: &str) -> Self {
-        EventRecord::Public {
-            tick,
-            op: op.to_string(),
-            who: who.to_string(),
-            circle: circle.to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ProbeRecord {
     pub tick: usize,
     pub who: String,
@@ -98,12 +64,12 @@ pub(crate) struct ProbeRecord {
 }
 
 // Write `runs/<exp>/index.jsonl` with one row per branch.
-pub(crate) fn write_index(out_dir: &Path, rows: &[IndexRecord<'_>]) -> Result<()> {
+pub(crate) fn write_index(out_dir: &Path, rows: &[IndexRecord]) -> Result<()> {
     fs::create_dir_all(out_dir)
         .with_context(|| format!("cannot create output directory `{}`", out_dir.display()))?;
     let path = out_dir.join("index.jsonl");
-    let file = File::create(&path)
-        .with_context(|| format!("cannot create `{}`", path.display()))?;
+    let file =
+        File::create(&path).with_context(|| format!("cannot create `{}`", path.display()))?;
     let mut writer = BufWriter::new(file);
     for row in rows {
         serde_json::to_writer(&mut writer, row)?;
@@ -118,27 +84,40 @@ pub(crate) struct BranchLog {
     events: BufWriter<File>,
     probes_path: PathBuf,
     probes: Option<BufWriter<File>>,
+    append: bool,
 }
 
 impl BranchLog {
-    pub(crate) fn open(branch_dir: &Path) -> Result<Self> {
+    pub(crate) fn open(branch_dir: &Path, append: bool) -> Result<Self> {
         fs::create_dir_all(branch_dir)
             .with_context(|| format!("cannot create `{}`", branch_dir.display()))?;
         let events_path = branch_dir.join("events.jsonl");
         let events_file = OpenOptions::new()
             .create(true)
-            .truncate(true)
             .write(true)
+            .append(append)
+            .truncate(!append)
             .open(&events_path)
             .with_context(|| format!("cannot open `{}`", events_path.display()))?;
         Ok(BranchLog {
             events: BufWriter::new(events_file),
             probes_path: branch_dir.join("probes.jsonl"),
             probes: None,
+            append,
         })
     }
 
+    pub(crate) fn write_event(&mut self, rec: &EventRecord) -> Result<()> {
+        serde_json::to_writer(&mut self.events, rec)?;
+        self.events.write_all(b"\n")?;
+        self.events.flush()?;
+        Ok(())
+    }
+
     pub(crate) fn write_events(&mut self, records: &[EventRecord]) -> Result<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
         for rec in records {
             serde_json::to_writer(&mut self.events, rec)?;
             self.events.write_all(b"\n")?;
@@ -151,8 +130,9 @@ impl BranchLog {
         if self.probes.is_none() {
             let file = OpenOptions::new()
                 .create(true)
-                .truncate(true)
                 .write(true)
+                .append(self.append)
+                .truncate(!self.append)
                 .open(&self.probes_path)
                 .with_context(|| format!("cannot open `{}`", self.probes_path.display()))?;
             self.probes = Some(BufWriter::new(file));

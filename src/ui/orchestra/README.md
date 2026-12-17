@@ -1,19 +1,11 @@
 # orchestra
 
-A front end that runs one multi-role, tick-based experiment file: it drives many role conversations through rounds of speech, settlement, judging and probing, and can show a run live in a browser.
-
-## Responsibility
-
-This region owns a tick-based multi-role experiment end to end: expanding one experiment into parallel parameter branches, running each branch as a sequence of rounds where roles speak and their words settle into a shared world, optionally judging each round and probing roles, and recording every event. It does not own the backend, the agent loop or the transport, which it reaches only through one conversation per role, and it does not draw a terminal.
+A front end that conducts a multi-role, tick-based experiment (`mypi conduct <name>.orchestrator.yml`): it expands parameter matrices, manages short-lived per-role sessions under a global concurrency pool, delegates state-machine and social rules to an external script, handles fail-rewind retries with checkpoint `--resume`, and optionally serves a decoupled browser observer.
 
 ## Design intent
 
-1. Roles are stateless between turns: a role's backend conversation is opened for its turn and dropped, so many roles across many branches share one global concurrency budget instead of staying resident.
-2. One experiment fans out into independent branches that share only the concurrency pool and the output tree, kept reproducible by a per-repeat seed.
-3. Parsing happens once: a raw reply is turned into structured lines a single time, and settlement, the judge and the browser all read those parsed lines rather than re-reading raw text.
-4. A probe forks, never taints: it asks on the live conversation and immediately branches, leaving the original with its probe turns in storage while the clean fork becomes the main line.
-
-## Deliberately not doing
-
-1. No resident sessions and no conversation content kept in memory between ticks; the orchestrator holds only identifiers.
-2. No fairness beyond what the experiment declares: an untouched inbox simply waits, never flushed or dropped on the orchestrator's own initiative.
+1. Roles are stateless between turns: a role's backend conversation is opened for its turn and dropped, sharing one global concurrency budget across all branches.
+2. All social rules and state transitions live in the external script; the engine owns only YAML expansion, static clock narration, session lifecycle, probes, and JSONL persistence.
+3. Failures never taint context: a failed turn is rewound to before its user message, the abandoned failed session is tagged `[FAIL]`, and retries or `--resume` run from the clean branch while preserving prefix cache.
+4. A probe forks, never taints: it asks on the live conversation and immediately rewinds, keeping the probe fork in storage while the clean branch continues as main line.
+5. The browser viewer is completely decoupled from the core loop: it tails `events.jsonl` and `probes.jsonl` from disk over SSE.

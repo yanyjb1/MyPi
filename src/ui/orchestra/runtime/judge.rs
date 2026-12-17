@@ -1,57 +1,38 @@
-// External long-lived judge subprocess exchanging one JSON line per tick over stdin/stdout.
+// External long-lived state-machine script exchanging one JSON line per tick over stdin/stdout.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::super::spec::CircleAction;
-use super::super::world::{Line, Reply};
-
-// Payload written to the judge's stdin at the end of each tick.
+// Payload written to the external script's stdin.
 #[derive(Debug, Serialize)]
-pub(crate) struct JudgeInput {
+pub(crate) struct JudgeInput<'a> {
     pub tick: usize,
-    pub replies: Vec<JudgeReply>,
-    pub circles: BTreeMap<String, Vec<String>>,
+    pub roles: &'a [String],
+    pub replies: &'a BTreeMap<String, String>,
+    pub state: &'a Value,
 }
 
-#[derive(Debug, Serialize)]
-pub(crate) struct JudgeReply {
-    pub from: String,
-    pub raw: String,
-    pub thoughts: Vec<String>,
-    pub speeches: Vec<JudgeSpeech>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct JudgeSpeech {
-    pub targets: Vec<String>,
-    pub body: String,
-}
-
-// Command read from the judge's stdout after each tick.
+// Command read from the external script's stdout.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct JudgeCommand {
+    // Roles to wake on the next tick, mapped to the prompt text delivered to each role.
     #[serde(default)]
-    pub wake: Option<Vec<String>>,
+    pub wake: Option<BTreeMap<String, String>>,
+    // Arbitrary structured events to append verbatim to `events.jsonl`.
     #[serde(default)]
-    pub say: Vec<JudgeSay>,
+    pub events: Vec<Value>,
+    // Optional opaque state persisted in `checkpoint.json` and passed back on `--resume`.
     #[serde(default)]
-    pub join: Vec<CircleAction>,
-    #[serde(default)]
-    pub leave: Vec<CircleAction>,
+    pub state: Option<Value>,
     #[serde(default)]
     pub stop: bool,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct JudgeSay {
-    pub to: String,
-    pub text: String,
 }
 
 pub(crate) struct Judge {
@@ -82,8 +63,8 @@ impl Judge {
         })
     }
 
-    // Send one tick's settled replies and read back the judge's JSON command line.
-    pub(crate) fn step(&mut self, input: &JudgeInput) -> Result<JudgeCommand> {
+    // Send one tick's replies and read back the script's JSON command line.
+    pub(crate) fn step(&mut self, input: &JudgeInput<'_>) -> Result<JudgeCommand> {
         let stdin = self.stdin.as_mut().context("judge stdin already closed")?;
         serde_json::to_writer(&mut *stdin, input)?;
         stdin.write_all(b"\n")?;
@@ -108,41 +89,20 @@ impl Judge {
 
 impl Drop for Judge {
     fn drop(&mut self) {
-        // Close stdin first so a cooperative judge exits its read loop cleanly.
+        // Close stdin first and allow a brief grace window for clean shutdown.
         self.stdin.take();
+        let deadline = Instant::now() + Duration::from_millis(200);
+        while Instant::now() < deadline {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         if self.child.try_wait().ok().flatten().is_none() {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
     }
-}
-
-// Build structured reply summaries for the judge from the once-parsed replies.
-pub(crate) fn summarize_replies(replies: &[Reply]) -> Vec<JudgeReply> {
-    replies
-        .iter()
-        .map(|reply| {
-            let mut thoughts = Vec::new();
-            let mut speeches = Vec::new();
-            for line in &reply.lines {
-                match line {
-                    Line::Thought { raw } => thoughts.push(raw.clone()),
-                    Line::Speech { targets, body, .. } => {
-                        speeches.push(JudgeSpeech {
-                            targets: targets.clone(),
-                            body: body.clone(),
-                        });
-                    }
-                }
-            }
-            JudgeReply {
-                from: reply.from.clone(),
-                raw: reply.raw.clone(),
-                thoughts,
-                speeches,
-            }
-        })
-        .collect()
 }
 
 fn shell_command(cmd: &str) -> Command {

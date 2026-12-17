@@ -34,7 +34,11 @@ impl Pool {
     pub(crate) fn acquire(&self) -> Permit {
         let mut active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
         while *active >= self.inner.limit {
-            active = self.inner.ready.wait(active).unwrap_or_else(|e| e.into_inner());
+            active = self
+                .inner
+                .ready
+                .wait(active)
+                .unwrap_or_else(|e| e.into_inner());
         }
         *active += 1;
         Permit {
