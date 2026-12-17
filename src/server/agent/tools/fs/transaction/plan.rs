@@ -338,8 +338,12 @@ fn refuse(index: usize, env: &Env) -> Option<String> {
     if file.changes.is_empty() {
         return None;
     }
-    // A file this batch only creates needs no licence, and carries none.
-    if !file.exists {
+    // A whole-file write stands on the text it sends: no read before it, and no drift on disk since, can refuse it.
+    if file
+        .changes
+        .iter()
+        .any(|change| matches!(change, Change::Write { .. }))
+    {
         return None;
     }
     let Some(license) = file.license.clone() else {

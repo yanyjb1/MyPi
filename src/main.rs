@@ -27,7 +27,10 @@ fn main() -> anyhow::Result<()> {
     if cli.bench {
         return mypi::bench::run(cli.quick);
     }
-    let db = storage::default_path();
+    let db = match &cli.db {
+        Some(p) => resolve_db_path(p)?,
+        None => storage::default_path(),
+    };
 
     if cli.server {
         return run_server(&db);
@@ -35,12 +38,12 @@ fn main() -> anyhow::Result<()> {
     let cfg = Config::load()?;
     init_time(&cfg);
     init_home(&cfg);
+    if let Some(path) = &cli.conduct {
+        return run_orchestra(path, &cli);
+    }
     let file = Endpoint::file_path(&db);
     if cli.bridge {
-        return run_bridge(&cfg, &cli, &file);
-    }
-    if let Some(path) = &cli.conduct {
-        return run_orchestra(&file, path, &cli);
+        return run_bridge(&cfg, &cli, &file, &db);
     }
     // A leftover endpoint file whose server is gone is no reason to refuse to start.
     if let Ok(running) = endpoint::read(&file)
@@ -48,23 +51,39 @@ fn main() -> anyhow::Result<()> {
     {
         return run(session, &cli);
     }
-    let endpoint = spawn_server(&file)?;
+    let endpoint = spawn_server(&file, &db)?;
     let session = mypi::ui::session::Session::open(endpoint, None)?;
     run(session, &cli)
 }
 
+fn resolve_db_path(path: &Path) -> anyhow::Result<PathBuf> {
+    if path.is_absolute() {
+        Ok(path.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()?.join(path))
+    }
+}
+
 // The server this endpoint file names, started when nobody answers there yet.
-fn ensure_server(file: &Path) -> anyhow::Result<Endpoint> {
+fn ensure_server(file: &Path, db: &Path) -> anyhow::Result<Endpoint> {
     if let Ok(running) = endpoint::read(file) {
         return Ok(running);
     }
-    spawn_server(file)
+    spawn_server(file, db)
 }
 
 // The server is a background child: it takes no terminal, prints nothing, and leaves with the last front end.
-fn spawn_server(file: &Path) -> anyhow::Result<Endpoint> {
+fn spawn_server(file: &Path, db: &Path) -> anyhow::Result<Endpoint> {
+    if let Some(parent) = db.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create db directory {}", parent.display()))?;
+    }
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
     cmd.arg("--server")
+        .arg("--db")
+        .arg(db)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -122,7 +141,7 @@ fn run_server(db: &Path) -> anyhow::Result<()> {
 // `mypi bridge [--lan]`: the HTTP door for every front end that is not this terminal. The list of
 // adapters is the global one and nothing else: a bridge with no list serves nobody, so it refuses
 // to start rather than guess.
-fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
+fn run_bridge(cfg: &Config, cli: &Cli, file: &Path, db: &Path) -> anyhow::Result<()> {
     mypi::platform::mem::tune();
     let root = cfg
         .paths()
@@ -132,7 +151,7 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
     let manifest =
         bridge::Manifest::load(&root.join(bridge::FILE)).context("the bridge cannot start")?;
     let webui = bridge::Webui::open(&root);
-    let endpoint = ensure_server(file)?;
+    let endpoint = ensure_server(file, db)?;
     bridge::run(bridge::Options {
         endpoint,
         manifest,
@@ -141,22 +160,30 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path) -> anyhow::Result<()> {
     })
 }
 
-// `mypi conduct <name>.orchestrator.yml [--web] [--resume [dir]]`: conduct a multi-role experiment over IPC.
-fn run_orchestra(file: &Path, path: &Path, cli: &Cli) -> anyhow::Result<()> {
+// `mypi conduct <name>.orchestrator.yml [--web] [--resume [dir]] [--db <path>]`: conduct a multi-role experiment over IPC.
+fn run_orchestra(path: &Path, cli: &Cli) -> anyhow::Result<()> {
     mypi::platform::mem::tune();
-    let endpoint = ensure_server(file)?;
-    let resume = if let Some(dir) = &cli.resume_dir {
-        Some(dir.clone())
-    } else if cli.resume {
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_suffix(".orchestrator.yml"))
-            .unwrap_or("run");
-        Some(std::env::current_dir()?.join("runs").join(name))
-    } else {
-        None
+    let cwd = std::env::current_dir()?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_suffix(".orchestrator.yml"))
+        .unwrap_or("run");
+    let out_dir = match &cli.resume_dir {
+        Some(dir) => resolve_db_path(dir)?,
+        None => cwd.join("runs").join(name),
     };
+    let resuming = cli.resume || cli.resume_dir.is_some();
+    if resuming && !out_dir.exists() {
+        anyhow::bail!("resume directory does not exist: `{}`", out_dir.display());
+    }
+    let db = match &cli.db {
+        Some(p) => resolve_db_path(p)?,
+        None => out_dir.join("history.db"),
+    };
+    let file = Endpoint::file_path(&db);
+    let endpoint = ensure_server(&file, &db)?;
+    let resume = if resuming { Some(out_dir) } else { None };
     orchestra::conduct(
         endpoint,
         path,

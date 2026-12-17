@@ -18,6 +18,8 @@ pub struct Cli {
     pub resume: bool,
     // Model override for this session (`provider:id`).
     pub model: Option<String>,
+    // Custom SQLite session database path (`--db <path>`).
+    pub db: Option<PathBuf>,
     // Serve the HTTP door and the webui instead of the terminal (--bridge).
     pub bridge: bool,
     // Let that door be reached from the local network (--lan).
@@ -47,6 +49,7 @@ Options:
   -V, --version       Print version and exit
   --resume [dir]      Open the session-resume picker, or with `conduct`, resume a paused run
   --model <p:id>      Session model override (provider:id, not persisted)
+  --db <path>         Use a separate SQLite database (default for `conduct`: runs/<name>/history.db)
   --web               With `conduct`: serve a local web UI for watching and human turns
   --lan               With `--bridge`: listen on the local network, not just this machine
   --bench             Run the built-in performance benchmark suite
@@ -111,6 +114,12 @@ impl Cli {
                         anyhow::bail!("--model expects <provider>:<id>, got `{v}`");
                     }
                     cli.model = Some(v);
+                }
+                "--db" => {
+                    let v = it
+                        .next()
+                        .ok_or_else(|| anyhow::anyhow!("--db needs a file path: --db <path>"))?;
+                    cli.db = Some(PathBuf::from(v));
                 }
                 "attach" => {
                     let v = it.next().ok_or_else(|| {
