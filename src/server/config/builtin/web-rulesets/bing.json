@@ -1,0 +1,8 @@
+[
+  {
+    "match": "^www\\.bing\\.com/search$",
+    "keep": [
+      { "selector": "#b_results", "drop": ["li.b_ad", "li.b_adTop"] }
+    ]
+  }
+]

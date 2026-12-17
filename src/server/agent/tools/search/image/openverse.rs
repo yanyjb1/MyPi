@@ -26,7 +26,7 @@ impl super::dispatch::Source for Openverse {
         let json = http::get_json(&url, ctx.stop()).map_err(|e| {
             if e.to_string().contains("429") {
                 anyhow!(
-                    "openverse is rate limited right now (anonymous quota); try IMAGE:wikimedia or IMAGE:bing instead"
+                    "openverse is rate limited right now (anonymous quota); try IMAGE:wikimedia instead"
                 )
             } else {
                 e

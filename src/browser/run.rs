@@ -2,12 +2,11 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use parking_lot::{Condvar, Mutex};
 
 use super::lifecycle;
 use super::ops;
-use super::search;
 use crate::browser::WebArgs;
 use crate::platform::stop::Stop;
 use crate::server::config::rules::Rules;
@@ -62,17 +61,6 @@ pub fn run(
     };
     match args.op.as_str() {
         "read" => ops::read::run(setup, args, session, rules, stop),
-        "search" => {
-            let query = args
-                .query
-                .as_deref()
-                .ok_or_else(|| anyhow!("`search` requires `query`"))?;
-            let provider = args
-                .provider
-                .as_deref()
-                .ok_or_else(|| anyhow!("`search` requires `provider`"))?;
-            search::run(setup, session, query, provider, args.pages, stop)
-        }
         "open" => ops::open::run(setup, args, session, stop),
         "click" | "double_click" | "drag" | "fill" | "select" | "scroll" | "eval" => {
             ops::drive::run(setup, args, session, stop)
@@ -80,7 +68,7 @@ pub fn run(
         "screenshot" => ops::screenshot::run(setup, args, session, stop),
         other => {
             bail!(
-                "unknown op {other:?}; read|search|open|click|double_click|drag|fill|select|scroll|eval|screenshot"
+                "unknown op {other:?}; read|open|click|double_click|drag|fill|select|scroll|eval|screenshot"
             )
         }
     }

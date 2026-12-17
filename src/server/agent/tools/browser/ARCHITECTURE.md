@@ -1,20 +1,19 @@
 # browser — architecture
 
-## Files
+## Dependency boundary
 
-1. `mod.rs` — the router: declares `tool` and re-exports `TOOL`.
-2. `tool.rs` — the tool entry: arguments to `WebArgs`, and one call to the domain.
+1. Reached only through the tools' one door; this entry is the only path into the browser domain and opens nothing itself.
+2. Allowed inward: the environment it is handed — the session, the launch defaults and the site rules — and the browser domain.
+3. Allowed outward: the language support that stamps an `eval` script's coordinates, which ride the result's memo.
+4. Forbidden: it touches no api door, no storage, no configuration file and no front end; every browser fact stays in the domain.
 
-## Relations
+## Internal roles
 
-- Depends on `crate::browser` for `WebArgs` and `run`, and every browser fact stays there.
-- Depends on `fs/lang` for an `eval` script's coordinates: the one constructor stains the script text under a `.js` suffix, and the answer rides the result's memo. No other operation carries one.
-- Consumed by the engine and the registry like every tool.
-- Kept in step with `src/browser/README.md`, since the domain's config keys and operations are the ones this entry names, and a rename on either side is a rename on both.
+1. The entry owns the operation list, the three-field parameter table and the argument translation that fills only the fields an operation reads.
+2. The domain owns the browser, the tab pool, the operations and the output; this entry hands it a call and takes back one rendered answer.
+3. The memo is built here only for an `eval` call, painting the script text by its JavaScript; every other operation answers none.
 
 ## Must stay in step
 
-1. The `type` values and the domain's `op` values, which are one list under two names, so a new operation starts in both.
-2. The three fields this entry reads and `WebArgs`, because the tool's parameter table is the only place the model learns the names, and `translate` is the only place they become the domain's richer `url`/`selector`/`value`/`full_page`/`main`.
-3. `Env::browser` and the `Setup` the domain takes, because the launch values pass through this entry untouched.
-4. The `eval` script and the coordinates its card paints: the memo is built from the `value` the call sends, on that text's own 1-based lines, so a new operation with code of its own would need a memo of its own.
+1. The operation list and the domain's own operation names are one set under two names, so a new operation starts on both sides at once.
+2. The three positional fields and the domain's richer input are one set under two shapes, since this entry is the only place the model learns their names.

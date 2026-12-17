@@ -36,7 +36,7 @@ use super::super::schema::{
 use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN, KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS,
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR, KEY_CONFIG_WEB_BRING_TO_FRONT,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR,
 };
 use super::super::write;
 use super::aliases;
@@ -182,16 +182,6 @@ impl Config {
                 .unwrap_or(&[])
                 .to_vec(),
         }
-    }
-
-    #[cfg(feature = "browser")]
-    // Whether a verification challenge should raise the browser window.
-    pub fn bring_to_front(&self) -> bool {
-        self.effective(None)
-            .values
-            .get(KEY_CONFIG_WEB_BRING_TO_FRONT)
-            .and_then(Value::as_bool)
-            .unwrap_or(true)
     }
 
     // The tool-call budget a sub-session gets when its call names none.

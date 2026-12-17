@@ -1,0 +1,9 @@
+[
+  {
+    "match": "^www\\.google\\.com/search$",
+    "keep": [
+      { "selector": "#rso", "drop": [] },
+      { "selector": "#botstuff", "drop": [] }
+    ]
+  }
+]

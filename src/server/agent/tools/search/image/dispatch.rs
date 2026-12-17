@@ -2,8 +2,6 @@
 
 use anyhow::{Result, anyhow};
 
-#[cfg(feature = "browser")]
-use super::bing;
 use super::hit::ImageHit;
 use super::{
     europe_pmc, gbif, inaturalist, met, nasa, openi, openverse, output, pubchem, sciencebase,
@@ -27,10 +25,6 @@ pub(crate) const NAMES: &[&str] = &[
     pubchem::NAME,
 ];
 
-// Bing's image source, which drives a browser tab; only when the browser is built in.
-#[cfg(feature = "browser")]
-pub(crate) const BING: &str = bing::NAME;
-
 // What one source answers: a batch of captioned pictures for one query.
 pub(super) trait Source: Sync {
     fn name(&self) -> &'static str;
@@ -40,8 +34,6 @@ pub(super) trait Source: Sync {
 // The one source behind a name, or none for an unknown one.
 fn source(name: &str) -> Option<&'static dyn Source> {
     match name {
-        #[cfg(feature = "browser")]
-        bing::NAME => Some(&bing::Bing),
         wikimedia::NAME => Some(&wikimedia::Wikimedia),
         openverse::NAME => Some(&openverse::Openverse),
         europe_pmc::NAME => Some(&europe_pmc::EuropePmc),

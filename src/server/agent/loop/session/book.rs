@@ -147,7 +147,6 @@ impl Loop {
             #[cfg(feature = "browser")]
             browser: Arc::new(crate::browser::Setup {
                 options: cfg.browser(),
-                bring_to_front: cfg.bring_to_front(),
             }),
         };
         Ok(Self {

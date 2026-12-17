@@ -1,0 +1,12 @@
+[
+  {
+    "match": "^www\\.baidu\\.com/s$",
+    "keep": [
+      {
+        "selector": "#content_left",
+        "drop": [".c-container:has(span.ec-tuiguang)", ".c-container:has(.se_st_footer a.m)"]
+      },
+      { "selector": "#page", "drop": [] }
+    ]
+  }
+]

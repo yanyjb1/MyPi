@@ -7,5 +7,5 @@ mod state;
 mod timer;
 
 pub(crate) use idle::touch;
+pub(crate) use state::seat_of;
 pub use state::{Setup, shutdown};
-pub(crate) use state::{bring_to_front, seat_of};

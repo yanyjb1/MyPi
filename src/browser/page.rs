@@ -73,10 +73,6 @@ impl Page {
         self.resilient(|view| view.eval(script, world, ACTION_TIMEOUT))
     }
 
-    pub(crate) fn html(&self) -> anyhow::Result<String> {
-        self.resilient(|view| view.html(ACTION_TIMEOUT))
-    }
-
     pub(crate) fn screenshot(&self, full: bool, selector: Option<&str>) -> anyhow::Result<Vec<u8>> {
         let clip = match selector {
             Some(selector) => Some(self.clip_of(selector)?),
@@ -110,10 +106,6 @@ impl Page {
             width,
             height,
         })
-    }
-
-    pub(crate) fn raise(&self) -> anyhow::Result<()> {
-        self.resilient(|view| view.raise(ACTION_TIMEOUT))
     }
 
     // Hand this page to the stop: a stop ends whatever wait it holds, on any connection.

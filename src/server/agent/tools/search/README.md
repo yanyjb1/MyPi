@@ -7,7 +7,7 @@ The `search` tool: one query against exactly one named source. It owns which sou
 1. One query, one source. Naming exactly one source keeps unrelated result sets out of one answer; a caller that wants several sources runs several calls.
 2. Sources add themselves. Each source publishes its own name and this entry accepts whatever the build offers, so adding or dropping a source never edits the entry.
 3. Every offered source is described. A model can only pick a source whose purpose it was told, so no name is offered without a phrase of what it is good for.
-4. Work stays where it happens. A name whose source answers over a plain request is read in-house with no browser, and only a source that needs a rendered page asks the browser domain.
+4. Work stays in-house. Every source answers over a plain request read here, so nothing here needs the browser or a rendered page.
 5. An answer is shaped once. Every source of a kind answers the same kind of item, is cleaned the same way and is rendered the same way, so a provider's protocol never reaches the caller. A picture is dropped before the answer if it is too small to be worth reading.
 
 ## 2. Deliberately not done

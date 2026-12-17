@@ -47,10 +47,8 @@ pub(crate) trait View: Send {
         world: World,
         budget: Duration,
     ) -> anyhow::Result<serde_json::Value>;
-    fn html(&mut self, budget: Duration) -> anyhow::Result<String>;
     fn shot(&mut self, full: bool, clip: Option<Clip>, budget: Duration)
     -> anyhow::Result<Vec<u8>>;
-    fn raise(&mut self, budget: Duration) -> anyhow::Result<()>;
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()>;
     fn hold(&mut self, x: f64, y: f64, click: u32) -> anyhow::Result<()>;
     fn drag_to(&mut self, x: f64, y: f64) -> anyhow::Result<()>;

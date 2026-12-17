@@ -23,7 +23,7 @@ pub(super) fn gated(html: &str) -> bool {
 
 // What a gated page is reported as, so the model knows the source is blocked rather than empty.
 pub(super) const GATE_ANSWER: &str = "the engine answered a verification page instead of results; \
-     name another source, or the same engine as a bare name when a browser is installed";
+     name another source";
 
 // A result address from the href a page carries: made whole, its redirect shim unwrapped, its own hosts dropped.
 pub(super) fn resolve(href: &str, page: &str, blocked: &[&str]) -> Option<String> {

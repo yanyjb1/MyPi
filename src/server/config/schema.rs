@@ -32,7 +32,6 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR = "config", "server.agent.tools.browser", "profileDir", Text, DefaultValue::Null, "Persistent browser profile directory; empty = a directory under the data dir.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS = "config", "server.agent.tools.browser", "idleSecs", Int, DefaultValue::Int(600), "Seconds without web activity before the browser process is closed.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS = "config", "server.agent.tools.browser", "extraArgs", List, DefaultValue::List(NO_ARGS), "Extra argv appended to the browser launch.", true;
-    KEY_CONFIG_WEB_BRING_TO_FRONT = "config", "web", "bringToFront", Bool, DefaultValue::Bool(true), "Raise the window when a verification challenge appears.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_CONCURRENT = "config", "server.agent.tools.kairos", "maxConcurrent", Int, DefaultValue::Int(4), "Background jobs allowed at once in one session.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_TIMEOUT_SECS = "config", "server.agent.tools.kairos", "timeoutSecs", Int, DefaultValue::Int(3600), "Default background-job timeout.", true;
     KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_OUTPUT_BYTES = "config", "server.agent.tools.kairos", "maxOutputBytes", Int, DefaultValue::Int(8388608), "Bytes captured per background job.", true;

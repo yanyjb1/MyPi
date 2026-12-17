@@ -201,19 +201,6 @@ impl View for Cdp {
             .unwrap_or(Value::Null))
     }
 
-    fn html(&mut self, budget: Duration) -> anyhow::Result<String> {
-        let value = self.eval(
-            "document.documentElement ? document.documentElement.outerHTML : ''",
-            World::Isolated,
-            budget,
-        )?;
-        Ok(match value {
-            Value::String(text) => text,
-            Value::Null => String::new(),
-            other => other.to_string(),
-        })
-    }
-
     fn shot(
         &mut self,
         full: bool,
@@ -235,12 +222,6 @@ impl View for Cdp {
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow!("no screenshot data"))?;
         crate::browser::url::base64_decode(data)
-    }
-
-    fn raise(&mut self, budget: Duration) -> anyhow::Result<()> {
-        self.wire
-            .call("Page.bringToFront", json!({}), budget)
-            .map(|_| ())
     }
 
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()> {

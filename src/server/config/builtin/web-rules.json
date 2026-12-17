@@ -1,4 +1,7 @@
 [
+  "web-rulesets/google.json",
+  "web-rulesets/bing.json",
+  "web-rulesets/baidu.json",
   "web-rulesets/cac.json",
   "web-rulesets/court.json",
   "web-rulesets/thepaper.json",

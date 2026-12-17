@@ -14,13 +14,11 @@ use super::{idle, timer};
 #[derive(Debug)]
 pub struct Setup {
     pub options: BrowserOptions,
-    pub bring_to_front: bool,
 }
 
 pub(super) struct Live {
     browser: process::Browser,
     pub(super) idle: Duration,
-    bring_to_front: bool,
 }
 
 pub(super) static STATE: Mutex<Option<Live>> = Mutex::new(None);
@@ -44,21 +42,12 @@ pub(crate) fn seat_of(setup: &Setup) -> anyhow::Result<Seat> {
     *guard = Some(Live {
         browser,
         idle: opts.idle,
-        bring_to_front: setup.bring_to_front,
     });
     idle::touch();
     timer::start();
     #[cfg(unix)]
     super::signal::install();
     Ok(seat)
-}
-
-// Whether a verification challenge should raise the window.
-pub(crate) fn bring_to_front() -> bool {
-    STATE
-        .lock()
-        .as_ref()
-        .is_some_and(|live| live.bring_to_front)
 }
 
 // Close the browser and forget every tab. Idempotent.

@@ -7,17 +7,10 @@ description: The one list of every name the `search` tool accepts, with what eac
 
 `search` takes exactly one `provider` per call. The tool's own description names no source beyond the shape of the name; this file is the list.
 
-Three shapes of name:
+Two shapes of name:
 
-1. A bare engine name walks result pages in a real browser tab: slower, and the only shape that renders JavaScript or clears a cookie wall.
-2. An `HTTP:` name reads one plain request: fast, no browser, and the answer is exactly one batch.
-3. An `IMAGE:` name answers captioned pictures: the file, and the page that shows it.
-
-## Text engines (browser build only)
-
-- `google`: the widest index for general questions, English especially.
-- `bing`: a general index, cheaper to reach than Google and rarely gated.
-- `baidu`: the Chinese web; the name for Chinese-language pages.
+1. An `HTTP:` name reads one plain request: fast, no browser, and the answer is exactly one batch.
+2. An `IMAGE:` name answers captioned pictures: the file, and the page that shows it.
 
 ## Text sources over plain HTTP
 
@@ -40,11 +33,10 @@ Three shapes of name:
 - `IMAGE:inaturalist`: wildlife photographs as observers recorded them in the field.
 - `IMAGE:gbif`: specimen and field photos from biodiversity collections; best when the query is a species name.
 - `IMAGE:pubchem`: one 2D chemical structure drawing per compound the query names.
-- `IMAGE:bing`: Bing's image search through a browser tab; the only general web picture search here, and the widest reach.
 
 ## Picking one
 
 1. A picture: an `IMAGE:` name, by subject.
 2. A paper: `HTTP:pubmed` for medicine and biology, `HTTP:arxiv` for preprints.
-3. A page on the open web: an engine. The bare name walks pages; the `HTTP:` form reads one response and returns `limit` links.
+3. A page on the open web: an `HTTP:` engine for one quick batch; to browse a search engine's own result page, open it with the `browser` tool.
 4. One call, one source. A question that wants several is several calls.
