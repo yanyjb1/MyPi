@@ -9,6 +9,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::spec::ProbeWhen;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct IndexRecord {
     pub branch_id: String,
@@ -21,41 +23,49 @@ pub(crate) struct IndexRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub(crate) enum EventRecord {
-    Tick {
-        tick: usize,
-        wake: Vec<String>,
+    Round {
+        round: usize,
     },
-    Narrate {
-        tick: usize,
+    Say {
+        round: usize,
         to: String,
         text: String,
     },
+    Wake {
+        round: usize,
+        who: Vec<String>,
+    },
     Reply {
-        tick: usize,
+        round: usize,
         from: String,
         text: String,
     },
+    Log {
+        round: usize,
+        data: Value,
+    },
     Fail {
-        tick: usize,
+        round: usize,
         who: String,
         attempt: usize,
         failed_session: i64,
         next_session: i64,
         error: String,
     },
-    // Structured event emitted verbatim by the external script (e.g. routed speech, status changes).
-    Script {
-        tick: usize,
-        data: Value,
+    Pause {
+        round: usize,
+        reason: String,
     },
     Done {
-        tick: usize,
+        round: usize,
+        reason: String,
     },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ProbeRecord {
-    pub tick: usize,
+    pub round: usize,
+    pub when: ProbeWhen,
     pub who: String,
     pub question: String,
     pub attempt: usize,

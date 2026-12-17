@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 
 use super::matrix::{self, ExpandedBranch};
@@ -32,20 +32,16 @@ pub(crate) struct BranchSpec {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Spec {
-    pub mode: String,
-    #[serde(default = "default_max_ticks")]
-    pub max_ticks: usize,
+    pub judge: String,
+    #[serde(default = "default_max_rounds")]
+    pub max_rounds: usize,
     #[serde(default = "default_concurrency")]
     pub concurrency: usize,
     #[serde(default = "default_retries")]
     pub retries: usize,
-    #[serde(default)]
-    pub judge: Option<String>,
     pub roles: BTreeMap<String, RoleSpec>,
     #[serde(default)]
-    pub narrate: Vec<NarrateRule>,
-    #[serde(default)]
-    pub probe: Option<ProbeSpec>,
+    pub probe: Vec<ProbeSpec>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -63,28 +59,25 @@ pub(crate) struct RoleSpec {
     pub title: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct NarrateRule {
-    #[serde(default)]
-    pub at: Option<usize>,
-    #[serde(default)]
-    pub every: Option<usize>,
-    pub to: String,
-    pub say: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ProbeWhen {
+    Before,
+    After,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProbeSpec {
     pub at: Vec<usize>,
+    pub when: ProbeWhen,
     pub who: Vec<String>,
     #[serde(default = "default_probe_times")]
     pub times: usize,
     pub ask: Vec<String>,
 }
 
-fn default_max_ticks() -> usize {
+fn default_max_rounds() -> usize {
     60
 }
 
@@ -132,9 +125,9 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
         .as_mapping()
         .context("orchestrator YAML root must be a mapping")?;
     if !map.contains_key(Value::String("roles".to_string()))
-        || !map.contains_key(Value::String("mode".to_string()))
+        || !map.contains_key(Value::String("judge".to_string()))
     {
-        bail!("orchestrator YAML must contain both top-level `roles` and `mode`");
+        bail!("orchestrator YAML must contain both top-level `judge` and `roles`");
     }
 
     let expanded = matrix::expand(&raw)?;
@@ -177,11 +170,11 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
 }
 
 fn validate(spec: &Spec) -> Result<()> {
-    if spec.mode != "tick" {
-        bail!("unsupported mode `{}`; only `tick` is supported", spec.mode);
+    if spec.judge.trim().is_empty() {
+        bail!("`judge` command cannot be empty");
     }
-    if spec.max_ticks == 0 {
-        bail!("`max_ticks` must be at least 1");
+    if spec.max_rounds == 0 {
+        bail!("`max_rounds` must be at least 1");
     }
     if spec.concurrency == 0 {
         bail!("`concurrency` must be at least 1");
@@ -199,51 +192,26 @@ fn validate(spec: &Spec) -> Result<()> {
         }
     }
 
-    if let Some(cmd) = &spec.judge
-        && cmd.trim().is_empty()
-    {
-        bail!("`judge` command cannot be empty");
-    }
-
-    for (idx, rule) in spec.narrate.iter().enumerate() {
-        validate_narrate(idx, rule, spec)?;
-    }
-
-    if let Some(probe) = &spec.probe {
+    for (idx, probe) in spec.probe.iter().enumerate() {
         if probe.at.is_empty() {
-            bail!("`probe.at` cannot be empty");
+            bail!("`probe[{idx}].at` cannot be empty");
         }
         if probe.who.is_empty() {
-            bail!("`probe.who` cannot be empty");
+            bail!("`probe[{idx}].who` cannot be empty");
         }
         for who in &probe.who {
             if !spec.roles.contains_key(who) {
-                bail!("`probe.who` references unknown role `{who}`");
+                bail!("`probe[{idx}].who` references unknown role `{who}`");
             }
         }
         if probe.times == 0 {
-            bail!("`probe.times` must be at least 1");
+            bail!("`probe[{idx}].times` must be at least 1");
         }
         if probe.ask.is_empty() {
-            bail!("`probe.ask` cannot be empty");
+            bail!("`probe[{idx}].ask` cannot be empty");
         }
     }
 
-    Ok(())
-}
-
-fn validate_narrate(idx: usize, rule: &NarrateRule, spec: &Spec) -> Result<()> {
-    if rule.at.is_none() && rule.every.is_none() {
-        bail!("`narrate[{idx}]` needs a schedule (`at` or `every`)");
-    }
-    if let Some(step) = rule.every
-        && step == 0
-    {
-        bail!("`narrate[{idx}].every` must be at least 1");
-    }
-    if rule.to != "all" && !spec.roles.contains_key(&rule.to) {
-        bail!("`narrate[{idx}].to` references unknown role `{}`", rule.to);
-    }
     Ok(())
 }
 
@@ -252,7 +220,7 @@ fn check_role_name(name: &str) -> Result<()> {
         bail!("role name cannot be empty");
     }
     if name == "all" {
-        bail!("role name cannot be `all` (reserved for narrate)");
+        bail!("role name cannot be `all` (reserved for `say`)");
     }
     Ok(())
 }

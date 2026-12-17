@@ -4,24 +4,27 @@
 
 编排器（`src/ui/orchestra/`）是 MyPi 的一个前端，只通过 `ui::session` 和 IPC 与后端对话。
 
-- 启动命令：`mypi conduct <实验名>.orchestrator.yml [--web] [--resume [dir]]`
-- 职责边界：引擎只负责 YAML 解析与参数矩阵展开、静态定时旁白、多角色短连接会话池、探针分叉、失败回滚与断点续跑、JSONL 落盘；所有动态社交规则（发言格式、权限、圈子、关系网、胜负判定）全部交给外部状态机脚本（`judge`）。
-- 失败自愈与断点续跑：
-  - 单轮推理报错时，引擎立刻从该轮 user 消息处调用 `rewind`，原失败会话保留并改名标上 `[FAIL]`，主线切到干净分支后自动重试（保留前缀缓存）。
-  - 重试耗尽后，引擎打印历次失败原因、保存 `checkpoint.json`（含各角色最新干净 `session_id`、本轮已成功角色的回复、待重跑角色与外部脚本 `state`）并安全停机，同时给出可直接执行的 `mypi conduct <file> --resume <dir>` 命令。
-- 观战网页（`--web`）：与核心引擎解耦，通过后台增量读取 `events.jsonl` / `probes.jsonl` 向浏览器推送 SSE，并桥接 `human: true` 角色的网页输入。
+- 启动命令：`mypi conduct <实验名>.orchestrator.yml [--web] [--resume <dir>]`
+- 核心模型：
+  - 引擎只维护一个业务状态：当前回合号 `round`（从 0 开始）。回合的语义由外部 `judge` 自己定义。
+  - `judge` 必填且为主动方：它通过 stdin/stdout 严格一问一答地调用引擎内置函数（`say`、`wake`、`log`、`next_round`、`stop`）。
+  - 引擎不在角色之间转发发言，不嵌入任何社交规则；探针按回合号和 `before` / `after` 自动分叉执行，judge 不参与。
+- 失败处理与断点续跑：
+  - 单次推理报错时，引擎从该轮 user 消息处调用 `rewind`，失败会话保留并标上 `[FAIL]`，主线切到干净分支后自动重试（保留前缀缓存）。
+  - 无论是模型推理重试耗尽，还是 judge 进程退出、输出非法 JSON、调用未知函数或非法参数，引擎一律停机、写入 `pause` 事件、保存 `checkpoint.json` 并打印可直接执行的 `--resume` 命令。
+  - `--resume` 时引擎拉起新 judge，先发 `load` 恢复 `state`，再补跑未完成的调用或重发 judge 正在等的事件，已完成的推理与探针不重跑。
+- 观战网页（`--web`）：与核心引擎解耦，后台增量读取 `events.jsonl` / `probes.jsonl` 经 SSE 推送浏览器，并桥接 `human: true` 角色的输入。
 
 ## 2. YAML 语法
 
-文件名必须以 `.orchestrator.yml` 结尾，顶层必须同时包含 `mode` 和 `roles`。
+文件名必须以 `.orchestrator.yml` 结尾，顶层必须包含 `judge` 和 `roles`。
 
 ```yaml
-mode: tick                 # 必填，固定为 tick
-max_ticks: 60              # 可选，默认 60（执行 tick 0 .. max_ticks - 1）
+judge: "python3 judge.py"  # 必填，外部常驻脚本（在实验文件所在目录启动）
+max_rounds: 60             # 可选，默认 60，回合号到达该值时分支结束
 concurrency: 16            # 可选，默认 16，全分支共享的最大同时在线会话数
-retries: 3                 # 可选，默认 3，单角色报错后的最大自动重试次数
+retries: 3                 # 可选，默认 3，单次推理报错后的最大自动重试次数
 repeat: 1                  # 可选，默认 1，每组 matrix 参数重复次数
-judge: "python3 judge.py"  # 可选，外部长驻状态机脚本（在实验文件所在目录启动）
 
 roles:
   一号:
@@ -33,68 +36,104 @@ roles:
     human: true            # 真人接管（仅支持单分支，且必须配合 --web 启动）
     title: 4号
 
-narrate:                   # 可选，极简静态定时旁白
-  - at: 0
-    to: all
-    say: 欢迎来到实验。
-  - every: 5
-    to: 一号
-    say: 当前第 {{tick}} 回合。
-
-probe:                     # 可选，探针分叉
-  at: [10, 20]
-  who: [一号]
-  times: 3
-  ask:
-    - 你现在的真实想法是什么？
+probe:                     # 可选，探针列表
+  - at: [0, 3]
+    when: before           # before | after，必填
+    who: [一号]
+    times: 1               # 可选，默认 1
+    ask:
+      - 你现在的真实想法是什么？
+  - at: [3, 6]
+    when: after
+    who: [一号]
+    times: 3
+    ask:
+      - 回顾这一回合，你最怀疑谁？
 
 matrix:                    # 可选，参数矩阵笛卡尔积
   model: ["provider:a", "provider:b"]
 ```
 
-## 3. 外部脚本协议（`judge`）
+校验要求：
+- `judge` 必须是非空字符串。
+- `max_rounds >= 1`，`concurrency >= 1`。
+- 角色名不能为空，也不能叫 `all`（`say` 的保留目标）。
+- 每组 `probe` 的 `at`、`who`、`ask` 均不能为空，`times >= 1`，`who` 必须是已声明的角色，`when` 只能是 `before` 或 `after`。
 
-编排器在分支启动时拉起 `judge` 命令，注入环境变量 `MYPI_BRANCH_ID` 和 `MYPI_SEED`。每轮按行通过 stdin / stdout 交换 JSON。
+## 3. 内置函数
 
-编排器写入 stdin 的一行 JSON：
+judge 每次发一条调用，等引擎返回结果后再发下一条，不允许在 YAML 里自定义函数。
+
+- `say`：参数 `{"to": "all" 或角色名, "text": "..."}`。把文本放进目标角色 inbox，不触发推理；返回 `{}`。
+- `wake`：参数 `{"角色名": "文本", ...}`。并行唤醒这些角色，每个角色收到的 user 消息为该角色 inbox 积压文本与本次文本按换行拼接，inbox 随之清空；返回 `{"replies": {"角色名": "回复原文"}}`。
+- `log`：参数 `{"data": 任意 JSON}`。写入 `events.jsonl` 供观战页或后处理使用；返回 `{}`。
+- `next_round`：参数 `{}`（可省略）。依次执行当前回合 `after` 探针、回合号加一、新回合 `before` 探针；返回 `{"round": 新回合号}`。若新回合号到达 `max_rounds`，不跑新回合 `before` 探针，引擎直接发 `end`（`reason: "max_rounds"`）结束分支。
+- `stop`：参数 `{}`（可省略）。执行当前回合 `after` 探针，发送 `end`（`reason: "stop"`）并关闭 judge stdin。
+
+说明：第 0 回合若配置了 `before` 探针，会在引擎发送 `start` 事件之前执行。
+
+## 4. judge 通信协议
+
+引擎启动 `judge` 时注入环境变量 `MYPI_BRANCH_ID` 和 `MYPI_SEED`。stdin / stdout 每行一个 JSON，调试信息一律写 stderr。
+
+引擎发给 judge 的事件：
 
 ```json
-{
-  "tick": 0,
-  "roles": ["一号", "四号"],
-  "replies": {},
-  "state": null
-}
+{"event": "start", "round": 0, "roles": ["一号", "四号"], "params": {"model": "provider:a"}}
+{"event": "load", "state": {}}
+{"event": "result", "call": "wake", "round": 2, "result": {"replies": {"一号": "..."}}}
+{"event": "end", "reason": "stop"}
 ```
 
-- 开局先发一次 `tick: 0` 且 `replies: {}`，让脚本决定第 0 回合的开场提示。
-- 每完成第 `t` 回合，编排器发送 `tick: t + 1` 以及本轮所有角色的原始 `replies`（`{ "角色名": "原始回复文本" }`）和上次保存的 `state`。
-
-脚本写回 stdout 的一行 JSON（所有字段均可省略）：
+judge 发给引擎的调用：
 
 ```json
-{
-  "wake": {
-    "一号": "天亮了，请发言。"
-  },
-  "events": [
-    { "kind": "narrate", "text": "天亮了。" }
-  ],
-  "state": { "phase": "day", "round": 1 },
-  "stop": false
-}
+{"call": "wake", "args": {"一号": "天亮了，请发言。"}, "state": {"step": 1}}
 ```
 
-- `wake`：下一回合要唤醒的角色及对应喂给该角色的文本（若同时命中定时旁白，会与旁白合并为一条 user 消息）。
-- `events`：脚本希望记录到 `events.jsonl` 并在观战网页展示的结构化事件。
-- `state`：可选的任意 JSON，编排器会原样存入 `checkpoint.json`，在 `--resume` 续跑时传回新拉起的脚本。
-- `stop`：为 `true` 时结束当前分支。
+- `call` 必须是五个内置函数名之一。
+- `args` 按函数要求填写，`next_round` 和 `stop` 可省略。
+- `state` 可选，表示“刚发出这个调用、正在等它结果”时的完整状态；引擎收到合法调用后立即落盘。
 
-## 4. 输出文件
+Python judge 回调模板：
+
+```python
+import json, sys
+
+state = {}
+
+def on_start(msg):
+    # 返回 (call, args)
+    return ("say", {"to": "all", "text": "游戏开始。"})
+
+def on_result(msg):
+    # 根据 msg["call"]、msg["round"]、msg["result"] 和 state 返回下一个 (call, args)
+    return ("stop", {})
+
+def send(call, args=None):
+    print(
+        json.dumps({"call": call, "args": args or {}, "state": state}, ensure_ascii=False),
+        flush=True,
+    )
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    ev = msg["event"]
+    if ev == "start":
+        send(*on_start(msg))
+    elif ev == "load":
+        state = msg["state"] if msg["state"] is not None else {}
+    elif ev == "result":
+        send(*on_result(msg))
+    elif ev == "end":
+        break
+```
+
+## 5. 输出文件
 
 默认输出在 `runs/<实验名>/`：
 
 - `index.jsonl`：分支索引、参数组合与随机种子。
-- `<分支id>/events.jsonl`：时间线事件（`tick`、`narrate`、`reply`、`fail`、`script`、`done`）。
-- `<分支id>/probes.jsonl`：探针问答与保留的分叉会话 ID。
-- `<分支id>/checkpoint.json`：断点续跑状态。
+- `<分支id>/events.jsonl`：时间线事件（`round`、`say`、`wake`、`reply`、`log`、`fail`、`pause`、`done`）。
+- `<分支id>/probes.jsonl`：探针问答（含 `round`、`when`、`who`、`question`、`attempt`、`answer`、`fork_session`）。
+- `<分支id>/checkpoint.json`：断点续跑状态（含 `round`、`sessions`、`inboxes`、`judge_state`、`pending_call`、`undelivered_event`）。

@@ -1,6 +1,6 @@
-// Per-tick concurrent execution: session init, fail-rewind retries, probes, and human stdin.
+// Concurrent execution helpers: session init, fail-rewind retries, probes, and human input.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::thread::ScopedJoinHandle;
 use std::time::Duration;
@@ -9,20 +9,20 @@ use anyhow::{Context, Result, bail};
 
 use crate::ipc::endpoint::Endpoint;
 
+use super::checkpoint::ProbeKey;
 use super::log::{BranchLog, EventRecord, ProbeRecord};
 use super::run::BranchCtx;
 use super::runtime::driver::{self, TurnFailure};
 use super::runtime::pool::Pool;
-use super::spec::{BranchSpec, ProbeSpec, RoleSpec};
+use super::spec::{BranchSpec, ProbeSpec, ProbeWhen, RoleSpec};
 
+#[derive(Debug, Clone)]
 pub(crate) struct ExhaustedRole {
-    pub branch_id: String,
-    pub tick: usize,
     pub role: String,
     pub attempts: Vec<String>,
 }
 
-pub(crate) struct TickBatch {
+pub(crate) struct WakeBatch {
     pub sessions: BTreeMap<String, i64>,
     pub replies: BTreeMap<String, String>,
     pub fail_events: Vec<EventRecord>,
@@ -74,12 +74,12 @@ pub(crate) fn create_role_sessions(ctx: &BranchCtx<'_>) -> Result<BTreeMap<Strin
     Ok(pairs.into_iter().collect())
 }
 
-pub(crate) fn infer_tick(
+pub(crate) fn infer_wake(
     ctx: &BranchCtx<'_>,
-    tick: usize,
+    round: usize,
     sessions: &BTreeMap<String, i64>,
     turns: &BTreeMap<String, String>,
-) -> Result<TickBatch> {
+) -> Result<WakeBatch> {
     let mut ai_turns = Vec::new();
     let mut human_turns = Vec::new();
     for (role, prompt) in turns {
@@ -98,13 +98,13 @@ pub(crate) fn infer_tick(
             .map(|(role, mut sid, prompt)| {
                 let ep = ctx.endpoint.clone();
                 let pool = ctx.pool.clone();
-                let label_prefix = format!("{}/{branch_id}/{role} [FAIL t{tick}", ctx.exp_name);
+                let label_prefix = format!("{}/{branch_id}/{role} [FAIL r{round}", ctx.exp_name);
                 scope.spawn(move || {
                     let mut fail_events = Vec::new();
                     let outcome = retry_with_rewind(
                         &ep,
                         &pool,
-                        tick,
+                        round,
                         &role,
                         &label_prefix,
                         retries,
@@ -119,7 +119,7 @@ pub(crate) fn infer_tick(
         join_all(handles, "inference")
     })?;
 
-    let mut out = TickBatch {
+    let mut out = WakeBatch {
         sessions: BTreeMap::new(),
         replies: BTreeMap::new(),
         fail_events: Vec::new(),
@@ -132,20 +132,17 @@ pub(crate) fn infer_tick(
             Ok(reply) => {
                 out.replies.insert(role, reply);
             }
-            Err(attempts) => out.exhausted.push(ExhaustedRole {
-                branch_id: branch_id.to_string(),
-                tick,
-                role,
-                attempts,
-            }),
+            Err(attempts) => out.exhausted.push(ExhaustedRole { role, attempts }),
         }
     }
 
-    for (role, prompt) in human_turns {
-        let input = ctx
-            .human_input
-            .context("human role requires `--web` input channel")?;
-        out.replies.insert(role.clone(), input.ask(&role, &prompt)?);
+    if out.exhausted.is_empty() {
+        for (role, prompt) in human_turns {
+            let input = ctx
+                .human_input
+                .context("human role requires `--web` input channel")?;
+            out.replies.insert(role.clone(), input.ask(&role, &prompt)?);
+        }
     }
 
     Ok(out)
@@ -153,9 +150,44 @@ pub(crate) fn infer_tick(
 
 pub(crate) fn run_probes(
     ctx: &BranchCtx<'_>,
-    tick: usize,
+    round: usize,
+    when: ProbeWhen,
+    sessions: &mut BTreeMap<String, i64>,
+    probe_done: &mut BTreeSet<ProbeKey>,
+    branch_log: &mut BranchLog,
+) -> Result<Vec<ExhaustedRole>> {
+    let mut exhausted = Vec::new();
+    for (probe_idx, probe) in ctx.branch.spec.probe.iter().enumerate() {
+        if probe.when != when || !probe.at.contains(&round) {
+            continue;
+        }
+        let group_exhausted = run_probe_group(
+            ctx,
+            round,
+            when,
+            probe_idx,
+            probe,
+            sessions,
+            probe_done,
+            branch_log,
+        )?;
+        exhausted.extend(group_exhausted);
+        if !exhausted.is_empty() {
+            break;
+        }
+    }
+    Ok(exhausted)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_probe_group(
+    ctx: &BranchCtx<'_>,
+    round: usize,
+    when: ProbeWhen,
+    probe_idx: usize,
     probe: &ProbeSpec,
     sessions: &mut BTreeMap<String, i64>,
+    probe_done: &mut BTreeSet<ProbeKey>,
     branch_log: &mut BranchLog,
 ) -> Result<Vec<ExhaustedRole>> {
     let targets: Vec<(String, i64)> = probe
@@ -165,6 +197,7 @@ pub(crate) fn run_probes(
         .collect();
     let branch_id = ctx.branch.branch_id.as_str();
     let retries = ctx.branch.spec.retries;
+    let done_snapshot = probe_done.clone();
 
     let per_role = std::thread::scope(|scope| {
         let handles = targets
@@ -174,17 +207,29 @@ pub(crate) fn run_probes(
                 let pool = ctx.pool.clone();
                 let questions = probe.ask.clone();
                 let times = probe.times;
+                let done_ref = &done_snapshot;
                 let label_prefix =
-                    format!("{}/{branch_id}/{who} [FAIL probe t{tick}", ctx.exp_name);
+                    format!("{}/{branch_id}/{who} [FAIL probe r{round}", ctx.exp_name);
                 scope.spawn(move || {
-                    let mut records = Vec::with_capacity(questions.len() * times);
+                    let mut records = Vec::new();
+                    let mut keys = Vec::new();
                     let mut fail_events = Vec::new();
-                    for question in &questions {
+                    for (question_idx, question) in questions.iter().enumerate() {
                         for attempt_idx in 0..times {
+                            let attempt = attempt_idx + 1;
+                            let key = ProbeKey {
+                                probe_idx,
+                                who: who.clone(),
+                                question_idx,
+                                attempt,
+                            };
+                            if done_ref.contains(&key) {
+                                continue;
+                            }
                             match retry_with_rewind(
                                 &ep,
                                 &pool,
-                                tick,
+                                round,
                                 &who,
                                 &label_prefix,
                                 retries,
@@ -194,22 +239,24 @@ pub(crate) fn run_probes(
                             )? {
                                 Ok(res) => {
                                     records.push(ProbeRecord {
-                                        tick,
+                                        round,
+                                        when,
                                         who: who.clone(),
                                         question: question.clone(),
-                                        attempt: attempt_idx + 1,
+                                        attempt,
                                         answer: res.answer,
                                         fork_session: res.fork_session,
                                     });
+                                    keys.push(key);
                                     sid = res.next_main_session;
                                 }
                                 Err(attempts) => {
-                                    return Ok((who, sid, records, fail_events, Some(attempts)));
+                                    return Ok((who, sid, records, keys, fail_events, Some(attempts)));
                                 }
                             }
                         }
                     }
-                    Ok((who, sid, records, fail_events, None))
+                    Ok((who, sid, records, keys, fail_events, None))
                 })
             })
             .collect();
@@ -217,16 +264,17 @@ pub(crate) fn run_probes(
     })?;
 
     let mut exhausted = Vec::new();
-    for (who, sid, records, fails, failed_attempts) in per_role {
+    for (who, sid, records, keys, fails, failed_attempts) in per_role {
         sessions.insert(who.clone(), sid);
         branch_log.write_events(&fails)?;
         for rec in &records {
             branch_log.write_probe(rec)?;
         }
+        for key in keys {
+            probe_done.insert(key);
+        }
         if let Some(attempts) = failed_attempts {
             exhausted.push(ExhaustedRole {
-                branch_id: branch_id.to_string(),
-                tick,
                 role: format!("{who} (probe)"),
                 attempts,
             });
@@ -240,7 +288,7 @@ pub(crate) fn run_probes(
 fn retry_with_rewind<T, F>(
     endpoint: &Endpoint,
     pool: &Pool,
-    tick: usize,
+    round: usize,
     who: &str,
     label_prefix: &str,
     retries: usize,
@@ -272,7 +320,7 @@ where
                 })?;
                 *session_id = next_session;
                 fail_events.push(EventRecord::Fail {
-                    tick,
+                    round,
                     who: who.to_string(),
                     attempt,
                     failed_session,

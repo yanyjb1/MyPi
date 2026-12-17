@@ -1,9 +1,8 @@
-// Multi-role tick-based experiment conductor front end (`mypi conduct <name>.orchestrator.yml`).
+// Multi-role round-based experiment conductor front end (`mypi conduct <name>.orchestrator.yml`).
 
 mod checkpoint;
 mod exec;
 mod log;
-mod narrate;
 mod run;
 mod runtime;
 mod spec;

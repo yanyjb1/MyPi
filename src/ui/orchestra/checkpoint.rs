@@ -1,6 +1,6 @@
-// Per-branch checkpoint persistence for resuming after an exhausted retry or interruption.
+// Per-branch checkpoint persistence for resuming after inference failures, judge errors, or interrupts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,34 +10,72 @@ use serde_json::Value;
 
 const CHECKPOINT_FILE: &str = "checkpoint.json";
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) struct ProbeKey {
+    pub probe_idx: usize,
+    pub who: String,
+    pub question_idx: usize,
+    pub attempt: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum PendingCall {
+    InitBeforeProbes {
+        #[serde(default)]
+        probe_done: BTreeSet<ProbeKey>,
+    },
+    Wake {
+        turns: BTreeMap<String, String>,
+        #[serde(default)]
+        replies: BTreeMap<String, String>,
+    },
+    NextRound {
+        #[serde(default)]
+        advanced: bool,
+        #[serde(default)]
+        probe_done: BTreeSet<ProbeKey>,
+    },
+    Stop {
+        #[serde(default)]
+        probe_done: BTreeSet<ProbeKey>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+pub(crate) enum UndeliveredEvent {
+    Start {
+        round: usize,
+        roles: Vec<String>,
+        params: BTreeMap<String, Value>,
+    },
+    Result {
+        call: String,
+        round: usize,
+        result: Value,
+    },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Checkpoint {
     pub branch_id: String,
-    pub next_tick: usize,
+    pub round: usize,
     pub done: bool,
     // Latest clean backend session id per AI role.
     pub sessions: BTreeMap<String, i64>,
-    // Queued narration messages not yet drained.
+    // Queued `say` messages not yet drained by `wake`.
     #[serde(default)]
     pub inboxes: BTreeMap<String, Vec<String>>,
-    // Wake instructions returned by the external script for `next_tick`.
-    #[serde(default)]
-    pub next_wake: Option<BTreeMap<String, String>>,
-    // Whether the external script has already been asked for tick 0's opening turn.
-    #[serde(default)]
-    pub judge_opened: bool,
-    // Opaque state echoed back by the external script so a restarted script resumes cleanly.
+    // Opaque state echoed back by judge on each call so a restarted judge resumes cleanly.
     #[serde(default)]
     pub judge_state: Value,
-    // Mid-tick failure resume: turns that still need to run on `next_tick`.
+    // Call received from judge (or startup before-probes) that has not finished executing yet.
     #[serde(default)]
-    pub pending_turns: BTreeMap<String, String>,
-    // Mid-tick failure resume: replies already collected on `next_tick` before failure.
+    pub pending_call: Option<PendingCall>,
+    // Event produced by the engine that judge has not yet responded to with a valid next call.
     #[serde(default)]
-    pub completed_replies: BTreeMap<String, String>,
-    // True once all turns for `next_tick` finished, so a resume skips inference and finishes probes/judge.
-    #[serde(default)]
-    pub tick_inferred: bool,
+    pub undelivered_event: Option<UndeliveredEvent>,
 }
 
 impl Checkpoint {

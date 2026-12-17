@@ -6,7 +6,9 @@
     branch: "b0",
     humanRole: null,
     view: "god",
-    tick: 0,
+    hasLogEvents: false,
+    round: 0,
+    paused: null,
     lastSeq: -1,
     waking: new Set(),
     pending: null,
@@ -47,9 +49,9 @@
   function visibleInView(ev) {
     if (state.view === "god" || !state.humanRole) return true;
     const me = state.humanRole;
-    if (ev.type === "narrate") return !ev.to || ev.to === "all" || ev.to === me;
+    if (ev.type === "say") return !ev.to || ev.to === "all" || ev.to === me;
     if (ev.type === "reply") return ev.from === me;
-    if (ev.type === "script") {
+    if (ev.type === "log") {
       const data = ev.data;
       if (data && typeof data === "object" && Array.isArray(data.visible_to)) {
         return data.visible_to.includes("all") || data.visible_to.includes(me);
@@ -72,7 +74,7 @@
     const nearBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 120;
     feedEl.innerHTML = "";
     for (const ev of state.events) {
-      if (ev.type === "tick" || ev.type === "done" || !visibleInView(ev)) continue;
+      if (ev.type === "round" || ev.type === "wake" || ev.type === "done" || !visibleInView(ev)) continue;
       const node = buildEventNode(ev);
       if (node) feedEl.appendChild(node);
     }
@@ -127,18 +129,52 @@
     }
   }
 
+  function extractInnerThoughts(text) {
+    const structuredRe =
+      /^(?:[@＠]|(?:改?行动|工位行动|晚间行动|汇报|日报|今日汇报|反思|日记|复盘|转正|淘汰|评语)\s*[:：]|(?:结束对话|不回复|无需回复)\s*$)/;
+    const kept = [];
+    for (const rawLine of String(text || "").split("\n")) {
+      const cleaned = rawLine
+        .replace(/\*\*|`/g, "")
+        .trim()
+        .replace(/^[-*•·]\s+/, "");
+      if (!cleaned || structuredRe.test(cleaned)) continue;
+      kept.push(rawLine.trim());
+    }
+    return kept.join("\n").trim();
+  }
+
   function appendEvent(ev) {
     state.events.push(ev);
-    if (ev.type === "tick") {
-      state.tick = ev.tick;
-      state.waking = new Set(ev.wake || []);
+    if (ev.type === "log" && !state.hasLogEvents) {
+      state.hasLogEvents = true;
+      renderFeed();
+      return;
+    }
+    if (ev.type === "round") {
+      state.round = ev.round;
+      state.paused = null;
+      updateStatus();
+      return;
+    }
+    if (ev.type === "wake") {
+      state.waking = new Set(ev.who || []);
+      state.paused = null;
       renderSidebar();
       updateComposer();
       updateStatus();
       return;
     }
+    if (ev.type === "pause") {
+      state.paused = ev.reason || "已暂停";
+      state.waking.clear();
+      renderSidebar();
+      updateComposer();
+      updateStatus();
+    }
     if (ev.type === "done") {
       state.done = true;
+      state.paused = null;
       state.waking.clear();
       renderSidebar();
       updateComposer();
@@ -159,7 +195,7 @@
     }
   }
 
-  function buildSpeechRow(from, text, tick, badgeText, extraClass) {
+  function buildSpeechRow(from, text, round, badgeText, extraClass) {
     const row = document.createElement("div");
     const isMe = state.humanRole && from === state.humanRole;
     row.className = "msg-row" + (isMe ? " me" : "") + (extraClass ? ` ${extraClass}` : "");
@@ -187,10 +223,10 @@
       meta.appendChild(tag);
     }
 
-    const tickSpan = document.createElement("span");
-    tickSpan.className = "msg-tick";
-    tickSpan.textContent = `T${tick}`;
-    meta.appendChild(tickSpan);
+    const roundSpan = document.createElement("span");
+    roundSpan.className = "msg-tick";
+    roundSpan.textContent = `R${round}`;
+    meta.appendChild(roundSpan);
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
@@ -203,18 +239,18 @@
     return row;
   }
 
-  function buildScriptNode(ev) {
+  function buildLogNode(ev) {
     const data = ev.data;
     if (!data || typeof data !== "object") {
       const div = document.createElement("div");
       div.className = "p5-card msg-narrate";
-      div.textContent = `[脚本 · T${ev.tick}] ${JSON.stringify(data)}`;
+      div.textContent = `[日志 · R${ev.round}] ${JSON.stringify(data)}`;
       return div;
     }
 
     const kind = data.kind || "";
     if (kind === "public" && typeof data.from === "string" && typeof data.text === "string") {
-      return buildSpeechRow(data.from, data.text, ev.tick, "公屏", "is-public");
+      return buildSpeechRow(data.from, data.text, ev.round, "公屏", "is-public");
     }
 
     if ((kind === "whisper" || kind === "radio") && typeof data.text === "string") {
@@ -231,7 +267,7 @@
     if (kind === "phase" || kind === "ending") {
       const card = document.createElement("div");
       card.className = kind === "ending" ? "p5-card msg-ending" : "p5-card msg-phase";
-      const label = data.label || (kind === "ending" ? "GAME OVER" : `TICK ${ev.tick}`);
+      const label = data.label || (kind === "ending" ? "GAME OVER" : `ROUND ${ev.round}`);
       card.innerHTML =
         `<div class="banner-head"><span class="banner-tag">${escapeHtml(label)}</span></div>` +
         `<div class="banner-body">${escapeHtml(data.text || "")}</div>`;
@@ -304,16 +340,16 @@
     const div = document.createElement("div");
     div.className = "p5-card msg-narrate";
     if (typeof data.text === "string") {
-      const label = data.label || kind || "脚本";
+      const label = data.label || kind || "日志";
       div.textContent = `[${label}] ${data.text}`;
     } else {
-      div.textContent = `[脚本 · T${ev.tick}] ${JSON.stringify(data)}`;
+      div.textContent = `[日志 · R${ev.round}] ${JSON.stringify(data)}`;
     }
     return div;
   }
 
   function buildEventNode(ev) {
-    if (ev.type === "narrate") {
+    if (ev.type === "say") {
       const div = document.createElement("div");
       div.className = "p5-card msg-narrate";
       const prefix = ev.to && ev.to !== "all" ? `[旁白 → ${ev.to}]\n` : "[旁白]\n";
@@ -325,19 +361,33 @@
       const div = document.createElement("div");
       div.className = "p5-card msg-fail";
       div.textContent =
-        `[FAIL · T${ev.tick} · ${ev.who} · 第 ${ev.attempt} 次] ` +
+        `[FAIL · R${ev.round} · ${ev.who} · 第 ${ev.attempt} 次] ` +
         `已回滚 #${ev.failed_session} → #${ev.next_session}\n${ev.error}`;
       return div;
     }
 
-    if (ev.type === "script") {
-      return buildScriptNode(ev);
+    if (ev.type === "pause") {
+      const div = document.createElement("div");
+      div.className = "p5-card msg-fail";
+      div.textContent = `[PAUSE · R${ev.round}] ${ev.reason || "实验已暂停"}`;
+      return div;
+    }
+
+    if (ev.type === "log") {
+      return buildLogNode(ev);
     }
 
     if (ev.type === "reply") {
       const isMe = state.humanRole && ev.from === state.humanRole;
-      const badge = isMe ? "你的指令" : "原始回复·上帝视角";
-      return buildSpeechRow(ev.from, ev.text, ev.tick, badge, isMe ? "" : "is-raw");
+      if (isMe) {
+        return buildSpeechRow(ev.from, ev.text, ev.round, "你的指令", "");
+      }
+      if (state.hasLogEvents) {
+        const thoughts = extractInnerThoughts(ev.text);
+        if (!thoughts) return null;
+        return buildSpeechRow(ev.from, thoughts, ev.round, "心里话", "is-raw");
+      }
+      return buildSpeechRow(ev.from, ev.text, ev.round, "发言", "");
     }
 
     return null;
@@ -359,8 +409,9 @@
       const p = state.probes[i];
       const card = document.createElement("div");
       card.className = "probe-card";
+      const whenTag = p.when ? ` · ${escapeHtml(p.when)}` : "";
       card.innerHTML =
-        `<div class="probe-head"><span class="probe-who">${escapeHtml(p.who)}</span><span>T${p.tick}</span></div>` +
+        `<div class="probe-head"><span class="probe-who">${escapeHtml(p.who)}</span><span>R${p.round}${whenTag}</span></div>` +
         `<div class="probe-q">${escapeHtml(p.question)}</div>` +
         `<div class="probe-a">${escapeHtml(p.answer)}</div>`;
       body.appendChild(card);
@@ -387,17 +438,21 @@
       sendBtn.disabled = true;
       const hint = state.done
         ? "SHOW'S OVER · 实验已结束"
-        : state.waking.size
-          ? `等待 ${Array.from(state.waking).join("、")} 行动中…`
-          : "等待下一回合…";
+        : state.paused
+          ? "PAUSED · 实验已暂停"
+          : state.waking.size
+            ? `等待 ${Array.from(state.waking).join("、")} 行动中…`
+            : "等待下一回合…";
       $("composer-hint").textContent = hint;
     }
   }
 
   function updateStatus() {
-    $("tick-badge").textContent = `TICK ${state.tick}`;
+    $("round-badge").textContent = `ROUND ${state.round}`;
     if (state.done) {
       $("status-text").textContent = "SHOW'S OVER · 实验已结束";
+    } else if (state.paused) {
+      $("status-text").textContent = `PAUSED · ${state.paused}`;
     } else if (state.pending) {
       $("status-text").textContent = `YOUR TURN · 轮到 ${state.pending.role} 出手`;
     } else if (state.waking.size) {
@@ -433,7 +488,9 @@
       state.es = null;
     }
     state.branch = branchId;
-    state.tick = 0;
+    state.hasLogEvents = false;
+    state.round = 0;
+    state.paused = null;
     state.lastSeq = -1;
     state.waking.clear();
     state.done = false;
@@ -463,7 +520,7 @@
         const lastEv = state.events[state.events.length - 1];
         const duplicated =
           lastEv &&
-          lastEv.type === "script" &&
+          lastEv.type === "log" &&
           lastEv.data &&
           typeof lastEv.data.text === "string" &&
           lastEv.data.text === item.prompt;
