@@ -37,7 +37,7 @@ pub(crate) enum EventRecord {
         b: String,
         by: String,
     },
-    Org {
+    Public {
         tick: usize,
         op: String,
         who: String,
@@ -77,8 +77,8 @@ impl EventRecord {
         }
     }
 
-    pub(crate) fn org(tick: usize, op: &str, who: &str, circle: &str) -> Self {
-        EventRecord::Org {
+    pub(crate) fn public(tick: usize, op: &str, who: &str, circle: &str) -> Self {
+        EventRecord::Public {
             tick,
             op: op.to_string(),
             who: who.to_string(),

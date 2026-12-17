@@ -80,8 +80,8 @@ pub(crate) struct RoleSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum CircleKind {
-    Family,
-    Org,
+    Private,
+    Public,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -264,8 +264,8 @@ fn validate(spec: &mut Spec) -> Result<()> {
         if !namespace.insert(cname.clone()) {
             bail!("circle `{cname}` collides with an existing role name");
         }
-        if circle.kind == CircleKind::Family && !circle.speak.is_empty() {
-            bail!("family circle `{cname}` cannot define `speak`");
+        if circle.kind == CircleKind::Private && !circle.speak.is_empty() {
+            bail!("private circle `{cname}` cannot define `speak`");
         }
         for who in &circle.speak {
             if !spec.roles.contains_key(who) {
@@ -277,8 +277,8 @@ fn validate(spec: &mut Spec) -> Result<()> {
                 bail!("circle `{cname}` members references unknown role `{who}`");
             }
         }
-        // In an org, everyone listed in `speak` is automatically a member.
-        if circle.kind == CircleKind::Org {
+        // In a public circle, everyone listed in `speak` is automatically a member.
+        if circle.kind == CircleKind::Public {
             for who in &circle.speak {
                 if !circle.members.contains(who) {
                     circle.members.push(who.clone());
@@ -398,9 +398,9 @@ fn validate_circle_action(idx: usize, op: &str, act: &CircleAction, spec: &Spec)
             act.circle
         );
     };
-    if circle.kind == CircleKind::Family {
+    if circle.kind == CircleKind::Private {
         bail!(
-            "`narrate[{idx}].{op}` cannot modify family circle `{}`",
+            "`narrate[{idx}].{op}` cannot modify private circle `{}`",
             act.circle
         );
     }

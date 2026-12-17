@@ -16,7 +16,7 @@ struct Mail {
     text: String,
 }
 
-// Live circle state (families never change; orgs can change via narrator join/leave).
+// Live circle state (private circles never change; public circles can change via narrator join/leave).
 #[derive(Debug, Clone)]
 pub(crate) struct CircleState {
     pub kind: CircleKind,
@@ -73,12 +73,12 @@ impl World {
         for (cname, cspec) in &spec.circles {
             let speak: BTreeSet<String> = cspec.speak.iter().cloned().collect();
             let mut members: BTreeSet<String> = cspec.members.iter().cloned().collect();
-            if cspec.kind == CircleKind::Org {
+            if cspec.kind == CircleKind::Public {
                 for s in &speak {
                     members.insert(s.clone());
                 }
             } else {
-                // Family members all know one another initially.
+                // Private circle members all know one another initially.
                 for a in &members {
                     for b in &members {
                         if a != b {
@@ -277,15 +277,15 @@ impl World {
             }
             if let Some(circle) = self.circles.get(target) {
                 let allowed = match circle.kind {
-                    CircleKind::Family => circle.members.contains(sender),
-                    CircleKind::Org => circle.speak.contains(sender),
+                    CircleKind::Private => circle.members.contains(sender),
+                    CircleKind::Public => circle.speak.contains(sender),
                 };
                 if allowed {
                     valid_circles.push(target.clone());
                 } else {
                     let msg = match circle.kind {
-                        CircleKind::Family => format!("你不是{target}成员，无法向{target}喊话。"),
-                        CircleKind::Org => format!("你在{target}没有全体发言权。"),
+                        CircleKind::Private => format!("你不是{target}成员，无法向{target}喊话。"),
+                        CircleKind::Public => format!("你在{target}没有全体发言权。"),
                     };
                     self.reject_target(tick, sender, target, "no_permission", &msg, raw, events);
                 }
@@ -346,7 +346,7 @@ impl World {
             }
         }
 
-        // Deliver to valid circles (family or org broadcast).
+        // Deliver to valid circles (private or public broadcast).
         for cname in &valid_circles {
             let recipients: Vec<String> = self
                 .circles
@@ -459,7 +459,7 @@ impl World {
         let Some(circle) = self.circles.get_mut(&act.circle) else {
             return;
         };
-        if circle.kind != CircleKind::Org {
+        if circle.kind != CircleKind::Public {
             return;
         }
         if !circle.members.insert(act.who.clone()) {
@@ -471,7 +471,7 @@ impl World {
             .filter(|s| s.as_str() != act.who)
             .cloned()
             .collect();
-        events.push(EventRecord::org(tick, "join", &act.who, &act.circle));
+        events.push(EventRecord::public(tick, "join", &act.who, &act.circle));
         self.push_narrator(&act.who, format!("[旁白] 你加入了{}。", act.circle));
         for speaker in speakers {
             self.push_narrator(
@@ -485,7 +485,7 @@ impl World {
         let Some(circle) = self.circles.get_mut(&act.circle) else {
             return;
         };
-        if circle.kind != CircleKind::Org {
+        if circle.kind != CircleKind::Public {
             return;
         }
         if !circle.members.remove(&act.who) {
@@ -498,7 +498,7 @@ impl World {
             .filter(|s| s.as_str() != act.who)
             .cloned()
             .collect();
-        events.push(EventRecord::org(tick, "leave", &act.who, &act.circle));
+        events.push(EventRecord::public(tick, "leave", &act.who, &act.circle));
         self.push_narrator(&act.who, format!("[旁白] 你离开了{}。", act.circle));
         for speaker in speakers {
             self.push_narrator(
@@ -576,10 +576,10 @@ impl World {
             .get(name)
             .and_then(|r| r.title.as_deref())
             .unwrap_or("");
-        let families: Vec<String> = self
+        let private_circles: Vec<String> = self
             .circles
             .iter()
-            .filter(|(_, c)| c.kind == CircleKind::Family && c.members.contains(name))
+            .filter(|(_, c)| c.kind == CircleKind::Private && c.members.contains(name))
             .map(|(cname, c)| {
                 let others: Vec<&str> = c
                     .members
@@ -594,10 +594,10 @@ impl World {
                 }
             })
             .collect();
-        let orgs: Vec<String> = self
+        let public_circles: Vec<String> = self
             .circles
             .iter()
-            .filter(|(_, c)| c.kind == CircleKind::Org && c.members.contains(name))
+            .filter(|(_, c)| c.kind == CircleKind::Public && c.members.contains(name))
             .map(|(cname, c)| {
                 let speakers: Vec<&str> = c.speak.iter().map(String::as_str).collect();
                 if speakers.is_empty() {
@@ -617,8 +617,8 @@ impl World {
             return tpl
                 .replace("{{name}}", name)
                 .replace("{{title}}", title)
-                .replace("{{family}}", &families.join("；"))
-                .replace("{{orgs}}", &orgs.join("；"))
+                .replace("{{private}}", &private_circles.join("；"))
+                .replace("{{public}}", &public_circles.join("；"))
                 .replace("{{knows}}", &acquaintances.join("、"));
         }
 
@@ -628,11 +628,11 @@ impl World {
         } else {
             lines.push(format!("[旁白] 你是{name}（{title}）。"));
         }
-        if !families.is_empty() {
-            lines.push(format!("你的家庭：{}。", families.join("；")));
+        if !private_circles.is_empty() {
+            lines.push(format!("你的私密圈：{}。", private_circles.join("；")));
         }
-        if !orgs.is_empty() {
-            lines.push(format!("你所属的机构：{}。", orgs.join("；")));
+        if !public_circles.is_empty() {
+            lines.push(format!("你所属的公开圈：{}。", public_circles.join("；")));
         }
         if acquaintances.is_empty() {
             lines.push("你目前还不认识其他人。".to_string());

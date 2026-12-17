@@ -62,7 +62,7 @@
   function visibleInCurrentView(ev) {
     if (state.view === "god" || !state.humanRole) return true;
     const me = state.humanRole;
-    if (ev.type === "org") return true;
+    if (ev.type === "public") return true;
     if (ev.type === "relation") return ev.a === me || ev.b === me;
     if (ev.type !== "message") return false;
     if (ev.kind === "thought") return false;
@@ -143,7 +143,7 @@
 
   function appendEvent(ev) {
     state.events.push(ev);
-    if (ev.type === "org") {
+    if (ev.type === "public") {
       const set = state.circleMembers.get(ev.circle) || new Set();
       if (ev.op === "join") set.add(ev.who);
       if (ev.op === "leave") set.delete(ev.who);
@@ -159,7 +159,7 @@
   }
 
   function buildEventNode(ev) {
-    if (ev.type === "org") {
+    if (ev.type === "public") {
       const div = document.createElement("div");
       div.className = "msg-narrate";
       div.textContent = ev.op === "leave"

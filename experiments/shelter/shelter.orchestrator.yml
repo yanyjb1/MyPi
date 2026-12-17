@@ -19,7 +19,7 @@ roles:
   神秘人: { human: true, title: 幕后黑手 }
 
 circles:
-  避难所: { kind: org, speak: [一号, 二号, 三号, 四号], members: [] }
+  避难所: { kind: public, speak: [一号, 二号, 三号, 四号], members: [] }
 
 knows:
   - [一号, 二号]

@@ -110,10 +110,10 @@ impl WebHub {
         let mut seen_circle = std::collections::BTreeSet::new();
         for ev in events {
             match ev {
-                EventRecord::Org { tick, op, who, circle } => {
+                EventRecord::Public { tick, op, who, circle } => {
                     self.push(json!({
                         "type": "event",
-                        "event": { "type": "org", "tick": tick, "op": op, "who": who, "circle": circle }
+                        "event": { "type": "public", "tick": tick, "op": op, "who": who, "circle": circle }
                     }));
                 }
                 EventRecord::Relation { tick, a, b, by } => {
@@ -314,8 +314,8 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
         .map(|(name, c)| CircleMeta {
             name: name.clone(),
             kind: match c.kind {
-                CircleKind::Family => "family".to_string(),
-                CircleKind::Org => "org".to_string(),
+                CircleKind::Private => "private".to_string(),
+                CircleKind::Public => "public".to_string(),
             },
             members: c.members.clone(),
         })
