@@ -9,14 +9,13 @@ use anyhow::{Context, Result};
 
 use crate::ipc::endpoint::Endpoint;
 
-use super::driver;
-use super::judge::{self, Judge, JudgeInput};
 use super::log::{self, BranchLog, EventRecord, IndexRecord, ProbeRecord};
-use super::narrate::Narrator;
-use super::pool::Pool;
+use super::runtime::driver;
+use super::runtime::judge::{self, Judge, JudgeInput};
+use super::runtime::pool::Pool;
 use super::spec::{self, BranchSpec, Experiment, ProbeSpec, RoleSpec};
 use super::web::WebHub;
-use super::world::World;
+use super::world::{Narrator, World, parse_reply};
 
 // Entry point for `mypi run <name>.orchestrator.yml [--web]`.
 pub fn run(endpoint: Endpoint, path: &Path, web: bool) -> Result<()> {
@@ -146,7 +145,7 @@ fn run_branch(
             h.push_tick(tick, &waking);
         }
         let replies = if !snapshots.is_empty() {
-            let replies = infer_tick(
+            let raw = infer_tick(
                 &endpoint,
                 &sessions,
                 &branch.spec.roles,
@@ -154,7 +153,8 @@ fn run_branch(
                 pool,
                 hub,
             )?;
-            world.settle_outbox(tick, replies.clone(), &narrator, &mut events);
+            let replies = parse_reply(raw);
+            world.settle_outbox(tick, &replies, &narrator, &mut events);
             replies
         } else {
             Vec::new()
@@ -388,18 +388,7 @@ fn read_human_reply(
         }
         lines.push(trimmed.to_string());
     }
-    if lines.is_empty() {
-        return Ok(String::new());
-    }
-    let has_at = lines
-        .iter()
-        .any(|l| l.trim_start().starts_with('@') || l.trim_start().starts_with('＠'));
-    if !has_at
-        && let Some(target) = default_target
-    {
-        return Ok(format!("@{target} {}", lines.join(" ")));
-    }
-    Ok(lines.join("\n"))
+    Ok(apply_default_target(&lines.join("\n"), default_target))
 }
 
 fn run_probes(

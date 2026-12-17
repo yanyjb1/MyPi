@@ -28,6 +28,8 @@ pub(crate) enum EventRecord {
         #[serde(skip_serializing_if = "Option::is_none")]
         drop_reason: Option<String>,
         raw: String,
+        #[serde(skip)]
+        body: String,
     },
     Relation {
         tick: usize,
@@ -51,6 +53,7 @@ impl EventRecord {
         thought: bool,
         delivered: bool,
         drop_reason: Option<&str>,
+        body: &str,
         raw: &str,
     ) -> Self {
         EventRecord::Message {
@@ -60,6 +63,7 @@ impl EventRecord {
             thought,
             delivered,
             drop_reason: drop_reason.map(str::to_string),
+            body: body.to_string(),
             raw: raw.to_string(),
         }
     }

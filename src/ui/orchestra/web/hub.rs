@@ -8,15 +8,14 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::log::{EventRecord, ProbeRecord};
-use super::spec::{CircleKind, Experiment};
-use super::syntax::{self, Line};
+use super::super::log::{EventRecord, ProbeRecord};
+use super::super::spec::{CircleKind, Experiment};
 
-const RESET_CSS: &str = include_str!("../bridge/adapter/web/styles/01-reset.css");
-const TOKENS_CSS: &str = include_str!("../bridge/adapter/web/styles/02-tokens.css");
-const STYLE_CSS: &str = include_str!("web/style.css");
-const INDEX_HTML: &str = include_str!("web/index.html");
-const APP_JS: &str = include_str!("web/app.js");
+const RESET_CSS: &str = include_str!("../../bridge/adapter/web/styles/01-reset.css");
+const TOKENS_CSS: &str = include_str!("../../bridge/adapter/web/styles/02-tokens.css");
+const STYLE_CSS: &str = include_str!("style.css");
+const INDEX_HTML: &str = include_str!("index.html");
+const APP_JS: &str = include_str!("app.js");
 
 #[derive(Debug, Clone, Serialize)]
 struct MetaPayload {
@@ -123,7 +122,7 @@ impl WebHub {
                         "event": { "type": "relation", "tick": tick, "a": a, "b": b, "by": by }
                     }));
                 }
-                EventRecord::Message { tick, from, targets, thought, delivered, raw, .. } => {
+                EventRecord::Message { tick, from, targets, thought, delivered, raw, body, .. } => {
                     if *thought {
                         self.push(json!({
                             "type": "event",
@@ -160,7 +159,6 @@ impl WebHub {
                     if !*delivered {
                         continue;
                     }
-                    let body = strip_at_prefix(raw);
                     if let Some(first) = targets.first()
                         && let Some((circle, _)) = first.split_once(':')
                     {
@@ -329,12 +327,6 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
     }
 }
 
-fn strip_at_prefix(raw: &str) -> String {
-    match syntax::parse_reply(raw).into_iter().next() {
-        Some(Line::Speech { body, .. }) => body,
-        _ => raw.to_string(),
-    }
-}
 
 fn handle_conn(stream: TcpStream, hub: &WebHub) -> Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);

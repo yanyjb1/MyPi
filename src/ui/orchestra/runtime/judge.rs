@@ -8,8 +8,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::spec::CircleAction;
-use super::syntax::{self, Line};
+use super::super::spec::CircleAction;
+use super::super::world::{Line, Reply};
 
 // Payload written to the judge's stdin at the end of each tick.
 #[derive(Debug, Serialize)]
@@ -117,26 +117,27 @@ impl Drop for Judge {
     }
 }
 
-// Build structured reply summaries for the judge from raw `(role, reply)` pairs.
-pub(crate) fn summarize_replies(replies: &[(String, String)]) -> Vec<JudgeReply> {
-    let mut sorted = replies.to_vec();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    sorted
-        .into_iter()
-        .map(|(from, raw)| {
+// Build structured reply summaries for the judge from the once-parsed replies.
+pub(crate) fn summarize_replies(replies: &[Reply]) -> Vec<JudgeReply> {
+    replies
+        .iter()
+        .map(|reply| {
             let mut thoughts = Vec::new();
             let mut speeches = Vec::new();
-            for line in syntax::parse_reply(&raw) {
+            for line in &reply.lines {
                 match line {
-                    Line::Thought { raw } => thoughts.push(raw),
+                    Line::Thought { raw } => thoughts.push(raw.clone()),
                     Line::Speech { targets, body, .. } => {
-                        speeches.push(JudgeSpeech { targets, body });
+                        speeches.push(JudgeSpeech {
+                            targets: targets.clone(),
+                            body: body.clone(),
+                        });
                     }
                 }
             }
             JudgeReply {
-                from,
-                raw,
+                from: reply.from.clone(),
+                raw: reply.raw.clone(),
                 thoughts,
                 speeches,
             }

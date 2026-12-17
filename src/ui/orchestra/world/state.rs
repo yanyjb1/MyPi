@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::log::EventRecord;
+use super::super::log::EventRecord;
+use super::super::spec::{CircleAction, CircleKind, RoleSpec, Spec};
 use super::narrate::{self, CompiledRule, Narrator};
-use super::spec::{CircleAction, CircleKind, RoleSpec, Spec};
-use super::syntax::{self, Line};
+use super::syntax::{Line, Reply};
 
 // One rendered line waiting in a role's inbox for the upcoming tick.
 #[derive(Debug, Clone)]
@@ -194,21 +194,20 @@ impl World {
         self.inboxes.values().all(Vec::is_empty)
     }
 
-    // Settle all replies produced during `tick`: parse `@`, check permissions, roll drops,
-    // update relations, run `when` narrator rules, record events, and enqueue next tick's inboxes.
+    // Settle all replies produced during `tick`: check permissions, roll drops, update relations,
+    // run `when` narrator rules, record events, and enqueue next tick's inboxes. Replies arrive
+    // already parsed and ordered by sender.
     pub(crate) fn settle_outbox(
         &mut self,
         tick: usize,
-        mut replies: Vec<(String, String)>,
+        replies: &[Reply],
         narrator: &Narrator,
         events: &mut Vec<EventRecord>,
     ) {
-        // Stable sender order makes RNG draws and event logs reproducible regardless of thread finish order.
-        replies.sort_by(|a, b| a.0.cmp(&b.0));
-
         let mut triggered_when: Vec<&CompiledRule> = Vec::new();
-        for (sender, reply) in &replies {
-            for line in syntax::parse_reply(reply) {
+        for reply in replies {
+            let sender = reply.from.as_str();
+            for line in &reply.lines {
                 match line {
                     Line::Thought { raw } => {
                         events.push(EventRecord::message(
@@ -218,12 +217,13 @@ impl World {
                             true,
                             false,
                             None,
-                            &raw,
+                            "",
+                            raw,
                         ));
                     }
                     Line::Speech { targets, body, raw } => {
-                        self.settle_speech(tick, sender, &targets, &body, &raw, events);
-                        for rule in narrator.matching_when(tick, sender, &body) {
+                        self.settle_speech(tick, sender, targets, body, raw, events);
+                        for rule in narrator.matching_when(tick, sender, body) {
                             triggered_when.push(rule);
                         }
                     }
@@ -313,6 +313,7 @@ impl World {
                     false,
                     false,
                     Some("dropped"),
+                    "",
                     raw,
                 ));
                 continue;
@@ -327,6 +328,7 @@ impl World {
                 false,
                 true,
                 None,
+                body,
                 raw,
             ));
         }
@@ -368,6 +370,7 @@ impl World {
                         false,
                         false,
                         Some("dropped"),
+                        "",
                         raw,
                     ));
                     continue;
@@ -380,6 +383,7 @@ impl World {
                     false,
                     true,
                     None,
+                    body,
                     raw,
                 ));
             }
@@ -403,6 +407,7 @@ impl World {
             false,
             false,
             Some(reason),
+            "",
             raw,
         ));
         self.push_narrator(sender, format!("[旁白] {notice}"));
@@ -445,6 +450,7 @@ impl World {
             false,
             true,
             None,
+            text,
             text,
         ));
     }

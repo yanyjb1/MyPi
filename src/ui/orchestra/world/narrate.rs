@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use regex::Regex;
 
-use super::spec::{CircleAction, NarrateRule};
+use super::super::spec::{CircleAction, NarrateRule};
 
 // One compiled narrator rule ready to evaluate each tick.
 #[derive(Debug)]

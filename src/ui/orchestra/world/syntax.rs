@@ -5,6 +5,7 @@
 pub(crate) enum Line {
     // Inner monologue: logged, never delivered.
     Thought { raw: String },
+
     // Utterance addressed to one or more `@target`s.
     Speech {
         targets: Vec<String>,
@@ -13,8 +14,30 @@ pub(crate) enum Line {
     },
 }
 
-// Parse an assistant reply into thoughts and `@` speeches, one line at a time.
-pub(crate) fn parse_reply(text: &str) -> Vec<Line> {
+// One fully parsed reply. Parsing happens once here; settlement, the judge, and the web view all
+// read these lines instead of re-parsing the raw text.
+#[derive(Debug, Clone)]
+pub(crate) struct Reply {
+    pub from: String,
+    pub raw: String,
+    pub lines: Vec<Line>,
+}
+
+// Parse every `(sender, raw)` reply once and return them ordered by sender for reproducible
+// drop draws and event logs regardless of thread finish order.
+pub(crate) fn parse_reply(mut replies: Vec<(String, String)>) -> Vec<Reply> {
+    replies.sort_by(|a, b| a.0.cmp(&b.0));
+    replies
+        .into_iter()
+        .map(|(from, raw)| Reply {
+            lines: parse_lines(&raw),
+            from,
+            raw,
+        })
+        .collect()
+}
+
+fn parse_lines(text: &str) -> Vec<Line> {
     let mut out = Vec::new();
     for raw_line in text.lines() {
         let trimmed = raw_line.trim_start();
@@ -62,12 +85,12 @@ fn parse_speech_line(trimmed: &str, raw_line: &str) -> Option<Line> {
         return None;
     }
 
-    // Optional single half-width or full-width colon between targets and message body.
     let mut body = rest.trim_start();
     if let Some(stripped) = body.strip_prefix(':').or_else(|| body.strip_prefix('：')) {
         body = stripped.trim_start();
     }
     let body = body.trim_end();
+
     if body.is_empty() {
         return None;
     }

@@ -9,7 +9,7 @@ use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
 use crate::ui::session::Session;
 
-use super::spec::RoleSpec;
+use super::super::spec::RoleSpec;
 
 #[derive(Debug, Clone)]
 pub(crate) struct TurnResult {
