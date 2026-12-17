@@ -20,17 +20,20 @@
   <aside id="rail">
     <header class="rail-head">
       <div class="brand">
-        <span class="brand-dot"></span>
-        <span id="exp-name" class="brand-title">orchestra</span>
+        <span class="brand-mark" aria-hidden="true">★</span>
+        <div class="brand-copy">
+          <span id="exp-name" class="brand-title">orchestra</span>
+          <span class="brand-sub">PHANTOM STAGE</span>
+        </div>
       </div>
     </header>
     <div class="rail-scroll">
       <div class="rail-section" id="branch-section" hidden>
-        <div class="rail-label">分支</div>
+        <div class="rail-label">BRANCHES · 分支</div>
         <ul id="branch-list" class="nav-list"></ul>
       </div>
       <div class="rail-section">
-        <div class="rail-label">角色</div>
+        <div class="rail-label">CAST · 角色名册</div>
         <ul id="role-list" class="nav-list"></ul>
       </div>
     </div>
@@ -39,7 +42,7 @@
   <main id="main">
     <header id="topbar">
       <div class="top-left">
-        <span id="tick-badge" class="pill">Tick 0</span>
+        <span id="tick-badge" class="pill">TICK 0</span>
         <span id="status-text" class="status-text">连接中…</span>
       </div>
       <div class="top-right">
@@ -47,7 +50,7 @@
           <button type="button" id="view-player" class="seg-btn">玩家视角</button>
           <button type="button" id="view-god" class="seg-btn">上帝视角</button>
         </fieldset>
-        <button type="button" id="theme-btn" class="icon-btn" title="切换亮暗主题">◐</button>
+        <button type="button" id="theme-btn" class="icon-btn" title="切换暗黑/漫画白主题">◐</button>
         <button type="button" id="probes-btn" class="pill-btn" title="探针记录">
           探针 <span id="probe-count" class="count-badge">0</span>
         </button>
@@ -66,9 +69,9 @@
           <textarea
             id="input"
             rows="2"
-            placeholder="随时可打草稿，轮到你发言时按 Enter 发送（Shift+Enter 换行）"
+            placeholder="随时可打草稿，点击左侧角色可快捷 @私信；轮到你时按 Enter 发送（Shift+Enter 换行）"
           ></textarea>
-          <button type="button" id="send-btn" class="send-btn" disabled>发送</button>
+          <button type="button" id="send-btn" class="send-btn" disabled>SEND</button>
         </div>
       </div>
     </footer>
@@ -76,7 +79,7 @@
 
   <aside id="probes-panel">
     <header class="probes-head">
-      <span>探针记录</span>
+      <span class="probes-title">PROBES · 探针大实话</span>
       <button type="button" id="probes-close" class="icon-btn" title="关闭">✕</button>
     </header>
     <div id="probes-body" class="probes-body"></div>
