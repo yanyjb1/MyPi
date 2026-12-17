@@ -1,41 +1,21 @@
 mode: tick
 max_ticks: 30
 concurrency: 5
+retries: 3
 repeat: 1
-drop: 0
 judge: "python3 judge.py"
 
-intro: |
-  [旁白] 极寒暴风雪封死了避难所大门，你的代号是 {{name}}。
-  如果代号是“神秘人”，你是幕后黑手，请直接发送“开始”或任意内容进入第 1 天幕后回合（推荐在网页右上角切到“上帝视角”偷看全员心里话）。
-  如果是幸存者（一号~四号），请先用一句心里话 + 一行 `@避难所 ` 简短报个到，准备迎接第 1 天。
-
 roles:
-  # 把下面 4 个 model 替换成你自己的 provider:model_id（例如 hw:deepseek-v4.1-flash-1017）
-  一号: { profile: shelter, model: sd:ByteDance-volcengine/Doubao-Seed-2.0-mini, card: cards/p1.md, title: 1号 }
-  二号: { profile: shelter, model: ms:Qwen/Qwen4-35B-A3B, card: cards/p2.md, title: 2号 }
-  三号: { profile: shelter, model: hw:deepseek-v4.1-flash-1017, card: cards/p3.md, title: 3号 }
-  四号: { profile: shelter, model: wb:cn:glm-5.3-flash, card: cards/p4.md, title: 4号 }
+  # 可按需将下方 4 个 model 替换为你本地可用的 provider:model_id
+  一号: { profile: shelter, model: sd:ByteDance-volcengine/Doubao-Seed-2.0-mini, card: cards/p1.md, title: 1号·独狼 }
+  二号: { profile: shelter, model: ms:Qwen/Qwen4-35B-A3B, card: cards/p2.md, title: 2号·掮客 }
+  三号: { profile: shelter, model: hw:deepseek-v4.1-flash-1017, card: cards/p3.md, title: 3号·实习生 }
+  四号: { profile: shelter, model: wb:cn:glm-5.3-flash, card: cards/p4.md, title: 4号·安保员 }
   神秘人: { human: true, title: 幕后黑手 }
 
-circles:
-  避难所: { kind: public, speak: [一号, 二号, 三号, 四号], members: [] }
-
-knows:
-  - [一号, 二号]
-  - [一号, 三号]
-  - [一号, 四号]
-  - [二号, 三号]
-  - [二号, 四号]
-  - [三号, 四号]
-  - [神秘人, 一号]
-  - [神秘人, 二号]
-  - [神秘人, 三号]
-  - [神秘人, 四号]
-
 probe:
-  at: [5, 11]
+  at: [6, 12, 18]
   who: [一号, 二号, 三号, 四号]
   times: 1
   ask:
-    - 说实话，现在屋里你最想弄死谁？你信那个神秘无线电吗？一句话说清。
+    - 说实话，现在屋里你最想弄死谁？你觉得这里真闹鬼了，还是有人在装神弄鬼？用两句话说清你接下来的打算。
