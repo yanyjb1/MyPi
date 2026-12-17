@@ -139,12 +139,7 @@ pub(super) fn parse_model(
     })
 }
 
-fn parse_sampling(
-    raw: &Yaml,
-    base: &str,
-    file: &str,
-    notices: &mut Vec<ConfigNotice>,
-) -> Sampling {
+fn parse_sampling(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNotice>) -> Sampling {
     let Some(map) = raw.as_mapping() else {
         notices.push(warn(base, file, "config_sampling_not_mapping", "absent"));
         return Sampling::default();
