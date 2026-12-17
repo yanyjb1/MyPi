@@ -36,7 +36,7 @@ const PARAMS: &[Param] = &[
 pub(crate) const TOOL: Tool = Tool {
     name: "write",
     about: "Create a new file or overwrite an existing one verbatim (prefer `splice`/`edit` for targeted edits). Joins the batch transaction and static-check/test audit.",
-    fields: "Overwriting requires prior `read` or `grep` authorization and preserves `LF`/`CRLF`. No-shell sessions only: writing `.commitmessage` at workspace root formats and commits; `content: \"__DELETE_FILE__\"` deletes an authorized unmodified file.",
+    fields: "Overwrites an existing file, preserving its `LF`/`CRLF`. No-shell sessions only: writing `.commitmessage` at workspace root formats and commits; `content: \"__DELETE_FILE__\"` deletes an authorized unmodified file.",
     params: PARAMS,
     run,
     summary: summary::path,

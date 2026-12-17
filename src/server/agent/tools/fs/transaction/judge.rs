@@ -152,8 +152,8 @@ fn whole(draft: &Draft<'_>, winner: usize, landed: &mut Landed) -> Result<()> {
     let shown = draft.eol.write(text);
     if shown != draft.raw {
         write_atomic(draft.path, &shown)?;
+        landed.shown = shown;
+        landed.written = Some(text.clone());
     }
-    landed.shown = shown;
-    landed.written = Some(text.clone());
     Ok(())
 }
