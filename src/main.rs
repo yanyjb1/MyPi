@@ -1,6 +1,5 @@
 // Where every binary mode fans out: the two processes, the HTTP door, and the one-shot queries.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -164,67 +163,23 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path, db: &Path) -> anyhow::Result
 // `mypi conduct <name>.orchestrator.yml [--web] [--resume [dir]] [--db <path>]`: conduct a multi-role experiment over IPC.
 fn run_orchestra(path: &Path, cli: &Cli) -> anyhow::Result<()> {
     mypi::platform::mem::tune();
-    let cwd = std::env::current_dir()?;
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .and_then(|s| s.strip_suffix(".orchestrator.yml"))
-        .unwrap_or("run");
-    let out_dir = match &cli.resume_dir {
-        Some(dir) => resolve_db_path(dir)?,
-        None => cwd.join("runs").join(name),
-    };
     let resuming = cli.resume || cli.resume_dir.is_some();
-    if resuming && !out_dir.exists() {
-        anyhow::bail!("resume directory does not exist: `{}`", out_dir.display());
-    }
-    if !resuming && let Some(reason) = existing_content(&out_dir) {
-        eprintln!("运行目录 `{}` 里已有内容（{reason}）。", out_dir.display());
-        eprintln!("继续会把旧数据整目录覆写清空、从头开始推演。");
-        eprint!("确定继续吗？输入 yes 回车继续，其它任意输入取消：");
-        let _ = std::io::stdout().flush();
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if answer.trim() != "yes" {
-            anyhow::bail!("已取消，未改动任何数据。");
-        }
-        std::fs::remove_dir_all(&out_dir)?;
-    }
+    let out_dir = orchestra::prepare(path, cli.resume_dir.clone(), resuming)?;
     let db = match &cli.db {
         Some(p) => resolve_db_path(p)?,
         None => out_dir.join("history.db"),
     };
     let file = Endpoint::file_path(&db);
     let endpoint = ensure_server(&file, &db)?;
-    let resume = if resuming { Some(out_dir) } else { None };
     orchestra::conduct(
         endpoint,
         path,
+        out_dir,
         orchestra::Options {
             web: cli.web,
-            resume,
+            resuming,
         },
     )
-}
-
-// What already sits in a run directory that a fresh (non-resume) run would overwrite.
-fn existing_content(out_dir: &Path) -> Option<String> {
-    if !out_dir.exists() {
-        return None;
-    }
-    for marker in ["history.db", "index.jsonl"] {
-        if out_dir.join(marker).exists() {
-            return Some(marker.to_string());
-        }
-    }
-    if let Ok(entries) = std::fs::read_dir(out_dir) {
-        for entry in entries.flatten() {
-            if entry.path().join("checkpoint.json").exists() {
-                return Some("checkpoint.json".to_string());
-            }
-        }
-    }
-    None
 }
 
 // The endpoint kind this process asks for.

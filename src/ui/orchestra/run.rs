@@ -1,6 +1,7 @@
 // Experiment conductor: branch fan-out, judge-driven RPC dispatch loop, and checkpoint resume.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +28,62 @@ use super::web::WebViewer;
 #[derive(Debug, Default, Clone)]
 pub struct Options {
     pub web: bool,
-    pub resume: Option<PathBuf>,
+    pub resuming: bool,
+}
+
+// Resolve the run directory and, before any database or server opens, guard it: a fresh (non-resume)
+// run that finds prior data asks for confirmation and clears the directory only on `yes`. Returns the
+// resolved directory so the caller can aim the database, the server, and `conduct` at the same place.
+pub fn prepare(path: &Path, resume_dir: Option<PathBuf>, resuming: bool) -> Result<PathBuf> {
+    let cwd = std::env::current_dir().context("cannot read the current directory")?;
+    let out_dir = match resume_dir {
+        Some(dir) if dir.is_absolute() => dir,
+        Some(dir) => cwd.join(dir),
+        None => {
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_suffix(".orchestrator.yml"))
+                .unwrap_or("run");
+            cwd.join("runs").join(name)
+        }
+    };
+    if resuming && !out_dir.exists() {
+        bail!("resume directory does not exist: `{}`", out_dir.display());
+    }
+    if !resuming && let Some(reason) = existing_content(&out_dir) {
+        eprintln!("运行目录 `{}` 里已有内容（{reason}）。", out_dir.display());
+        eprintln!("继续会把旧数据整目录覆写清空、从头开始推演。");
+        eprint!("确定继续吗？输入 yes 回车继续，其它任意输入取消：");
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if answer.trim() != "yes" {
+            bail!("已取消，未改动任何数据。");
+        }
+        std::fs::remove_dir_all(&out_dir)?;
+    }
+    Ok(out_dir)
+}
+
+// What already sits in a run directory that a fresh (non-resume) run would overwrite.
+fn existing_content(out_dir: &Path) -> Option<String> {
+    if !out_dir.exists() {
+        return None;
+    }
+    for marker in ["history.db", "index.jsonl"] {
+        if out_dir.join(marker).exists() {
+            return Some(marker.to_string());
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(out_dir) {
+        for entry in entries.flatten() {
+            if entry.path().join("checkpoint.json").exists() {
+                return Some("checkpoint.json".to_string());
+            }
+        }
+    }
+    None
 }
 
 // Minimal hook so core orchestration stays decoupled from terminal vs. web human input.
@@ -49,8 +105,9 @@ pub(crate) struct BranchCtx<'a> {
     pub human_input: Option<&'a dyn HumanInput>,
 }
 
-// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`.
-pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
+// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`, handed the run
+// directory `prepare` already resolved and guarded.
+pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options) -> Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let exp = spec::load(path)?;
     let has_human = exp
@@ -60,13 +117,7 @@ pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
     if has_human && !opts.web {
         bail!("experiments with `human: true` roles require `--web`");
     }
-    let resuming = opts.resume.is_some();
-    let out_dir = opts
-        .resume
-        .unwrap_or_else(|| cwd.join("runs").join(&exp.name));
-    if resuming && !out_dir.exists() {
-        bail!("resume directory does not exist: `{}`", out_dir.display());
-    }
+    let resuming = opts.resuming;
 
     if !resuming || !out_dir.join("index.jsonl").exists() {
         let rows: Vec<IndexRecord> = exp

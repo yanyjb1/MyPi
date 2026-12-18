@@ -10,4 +10,4 @@ mod runtime;
 mod spec;
 mod web;
 
-pub use run::{Options, conduct};
+pub use run::{Options, conduct, prepare};
