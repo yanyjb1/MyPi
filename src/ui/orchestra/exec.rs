@@ -162,18 +162,118 @@ pub(crate) fn run_probes(
             continue;
         }
         let group_exhausted = run_probe_group(
-            ctx,
-            round,
-            when,
-            probe_idx,
-            probe,
-            sessions,
-            probe_done,
-            branch_log,
+            ctx, round, when, probe_idx, probe, sessions, probe_done, branch_log,
         )?;
         exhausted.extend(group_exhausted);
         if !exhausted.is_empty() {
             break;
+        }
+    }
+    Ok(exhausted)
+}
+
+// Run a judge-invoked dynamic probe: ask this round's questions on each target's session, then rewind,
+// recording answers to probes.jsonl and returning them keyed by role. `answers`/`probe_done` carry a
+// paused probe across a resume so finished questions are not asked twice.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_dynamic_probe(
+    ctx: &BranchCtx<'_>,
+    round: usize,
+    who: &BTreeSet<String>,
+    ask: &[String],
+    times: usize,
+    sessions: &mut BTreeMap<String, i64>,
+    answers: &mut BTreeMap<String, Vec<String>>,
+    probe_done: &mut BTreeSet<ProbeKey>,
+    branch_log: &mut BranchLog,
+) -> Result<Vec<ExhaustedRole>> {
+    let targets: Vec<(String, i64)> = who
+        .iter()
+        .filter_map(|name| sessions.get(name).map(|id| (name.clone(), *id)))
+        .collect();
+    let branch_id = ctx.branch.branch_id.as_str();
+    let retries = ctx.branch.spec.retries;
+    let times = times.max(1);
+    let done_snapshot = probe_done.clone();
+
+    let per_role = std::thread::scope(|scope| {
+        let handles = targets
+            .into_iter()
+            .map(|(name, mut sid)| {
+                let ep = ctx.endpoint.clone();
+                let pool = ctx.pool.clone();
+                let done_ref = &done_snapshot;
+                let label_prefix =
+                    format!("{}/{branch_id}/{name} [FAIL probe r{round}", ctx.exp_name);
+                scope.spawn(move || {
+                    let mut records: Vec<(ProbeKey, ProbeRecord)> = Vec::new();
+                    let mut fail_events = Vec::new();
+                    for (question_idx, question) in ask.iter().enumerate() {
+                        for attempt_idx in 0..times {
+                            let attempt = attempt_idx + 1;
+                            let key = ProbeKey {
+                                probe_idx: usize::MAX,
+                                who: name.clone(),
+                                question_idx,
+                                attempt,
+                            };
+                            if done_ref.contains(&key) {
+                                continue;
+                            }
+                            match retry_with_rewind(
+                                &ep,
+                                &pool,
+                                round,
+                                &name,
+                                &label_prefix,
+                                retries,
+                                &mut sid,
+                                &mut fail_events,
+                                |s| driver::probe_turn(ep.clone(), s, question),
+                            )? {
+                                Ok(res) => {
+                                    records.push((
+                                        key,
+                                        ProbeRecord {
+                                            round,
+                                            when: ProbeWhen::After,
+                                            who: name.clone(),
+                                            question: question.clone(),
+                                            attempt,
+                                            answer: res.answer,
+                                            fork_session: res.fork_session,
+                                        },
+                                    ));
+                                    sid = res.next_main_session;
+                                }
+                                Err(attempts) => {
+                                    return Ok((name, sid, records, fail_events, Some(attempts)));
+                                }
+                            }
+                        }
+                    }
+                    Ok((name, sid, records, fail_events, None))
+                })
+            })
+            .collect();
+        join_all(handles, "probe")
+    })?;
+
+    let mut exhausted = Vec::new();
+    for (name, sid, records, fails, failed_attempts) in per_role {
+        sessions.insert(name.clone(), sid);
+        branch_log.write_events(&fails)?;
+        let slot = answers.entry(name.clone()).or_default();
+        for (key, rec) in records {
+            branch_log.write_probe(&rec)?;
+            slot.push(rec.answer);
+            probe_done.insert(key);
+        }
+        if let Some(attempts) = failed_attempts {
+            exhausted.push(ExhaustedRole {
+                role: format!("{name} (probe)"),
+                attempts,
+            });
         }
     }
     Ok(exhausted)
@@ -251,7 +351,14 @@ fn run_probe_group(
                                     sid = res.next_main_session;
                                 }
                                 Err(attempts) => {
-                                    return Ok((who, sid, records, keys, fail_events, Some(attempts)));
+                                    return Ok((
+                                        who,
+                                        sid,
+                                        records,
+                                        keys,
+                                        fail_events,
+                                        Some(attempts),
+                                    ));
                                 }
                             }
                         }

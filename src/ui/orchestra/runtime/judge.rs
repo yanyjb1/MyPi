@@ -114,7 +114,10 @@ impl Judge {
         })
     }
 
-    pub(crate) fn send_event(&mut self, event: &EngineEvent<'_>) -> std::result::Result<(), JudgeError> {
+    pub(crate) fn send_event(
+        &mut self,
+        event: &EngineEvent<'_>,
+    ) -> std::result::Result<(), JudgeError> {
         let stdin = self
             .stdin
             .as_mut()

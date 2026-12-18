@@ -2,7 +2,9 @@
 
 mod checkpoint;
 mod exec;
+mod flow;
 mod log;
+mod report;
 mod run;
 mod runtime;
 mod spec;

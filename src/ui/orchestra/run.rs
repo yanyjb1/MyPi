@@ -1,7 +1,6 @@
-// Experiment conductor: branch fan-out, judge-driven RPC loop, round probes, and checkpoint resume.
+// Experiment conductor: branch fan-out, judge-driven RPC dispatch loop, and checkpoint resume.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,13 +9,18 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Session;
 
 use super::checkpoint::{Checkpoint, PendingCall, UndeliveredEvent};
-use super::exec::{self, ExhaustedRole};
+use super::exec;
+use super::flow::{
+    BranchOutcome, ParsedCall, PauseReport, build_wake_turns, execute_pending_call, parse_call,
+    pause_on_judge_error, undelivered_label,
+};
 use super::log::{self, BranchLog, EventRecord, IndexRecord};
-use super::runtime::judge::{EngineEvent, Judge, JudgeError, RawJudgeCall};
+use super::runtime::judge::{EngineEvent, Judge};
 use super::runtime::pool::Pool;
-use super::spec::{self, BranchSpec, Experiment, ProbeWhen};
+use super::spec::{self, BranchSpec, Experiment};
 use super::web::WebViewer;
 
 // Options for `mypi conduct <file>.orchestrator.yml [--web] [--resume <dir>]`.
@@ -43,32 +47,6 @@ pub(crate) struct BranchCtx<'a> {
     pub resuming: bool,
     pub cancel: &'a AtomicBool,
     pub human_input: Option<&'a dyn HumanInput>,
-}
-
-enum PauseDetail {
-    InferenceExhausted(Vec<ExhaustedRole>),
-    JudgeError(String),
-}
-
-struct PauseReport {
-    branch_id: String,
-    round: usize,
-    call: String,
-    detail: PauseDetail,
-}
-
-enum BranchOutcome {
-    Done,
-    Cancelled,
-    Paused(PauseReport),
-}
-
-enum ParsedCall {
-    Say { to: String, text: String },
-    Wake(BTreeMap<String, String>),
-    Log { data: Value },
-    NextRound,
-    Stop,
 }
 
 // Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`.
@@ -116,7 +94,7 @@ pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
         .map(|v| Arc::clone(v) as Arc<dyn HumanInput>);
 
     let paused = run_experiment(
-        endpoint,
+        endpoint.clone(),
         &exp,
         &cwd,
         &out_dir,
@@ -125,9 +103,17 @@ pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
     )?;
 
     if !paused.is_empty() {
-        print_resume_report(path, &out_dir, &paused);
+        super::report::print_resume_report(path, &out_dir, &paused);
         bail!("experiment paused; fix the issue and resume with `--resume`");
     }
+
+    // A short-lived reader carries the closing bill; the server is still serving for now.
+    if let Ok(session) = Session::open(endpoint, None) {
+        let _ = super::report::print_bill(&session, &out_dir, &exp);
+        session.close();
+        session.hang_up();
+    }
+
     if let Some(v) = viewer {
         eprintln!(
             "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
@@ -138,48 +124,6 @@ pub fn conduct(endpoint: Endpoint, path: &Path, opts: Options) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn print_resume_report(spec_path: &Path, out_dir: &Path, paused: &[PauseReport]) {
-    let mut err = std::io::stderr().lock();
-    let _ = writeln!(err, "\n==================== 实验已暂停 ====================");
-    for item in paused {
-        let _ = writeln!(
-            err,
-            "分支 `{}` 第 {} 回合，调用 `{}` 失败：",
-            item.branch_id, item.round, item.call
-        );
-        match &item.detail {
-            PauseDetail::InferenceExhausted(roles) => {
-                for r in roles {
-                    let _ = writeln!(
-                        err,
-                        "  角色 `{}` 在 {} 次尝试后仍失败：",
-                        r.role,
-                        r.attempts.len()
-                    );
-                    for (i, msg) in r.attempts.iter().enumerate() {
-                        let _ = writeln!(err, "    [尝试 {}] {msg}", i + 1);
-                    }
-                }
-            }
-            PauseDetail::JudgeError(msg) => {
-                let _ = writeln!(err, "  judge 错误：{msg}");
-            }
-        }
-    }
-    let _ = writeln!(
-        err,
-        "\n已完成的历史上下文、回复与 judge 状态已保存至断点。"
-    );
-    let _ = writeln!(err, "修好问题后，执行以下命令从断点原样续跑：");
-    let _ = writeln!(
-        err,
-        "  mypi conduct {} --resume {}",
-        spec_path.display(),
-        out_dir.display()
-    );
-    let _ = writeln!(err, "====================================================");
 }
 
 fn run_experiment(
@@ -292,8 +236,8 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 &mut branch_log,
                 &mut judge,
             )? {
-                StepControl::Continue => {}
-                StepControl::Finish(outcome) => return Ok(outcome),
+                super::flow::StepControl::Continue => {}
+                super::flow::StepControl::Finish(outcome) => return Ok(outcome),
             }
         }
 
@@ -398,6 +342,25 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 });
                 cp.save(&ctx.branch_dir)?;
             }
+            ParsedCall::Probe(request) => {
+                let who: BTreeSet<String> = request.who.into_iter().collect();
+                branch_log.write_event(&EventRecord::Log {
+                    round: cp.round,
+                    data: json!({
+                        "kind": "probe_request",
+                        "who": who.iter().collect::<Vec<_>>(),
+                        "ask": request.ask,
+                    }),
+                })?;
+                cp.pending_call = Some(PendingCall::Probe {
+                    who,
+                    ask: request.ask,
+                    times: request.times,
+                    answers: BTreeMap::new(),
+                    probe_done: BTreeSet::new(),
+                });
+                cp.save(&ctx.branch_dir)?;
+            }
             ParsedCall::NextRound => {
                 cp.pending_call = Some(PendingCall::NextRound {
                     advanced: false,
@@ -412,358 +375,5 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 cp.save(&ctx.branch_dir)?;
             }
         }
-    }
-}
-
-enum StepControl {
-    Continue,
-    Finish(BranchOutcome),
-}
-
-fn execute_pending_call(
-    ctx: &BranchCtx<'_>,
-    role_names: &[String],
-    pending: PendingCall,
-    cp: &mut Checkpoint,
-    branch_log: &mut BranchLog,
-    judge: &mut Judge,
-) -> Result<StepControl> {
-    match pending {
-        PendingCall::InitBeforeProbes { mut probe_done } => {
-            let exhausted = exec::run_probes(
-                ctx,
-                0,
-                ProbeWhen::Before,
-                &mut cp.sessions,
-                &mut probe_done,
-                branch_log,
-            )?;
-            if !exhausted.is_empty() {
-                cp.pending_call = Some(PendingCall::InitBeforeProbes { probe_done });
-                return Ok(StepControl::Finish(pause_on_inference_exhausted(
-                    ctx,
-                    cp,
-                    branch_log,
-                    "init_before_probes",
-                    exhausted,
-                )?));
-            }
-            cp.undelivered_event = Some(UndeliveredEvent::Start {
-                round: 0,
-                roles: role_names.to_vec(),
-                params: ctx.branch.params.clone(),
-            });
-            cp.save(&ctx.branch_dir)?;
-            Ok(StepControl::Continue)
-        }
-        PendingCall::Wake { turns, mut replies } => {
-            let remaining: BTreeMap<String, String> = turns
-                .iter()
-                .filter(|(role, _)| !replies.contains_key(*role))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-
-            if !remaining.is_empty() {
-                let batch = exec::infer_wake(ctx, cp.round, &cp.sessions, &remaining)?;
-                cp.sessions.extend(batch.sessions);
-                branch_log.write_events(&batch.fail_events)?;
-                for (role, text) in batch.replies {
-                    branch_log.write_event(&EventRecord::Reply {
-                        round: cp.round,
-                        from: role.clone(),
-                        text: text.clone(),
-                    })?;
-                    replies.insert(role, text);
-                }
-                if !batch.exhausted.is_empty() {
-                    cp.pending_call = Some(PendingCall::Wake { turns, replies });
-                    return Ok(StepControl::Finish(pause_on_inference_exhausted(
-                        ctx,
-                        cp,
-                        branch_log,
-                        "wake",
-                        batch.exhausted,
-                    )?));
-                }
-            }
-
-            cp.undelivered_event = Some(UndeliveredEvent::Result {
-                call: "wake".to_string(),
-                round: cp.round,
-                result: json!({ "replies": replies }),
-            });
-            cp.save(&ctx.branch_dir)?;
-            Ok(StepControl::Continue)
-        }
-        PendingCall::NextRound {
-            mut advanced,
-            mut probe_done,
-        } => {
-            if !advanced {
-                let exhausted = exec::run_probes(
-                    ctx,
-                    cp.round,
-                    ProbeWhen::After,
-                    &mut cp.sessions,
-                    &mut probe_done,
-                    branch_log,
-                )?;
-                if !exhausted.is_empty() {
-                    cp.pending_call = Some(PendingCall::NextRound {
-                        advanced: false,
-                        probe_done,
-                    });
-                    return Ok(StepControl::Finish(pause_on_inference_exhausted(
-                        ctx,
-                        cp,
-                        branch_log,
-                        "next_round",
-                        exhausted,
-                    )?));
-                }
-
-                cp.round += 1;
-                advanced = true;
-                probe_done.clear();
-
-                if cp.round >= ctx.branch.spec.max_rounds {
-                    judge.send_end_and_close("max_rounds");
-                    let outcome = finish_branch(
-                        cp.round,
-                        "max_rounds",
-                        &ctx.branch_dir,
-                        cp,
-                        branch_log,
-                    )?;
-                    return Ok(StepControl::Finish(outcome));
-                }
-
-                branch_log.write_event(&EventRecord::Round { round: cp.round })?;
-                cp.pending_call = Some(PendingCall::NextRound {
-                    advanced,
-                    probe_done: probe_done.clone(),
-                });
-                cp.save(&ctx.branch_dir)?;
-            }
-
-            let exhausted = exec::run_probes(
-                ctx,
-                cp.round,
-                ProbeWhen::Before,
-                &mut cp.sessions,
-                &mut probe_done,
-                branch_log,
-            )?;
-            if !exhausted.is_empty() {
-                cp.pending_call = Some(PendingCall::NextRound {
-                    advanced: true,
-                    probe_done,
-                });
-                return Ok(StepControl::Finish(pause_on_inference_exhausted(
-                    ctx,
-                    cp,
-                    branch_log,
-                    "next_round",
-                    exhausted,
-                )?));
-            }
-
-            cp.pending_call = None;
-            cp.undelivered_event = Some(UndeliveredEvent::Result {
-                call: "next_round".to_string(),
-                round: cp.round,
-                result: json!({ "round": cp.round }),
-            });
-            cp.save(&ctx.branch_dir)?;
-            Ok(StepControl::Continue)
-        }
-        PendingCall::Stop { mut probe_done } => {
-            let exhausted = exec::run_probes(
-                ctx,
-                cp.round,
-                ProbeWhen::After,
-                &mut cp.sessions,
-                &mut probe_done,
-                branch_log,
-            )?;
-            if !exhausted.is_empty() {
-                cp.pending_call = Some(PendingCall::Stop { probe_done });
-                return Ok(StepControl::Finish(pause_on_inference_exhausted(
-                    ctx,
-                    cp,
-                    branch_log,
-                    "stop",
-                    exhausted,
-                )?));
-            }
-            judge.send_end_and_close("stop");
-            let outcome = finish_branch(cp.round, "stop", &ctx.branch_dir, cp, branch_log)?;
-            Ok(StepControl::Finish(outcome))
-        }
-    }
-}
-
-fn parse_call(
-    raw: &RawJudgeCall,
-    roles: &BTreeMap<String, spec::RoleSpec>,
-) -> std::result::Result<ParsedCall, JudgeError> {
-    let invalid = |detail: String| JudgeError::InvalidCall {
-        call: raw.call.clone(),
-        detail,
-    };
-
-    match raw.call.as_str() {
-        "say" => {
-            let obj = raw
-                .args
-                .as_object()
-                .ok_or_else(|| invalid("`args` must be an object with `to` and `text`".into()))?;
-            let to = obj
-                .get("to")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("missing string field `args.to`".into()))?;
-            if to != "all" && !roles.contains_key(to) {
-                return Err(invalid(format!("unknown target role `{to}`")));
-            }
-            let text = obj
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("missing string field `args.text`".into()))?;
-            Ok(ParsedCall::Say {
-                to: to.to_string(),
-                text: text.to_string(),
-            })
-        }
-        "wake" => {
-            let obj = raw
-                .args
-                .as_object()
-                .ok_or_else(|| invalid("`args` must be an object mapping role -> prompt".into()))?;
-            let mut map = BTreeMap::new();
-            for (role, val) in obj {
-                if !roles.contains_key(role) {
-                    return Err(invalid(format!("unknown role `{role}`")));
-                }
-                let prompt = val.as_str().ok_or_else(|| {
-                    invalid(format!("prompt for role `{role}` must be a string"))
-                })?;
-                map.insert(role.clone(), prompt.to_string());
-            }
-            Ok(ParsedCall::Wake(map))
-        }
-        "log" => {
-            let obj = raw
-                .args
-                .as_object()
-                .ok_or_else(|| invalid("`args` must be an object with `data`".into()))?;
-            let data = obj
-                .get("data")
-                .cloned()
-                .ok_or_else(|| invalid("missing field `args.data`".into()))?;
-            Ok(ParsedCall::Log { data })
-        }
-        "next_round" => {
-            if !raw.args.is_null() && !raw.args.is_object() {
-                return Err(invalid("`args` must be omitted or an object".into()));
-            }
-            Ok(ParsedCall::NextRound)
-        }
-        "stop" => {
-            if !raw.args.is_null() && !raw.args.is_object() {
-                return Err(invalid("`args` must be omitted or an object".into()));
-            }
-            Ok(ParsedCall::Stop)
-        }
-        _ => Err(invalid(
-            "unknown built-in function (expected say, wake, log, next_round, or stop)".into(),
-        )),
-    }
-}
-
-fn build_wake_turns(
-    inboxes: &mut BTreeMap<String, Vec<String>>,
-    wake: BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-    let mut turns = BTreeMap::new();
-    for (role, prompt) in wake {
-        let mut parts = inboxes
-            .get_mut(&role)
-            .map(std::mem::take)
-            .unwrap_or_default();
-        if !prompt.is_empty() {
-            parts.push(prompt);
-        }
-        turns.insert(role, parts.join("\n"));
-    }
-    turns
-}
-
-fn pause_on_judge_error(
-    ctx: &BranchCtx<'_>,
-    cp: &mut Checkpoint,
-    branch_log: &mut BranchLog,
-    call: &str,
-    err: JudgeError,
-) -> Result<BranchOutcome> {
-    let reason = err.to_string();
-    branch_log.write_event(&EventRecord::Pause {
-        round: cp.round,
-        reason: reason.clone(),
-    })?;
-    cp.save(&ctx.branch_dir)?;
-    ctx.cancel.store(true, Ordering::Relaxed);
-    Ok(BranchOutcome::Paused(PauseReport {
-        branch_id: ctx.branch.branch_id.clone(),
-        round: cp.round,
-        call: call.to_string(),
-        detail: PauseDetail::JudgeError(reason),
-    }))
-}
-
-fn pause_on_inference_exhausted(
-    ctx: &BranchCtx<'_>,
-    cp: &mut Checkpoint,
-    branch_log: &mut BranchLog,
-    call: &str,
-    exhausted: Vec<ExhaustedRole>,
-) -> Result<BranchOutcome> {
-    let roles: Vec<&str> = exhausted.iter().map(|r| r.role.as_str()).collect();
-    let reason = format!("inference retries exhausted for: {}", roles.join(", "));
-    branch_log.write_event(&EventRecord::Pause {
-        round: cp.round,
-        reason,
-    })?;
-    cp.save(&ctx.branch_dir)?;
-    ctx.cancel.store(true, Ordering::Relaxed);
-    Ok(BranchOutcome::Paused(PauseReport {
-        branch_id: ctx.branch.branch_id.clone(),
-        round: cp.round,
-        call: call.to_string(),
-        detail: PauseDetail::InferenceExhausted(exhausted),
-    }))
-}
-
-fn finish_branch(
-    round: usize,
-    reason: &str,
-    branch_dir: &Path,
-    cp: &mut Checkpoint,
-    log: &mut BranchLog,
-) -> Result<BranchOutcome> {
-    cp.done = true;
-    cp.pending_call = None;
-    cp.undelivered_event = None;
-    log.write_event(&EventRecord::Done {
-        round,
-        reason: reason.to_string(),
-    })?;
-    cp.save(branch_dir)?;
-    Ok(BranchOutcome::Done)
-}
-
-fn undelivered_label(event: &UndeliveredEvent) -> &str {
-    match event {
-        UndeliveredEvent::Start { .. } => "start",
-        UndeliveredEvent::Result { call, .. } => call.as_str(),
     }
 }

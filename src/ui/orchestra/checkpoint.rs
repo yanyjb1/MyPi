@@ -30,6 +30,15 @@ pub(crate) enum PendingCall {
         #[serde(default)]
         replies: BTreeMap<String, String>,
     },
+    Probe {
+        who: BTreeSet<String>,
+        ask: Vec<String>,
+        times: usize,
+        #[serde(default)]
+        answers: BTreeMap<String, Vec<String>>,
+        #[serde(default)]
+        probe_done: BTreeSet<ProbeKey>,
+    },
     NextRound {
         #[serde(default)]
         advanced: bool,
