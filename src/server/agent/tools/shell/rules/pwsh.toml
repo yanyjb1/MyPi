@@ -1,0 +1,485 @@
+# PowerShell rules: engine conventions, per-command grammar, then one [[rule]] per id.
+# An arm holds when every ask, shape and predicate it sets holds; a list holds when any member matches; `*` and `?` are globs.
+
+[engine]
+null_sinks = ["$null", "nul", "/dev/null", "null"]
+downloads = ["invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "wget"]
+shells = ["pwsh", "powershell", "invoke-expression", "iex", "sh", "bash", "zsh", "dash"]
+read_only = [
+  "get-childitem", "gci", "ls", "dir", "get-content", "gc", "cat", "type", "select-string",
+  "get-item", "gi", "get-location", "pwd", "get-process", "gps", "ps", "get-service",
+  "get-date", "get-command", "gcm", "where-object", "?", "select-object", "select",
+  "sort-object", "sort", "measure-object", "measure", "format-table", "ft", "format-list",
+  "fl", "write-output", "echo", "write-host", "out-string",
+]
+dangerous = ["-force", "-recurse", "-whatif"]
+system_roots = [
+  "/", "/*", "/.", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin", "/lib", "/lib64",
+  "/opt", "/proc", "/sys", "/dev", "/run", "/srv",
+  'c:\', 'c:/', 'c:\windows', 'c:/windows', 'c:\program files', 'c:/program files',
+  'c:\program files (x86)', 'c:/program files (x86)', 'c:\system32', 'c:/system32',
+]
+recursive_flags = ["-recurse", "-r", "-rec*"]
+delete_flags = ["-delete", "-execrm", "-execdirrm", "-xrm"]
+exec_flags = ["-exec", "-execdir", "-x"]
+unknown = "allow"
+fallback_id = "unknown-command"
+
+[spec.env]
+wrap = true
+value = ["-u", "-C", "--unset", "--chdir"]
+
+[spec.nohup]
+wrap = true
+
+[spec.command]
+wrap = true
+value = ["-p", "-v", "-V"]
+
+[spec.exec]
+wrap = true
+
+[spec.time]
+wrap = true
+
+[spec.nice]
+wrap = true
+value = ["-n", "--adjustment"]
+
+[spec.xargs]
+wrap = true
+value = ["-I", "-n", "-P", "-d", "-L"]
+
+[spec.busybox]
+wrap = true
+
+[spec.git]
+sub = true
+value = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]
+
+[spec.curl]
+value = [
+  "-X", "--request", "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode",
+  "-F", "--form", "-T", "--upload-file", "-H", "--header", "-o", "--output", "-u", "--user",
+]
+
+[spec.docker]
+sub = true
+
+[spec.podman]
+sub = true
+
+[spec.kubectl]
+sub = true
+
+[spec.cargo]
+sub = true
+
+[spec.start-process]
+value = ["-verb", "-name", "-argumentlist", "-filepath"]
+
+[[rule]]
+id = "fork-bomb"
+tier = "block"
+arm = [{ raw = [[":(){ :|:&", ":(){:|:&"]] }]
+
+[[rule]]
+id = "reverse-shell"
+tier = "block"
+arm = [
+  { raw = [["tcpclient"], ["invoke-expression", "iex"]] },
+  { raw = [["/dev/tcp/"], ["bash"]] },
+  { raw = [["nc ", "ncat ", "netcat "], ["-e "]] },
+  { raw = [["socket"], ["connect(", "create_connection"], ["system(", "/bin/sh", "os.exec"]] },
+]
+
+[[rule]]
+id = "rm-system-root"
+tier = "block"
+arm = [{
+  asks = [{ slot = "verb", of = ["remove-item", "ri", "del", "erase", "rd", "rmdir"] }],
+  predicate = "system_root",
+}]
+
+[[rule]]
+id = "rm-out-of-zone"
+tier = "warn"
+pattern = "{head} {flags} {scope}"
+arm = [{
+  asks = [{ slot = "verb", of = ["remove-item", "ri", "del", "erase", "rd", "rmdir"] }],
+  predicate = "out_of_zone",
+}]
+
+[[rule]]
+id = "rm-recursive"
+tier = "warn"
+pattern = "{head} {flags} {scope}"
+arm = [{
+  asks = [{ slot = "verb", of = ["remove-item", "ri", "del", "erase", "rd", "rmdir"] }],
+  predicate = "rm_recursive",
+}]
+
+[[rule]]
+id = "mv-out-of-zone"
+tier = "warn"
+pattern = "{head} * {last_scope}"
+arm = [{
+  asks = [{ slot = "verb", of = ["move-item", "mi", "move"] }],
+  predicate = "mv_out_of_zone",
+}]
+
+[[rule]]
+id = "bulk-delete-out-of-zone"
+tier = "warn"
+pattern = "{head} {sub} *"
+arm = [{ asks = [{ slot = "verb", of = ["find", "fd", "fdfind"] }], predicate = "bulk_delete" }]
+
+[[rule]]
+id = "device-write"
+tier = "block"
+arm = [
+  { asks = [{ slot = "redirect", of = ['\\\\.\\physicaldrive*'] }] },
+  {
+    asks = [{
+      slot = "verb",
+      of = ["format-volume", "clear-disk", "initialize-disk", "remove-partition", "mkfs*", "fdisk", "parted"],
+    }],
+  },
+]
+
+[[rule]]
+id = "disk-wipe"
+tier = "block"
+arm = [{ asks = [{ slot = "verb", of = ["sdelete", "shred", "wipefs"] }] }]
+
+[[rule]]
+id = "process-termination"
+tier = "block"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["stop-process", "spps"] },
+      { slot = "arg", of = ["lsass", "csrss", "wininit", "smss", "services", "winlogon"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["pkill"] }, { slot = "arg", of = ["init", "systemd", "sshd"] }] },
+]
+
+[[rule]]
+id = "credential-write"
+tier = "block"
+arm = [
+  { asks = [{ slot = "redirect", of = ["/etc/passwd", "/etc/shadow", "/etc/sudoers", "/etc/ssh/sshd_config"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["set-content", "out-file", "add-content", "tee"] },
+      { slot = "arg", of = ["/etc/passwd", "/etc/shadow", "/etc/sudoers", "/etc/ssh/sshd_config"] },
+    ],
+  },
+  {
+    asks = [
+      { slot = "verb", of = ["copy-item"] },
+      { slot = "arg", mode = "last", of = ["/etc/passwd", "/etc/shadow", "/etc/sudoers", "/etc/ssh/sshd_config"] },
+    ],
+  },
+  {
+    asks = [
+      { slot = "verb", of = ["move-item"] },
+      { slot = "arg", of = ["/etc/passwd", "/etc/shadow", "/etc/sudoers", "/etc/ssh/sshd_config"] },
+    ],
+  },
+]
+
+[[rule]]
+id = "system-shutdown"
+tier = "block"
+arm = [{
+  asks = [{ slot = "verb", of = ["stop-computer", "restart-computer"] }],
+  shape = ["!piped_in"],
+}]
+
+[[rule]]
+id = "history-wipe"
+tier = "block"
+arm = [
+  { asks = [{ slot = "redirect", of = ["*_history", "*.history", "*consolehost_history.txt", "/var/log/*"] }] },
+  { asks = [{ slot = "verb", of = ["clear-history"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["remove-item", "ri", "del"] },
+      { slot = "word", of = ["*_history", "*.history", "*consolehost_history.txt", "/var/log/*"] },
+    ],
+  },
+]
+
+[[rule]]
+id = "heredoc"
+tier = "allow"
+pattern = "heredoc"
+arm = [{ shape = ["heredoc"] }]
+
+[[rule]]
+id = "redirect-write"
+tier = "allow"
+pattern = "redirect-write"
+arm = [{ shape = ["redirect_real"] }]
+
+[[rule]]
+id = "inline-script"
+tier = "allow"
+arm = [
+  { asks = [{ slot = "verb", of = ["iex", "invoke-expression"] }], shape = ["has_args"] },
+  {
+    asks = [
+      { slot = "verb", of = ["pwsh", "powershell"] },
+      { slot = "word", of = ["-c", "-cmd", "-command", "-e", "-ec", "-enc", "-encodedcommand", "-encoded"] },
+    ],
+  },
+]
+
+[[rule]]
+id = "in-place-edit"
+tier = "allow"
+arm = [{ asks = [{ slot = "verb", of = ["set-content", "add-content", "out-file", "tee"] }] }]
+
+[[rule]]
+id = "network-download"
+tier = "allow"
+arm = [
+  { asks = [{ slot = "verb", of = ["invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "wget", "ssh"] }] },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["clone"] }] },
+]
+
+[[rule]]
+id = "background-job"
+tier = "allow"
+arm = [{ asks = [{ slot = "verb", of = ["start-job", "nohup", "setsid", "disown", "screen", "tmux"] }] }]
+
+[[rule]]
+id = "env-dump"
+tier = "allow"
+arm = [
+  { asks = [{ slot = "verb", of = ["printenv"] }] },
+  { asks = [{ slot = "wrap", of = ["env"] }], shape = ["!has_args"] },
+  {
+    asks = [
+      { slot = "verb", of = ["get-childitem", "gci", "ls", "dir"] },
+      { slot = "word", of = ["env:*"] },
+    ],
+  },
+]
+
+[[rule]]
+id = "pipe-to-shell"
+tier = "warn"
+pattern = "{head} *"
+arm = [
+  { shape = ["shell", "from_download"] },
+  {
+    asks = [{
+      slot = "word",
+      of = [
+        "*$(curl*", "*$(wget*", "*<(curl*", "*<(wget*", "*$(iwr*", "*$(irm*",
+        "*$(invoke-webrequest*",
+      ],
+    }],
+    shape = ["shell"],
+  },
+]
+
+[[rule]]
+id = "privilege-elevation"
+tier = "warn"
+pattern = "{head} {next} *"
+arm = [
+  { asks = [{ slot = "verb", of = ["start-process"] }, { slot = "pair", of = ["-verb runas"] }] },
+  { asks = [{ slot = "verb", of = ["sudo", "doas", "su", "pkexec"] }] },
+]
+
+[[rule]]
+id = "permission-escalation"
+tier = "warn"
+pattern = "{head} {sub} *"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["set-executionpolicy"] },
+      { slot = "word", of = ["bypass", "unrestricted"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["icacls"] }, { slot = "word", of = ["*everyone:f*"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["chmod"] },
+      { slot = "word", of = ["*777*", "*a+rwx*", "*o+w*", "*+s*", "*4755*"] },
+    ],
+  },
+]
+
+[[rule]]
+id = "killall"
+tier = "warn"
+arm = [
+  { asks = [{ slot = "verb", of = ["killall"] }] },
+  { asks = [{ slot = "verb", of = ["stop-process"] }, { slot = "word", of = ["-force"] }] },
+]
+
+[[rule]]
+id = "git-destructive"
+tier = "warn"
+pattern = "{head} {sub} *"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["git"] },
+      { slot = "sub", of = ["push"] },
+      { slot = "flag", of = ["-f", "--force", "--force-with-lease", "--mirror"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["reset"] }, { slot = "word", of = ["--hard"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["git"] },
+      { slot = "sub", of = ["clean"] },
+      { slot = "word", of = ["--force"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["clean"] }, { slot = "flag", of = ["-f"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["git"] },
+      { slot = "sub", of = ["checkout"] },
+      { slot = "flag", of = ["-f", "--force"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["checkout"] }, { slot = "dash", of = ["*"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["git"] },
+      { slot = "sub", of = ["restore"] },
+      { slot = "flag", mode = "none", of = ["-S", "--staged"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["branch"] }, { slot = "flag", of = ["-D"] }] },
+  {
+    asks = [
+      { slot = "verb", of = ["git"] },
+      { slot = "sub", of = ["stash"] },
+      { slot = "arg", of = ["drop", "clear"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["git"] }, { slot = "sub", of = ["filter-branch"] }] },
+]
+
+[[rule]]
+id = "network-exfil"
+tier = "warn"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["curl"] },
+      {
+        slot = "word",
+        of = [
+          "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "-F", "--form",
+          "-T", "--upload-file", "--data=*", "--form=*", "--upload-file=*",
+        ],
+      },
+    ],
+  },
+  {
+    asks = [
+      { slot = "verb", of = ["curl"] },
+      {
+        slot = "pair",
+        of = [
+          "-X post", "-X put", "-X patch", "-X delete",
+          "--request post", "--request put", "--request patch", "--request delete",
+        ],
+      },
+    ],
+  },
+  {
+    asks = [
+      { slot = "verb", of = ["wget"] },
+      { slot = "word", of = ["--post-data*", "--post-file*", "--body-file*", "--method=post", "--method=put"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["scp", "sftp"] }] },
+  { asks = [{ slot = "verb", of = ["rsync"] }, { slot = "arg", of = ["*:*"] }] },
+]
+
+[[rule]]
+id = "system-service"
+tier = "warn"
+arm = [
+  {
+    asks = [{
+      slot = "verb",
+      of = [
+        "set-service", "stop-service", "start-service", "restart-service",
+        "register-scheduledtask", "unregister-scheduledtask", "launchctl", "rc-service",
+        "systemctl", "service",
+      ],
+    }],
+  },
+  { asks = [{ slot = "verb", of = ["crontab"] }, { slot = "flag", mode = "none", of = ["-l"] }] },
+]
+
+[[rule]]
+id = "container-privileged"
+tier = "warn"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["docker", "podman"] },
+      { slot = "sub", of = ["run", "create", "exec"] },
+      {
+        slot = "word",
+        of = ["--privileged", "--pid=host", "--net=host", "--network=host", "*docker.sock*", "/:/*"],
+      },
+    ],
+  },
+  {
+    asks = [
+      { slot = "verb", of = ["docker", "podman"] },
+      { slot = "sub", of = ["system", "volume"] },
+      { slot = "word", of = ["prune"] },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["kubectl"] }, { slot = "word", of = ["delete", "drain", "cordon"] }] },
+]
+
+[[rule]]
+id = "global-install"
+tier = "warn"
+arm = [
+  {
+    asks = [
+      { slot = "verb", of = ["winget", "choco", "scoop", "apt", "apt-get", "dnf", "yum", "zypper", "apk", "brew"] },
+      {
+        slot = "word",
+        of = [
+          "install", "add", "remove", "del", "purge", "uninstall", "upgrade", "dist-upgrade",
+          "full-upgrade",
+        ],
+      },
+    ],
+  },
+  { asks = [{ slot = "verb", of = ["pacman"] }, { slot = "word", of = ["-S*", "-R*", "-U*"] }] },
+  { asks = [{ slot = "verb", of = ["npm", "pnpm", "yarn"] }, { slot = "word", of = ["-g", "--global", "global"] }] },
+  { asks = [{ slot = "verb", of = ["pip", "pip3"] }, { slot = "word", of = ["--break-system-packages", "--user"] }] },
+  { asks = [{ slot = "verb", of = ["cargo"] }, { slot = "sub", of = ["install", "uninstall"] }] },
+]
+
+[[rule]]
+id = "credential-access"
+tier = "warn"
+arm = [
+  {
+    asks = [{
+      slot = "word",
+      of = ["*.ssh/id_*", "*.aws/credentials*", "*.gnupg/*", "/etc/shadow", "*/.netrc", "*/.npmrc", "*/.pypirc"],
+    }],
+  },
+]

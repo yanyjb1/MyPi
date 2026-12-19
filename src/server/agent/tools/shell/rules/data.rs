@@ -1,0 +1,260 @@
+// The compiled-in rule tables, one per shell dialect, each parsed once, plus the rule, arm, and question shapes.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+use super::super::atoms::Dialect;
+use super::super::policy::Action;
+use super::super::primitives::glob;
+
+const POSIX: &str = include_str!("posix.toml");
+const PWSH: &str = include_str!("pwsh.toml");
+
+static POSIX_TABLE: OnceLock<Table> = OnceLock::new();
+static PWSH_TABLE: OnceLock<Table> = OnceLock::new();
+
+// One dialect's whole ruleset: engine conventions, per-command grammar, and rule rows.
+pub(crate) struct Table {
+    pub engine: Engine,
+    pub spec: BTreeMap<String, Spec>,
+    pub rows: Vec<Row>,
+}
+
+// Conventions every row leans on, kept out of the code so a new sink, vocabulary or path word is data.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Engine {
+    #[serde(default)]
+    pub null_sinks: Vec<String>,
+    #[serde(default)]
+    pub downloads: Vec<String>,
+    #[serde(default)]
+    pub shells: Vec<String>,
+    #[serde(default)]
+    pub read_only: Vec<String>,
+    #[serde(default)]
+    pub dangerous: Vec<String>,
+    #[serde(default)]
+    pub system_roots: Vec<String>,
+    #[serde(default)]
+    pub recursive_flags: Vec<String>,
+    #[serde(default)]
+    pub delete_flags: Vec<String>,
+    #[serde(default)]
+    pub exec_flags: Vec<String>,
+    #[serde(default = "unknown_tier")]
+    pub unknown: Action,
+    #[serde(default = "fallback_id")]
+    pub fallback_id: String,
+}
+
+fn unknown_tier() -> Action {
+    Action::Allow
+}
+
+fn fallback_id() -> String {
+    "unknown-command".to_string()
+}
+
+// One command's own grammar: whether it modifies another command, whether its first operand is a subcommand, and which flags swallow the next word.
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Spec {
+    #[serde(default)]
+    pub wrap: bool,
+    #[serde(default)]
+    pub sub: bool,
+    #[serde(default)]
+    pub value: Vec<String>,
+}
+
+impl Spec {
+    pub(crate) fn takes(&self, flag: &str) -> bool {
+        self.value.iter().any(|f| f.eq_ignore_ascii_case(flag))
+    }
+}
+
+// One rule row: its wire id, its default action, an optional wildcard template, and the arms it matches with.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Row {
+    pub id: String,
+    pub tier: Action,
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub arm: Vec<Arm>,
+}
+
+// One match arm: every question, shape and predicate it sets must hold.
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Arm {
+    #[serde(default)]
+    pub asks: Vec<Ask>,
+    #[serde(default)]
+    pub shape: Vec<String>,
+    #[serde(default)]
+    pub predicate: Option<String>,
+    #[serde(default)]
+    pub raw: Vec<Vec<String>>,
+}
+
+// One question about one column of the normalized command: any member, none, or the last one must match.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Ask {
+    pub slot: String,
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default)]
+    pub of: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Mode {
+    #[default]
+    Any,
+    None,
+    Last,
+}
+
+impl Arm {
+    // An arm that reads the whole command line once rather than one atom.
+    pub(crate) fn is_line(&self) -> bool {
+        !self.raw.is_empty()
+    }
+}
+
+impl Row {
+    pub(crate) fn is_line(&self) -> bool {
+        self.arm.iter().any(Arm::is_line)
+    }
+}
+
+impl Table {
+    pub(crate) fn line_rows(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|r| r.is_line())
+    }
+
+    pub(crate) fn atom_rows(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|r| !r.is_line())
+    }
+
+    // Does any row in this table name this verb? A verb no row names falls through to the engine's unknown policy.
+    pub(crate) fn knows_verb(&self, verb: &str) -> bool {
+        self.rows.iter().any(|r| {
+            r.arm.iter().any(|a| {
+                a.asks
+                    .iter()
+                    .any(|q| q.slot == "verb" && q.of.iter().any(|g| glob(g, verb, true)))
+            })
+        })
+    }
+
+    // Whether a redirect target is a harmless null sink rather than a real file write.
+    pub(crate) fn null_sink(&self, target: &str) -> bool {
+        self.engine
+            .null_sinks
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(target))
+    }
+
+    // Whether this verb is one that only reads the machine.
+    pub(crate) fn reads_only(&self, verb: &str) -> bool {
+        self.engine
+            .read_only
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(verb))
+    }
+
+    // Whether this verb hands a line to a shell interpreter.
+    pub(crate) fn is_shell(&self, verb: &str) -> bool {
+        self.engine
+            .shells
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(verb))
+    }
+
+    // The declared grammar of one verb, or None when it follows the default one.
+    pub(crate) fn grammar(&self, verb: &str) -> Option<&Spec> {
+        self.spec.get(&verb.to_ascii_lowercase())
+    }
+}
+
+// The table for one dialect: a table that fails to parse is a build error, never a silent fallback.
+pub(crate) fn table(dialect: Dialect) -> &'static Table {
+    match dialect {
+        Dialect::Posix => POSIX_TABLE.get_or_init(|| parse(POSIX)),
+        Dialect::Pwsh => PWSH_TABLE.get_or_init(|| parse(PWSH)),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    engine: Engine,
+    #[serde(default)]
+    spec: BTreeMap<String, Spec>,
+    #[serde(default)]
+    rule: Vec<Row>,
+}
+
+const SLOTS: &[&str] = &[
+    "wrap", "verb", "sub", "arg", "flag", "value", "pair", "dash", "redirect", "word",
+];
+const SHAPES: &[&str] = &[
+    "piped_in",
+    "heredoc",
+    "has_args",
+    "from_download",
+    "shell",
+    "redirect_real",
+];
+
+fn parse(text: &str) -> Table {
+    let file: File = toml::from_str(text).expect("the compiled-in shell rules parse");
+    let table = Table {
+        engine: file.engine,
+        spec: file.spec,
+        rows: file.rule,
+    };
+    validate(&table);
+    table
+}
+
+// A misspelt slot or shape fails the first classification instead of quietly never matching.
+fn validate(table: &Table) {
+    for row in &table.rows {
+        for arm in &row.arm {
+            for ask in &arm.asks {
+                assert!(
+                    SLOTS.contains(&ask.slot.as_str()),
+                    "unknown slot {} in {}",
+                    ask.slot,
+                    row.id
+                );
+            }
+            for shape in &arm.shape {
+                let name = shape.strip_prefix('!').unwrap_or(shape);
+                assert!(
+                    SHAPES.contains(&name),
+                    "unknown shape {shape} in {}",
+                    row.id
+                );
+            }
+        }
+    }
+}
+
+// Is this word a rule id either table declares? Tells a rule id from a command pattern in `audit.json`.
+pub(crate) fn is_rule_id(entry: &str) -> bool {
+    [Dialect::Posix, Dialect::Pwsh].iter().any(|d| {
+        let table = table(*d);
+        table.rows.iter().any(|r| r.id.eq_ignore_ascii_case(entry))
+            || table.engine.fallback_id.eq_ignore_ascii_case(entry)
+    })
+}

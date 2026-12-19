@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::{admit, runner};
+use super::{admit, atoms::Dialect, guard, runner};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
@@ -36,8 +36,11 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
     let raw = command.trim();
     anyhow::ensure!(!raw.is_empty(), "empty command");
     let admitted = admit::admit(env, "shell", raw)?;
-    // A shell is this batch's one opaque writer: nothing read of the tree before it answers for the tree after it.
-    env.run.lang.clear();
+    // A line that only reads leaves every page this batch has read standing.
+    let dialect = Dialect::of(&env.defaults.shell.backend);
+    if !guard::reads_only(&admitted.cmd, dialect) {
+        env.run.lang.clear();
+    }
 
     let cwd = env.workspace.cwd();
     let (text, exit) = runner::run(
