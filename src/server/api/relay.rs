@@ -196,12 +196,22 @@ impl Relay {
         self.report(gone);
         if !opening.is_empty() {
             let said = json!({"signal": "user", "text": opening});
-            self.deliver(session, Frame::new("stream", "signal", said), Some(viewer));
+            self.deliver(
+                session,
+                Frame::new("stream", "signal", said),
+                Some(viewer),
+                true,
+            );
         }
         // A compaction opens with no words of the user's: the other watchers are told it is running so they can mark the round live.
         if opened_by == "compact" {
             let said = json!({"signal": "compact", "turn": turn});
-            self.deliver(session, Frame::new("stream", "signal", said), Some(viewer));
+            self.deliver(
+                session,
+                Frame::new("stream", "signal", said),
+                Some(viewer),
+                true,
+            );
         }
     }
 
@@ -247,16 +257,20 @@ impl Relay {
         } = signal;
         if let Some(object) = content.as_object_mut() {
             object.insert("signal".to_string(), json!(name));
-        } else {
-            content = json!({"signal": name, "content": content});
         }
-        self.deliver(session, Frame::new("stream", "signal", content), None);
+        let buffered = matches!(name, "audit" | "audit_done");
+        self.deliver(
+            session,
+            Frame::new("stream", "signal", content),
+            None,
+            buffered,
+        );
     }
 
     // One line the api has to say, into the session's stream.
     pub(crate) fn notice(&self, session: i64, text: Text) {
         let payload = json!({"session": session, "text": text});
-        self.deliver(session, Frame::new("stream", "notice", payload), None);
+        self.deliver(session, Frame::new("stream", "notice", payload), None, true);
     }
 
     // The session is gone: its buffer, its turn, and every watcher's claim on it.
@@ -290,14 +304,19 @@ impl Relay {
                 match writer {
                     // The writer echoes its own letter, so its own copy carries no words.
                     Some(writer) => {
-                        self.deliver(session, Frame::new("stream", "signal", said), Some(&writer));
+                        self.deliver(
+                            session,
+                            Frame::new("stream", "signal", said),
+                            Some(&writer),
+                            true,
+                        );
                         self.send_one(
                             session,
                             &writer,
                             Frame::new("stream", "signal", json!({"signal": "mailbox"})),
                         );
                     }
-                    None => self.deliver(session, Frame::new("stream", "signal", said), None),
+                    None => self.deliver(session, Frame::new("stream", "signal", said), None, true),
                 }
                 return;
             }
@@ -406,7 +425,7 @@ impl Relay {
                 object.insert(key.clone(), value.clone());
             }
         }
-        self.deliver(session, Frame::new("stream", opened_by, payload), None);
+        self.deliver(session, Frame::new("stream", opened_by, payload), None, true);
     }
 
     // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
@@ -426,7 +445,7 @@ impl Relay {
             "compact": compact,
             "closed": closed,
         });
-        self.deliver(session, Frame::new("stream", opened_by, payload), None);
+        self.deliver(session, Frame::new("stream", opened_by, payload), None, true);
         let mut state = self.state();
         state.buffers.remove(&session);
         if closed {
@@ -445,7 +464,8 @@ impl Relay {
     }
 
     // One frame for every connection following this session; the issuer never reads its own write.
-    fn deliver(&self, session: i64, frame: Frame, issuer: Option<&str>) {
+    // Metadata signals set `buffered = false` so late joiners do not replay changes they already fetch on connect.
+    fn deliver(&self, session: i64, frame: Frame, issuer: Option<&str>, buffered: bool) {
         let mut state = self.state();
         let targets: Vec<(u64, Sender<Arc<Frame>>)> = state
             .conns
@@ -461,11 +481,13 @@ impl Relay {
             return;
         }
         let frame = Arc::new(frame);
-        state
-            .buffers
-            .entry(session)
-            .or_default()
-            .push(Arc::clone(&frame));
+        if buffered {
+            state
+                .buffers
+                .entry(session)
+                .or_default()
+                .push(Arc::clone(&frame));
+        }
         self.fanout(state, targets, frame);
     }
 

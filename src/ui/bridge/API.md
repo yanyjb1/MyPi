@@ -89,10 +89,14 @@ stream.
 A tool's name arrives on `tool_start` and nowhere else; pair it with `tool_end` by `call_id`.
 `text` is the unit that opens and closes: `boundary` ends it, so a block of prose never spans one.
 
-Signals name a write that landed: `signal: "model"` with the address, `"cwd"` with the path, `"name"`,
-`"effort"`, `"rewind"` with `turn`/`block`/`cut`, `"user"` and `"mailbox"` with the opening words, and
-`"compact"` with `turn` when another front end opens a compaction. A signal skips the front end that
-issued the write; live output, notices and the receipt go to everyone watching.
+Signals name a write that landed or a live turn/approval moment: `signal: "model"` with the address,
+`"cwd"` with the path, `"name"`, `"effort"`, `"rewind"` with `session`/`turn`/`block`, `"user"` and
+`"mailbox"` with the opening words, `"compact"` with `turn` when another front end opens a compaction,
+and `"audit"` / `"audit_done"` for tool approvals. Turn-opening signals and approval signals are kept
+in the session buffer so late joiners catch up; metadata signals (`"model"`, `"cwd"`, `"name"`,
+`"effort"`, `"rewind"`) are only sent live to current watchers. A signal from a write or turn opening
+skips the front end that issued it; live output, notices, approvals and the receipt go to everyone
+watching.
 
 ## 4. Reads
 
@@ -143,7 +147,7 @@ signal:
 3. `switch` takes `model`; the signal is `{"signal": "model", "model"}`.
 4. `effort` takes `effort`; the signal is `{"signal": "effort", "effort"}`.
 5. `rewind` takes `turn` and `block`; the signal is
-   `{"signal": "rewind", "turn", "block", "cut"}`.
+   `{"signal": "rewind", "session", "turn", "block"}`.
 
 `model` is `{"provider", "model"}` everywhere it appears.
 
