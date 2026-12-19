@@ -386,6 +386,14 @@ export function interrupt() {
   if (!held) return;
   post("interrupt", { session: held.id }).catch(failed);
 }
+
+// Answer one pending tool approval request on a session.
+export function decideAudit(session, id, decision, reason) {
+  const payload = { session, id, decision };
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (text) payload.reason = text;
+  return post("audit", payload).catch(failed);
+}
 // One meta write: the conversation it lands on, the field it changes, and the change itself.
 function meta(session, name, content) {
   return post("meta", { name, session, content: { session, ...content } });

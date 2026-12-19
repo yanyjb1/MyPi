@@ -61,6 +61,8 @@ function blank(id) {
     compacting: null,
     // Each landed compaction round's measured figures, by turn, so its banner can still say them.
     marks: new Map(),
+    // Pending tool approval requests for this session, FIFO, deduped by `id`.
+    audits: [],
   };
 }
 

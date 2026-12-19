@@ -1,0 +1,171 @@
+/* The approval card above the composer: scrollable command preview, symmetric allow/deny actions,
+   and a centered single-line optional deny reason field. */
+
+@layer components {
+  .audit {
+    min-width: 0;
+    max-width: var(--reading);
+    width: 100%;
+    margin: 0 auto 0.45rem;
+    padding: 0.5rem 0.65rem 0.55rem;
+    border: 1px solid rgb(var(--line-2));
+    border-left: 3px solid rgb(var(--warn));
+    border-radius: 3px;
+    background: rgb(var(--layer-1) / 0.92);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 4px 16px -4px rgb(var(--sink-2));
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+  }
+
+  .audit[hidden] {
+    display: none;
+  }
+
+  .audit-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: rgb(var(--ink-3));
+    min-width: 0;
+  }
+
+  .audit-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .audit-count {
+    flex: none;
+    color: rgb(var(--warn));
+  }
+
+  .audit-count[hidden] {
+    display: none;
+  }
+
+  .audit-cmd-wrap {
+    max-height: 11rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid rgb(var(--line));
+    border-radius: 2px;
+    background: rgb(var(--sink));
+    padding: 0.4rem 0.55rem;
+  }
+
+  .audit-cmd {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgb(var(--ink));
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .audit-pattern {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.35;
+    color: rgb(var(--ink-4));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .audit-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.3rem 0.55rem;
+  }
+
+  .audit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.25rem 0.55rem;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.35;
+    border-radius: 2px;
+    transition:
+      background 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .audit-btn.allow:hover {
+    border-color: rgb(var(--success) / 0.55);
+    background: rgb(var(--success) / 0.14);
+    color: rgb(var(--success));
+  }
+
+  .audit-btn.deny:hover {
+    border-color: rgb(var(--danger) / 0.55);
+    background: rgb(var(--danger) / 0.14);
+    color: rgb(var(--danger));
+  }
+
+  .audit-kbd {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: rgb(var(--ink-4));
+  }
+
+  .audit-reason-row {
+    display: flex;
+    justify-content: center;
+  }
+
+  .audit-reason {
+    width: min(28rem, 100%);
+    height: 1.8rem;
+    padding: 0 0.55rem;
+    border: 1px solid rgb(var(--line));
+    border-radius: 2px;
+    background: rgb(var(--sink));
+    color: rgb(var(--ink));
+    font-family: var(--mono);
+    font-size: 11.5px;
+    text-align: center;
+    outline: none;
+    transition: border-color 140ms ease;
+  }
+
+  .audit-reason:focus {
+    border-color: rgb(var(--accent) / 0.6);
+  }
+
+  .audit-reason::placeholder {
+    color: rgb(var(--ink-4));
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .audit-kbd {
+      display: none;
+    }
+
+    .audit-btn {
+      justify-content: center;
+      min-height: 2.1rem;
+    }
+
+    .audit-reason {
+      font-size: 16px;
+      height: 2.15rem;
+    }
+  }
+}

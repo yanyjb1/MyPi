@@ -9,6 +9,7 @@ import * as theme from "./core/theme.js";
 import * as rail from "./components/rail.js";
 import * as capsule from "./components/composer/mods.js";
 import * as input from "./components/composer/input.js";
+import * as audit from "./components/composer/audit.js";
 import { keys, submit } from "./components/composer/keys.js";
 import { send } from "./components/composer/talk.js";
 import { enter, fresh, head } from "./components/chat/list.js";
@@ -65,9 +66,14 @@ function paint(reason) {
     drawPanels();
     return;
   }
+  if (reason === "audit") {
+    audit.draw();
+    return;
+  }
   rail.draw();
   head();
   capsule.draw();
+  audit.draw();
   sheet.draw();
   drawPanels();
   dial.draw();
@@ -96,6 +102,7 @@ citation.wire();
 keys();
 rail.wire();
 input.wire();
+audit.wire();
 capsule.wire();
 follow();
 dial.wire();

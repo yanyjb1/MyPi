@@ -115,6 +115,7 @@ export function resetStream(held) {
   }
   held.busy = false;
   held.compacting = null;
+  held.audits = [];
   forget();
 }
 
@@ -188,6 +189,26 @@ export function absorb(held, frame) {
           appendUniqueUser(round, opened);
           announce();
         }
+      }
+    } else if (payload.signal === "audit") {
+      const id = payload.id;
+      if (id && !held.audits.some((item) => item.id === id)) {
+        held.audits.push({
+          id: String(id),
+          tool: String(payload.tool || "shell"),
+          reasons: String(payload.reasons || ""),
+          detail: String(payload.detail || ""),
+          patterns: Array.isArray(payload.patterns) ? payload.patterns.map(String) : [],
+          spans: payload.spans || null,
+        });
+        if (state.active === held.id) announce("audit");
+      }
+    } else if (payload.signal === "audit_done") {
+      const id = payload.id;
+      if (id) {
+        const before = held.audits.length;
+        held.audits = held.audits.filter((item) => item.id !== id);
+        if (held.audits.length !== before && state.active === held.id) announce("audit");
       }
     }
     return;

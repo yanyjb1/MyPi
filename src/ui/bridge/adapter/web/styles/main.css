@@ -11,6 +11,7 @@
 @import url("components/chat.css") layer(components);
 @import url("components/tool.css") layer(components);
 @import url("components/composer.css") layer(components);
+@import url("components/audit.css") layer(components);
 @import url("components/dial.css") layer(components);
 @import url("components/panel.css") layer(components);
 @import url("components/figures.css") layer(components);
