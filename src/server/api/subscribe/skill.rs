@@ -19,22 +19,25 @@ pub(crate) fn body(api: &Api, session: i64, ask: &Value) -> Result<Option<String
     Ok(Some(text))
 }
 
-// The skill body in front of whatever the ask already carried as its prefix, one blank line between.
-pub(crate) fn lead(body: Option<String>, prefix: Option<String>) -> Option<String> {
-    let Some(body) = body else {
-        return prefix;
-    };
-    let mut out = String::with_capacity(body.len() + 2);
-    out.push_str(body.trim_end());
-    out.push_str("\n\n");
-    if let Some(prefix) = prefix {
-        out.push_str(&prefix);
+// The parts in order before the user's words, one blank line between; `None` when every part is empty.
+pub(crate) fn lead(
+    body: Option<String>,
+    prepare: Option<String>,
+    prefix: Option<String>,
+) -> Option<String> {
+    let head = [body, prepare]
+        .into_iter()
+        .flatten()
+        .map(|part| part.trim_end().to_string())
+        .reduce(|a, b| a + "\n\n" + &b);
+    match (head, prefix) {
+        (Some(head), Some(prefix)) => Some(format!("{head}\n\n{prefix}")),
+        (head, prefix) => head.or(prefix),
     }
-    Some(out)
 }
 
 // Where the session stands: the booked handle's directory, else the session row's.
-fn cwd(api: &Api, session: i64) -> Result<PathBuf, Refuse> {
+pub(crate) fn cwd(api: &Api, session: i64) -> Result<PathBuf, Refuse> {
     if let Some(cwd) = api.ledger().cwd(session) {
         return Ok(cwd);
     }

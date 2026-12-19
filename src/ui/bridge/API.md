@@ -98,6 +98,14 @@ in the session buffer so late joiners catch up; metadata signals (`"model"`, `"c
 skips the front end that issued it; live output, notices, approvals and the receipt go to everyone
 watching.
 
+`"user"` and `"mailbox"` carry `prefix` and `suffix` as well, when the line had any: what a front end
+sent, plus whatever the server composed into the lead, so a front end that composed none of it still
+shows what the model heard. The front end that wrote the line is the one exception — the stream skips
+it, and its own copy of `"user"` is not sent at all while its own copy of `"mailbox"` carries no words
+but does carry the `prefix` and `suffix` its block is still missing. A compaction's start reaches the
+other watchers as `"compact"`, so they can mark the round live; the front end that asked is answered
+by the `compact` reply instead.
+
 ## 4. Reads
 
 1. `init` takes `session` and answers `structure` (each round's `turn`, `ranges`, `compact`),
@@ -127,7 +135,7 @@ A `sessions` row carries the session's own columns plus `first_user`, `bytes`, `
 3. `memo` takes `session`, `op`, `scope`, `name` and `content`, and answers `{}`.
 4. `default_model` takes `model` and answers `{}`.
 5. `interrupt` takes `session` and answers `{}`.
-6. `mailbox` takes `session`, `text`, `prefix` and `suffix`, and answers `{}`.
+6. `mailbox` takes `session`, `text`, `prefix`, `suffix` and an optional `prepare`, and answers `{}`.
 7. `meta` takes `name` and `content`, and answers `{}`; the result is a signal on the stream.
 
 `init` without `fallback` takes the directory as given and refuses one that does not exist: the
@@ -153,9 +161,10 @@ signal:
 
 ## 6. Opening a turn
 
-1. `submit` takes `session`, `text`, `prefix`, `suffix` and an optional `effort`, and answers
-   `turn`. The `effort` is the rung this turn runs with, landing on the session's config before the
-   turn opens, so a resumed session that only changed its rung keeps it.
+1. `submit` takes `session`, `text`, `prefix`, `suffix`, an optional `prepare` and an optional
+   `effort`, and answers `turn`, plus `prefix` and `suffix` when the line carried any. The `effort` is
+   the rung this turn runs with, landing on the session's config before the turn opens, so a resumed
+   session that only changed its rung keeps it.
 2. `compact` takes `session`, `retention` (`{"chars"}` or `{"blocks"}`) and `focus`, and answers
    `turn`.
 
@@ -165,6 +174,14 @@ that must wait goes to `mailbox` instead. A child session takes no messages and 
 
 `prefix` and `suffix` are carried in front of and behind the user's words. They are how a front end
 tells the model what it cannot otherwise know — a chat has no clock.
+
+`prepare` asks for the workspace preparation — its directory, the document that governs it and what
+that document declares, and a manifest when there is one — to become part of that lead, in front of
+the `prefix` the front end sent. A skill's body, when the ask names one, goes in front of the
+preparation. The server reads it, so no front end reads the workspace for itself; with
+`config.server.agent.loop.autoPrepare` set, the server applies it on its own to a session's first
+message and to its first after a compaction, and only there. The `prefix` a reply or a signal echoes
+is the whole composed lead, so a front end never has to reproduce it.
 
 ## 7. The door's own frames
 
@@ -218,3 +235,6 @@ Four things here have a single owner elsewhere, and a change to one is a change 
 3. The live `kind`s in §3 — the relay's payloads, and `adapter/events.rs`'s two lists.
 4. The receipt — the frame carrying `ranges` and `closed`, which `manager/held.rs` also reads to
    know a round went on or ended.
+
+What a `prepare` expands to, and when the configuration asks for it unasked, is
+`src/server/api/subscribe/prepare.rs`.

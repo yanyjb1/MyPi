@@ -539,15 +539,17 @@ fn take_mail(
             &inner.writer,
             turn,
             BlockKind::User,
-            letter.prefix,
+            letter.prefix.clone(),
             letter.text.clone(),
-            letter.suffix,
+            letter.suffix.clone(),
         )?;
         inner.emit(
             handle.id,
             Element::Mailbox {
                 turn,
                 text: Some(letter.text),
+                prefix: letter.prefix,
+                suffix: letter.suffix,
             },
         );
         transcript.append_user(msg);

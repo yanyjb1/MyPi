@@ -157,6 +157,16 @@ pub(crate) fn opt_str_of<'a>(value: &'a Value, key: &str) -> Result<Option<&'a s
     }
 }
 
+pub(crate) fn opt_bool_of(value: &Value, key: &str) -> Result<Option<bool>, Refuse> {
+    match value.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| Refuse::new("payload_key_bad").args(json!({"key": key}))),
+    }
+}
+
 pub(crate) fn ranges_of(value: &Value, key: &str) -> Result<Vec<[i64; 2]>, Refuse> {
     let items = value
         .get(key)

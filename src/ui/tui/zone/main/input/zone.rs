@@ -39,8 +39,7 @@ pub struct InputZone {
     pub(super) pending_exits: Vec<ExitRequest>,
     pub(super) queue: Queue,
     pub(super) in_flight: Option<String>,
-    pub(super) pending_open: Option<(Option<String>, Option<String>, String, String)>,
-    pub(super) prepare_pending: bool,
+    pub(super) pending_open: Option<(Option<String>, Option<String>, bool, String, String)>,
     pub(super) esc_armed: Option<Instant>,
     pub(super) enter_armed: Option<Instant>,
     pub(super) pending_notice: VecDeque<Waiting>,
@@ -76,7 +75,6 @@ impl Default for InputZone {
             queue: Queue::default(),
             in_flight: None,
             pending_open: None,
-            prepare_pending: true,
             esc_armed: None,
             enter_armed: None,
             pending_notice: VecDeque::new(),
@@ -236,12 +234,11 @@ impl InputZone {
     pub(in crate::ui::tui::zone::main) fn attach(&mut self, session: i64, _size: TermSize) {
         self.data.turn();
         self.session = Some(session);
-        self.prepare_pending = false;
         self.queue.clear();
         self.in_flight = None;
         self.pending_notice.clear();
-        if let Some((prefix, skill, text, effort)) = self.pending_open.take() {
-            self.dispatch_submit(session, prefix, skill, text, effort);
+        if let Some((prefix, skill, prepare, text, effort)) = self.pending_open.take() {
+            self.dispatch_submit(session, prefix, skill, prepare, text, effort);
         }
         self.ask_session("meta");
         self.ask_session("usage");
@@ -251,7 +248,6 @@ impl InputZone {
     pub(in crate::ui::tui::zone::main) fn detach(&mut self) {
         self.session = None;
         self.data.turn();
-        self.prepare_pending = false;
         self.blank();
         self.want(DEFAULT_MODEL_KEY);
         self.bump();
@@ -297,8 +293,13 @@ impl InputZone {
         self.bump();
     }
 
-    pub(in crate::ui::tui::zone::main) fn on_mailbox(&mut self) {
-        self.opened();
+    // The server took this front end's queued line: its own words are here, and the lead and tail the server composed.
+    pub(in crate::ui::tui::zone::main) fn on_mailbox(
+        &mut self,
+        prefix: Option<String>,
+        suffix: Option<String>,
+    ) {
+        self.opened(prefix, suffix);
         self.bump();
     }
 

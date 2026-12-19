@@ -76,7 +76,9 @@ impl MainZone {
                     FromHistory::Tick => self.input.on_tick(),
                     FromHistory::Usage => self.input.on_usage(),
                     FromHistory::Busy(on) => self.input.on_busy(on),
-                    FromHistory::Mailbox => self.input.on_mailbox(),
+                    FromHistory::Mailbox { prefix, suffix } => {
+                        self.input.on_mailbox(prefix, suffix);
+                    }
                     FromHistory::Cwd { path, temporary } => {
                         self.apply_cwd(&path, temporary, false);
                     }

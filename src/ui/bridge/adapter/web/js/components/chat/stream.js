@@ -227,6 +227,14 @@ export function absorb(held, frame) {
     return;
   }
 
+  if (frame.name === "compact") {
+    const current = held.compacting;
+    if (!current || current.turn !== turn) {
+      held.compacting = { turn, before: null, after: null };
+      const round = activeRound(held, turn, true);
+      round.compact = true;
+    }
+  }
   announce(piece(held, payload, turn) ? "all" : "tail");
 }
 

@@ -24,7 +24,7 @@ use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::zone::{Claim, Frame, Kind, Shared, Structure, TermSize};
 
 // The classes the zone reads.
-const KINDS: &[Kind] = &[Kind::Call, Kind::Stream, Kind::Notice];
+const KINDS: &[Kind] = &[Kind::Call, Kind::Subscribe, Kind::Stream, Kind::Notice];
 
 // The sight line until the config answers.
 const DEFAULT_FOCUS_LINE: u16 = 3;

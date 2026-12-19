@@ -16,7 +16,8 @@ use super::super::registry::{self, Value};
 #[cfg(feature = "browser")]
 use super::super::rules::Rules;
 use super::super::schema::{
-    KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS, KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_MAX_RETRIES,
+    KEY_CONFIG_SERVER_AGENT_LOOP_AUTO_PREPARE, KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS,
+    KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_MAX_RETRIES,
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_RETRY_INTERVAL,
     KEY_CONFIG_SERVER_AGENT_LOOP_REQUEST_RETRY_TIMEOUT, KEY_CONFIG_SERVER_AGENT_LOOP_SCROOGE,
     KEY_CONFIG_SERVER_AGENT_LOOP_TOOLS_MEMO_FOLDER,
@@ -364,6 +365,15 @@ impl Config {
             Some(Value::Int(n)) => Some(usize::try_from(*n).unwrap_or(0)),
             _ => None,
         }
+    }
+
+    // Whether a session's first message and its first after a compaction carry the workspace preparation.
+    pub fn auto_prepare(&self) -> bool {
+        self.effective(None)
+            .values
+            .get(KEY_CONFIG_SERVER_AGENT_LOOP_AUTO_PREPARE)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 
     // Forbid a model change mid-session.

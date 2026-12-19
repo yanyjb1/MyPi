@@ -11,13 +11,18 @@ pub struct Outgoing {
     pub prefix: Option<String>,
     pub skill: Option<String>,
     pub text: String,
+    pub prepare: bool,
 }
 
 impl Outgoing {
     pub fn line(&self) -> String {
-        match &self.skill {
-            Some(skill) => format!("/skills {skill} {}", self.text),
-            None => self.text.clone(),
+        if self.prepare {
+            format!("/prepare {}", self.text)
+        } else {
+            match &self.skill {
+                Some(skill) => format!("/skills {skill} {}", self.text),
+                None => self.text.clone(),
+            }
         }
     }
 
@@ -30,6 +35,7 @@ impl Outgoing {
                 "prefix": self.prefix,
                 "skill": self.skill,
                 "text": self.text,
+                "prepare": self.prepare,
             }),
         )
     }

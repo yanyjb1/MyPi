@@ -59,6 +59,7 @@ pub enum Done {
         prefix: Option<String>,
         skill: Option<String>,
         text: String,
+        prepare: bool,
     },
     Exit(ExitRequest),
     Hire(Hire),

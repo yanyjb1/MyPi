@@ -176,6 +176,8 @@ impl Relay {
         turn: i64,
         opened_by: &'static str,
         opening: &str,
+        prefix: Option<&str>,
+        suffix: Option<&str>,
     ) {
         let gone = {
             let mut state = self.state();
@@ -195,7 +197,8 @@ impl Relay {
         };
         self.report(gone);
         if !opening.is_empty() {
-            let said = json!({"signal": "user", "text": opening});
+            let mut said = json!({"signal": "user", "text": opening});
+            with_parts(&mut said, prefix, suffix);
             self.deliver(
                 session,
                 Frame::new("stream", "signal", said),
@@ -295,14 +298,20 @@ impl Relay {
     fn event(&self, event: Event) {
         let session = event.session;
         let element = match event.element {
-            Element::Mailbox { turn, text } => {
+            Element::Mailbox {
+                turn,
+                text,
+                prefix,
+                suffix,
+            } => {
                 let writer = self.slot_opened(session, turn);
-                let said = match &text {
+                let mut said = match &text {
                     Some(text) => json!({"signal": "mailbox", "text": text}),
                     None => json!({"signal": "mailbox"}),
                 };
+                with_parts(&mut said, prefix.as_deref(), suffix.as_deref());
                 match writer {
-                    // The writer echoes its own letter, so its own copy carries no words.
+                    // The writer echoes its own words, so its own copy carries only the lead and tail its block still lacks.
                     Some(writer) => {
                         self.deliver(
                             session,
@@ -310,11 +319,9 @@ impl Relay {
                             Some(&writer),
                             true,
                         );
-                        self.send_one(
-                            session,
-                            &writer,
-                            Frame::new("stream", "signal", json!({"signal": "mailbox"})),
-                        );
+                        let mut mine = json!({"signal": "mailbox"});
+                        with_parts(&mut mine, prefix.as_deref(), suffix.as_deref());
+                        self.send_one(session, &writer, Frame::new("stream", "signal", mine));
                     }
                     None => self.deliver(session, Frame::new("stream", "signal", said), None, true),
                 }
@@ -425,7 +432,12 @@ impl Relay {
                 object.insert(key.clone(), value.clone());
             }
         }
-        self.deliver(session, Frame::new("stream", opened_by, payload), None, true);
+        self.deliver(
+            session,
+            Frame::new("stream", opened_by, payload),
+            None,
+            true,
+        );
     }
 
     // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
@@ -445,7 +457,12 @@ impl Relay {
             "compact": compact,
             "closed": closed,
         });
-        self.deliver(session, Frame::new("stream", opened_by, payload), None, true);
+        self.deliver(
+            session,
+            Frame::new("stream", opened_by, payload),
+            None,
+            true,
+        );
         let mut state = self.state();
         state.buffers.remove(&session);
         if closed {
@@ -527,6 +544,18 @@ impl Relay {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+// The lead and tail a user line carried; only what is not empty is worth sending.
+fn with_parts(said: &mut Value, prefix: Option<&str>, suffix: Option<&str>) {
+    if let Some(object) = said.as_object_mut() {
+        if let Some(prefix) = prefix.filter(|s| !s.is_empty()) {
+            object.insert("prefix".to_string(), json!(prefix));
+        }
+        if let Some(suffix) = suffix.filter(|s| !s.is_empty()) {
+            object.insert("suffix".to_string(), json!(suffix));
+        }
     }
 }
 

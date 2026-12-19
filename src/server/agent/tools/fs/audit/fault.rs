@@ -382,7 +382,10 @@ fn place(
         let slot = shell.slots.iter().find(|slot| covers(slot, fault.line))?;
         Some((shell.call_id.clone(), slot.insert_at))
     }) {
-        groups.entry((call_id, at)).or_default().push(hanging(fault));
+        groups
+            .entry((call_id, at))
+            .or_default()
+            .push(hanging(fault));
         return;
     }
     if let Some(shell) = mine().rev().find(|shell| shell.seam) {

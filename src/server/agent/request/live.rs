@@ -24,6 +24,8 @@ pub enum Element {
     Mailbox {
         turn: i64,
         text: Option<String>,
+        prefix: Option<String>,
+        suffix: Option<String>,
     },
     // A turn's structure: the id ranges its blocks occupy so far, in landing order, whether it is the compaction that rewrote the history, and whether the turn has ended. A receipt that has not ended names one batch of a turn still running.
     Structure {

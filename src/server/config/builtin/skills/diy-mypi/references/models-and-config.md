@@ -66,6 +66,8 @@ config:
       defaultModel: "deepseek:deepseek-chat"
     agent:
       skillAutoInjection: true
+      loop:
+        autoPrepare: true
     platform:
       timezone: UTC+8
       stamp:
@@ -84,8 +86,6 @@ config:
         tree:
           cherishYourWords: true
         main:
-          input:
-            autoPrepare: true
           history:
             focusLine: 3
             scrollHeight: 5

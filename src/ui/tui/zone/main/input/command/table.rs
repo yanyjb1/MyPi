@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::meta::{self, Arg, Call, CommandMeta, Done, Write};
-use super::prepare;
 use crate::ui::tui::zone::Frame;
 use crate::ui::tui::zone::main::desk::{Effect, Hire, MemoAsk, MemoScope};
 use crate::ui::tui::zone::main::input::{ExitRequest, Notice};
@@ -42,7 +41,7 @@ pub const TABLE: &[CommandMeta] = &[
     cmd("/profile", &[], &[Arg::Profile], "cmd_profile", run_profile),
     cmd("/usage", &[], &[], "cmd_usage", run_usage),
     cmd("/memo", &[], &[Arg::Text], "cmd_memo", run_memo),
-    cmd("/prepare", &[], &[Arg::Text], "cmd_prepare", prepare::run),
+    cmd("/prepare", &[], &[Arg::Text], "cmd_prepare", run_prepare),
     cmd("/resume", &[], &[], "cmd_resume", |_| {
         Done::Exit(ExitRequest::OpenResume)
     }),
@@ -300,6 +299,17 @@ fn run_skills(call: &mut Call<'_>) -> Done {
         prefix: None,
         skill: Some(name.to_string()),
         text: message.to_string(),
+        prepare: false,
+    }
+}
+
+// A message whose lead is the workspace's own: `/prepare`, with or without words of its own.
+fn run_prepare(call: &mut Call<'_>) -> Done {
+    Done::Submit {
+        prefix: None,
+        skill: None,
+        text: call.args.trim().to_string(),
+        prepare: true,
     }
 }
 

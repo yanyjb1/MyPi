@@ -205,8 +205,7 @@ impl ReservedZone {
                     decision,
                     reason,
                 } => {
-                    let mut payload =
-                        json!({"session": session, "id": id, "decision": decision});
+                    let mut payload = json!({"session": session, "id": id, "decision": decision});
                     if let Some(reason) = reason {
                         payload["reason"] = json!(reason);
                     }

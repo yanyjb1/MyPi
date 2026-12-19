@@ -410,9 +410,13 @@ fn open_turn(
         pen::turn::Start::Wake { text } => Some(text.clone()),
         _ => None,
     };
-    let user = match &start {
-        pen::turn::Start::User { text, .. } => Some(text.clone()),
-        _ => None,
+    let (user, prefix, suffix) = match &start {
+        pen::turn::Start::User {
+            text,
+            prefix,
+            suffix,
+        } => (Some(text.clone()), prefix.clone(), suffix.clone()),
+        _ => (None, None, None),
     };
     handle.stop.reset();
     let mode = mode_of(&start);
@@ -424,7 +428,15 @@ fn open_turn(
     }
     handle.transcript().started();
     if queued {
-        inner.emit(handle.id, Element::Mailbox { turn, text: user });
+        inner.emit(
+            handle.id,
+            Element::Mailbox {
+                turn,
+                text: user,
+                prefix,
+                suffix,
+            },
+        );
     }
     if let Some(text) = wake {
         inner.emit(handle.id, Element::Stream(Stream::Wake(text)));

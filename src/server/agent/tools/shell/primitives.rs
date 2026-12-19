@@ -64,7 +64,9 @@ fn lexical_abs(p: &Path) -> PathBuf {
 pub(crate) fn is_system_root(target: &str, roots: &[String]) -> bool {
     let tl = target.to_ascii_lowercase();
     let trimmed = tl.trim_end_matches(['/', '\\']);
-    roots.iter().any(|r| r.eq_ignore_ascii_case(&tl) || r.eq_ignore_ascii_case(trimmed))
+    roots
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(&tl) || r.eq_ignore_ascii_case(trimmed))
 }
 
 // `*` matches any run of characters, `?` one character; the whole text must be covered.

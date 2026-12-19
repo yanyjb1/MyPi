@@ -4,8 +4,14 @@ pub(super) enum FromHistory {
     Tick,
     Usage,
     Busy(bool),
-    Mailbox,
-    Cwd { path: String, temporary: bool },
+    Mailbox {
+        prefix: Option<String>,
+        suffix: Option<String>,
+    },
+    Cwd {
+        path: String,
+        temporary: bool,
+    },
 }
 
 pub(super) enum FromInput {

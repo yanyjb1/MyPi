@@ -12,7 +12,6 @@ use crate::ui::tui::zone::Frame;
 use crate::ui::tui::zone::main::val::Val;
 
 const GIT_SCAN_KEY: &str = "config.ui.tui.zone.main.input.deco.gitScanInterval";
-const AUTO_PREPARE_KEY: &str = "config.ui.tui.zone.main.input.autoPrepare";
 const FX_CURRENCY_KEY: &str = "config.ui.tui.fx.currency";
 pub(super) const DEFAULT_MODEL_KEY: &str = "config.server.api.defaultModel";
 const HOME_KEY: &str = "config.server.platform.home";
@@ -27,7 +26,6 @@ impl InputZone {
         self.booted = true;
         for key in [
             GIT_SCAN_KEY,
-            AUTO_PREPARE_KEY,
             FX_CURRENCY_KEY,
             DEFAULT_MODEL_KEY,
             LANG_KEY,
@@ -135,9 +133,6 @@ impl InputZone {
                 if let Some(seconds) = value.and_then(Value::as_u64) {
                     self.data.git_scan = Some(Duration::from_secs(seconds.max(1)));
                 }
-            }
-            AUTO_PREPARE_KEY => {
-                self.data.auto_prepare = value.and_then(Value::as_bool).unwrap_or(false);
             }
             HOME_KEY => {
                 if let Some(home) = value.and_then(Value::as_str) {

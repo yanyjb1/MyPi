@@ -185,17 +185,18 @@ impl<'a> Record<'a> {
             return false;
         }
         let engine = &self.table.engine;
-        let flagged = self
-            .tail
-            .iter()
-            .any(|t| engine.delete_flags.iter().any(|d| d.eq_ignore_ascii_case(t)));
+        let flagged = self.tail.iter().any(|t| {
+            engine
+                .delete_flags
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(t))
+        });
         let exec_rm = self.tail.windows(2).any(|w| {
             engine
                 .exec_flags
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(w[0]))
-                && (w[1].eq_ignore_ascii_case("rm")
-                    || w[1].to_ascii_lowercase().starts_with("rm,"))
+                && (w[1].eq_ignore_ascii_case("rm") || w[1].to_ascii_lowercase().starts_with("rm,"))
         });
         flagged || exec_rm
     }
@@ -306,7 +307,9 @@ fn split_tail<'a>(tail: &'a [String], grammar: Option<&Spec>) -> Parts<'a> {
 
 // A statement-position arm reads no atom: every group must have one substring present in the whole line.
 pub(crate) fn line_matches(arm: &Arm, raw_lower: &str) -> bool {
-    arm.raw
-        .iter()
-        .all(|group| group.iter().any(|s| raw_lower.contains(&s.to_ascii_lowercase())))
+    arm.raw.iter().all(|group| {
+        group
+            .iter()
+            .any(|s| raw_lower.contains(&s.to_ascii_lowercase()))
+    })
 }

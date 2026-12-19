@@ -12,8 +12,10 @@ use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run};
 // One message's rows: a top bar, the body, a bottom bar.
 pub(crate) fn rows(block: &Block, width: usize) -> Vec<Row> {
     let text = block.body();
-    // A prepared message may have no words of its own: its context rode in the prefix.
-    if text.trim().is_empty() {
+    let bare = text.trim().is_empty()
+        && block.prefix.as_deref().is_none_or(|s| s.trim().is_empty())
+        && block.suffix.as_deref().is_none_or(|s| s.trim().is_empty());
+    if bare {
         return Vec::new();
     }
     let fill = Ink::Fixed(fixed::USER_BG);

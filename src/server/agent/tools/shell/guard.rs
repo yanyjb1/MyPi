@@ -179,7 +179,11 @@ pub(crate) fn classify(
     let mut hits = Collector::new(policy, dialect, table);
 
     for row in table.line_rows() {
-        if row.arm.iter().any(|a| a.is_line() && line_matches(a, &raw_lower)) {
+        if row
+            .arm
+            .iter()
+            .any(|a| a.is_line() && line_matches(a, &raw_lower))
+        {
             hits.row(row, command.to_string(), None);
         }
     }

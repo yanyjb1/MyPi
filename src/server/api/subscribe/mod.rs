@@ -3,6 +3,7 @@
 pub(crate) mod close;
 pub(crate) mod compact;
 pub(crate) mod mail;
+pub(crate) mod prepare;
 pub(crate) mod skill;
 pub(crate) mod submit;
 pub(crate) mod watch;

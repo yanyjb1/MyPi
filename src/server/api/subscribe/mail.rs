@@ -15,6 +15,7 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<(
     // A skill's body leads the letter; the front end only names it.
     let prefix = super::skill::lead(
         super::skill::body(api, session, ask)?,
+        super::prepare::text(api, session, ask)?,
         opt_str_of(ask, "prefix")?.map(str::to_string),
     );
     let suffix = opt_str_of(ask, "suffix")?.map(str::to_string);

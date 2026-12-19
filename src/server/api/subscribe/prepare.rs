@@ -1,8 +1,12 @@
-// `/prepare` — the workspace facts in front of one message.
+// The workspace preparation a submit or a mailbox letter asks for, resolved from the session's directory.
 
 use std::path::{Path, PathBuf};
 
-use super::meta::{Call, Done};
+use anyhow::Result;
+use serde_json::Value;
+
+use crate::server::api::route::opt_bool_of;
+use crate::server::api::{Api, Refuse};
 
 const TERMS: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "AI.md"];
 const AI: &str = "AI.md";
@@ -13,21 +17,38 @@ const SECTIONS: [&str; 4] = [
     "[dev-dependencies]",
 ];
 
-pub(super) fn run(call: &mut Call<'_>) -> Done {
-    let text = call.args.to_string();
-    Done::Submit {
-        prefix: payload(&call.data.cwd, !text.is_empty()),
-        skill: None,
-        text,
+// The preparation text this ask expands to; `None` = neither the ask nor the config asked for it.
+pub(crate) fn text(api: &Api, session: i64, ask: &Value) -> Result<Option<String>, Refuse> {
+    if !wanted(api, session, ask)? {
+        return Ok(None);
     }
+    let cwd = super::skill::cwd(api, session)?;
+    let words = ask
+        .get("text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.trim().is_empty());
+    Ok(payload(&cwd, words))
 }
 
-pub(crate) fn payload(cwd: &str, body: bool) -> Option<String> {
-    let cwd = cwd.trim();
-    if cwd.is_empty() {
+// Explicit `prepare: true`, or the config's switch on a session whose last landed round is a compaction or none.
+fn wanted(api: &Api, session: i64, ask: &Value) -> Result<bool, Refuse> {
+    if opt_bool_of(ask, "prepare")?.unwrap_or(false) {
+        return Ok(true);
+    }
+    if !api.cfg().auto_prepare() {
+        return Ok(false);
+    }
+    let reader = api.reader()?;
+    let list = reader.list(session)?;
+    Ok(list
+        .last()
+        .is_none_or(|row| row["is_compaction"].as_bool() == Some(true)))
+}
+
+fn payload(cwd: &Path, words: bool) -> Option<String> {
+    if cwd.as_os_str().is_empty() {
         return None;
     }
-    let cwd = Path::new(cwd);
     let mut out = format!("cwd: {}\n", cwd.display());
     let picked = TERMS.iter().find_map(|&name| {
         std::fs::read_to_string(cwd.join(name))
@@ -45,7 +66,7 @@ pub(crate) fn payload(cwd: &str, body: bool) -> Option<String> {
     if let Some(text) = manifest(cwd) {
         section(&mut out, "Cargo.toml", &text);
     }
-    if body {
+    if words {
         out.push_str("\n==> user\n");
     }
     Some(out)

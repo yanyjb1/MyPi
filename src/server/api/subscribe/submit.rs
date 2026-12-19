@@ -12,6 +12,7 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<V
     let message = Message::Submit {
         prefix: super::skill::lead(
             super::skill::body(api, session, ask)?,
+            super::prepare::text(api, session, ask)?,
             opt_str_of(ask, "prefix")?.map(str::to_string),
         ),
         text: str_of(ask, "text")?.to_string(),
@@ -48,16 +49,37 @@ pub(crate) fn open(
         return Err(Refuse::new("child_message"));
     }
     // A compaction opens with no words of the user's: nobody else has a block to draw for it.
-    let opening = match &message {
-        Message::Submit { text, .. } => text.clone(),
-        Message::Compact { .. } => String::new(),
+    let (opening, prefix, suffix) = match &message {
+        Message::Submit {
+            prefix,
+            text,
+            suffix,
+        } => (text.clone(), prefix.clone(), suffix.clone()),
+        Message::Compact { .. } => (String::new(), None, None),
     };
     api.ensure_booked(session)?;
     if let Some(effort) = effort {
         api.ledger().apply_effort(session, effort);
     }
     let turn = api.ledger().deliver(session, message)?;
-    api.relay()
-        .open(conn, session, viewer, turn, opened_by, &opening);
-    Ok(json!({"turn": turn}))
+    api.relay().open(
+        conn,
+        session,
+        viewer,
+        turn,
+        opened_by,
+        &opening,
+        prefix.as_deref(),
+        suffix.as_deref(),
+    );
+    let mut reply = json!({"turn": turn});
+    if let Some(object) = reply.as_object_mut() {
+        if let Some(prefix) = prefix.filter(|s| !s.is_empty()) {
+            object.insert("prefix".to_string(), json!(prefix));
+        }
+        if let Some(suffix) = suffix.filter(|s| !s.is_empty()) {
+            object.insert("suffix".to_string(), json!(suffix));
+        }
+    }
+    Ok(reply)
 }

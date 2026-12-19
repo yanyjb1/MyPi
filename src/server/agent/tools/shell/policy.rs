@@ -114,12 +114,7 @@ fn layer_custom_action(
 }
 
 // The first entry of one list that names a command shape rather than a rule id.
-fn find_custom<'a>(
-    list: &'a [String],
-    atom_text: &str,
-    verb: &str,
-    ci: bool,
-) -> Option<&'a str> {
+fn find_custom<'a>(list: &'a [String], atom_text: &str, verb: &str, ci: bool) -> Option<&'a str> {
     list.iter()
         .find(|e| !is_known_rule(e) && matches_command(e, atom_text, verb, ci))
         .map(String::as_str)

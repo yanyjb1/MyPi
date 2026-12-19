@@ -114,9 +114,6 @@ pub struct Data {
     // Seconds between git scans of the workspace; `None` until the config answers.
     pub git_scan: Option<Duration>,
 
-    // The first message of a session, and the first after a compaction, carry the preparation.
-    pub auto_prepare: bool,
-
     // What `~` stands for; the process's, so a row change keeps it.
     pub home: String,
 
@@ -151,19 +148,17 @@ impl Data {
         crate::ui::tui::zone::Frame::new("post", "init", content)
     }
 
-    // Wipe the row to a blank draft, keeping only the process-wide facts: the language, directory, scan interval, prepare switch, home and currency.
+    // Wipe the row to a blank draft, keeping only the process-wide facts: the language, directory, scan interval, home and currency.
     pub fn turn(&mut self) {
         let lang = self.lang;
         let cwd = self.cwd.clone();
         let git_scan = self.git_scan;
-        let auto_prepare = self.auto_prepare;
         let home = self.home.clone();
         let currency = self.money.currency;
         *self = Data {
             lang,
             cwd,
             git_scan,
-            auto_prepare,
             home,
             money: Money {
                 currency,

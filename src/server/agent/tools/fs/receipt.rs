@@ -61,10 +61,12 @@ pub(crate) fn run(env: &mut Env, kind: Kind, args: &Args) -> Result<ToolOutput> 
     }
 
     let Some(asked) = env.run.plan.about(&env.run.current).cloned() else {
-        return Ok(
-            ToolOutput::text(failed_text(kind, &raw, "this call is no longer part of its batch"))
-                .failure(format!("this call is no longer part of its batch: {raw}")),
-        );
+        return Ok(ToolOutput::text(failed_text(
+            kind,
+            &raw,
+            "this call is no longer part of its batch",
+        ))
+        .failure(format!("this call is no longer part of its batch: {raw}")));
     };
     let Some(file) = asked.file else {
         let said = asked.why.clone().unwrap_or_default();
@@ -134,7 +136,10 @@ fn word(kind: Kind) -> &'static str {
 }
 
 fn failed_text(kind: Kind, raw: &str, why: &str) -> String {
-    format!("{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}", word(kind))
+    format!(
+        "{} {raw}: FAILED, NOTHING WRITTEN\n\n!ERROR: {why}",
+        word(kind)
+    )
 }
 
 fn build(env: &Env, call_id: &str, asked: &Asked, file: usize) -> (Answer, Vec<Slot>) {
@@ -415,7 +420,11 @@ fn render_sheet(
         }
         marks.push(out.len());
     }
-    (out.join("\n"), memo(entries, real, base_text, base, lines), marks)
+    (
+        out.join("\n"),
+        memo(entries, real, base_text, base, lines),
+        marks,
+    )
 }
 
 fn memo(
@@ -459,11 +468,8 @@ fn memo(
                 } else {
                     patch.new_lines.clone()
                 };
-                let span_lines: Vec<usize> = before
-                    .iter()
-                    .chain(after.iter())
-                    .map(|(n, _)| *n)
-                    .collect();
+                let span_lines: Vec<usize> =
+                    before.iter().chain(after.iter()).map(|(n, _)| *n).collect();
                 let spans: Vec<Value> = stains
                     .iter()
                     .filter(|one| span_lines.contains(&one.line))
@@ -494,9 +500,9 @@ fn trim_excerpts(entries: &mut [Entry<'_>]) {
     let mut shown = 0usize;
     for place in 0..order.len() {
         let idx = order[place];
-        let below = order
-            .get(place + 1)
-            .map_or(usize::MAX, |next| entries[*next].from_line().saturating_sub(1));
+        let below = order.get(place + 1).map_or(usize::MAX, |next| {
+            entries[*next].from_line().saturating_sub(1)
+        });
         let Entry::Patch {
             patch,
             before,
@@ -546,7 +552,12 @@ fn excerpt(
     let Some(outer) = item::outermost(table, patch.from_line.saturating_sub(1)) else {
         return (Vec::new(), Vec::new());
     };
-    let before = Doc::skeleton_run(base, table, outer.first(), patch.from_line.saturating_sub(1));
+    let before = Doc::skeleton_run(
+        base,
+        table,
+        outer.first(),
+        patch.from_line.saturating_sub(1),
+    );
     let after = Doc::skeleton_run(base, table, patch.to_line + 1, outer.last());
     (before, after)
 }

@@ -133,7 +133,33 @@ pub(super) fn read_frame(zone: &mut HistoryZone, frame: &Frame) {
         ("call", "config") => read_config(zone, &frame.payload),
         ("call", "usage") => read_usage(zone, &frame.payload),
         ("local", "opened") => read_opened(zone, &frame.payload),
+        ("subscribe", "submit") => read_submit(zone, &frame.payload),
         _ => {}
+    }
+}
+
+// The submit's reply carries the prefix and suffix the server expanded; fill the waiting user block.
+fn read_submit(zone: &mut HistoryZone, content: &Value) {
+    if content.get("error").is_some() {
+        return;
+    }
+    let prefix = content.opt_str("prefix");
+    let suffix = content.opt_str("suffix");
+    if prefix.is_none() && suffix.is_none() {
+        return;
+    }
+    if let Some(num) = zone.seq.newest()
+        && zone.seq.running(num)
+        && let Some(block) = zone.seq.block_mut(num)
+        && block.kind == Kind::User
+    {
+        if block.prefix.is_none() {
+            block.prefix = prefix.map(str::to_string);
+        }
+        if block.suffix.is_none() {
+            block.suffix = suffix.map(str::to_string);
+        }
+        zone.mark(num);
     }
 }
 
@@ -164,6 +190,9 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
         }
         "signal" => read_signal(zone, content),
         _ => {
+            if frame.name == "compact" && !zone.seq.compacting {
+                zone.compact_started();
+            }
             if content.get("ranges").is_some() {
                 let ended = content
                     .get("closed")
@@ -183,6 +212,9 @@ fn read_stream(zone: &mut HistoryZone, frame: &Frame) {
 // One signal: a cut of the rounds, words this front end wrote, or a note to the zones after it.
 fn read_signal(zone: &mut HistoryZone, content: &Value) {
     let field = content.opt_str("signal");
+    if field == Some("compact") {
+        zone.compact_started();
+    }
     if field == Some("rewind") {
         zone.pin.clear();
         zone.tick = 0;
@@ -193,8 +225,11 @@ fn read_signal(zone: &mut HistoryZone, content: &Value) {
     if matches!(field, Some("user") | Some("mailbox")) {
         match content.opt_str("text") {
             Some(text) => zone.echo(text, content.opt_str("prefix"), content.opt_str("suffix")),
-            // No words: the api read this front end as the writer, so the words are its own.
-            None => zone.cues.push(FromHistory::Mailbox),
+            // No words: the api read this front end as the writer, so the words are its own and only the lead and tail come back with them.
+            None => zone.cues.push(FromHistory::Mailbox {
+                prefix: content.opt_str("prefix").map(str::to_string),
+                suffix: content.opt_str("suffix").map(str::to_string),
+            }),
         }
     }
 }

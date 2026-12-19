@@ -38,13 +38,10 @@ impl InputZone {
         }
         if let Some((meta, args)) = command::split(&text) {
             self.run(meta, args);
+        } else if self.data.busy {
+            self.enqueue(None, None, false, text);
         } else {
-            let prefix = self.auto_prefix();
-            if self.data.busy {
-                self.enqueue(prefix, None, text);
-            } else {
-                self.send(prefix, None, text);
-            }
+            self.send(None, None, false, text);
         }
         true
     }
@@ -64,12 +61,12 @@ impl InputZone {
                 prefix,
                 skill,
                 text,
+                prepare,
             } => {
-                self.prepare_pending = false;
                 if self.data.busy {
-                    self.enqueue(prefix, skill, text);
+                    self.enqueue(prefix, skill, prepare, text);
                 } else {
-                    self.send(prefix, skill, text);
+                    self.send(prefix, skill, prepare, text);
                 }
             }
             Done::Exit(exit) => self.pending_exits.push(exit),
@@ -155,7 +152,13 @@ impl InputZone {
         self.say(&wait.notice);
     }
 
-    fn enqueue(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
+    fn enqueue(
+        &mut self,
+        prefix: Option<String>,
+        skill: Option<String>,
+        prepare: bool,
+        text: String,
+    ) {
         self.take_line();
         let Some(session) = self.session else {
             return;
@@ -164,6 +167,7 @@ impl InputZone {
             prefix,
             skill,
             text,
+            prepare,
         };
         if let Some(letter) = self.queue.push(msg, session) {
             self.shared.mail.send(letter);
@@ -176,16 +180,20 @@ impl InputZone {
         session: i64,
         prefix: Option<String>,
         skill: Option<String>,
+        prepare: bool,
         text: String,
         effort: String,
     ) {
         self.in_flight = Some(text.clone());
         self.cues.push(FromInput::Echo {
             text: text.clone(),
-            prefix: None,
+            prefix: prefix.clone(),
             suffix: None,
         });
         let mut frame = json!({"session": session, "prefix": prefix, "skill": skill, "text": text});
+        if prepare {
+            frame["prepare"] = json!(true);
+        }
         if !effort.is_empty() {
             frame["effort"] = json!(effort);
         }
@@ -195,7 +203,7 @@ impl InputZone {
         self.data.busy = true;
     }
 
-    fn send(&mut self, prefix: Option<String>, skill: Option<String>, text: String) {
+    fn send(&mut self, prefix: Option<String>, skill: Option<String>, prepare: bool, text: String) {
         self.take_line();
         self.enter_armed = Some(Instant::now());
         let effort = self.data.effort.clone();
@@ -203,22 +211,14 @@ impl InputZone {
             self.in_flight = Some(text.clone());
             self.cues.push(FromInput::Echo {
                 text: text.clone(),
-                prefix: None,
+                prefix: prefix.clone(),
                 suffix: None,
             });
-            self.pending_open = Some((prefix, skill, text, effort));
+            self.pending_open = Some((prefix, skill, prepare, text, effort));
             self.shared.mail.send(self.data.opening());
             return;
         };
-        self.dispatch_submit(session, prefix, skill, text, effort);
-    }
-
-    fn auto_prefix(&mut self) -> Option<String> {
-        if !self.data.auto_prepare || !self.prepare_pending {
-            return None;
-        }
-        self.prepare_pending = false;
-        command::payload(&self.data.cwd, true)
+        self.dispatch_submit(session, prefix, skill, prepare, text, effort);
     }
 
     pub(super) fn refused(&mut self, content: &Value) {
@@ -251,7 +251,8 @@ impl InputZone {
         self.say_refused(content);
     }
 
-    pub(super) fn opened(&mut self) {
+    // A queued line left the server's slot: the queue's head takes its place in the transcript, led and tailed as the server sent it.
+    pub(super) fn opened(&mut self, prefix: Option<String>, suffix: Option<String>) {
         self.data.busy = true;
         let Some(session) = self.session else {
             return;
@@ -263,8 +264,8 @@ impl InputZone {
         if let Some(msg) = taken {
             self.cues.push(FromInput::Echo {
                 text: msg.text,
-                prefix: msg.prefix,
-                suffix: None,
+                prefix: prefix.or(msg.prefix),
+                suffix,
             });
         }
     }
