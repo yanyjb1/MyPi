@@ -16,7 +16,9 @@ pub(crate) mod license;
 pub(crate) mod skeleton;
 pub(crate) mod text;
 
-// Shared write transaction & batch audit engine.
+// Shared write transaction, receipt renderer, and batch audit engine.
+pub(crate) mod audit;
+pub(crate) mod receipt;
 pub(crate) mod transaction;
 
 // Tool entry points (FS family).

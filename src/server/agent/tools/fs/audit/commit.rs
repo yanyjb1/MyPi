@@ -11,7 +11,7 @@ use crate::server::agent::tools::fs::text::Eol;
 
 // What one commit has to say: every line the committing answer prints, in order.
 pub(crate) fn commit(env: &mut Env) -> Vec<String> {
-    let Some(message) = env.run.plan.pending.take() else {
+    let Some(message) = env.run.audit.pending.take() else {
         return Vec::new();
     };
     let Some(root) = crate::git::root(&env.workspace.cwd()) else {
@@ -68,6 +68,7 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
     };
     let mut collided: Vec<String> = Vec::new();
     let mut ignored: Vec<String> = Vec::new();
+    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
     for file in env.ledger.files.clone() {
         let Some(name) = crate::git::relative(root, &file.path) else {
             plan.lines.push(format!(
@@ -86,21 +87,6 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
             }
             continue;
         }
-        if env.defaults.lang_support
-            && let Some(text) = lay_out(&file.path, stop)
-        {
-            match write(&file.path, &text) {
-                Ok(()) => {
-                    env.run.lang.forget(&file.path);
-                    plan.laid.push(file.path.clone());
-                }
-                Err(e) => {
-                    plan.lines
-                        .push(format!("{name}: the layout could not be written: {e}"));
-                    continue;
-                }
-            }
-        }
         if file.dirty {
             collided.push(name);
             continue;
@@ -109,7 +95,7 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
             ignored.push(name);
             continue;
         }
-        plan.paths.push(name);
+        candidates.push((file.path, name));
     }
     if !collided.is_empty() {
         plan.lines.push(format!(
@@ -119,6 +105,24 @@ fn set(env: &mut Env, root: &Path, stop: &Arc<Stop>) -> Plan {
         plan.paths.clear();
         plan.refused = true;
         return plan;
+    }
+    for (path, name) in candidates {
+        if env.defaults.lang_support
+            && let Some(text) = lay_out(&path, stop)
+        {
+            match write(&path, &text) {
+                Ok(()) => {
+                    env.run.lang.forget(&path);
+                    plan.laid.push(path);
+                }
+                Err(e) => {
+                    plan.lines
+                        .push(format!("{name}: the layout could not be written: {e}"));
+                    continue;
+                }
+            }
+        }
+        plan.paths.push(name);
     }
     if !ignored.is_empty() {
         plan.lines.push(format!(

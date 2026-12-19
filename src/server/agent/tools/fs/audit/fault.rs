@@ -56,10 +56,55 @@ pub(crate) fn unparsed(why: &Unparsed) -> String {
     format!("[i] fmt · not parsed:{at} {}", why.message)
 }
 
+// Per-batch audit state: registered audit shells and any queued `.commitmessage`.
+#[derive(Default)]
+pub(crate) struct Audit {
+    pub(crate) shells: Vec<Shell>,
+    pub(crate) pending: Option<String>,
+}
+
+// Register one call's audit shell for batch-end static checking and targeted tests.
+pub(crate) fn push_shell(
+    env: &mut Env,
+    call_id: &str,
+    path: &Path,
+    unfold: bool,
+    seam: bool,
+    slots: Vec<Slot>,
+) {
+    if !env.defaults.lang_support || slots.is_empty() {
+        return;
+    }
+    let Some((root, shown)) = audit_home(path) else {
+        return;
+    };
+    env.run.audit.shells.push(Shell {
+        call_id: call_id.to_string(),
+        mine: shown,
+        root,
+        file: path.to_path_buf(),
+        unfold,
+        seam,
+        slots,
+    });
+}
+
+fn audit_home(path: &Path) -> Option<(PathBuf, String)> {
+    if let Some(checker) = lang::checker(path) {
+        let root = (checker.unit)(path)?;
+        let shown = (checker.shown)(&root, path);
+        return Some((root, shown));
+    }
+    let support = lang::tests(path)?;
+    let root = (support.unit)(path)?;
+    let shown = lang::graph::view::rel(&root, path);
+    Some((root, shown))
+}
+
 // Finish every written call's answer with the batch's one check.
 pub(crate) fn settle(env: &mut Env, results: &mut [ToolResult]) {
     let stop = env.stop.clone();
-    let shells = std::mem::take(&mut env.run.plan.shells);
+    let shells = std::mem::take(&mut env.run.audit.shells);
     if !env.defaults.lang_support || shells.is_empty() {
         settle_commit(env, results, &[], &[]);
         return;
@@ -74,12 +119,13 @@ pub(crate) fn settle(env: &mut Env, results: &mut [ToolResult]) {
                 append(results, &shell.call_id, &note);
             }
         }
-        env.run.plan.pending = None;
+        env.run.audit.pending = None;
         return;
     }
+    let mut covered: BTreeMap<PathBuf, (String, Table)> = BTreeMap::new();
     let checks = gather(&shells, &stop);
-    let tests = gather_tests(&shells, &checks, &stop);
-    finish(&shells, &checks, &tests, results);
+    let tests = gather_tests(&shells, &checks, &stop, &mut covered);
+    finish(&shells, &checks, &tests, results, &mut covered);
     settle_commit(env, results, &shells, &checks);
 }
 
@@ -89,7 +135,7 @@ fn settle_commit(
     shells: &[Shell],
     checks: &[(PathBuf, Check, &'static Checker)],
 ) {
-    if env.run.plan.pending.is_none() {
+    if env.run.audit.pending.is_none() {
         return;
     }
     let broken: Vec<String> = checks
@@ -104,19 +150,12 @@ fn settle_commit(
         })
         .collect();
     if !broken.is_empty() {
-        env.run.plan.pending = None;
-        let holder = shells
-            .iter()
-            .rev()
-            .find(|shell| wrote(shell) && holds(results, &shell.call_id));
-        match holder {
-            Some(shell) => append(results, &shell.call_id, &broken),
-            None => {
-                if let Some(open) = results.iter().rev().find(|one| one.reason.is_none()) {
-                    let call = open.call_id.clone();
-                    append(results, &call, &broken);
-                }
-            }
+        env.run.audit.pending = None;
+        if let Some(shell) = last_holder(shells, results) {
+            append(results, &shell.call_id, &broken);
+        } else if let Some(open) = results.iter().rev().find(|one| one.reason.is_none()) {
+            let call = open.call_id.clone();
+            append(results, &call, &broken);
         }
         return;
     }
@@ -158,6 +197,7 @@ fn gather_tests(
     shells: &[Shell],
     checks: &[(PathBuf, Check, &'static Checker)],
     stop: &Arc<Stop>,
+    covered: &mut BTreeMap<PathBuf, (String, Table)>,
 ) -> Vec<(PathBuf, &'static Tests, Verdict)> {
     let mut units: Vec<(PathBuf, &'static Tests, Vec<PathBuf>, Vec<String>)> = Vec::new();
     for shell in shells {
@@ -167,10 +207,9 @@ fn gather_tests(
         let Some(root) = (support.unit)(&shell.file) else {
             continue;
         };
-        let Ok(text) = std::fs::read_to_string(&shell.file) else {
+        let Some((text, table)) = cached_table(covered, &shell.file) else {
             continue;
         };
-        let table = lang::table(&shell.file, &text);
         let mut ranges: Vec<(usize, usize)> =
             shell.slots.iter().filter_map(|slot| slot.landing).collect();
         if ranges.is_empty() {
@@ -179,19 +218,15 @@ fn gather_tests(
             }
             ranges.push((1, text.lines().count().max(1)));
         }
-        let found = (support.find)(&shell.file, &text, &table, &ranges);
+        let found = (support.find)(&shell.file, text, table, &ranges);
         if found.is_empty() {
             continue;
         }
         match units.iter_mut().find(|(held, ..)| *held == root) {
             Some((_, _, files, names)) => {
-                if !files.contains(&shell.file) {
-                    files.push(shell.file.clone());
-                }
+                push_unique(files, shell.file.clone());
                 for name in found {
-                    if !names.contains(&name) {
-                        names.push(name);
-                    }
+                    push_unique(names, name);
                 }
             }
             None => units.push((root, support, vec![shell.file.clone()], found)),
@@ -213,17 +248,35 @@ fn gather_tests(
         .collect()
 }
 
+fn push_unique<T: PartialEq>(list: &mut Vec<T>, item: T) {
+    if !list.contains(&item) {
+        list.push(item);
+    }
+}
+
+fn cached_table<'a>(
+    covered: &'a mut BTreeMap<PathBuf, (String, Table)>,
+    path: &Path,
+) -> Option<&'a (String, Table)> {
+    if !covered.contains_key(path) {
+        let text = std::fs::read_to_string(path).ok()?;
+        let table = lang::table(path, &text);
+        covered.insert(path.to_path_buf(), (text, table));
+    }
+    covered.get(path)
+}
+
 // The audit's pure half: every diagnostic lands once — under the edit whose lines it hit, under the write that replaced the whole file, or in the unit's own list.
-pub(crate) fn finish(
+fn finish(
     shells: &[Shell],
     checks: &[(PathBuf, Check, &'static Checker)],
     tests: &[(PathBuf, &'static Tests, Verdict)],
     results: &mut [ToolResult],
+    covered: &mut BTreeMap<PathBuf, (String, Table)>,
 ) {
     let unfold = shells.iter().any(|shell| shell.unfold);
     let mut report: Vec<String> = Vec::new();
-    let mut inserts: Vec<(String, usize, Vec<String>)> = Vec::new();
-    let mut covered: BTreeMap<PathBuf, (String, Table)> = BTreeMap::new();
+    let mut inserts: BTreeMap<(String, usize), Vec<String>> = BTreeMap::new();
     let mut tested: Vec<String> = Vec::new();
 
     for (root, support, verdict) in tests {
@@ -244,7 +297,7 @@ pub(crate) fn finish(
             } => {
                 let mut lones: Vec<Fault> = Vec::new();
                 for fault in faults {
-                    place(root, shells, fault, &mut inserts, &mut lones, &mut covered);
+                    place(root, shells, fault, &mut inserts, &mut lones, covered);
                 }
                 tested.push(format!("[i] test · {name}: {said}"));
                 tested.extend(listing(&lones, &[], unfold));
@@ -268,44 +321,38 @@ pub(crate) fn finish(
 
         let mut lones: (Vec<Fault>, Vec<Fault>) = (Vec::new(), Vec::new());
         for fault in faults {
-            place(
-                root,
-                shells,
-                fault,
-                &mut inserts,
-                &mut lones.0,
-                &mut covered,
-            );
+            place(root, shells, fault, &mut inserts, &mut lones.0, covered);
         }
         for fault in warns {
-            place(
-                root,
-                shells,
-                fault,
-                &mut inserts,
-                &mut lones.1,
-                &mut covered,
-            );
+            place(root, shells, fault, &mut inserts, &mut lones.1, covered);
         }
 
         report.push(head(&name, faults.len(), warns.len()));
         report.extend(listing(&lones.0, &lones.1, unfold));
     }
 
-    inserts.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-    for (call_id, at, lines) in &inserts {
-        insert(results, call_id, *at, lines);
+    // Apply all insertions per call in reverse line order with one split/join per call.
+    let mut by_call: BTreeMap<String, Vec<(usize, Vec<String>)>> = BTreeMap::new();
+    for ((call_id, at), lines) in inserts {
+        by_call.entry(call_id).or_default().push((at, lines));
+    }
+    for (call_id, mut list) in by_call {
+        list.sort_by(|a, b| b.0.cmp(&a.0));
+        insert_batch(results, &call_id, &list);
     }
 
     report.extend(tested);
 
-    if let Some(holder) = shells
+    if let Some(holder) = last_holder(shells, results) {
+        append(results, &holder.call_id, &report);
+    }
+}
+
+fn last_holder<'a>(shells: &'a [Shell], results: &[ToolResult]) -> Option<&'a Shell> {
+    shells
         .iter()
         .rev()
         .find(|shell| wrote(shell) && holds(results, &shell.call_id))
-    {
-        append(results, &holder.call_id, &report);
-    }
 }
 
 fn wrote(shell: &Shell) -> bool {
@@ -322,7 +369,7 @@ fn place(
     root: &Path,
     shells: &[Shell],
     fault: &Fault,
-    groups: &mut Vec<(String, usize, Vec<String>)>,
+    groups: &mut BTreeMap<(String, usize), Vec<String>>,
     lone: &mut Vec<Fault>,
     covered: &mut BTreeMap<PathBuf, (String, Table)>,
 ) {
@@ -335,12 +382,15 @@ fn place(
         let slot = shell.slots.iter().find(|slot| covers(slot, fault.line))?;
         Some((shell.call_id.clone(), slot.insert_at))
     }) {
-        group(groups, &call_id, at, vec![hanging(fault)]);
+        groups.entry((call_id, at)).or_default().push(hanging(fault));
         return;
     }
     if let Some(shell) = mine().rev().find(|shell| shell.seam) {
         let at = shell.slots.first().map_or(0, |slot| slot.insert_at);
-        group(groups, &shell.call_id, at, seam_block(root, fault, covered));
+        groups
+            .entry((shell.call_id.clone(), at))
+            .or_default()
+            .extend(seam_block(root, fault, covered));
         return;
     }
     lone.push(fault.clone());
@@ -370,20 +420,20 @@ fn listing(faults: &[Fault], warns: &[Fault], unfold: bool) -> Vec<String> {
     out
 }
 
-fn one(fault: &Fault) -> String {
-    let mut line = format!("  {}:{}: {}", fault.file, fault.line, fault.message);
+fn format_fault(prefix: String, fault: &Fault) -> String {
+    let mut line = format!("{prefix}{}", fault.message);
     if !fault.helps.is_empty() {
         let _ = write!(line, " | help: {}", fault.helps.join("; "));
     }
     line
 }
 
+fn one(fault: &Fault) -> String {
+    format_fault(format!("  {}:{}: ", fault.file, fault.line), fault)
+}
+
 fn hanging(fault: &Fault) -> String {
-    let mut line = format!("  ! line {}: {}", fault.line, fault.message);
-    if !fault.helps.is_empty() {
-        let _ = write!(line, " | help: {}", fault.helps.join("; "));
-    }
-    line
+    format_fault(format!("  ! line {}: ", fault.line), fault)
 }
 
 fn seam_block(
@@ -393,12 +443,9 @@ fn seam_block(
 ) -> Vec<String> {
     let mut out = vec![format!("--- {}:{} ---", fault.file, fault.line)];
     let full = root.join(&fault.file);
-    let (source, table) = covered.entry(full.clone()).or_insert_with(|| {
-        let text = std::fs::read_to_string(&full).unwrap_or_default();
-        let table = lang::table(&full, &text);
-        (text, table)
-    });
-    out.extend(seam(source, table, fault.line));
+    if let Some((source, table)) = cached_table(covered, &full) {
+        out.extend(seam(source, table, fault.line));
+    }
     for help in &fault.helps {
         out.push(format!("! {help}"));
     }
@@ -409,38 +456,25 @@ fn covers(slot: &Slot, line: usize) -> bool {
     matches!(slot.landing, Some((first, last)) if first <= line && line <= last)
 }
 
-fn group(
-    groups: &mut Vec<(String, usize, Vec<String>)>,
-    call_id: &str,
-    at: usize,
-    lines: Vec<String>,
-) {
-    match groups
-        .iter_mut()
-        .find(|(call, held, _)| call.as_str() == call_id && *held == at)
-    {
-        Some((_, _, held)) => held.extend(lines),
-        None => groups.push((call_id.to_string(), at, lines)),
-    }
-}
-
 fn slot<'a>(results: &'a mut [ToolResult], call_id: &str) -> Option<&'a mut ToolResult> {
     results
         .iter_mut()
         .find(|result| result.call_id == call_id && result.reason.is_none())
 }
 
-fn insert(results: &mut [ToolResult], call_id: &str, at: usize, lines: &[String]) {
-    if lines.is_empty() {
-        return;
-    }
+fn insert_batch(results: &mut [ToolResult], call_id: &str, entries: &[(usize, Vec<String>)]) {
     let Some(result) = slot(results, call_id) else {
         return;
     };
     let mut lines_buf = text::lines_of(&result.result);
-    let at = at.min(lines_buf.len());
-    for (offset, line) in lines.iter().enumerate() {
-        lines_buf.insert(at + offset, line.clone());
+    for (at, lines) in entries {
+        if lines.is_empty() {
+            continue;
+        }
+        let pos = (*at).min(lines_buf.len());
+        for (offset, line) in lines.iter().enumerate() {
+            lines_buf.insert(pos + offset, line.clone());
+        }
     }
     result.result = lines_buf.join("\n");
 }

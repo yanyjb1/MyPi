@@ -56,11 +56,11 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
     for (at, said) in dropped {
         landed.why[order[at]] = Some(said);
     }
+    let mut picked: Vec<Patch> = kept.iter().map(|at| patches[*at].clone()).collect();
     if draft.lang_support
         && let Some(parse) = lang::parse(draft.path)
-        && !kept.is_empty()
+        && !picked.is_empty()
     {
-        let picked: Vec<Patch> = kept.iter().map(|at| patches[*at].clone()).collect();
         let Some(blamed) = syntax_gate(draft.text, &picked, parse, draft.path, draft.stop) else {
             return Ok(None);
         };
@@ -69,23 +69,27 @@ pub(crate) fn land(draft: &Draft<'_>) -> Result<Option<Landed>> {
             for (at, said) in blamed {
                 faulted[at] = Some(said);
             }
-            let mut survivors: Vec<usize> = Vec::with_capacity(picked.len());
-            for (at, said) in faulted.into_iter().enumerate() {
+            let mut kept_next: Vec<usize> = Vec::with_capacity(picked.len());
+            let mut picked_next: Vec<Patch> = Vec::with_capacity(picked.len());
+            for ((at, patch), said) in kept.into_iter().zip(picked).zip(faulted) {
                 match said {
-                    Some(said) => landed.why[order[kept[at]]] = Some(Why::Unparsed(said)),
-                    None => survivors.push(kept[at]),
+                    Some(said) => landed.why[order[at]] = Some(Why::Unparsed(said)),
+                    None => {
+                        kept_next.push(at);
+                        picked_next.push(patch);
+                    }
                 }
             }
-            kept = survivors;
+            kept = kept_next;
+            picked = picked_next;
         }
     }
-    let picked: Vec<Patch> = kept.iter().map(|at| patches[*at].clone()).collect();
     if picked.is_empty() {
         return Ok(Some(landed));
     }
     let borrowed: Vec<&Patch> = picked.iter().collect();
     let text = apply(draft.text, &borrowed);
-    let spots = landings(draft.text, &text, &picked);
+    let spots = landings(&text, &picked);
     for (place, at) in kept.iter().enumerate() {
         landed.spots[order[*at]] = Some(spots[place]);
     }
@@ -123,6 +127,14 @@ fn syntax_gate(
                     Outcome::Stopped => return None,
                     Outcome::Parsed | Outcome::Skipped(_) => {}
                 }
+            }
+            if out.is_empty() {
+                // Every patch parsed alone but their combination failed; refuse all rather than landing a broken merge.
+                return Some(
+                    (0..patches.len())
+                        .map(|at| (at, why.message.clone()))
+                        .collect(),
+                );
             }
             Some(out)
         }

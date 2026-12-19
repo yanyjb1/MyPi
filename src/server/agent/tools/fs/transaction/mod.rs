@@ -1,18 +1,13 @@
-// The batch's file transaction and post-batch audit engine.
+// The batch's file transaction: snapshot, macro expansion, patch translation, overlap/syntax gating, and atomic landing.
 
 mod build;
-mod commit;
-mod edit;
+pub(crate) mod edit;
 mod expand;
-pub(crate) mod fault;
 mod judge;
 mod plan;
-mod receipt;
-mod report;
 
+pub(crate) use super::receipt::run;
 pub(crate) use build::prepare;
-pub(crate) use fault::settle;
 pub(crate) use plan::{
     Asked, Change, Foreign, Kind, Landed, Plan, Slice, drain, real, reason, snapshot,
 };
-pub(crate) use report::run;

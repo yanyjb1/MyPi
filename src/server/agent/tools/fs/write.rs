@@ -43,17 +43,41 @@ pub(crate) const TOOL: Tool = Tool {
 };
 
 fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> Result<ToolOutput> {
+    if env.bare_hands() {
+        let path = env.workspace.resolve(&args.str(0)?, false)?;
+        let content = args.str(1)?;
+        if is_commit_message(env, &path) {
+            return Ok(commit_message(env, &path, content.trim()));
+        }
+        if content.trim() == DELETE_FILE {
+            return delete(env, &path);
+        }
+    }
     transaction::run(env, Kind::Write, args)
 }
 
-pub(crate) fn is_commit_message(env: &Env, path: &Path) -> bool {
+// Whether a write call is a no-shell control command (`.commitmessage` or delete) rather than file text.
+pub(crate) fn is_control(env: &Env, args: &Args) -> bool {
+    let Ok(raw) = args.str(0) else {
+        return false;
+    };
+    let Ok(content) = args.str(1) else {
+        return false;
+    };
+    let Ok(path) = env.workspace.resolve(&raw, false) else {
+        return false;
+    };
+    is_commit_message(env, &path) || (env.bare_hands() && content.trim() == DELETE_FILE)
+}
+
+fn is_commit_message(env: &Env, path: &Path) -> bool {
     env.bare_hands()
         && path.file_name().is_some_and(|name| name == COMMIT_MESSAGE)
         && path.parent() == Some(env.workspace.cwd().as_path())
 }
 
-pub(crate) fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolOutput {
-    env.run.plan.pending = Some(message.to_string());
+fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolOutput {
+    env.run.audit.pending = Some(message.to_string());
     ToolOutput::text(format!(
         "commit queued for {}: {} (commits once this batch's check passes)",
         path.display(),
@@ -61,7 +85,7 @@ pub(crate) fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolO
     ))
 }
 
-pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
+fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
     let license =
         license::require_approved(env, path, "is unauthorized: read it before deleting it")?;
     let text = std::fs::read_to_string(path).context("failed to read file")?;
@@ -89,8 +113,4 @@ pub(crate) fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
             " (untracked: git holds no version of it)"
         }
     )))
-}
-
-pub(crate) fn content_words() -> (&'static str, &'static str) {
-    (DELETE_FILE, COMMIT_MESSAGE)
 }

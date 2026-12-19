@@ -4,12 +4,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::super::license::License;
+use super::super::receipt::Answer;
 use super::super::text::{self, Eol};
 use super::edit::{Patch, Why};
 use super::expand::{Find, Library};
-use super::fault::Shell;
 use super::judge;
-use super::report::Answer;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
@@ -126,7 +125,7 @@ pub(crate) struct Foreign {
     pub(crate) why: Option<String>,
 }
 
-// The batch's whole transaction: one row per file it touches, plus its per-batch answers, audit shells, and pending commit message.
+// The batch's whole transaction: one row per file it touches and its per-batch answers.
 #[derive(Default)]
 pub(crate) struct Plan {
     pub(crate) files: Vec<File>,
@@ -137,10 +136,6 @@ pub(crate) struct Plan {
     pub(crate) foreign: BTreeMap<String, Vec<Foreign>>,
     // What a merged run has already produced for the siblings after it, by call id.
     pub(crate) handed: BTreeMap<String, Answer>,
-    // One written call per shell: the audit hangs the batch's check lines there.
-    pub(crate) shells: Vec<Shell>,
-    // The commit message a batch asked for; the audit commits once its check has passed.
-    pub(crate) pending: Option<String>,
 }
 
 impl Plan {

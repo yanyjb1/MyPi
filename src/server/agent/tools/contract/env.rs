@@ -45,8 +45,10 @@ pub struct BatchRun {
     pub current: String,
     // Everything this batch has read of the tree, shared by `read` and `grep`: let go when the batch ends, and at once when a shell runs or a directory moves.
     pub(crate) lang: crate::server::agent::tools::fs::lang::graph::Loader,
-    // This batch's file transaction: snapshots, merged answers, audit shells, and pending commit message.
+    // This batch's file transaction: snapshots, changes, and merged answers.
     pub(crate) plan: crate::server::agent::tools::fs::transaction::Plan,
+    // This batch's post-batch audit shells and queued commit message.
+    pub(crate) audit: crate::server::agent::tools::fs::audit::Audit,
 }
 
 impl BatchRun {
@@ -56,6 +58,7 @@ impl BatchRun {
             current: String::new(),
             lang: crate::server::agent::tools::fs::lang::graph::Loader::with_stop(stop),
             plan: crate::server::agent::tools::fs::transaction::Plan::default(),
+            audit: crate::server::agent::tools::fs::audit::Audit::default(),
         }
     }
 
@@ -65,6 +68,7 @@ impl BatchRun {
         self.current.clear();
         self.lang.clear();
         self.plan = crate::server::agent::tools::fs::transaction::Plan::default();
+        self.audit = crate::server::agent::tools::fs::audit::Audit::default();
     }
 }
 

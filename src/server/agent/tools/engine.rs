@@ -9,7 +9,7 @@ use super::contract::call::{Batch, INTERRUPTED};
 use super::contract::env::{Env, Limits};
 use super::contract::output::{ToolOutput, ToolResult};
 use super::contract::view::Child;
-use super::fs::{grep, read, transaction};
+use super::fs::{audit, grep, read};
 use super::registry;
 use super::spec::{Args, ToolProgress};
 use super::subagent::FINAL;
@@ -58,7 +58,7 @@ impl Batch for Engine {
 
         // The batch's one check: every written answer is finished here, and the crate's report
         // rides on the last written answer.
-        transaction::settle(env, &mut results);
+        audit::settle(env, &mut results);
         // The batch is over: drop every per-batch artifact and hand loader pages back, so nothing outlives the batch.
         env.run.clear();
         Ok(results)

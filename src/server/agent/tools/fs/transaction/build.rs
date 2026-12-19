@@ -30,7 +30,11 @@ pub(crate) fn prepare(env: &Env) -> Plan {
         };
         let args = Args::fill(tool.params, &call.args);
         // A deletion and a queued commit are the write tool's own words: they never become a file's text.
-        if kind == Kind::Write && skip(env, &args) {
+        if kind == Kind::Write
+            && args
+                .as_ref()
+                .is_ok_and(|args| super::super::write::is_control(env, args))
+        {
             continue;
         }
         let target = match &args {
@@ -92,27 +96,6 @@ pub(crate) fn prepare(env: &Env) -> Plan {
         );
     }
     plan
-}
-
-// Whether a write call names a word rather than a file's text: a deletion or a queued commit.
-fn skip(env: &Env, args: &Result<Args>) -> bool {
-    let Ok(args) = args else {
-        return false;
-    };
-    let (delete_word, _) = super::super::write::content_words();
-    let Ok(content) = args.str(1) else {
-        return false;
-    };
-    if content.trim() == delete_word {
-        return env.bare_hands();
-    }
-    let Ok(raw) = args.str(0) else {
-        return false;
-    };
-    match env.workspace.resolve(&raw, false) {
-        Ok(path) => super::super::write::is_commit_message(env, &path),
-        Err(_) => false,
-    }
 }
 
 // The file one call names.

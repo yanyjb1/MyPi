@@ -13,7 +13,7 @@
 1. The tools own each call's face — its parameters, its read authorisation and its answer; the three writing tools own nothing else and hand the whole landing down.
 2. The transaction owns the batch's files: one snapshot per file before anything lands, every call placed on the file it names, one landing per file, and a file that gave up lines landing after the file that took them.
 3. The macro expander owns what a macro stands for: a copy or a cut is read out of the batch's own snapshots, so no tool spells a path or a line of another file itself.
-4. The audit and the commit own the batch's end: one check per unit and any declared test through the one process gate, and a commit that names the changed paths and keeps the user's own work out.
+4. The receipt module turns each landed file into one call's answer, front-end diff memo, and audit slots; the audit module owns the batch's end: one check per unit and any declared test through the one process gate, and a commit that names the changed paths and keeps the user's own work out.
 5. The shared answer is the mask, the report skeleton and the one line-addressed change, so a report reads the same whichever tool drew it.
 
 ## Flow

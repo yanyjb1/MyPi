@@ -2,7 +2,7 @@
 
 ## Dependency boundaries
 
-1. It is reached only by the writing tools, each handing one call and receiving one answer; no tool of this region lands a file on its own.
+1. It is reached only by the writing tools, each handing one call through the sibling receipt module and receiving one answer; no tool of this region lands a file on its own.
 2. It may ask the language layer what a text parses to, and the line-editing role how one range reads and where overlaps settle; it derives neither a syntax nor a range rule of its own.
 3. It reaches the user's files only through the workspace's licensed zones and its per-path write lock, and it writes each file once, atomically.
 4. It reads the session's read stamps, the session ledger and the stop signal, and it may not open the database, read a configuration file or write a session row.
@@ -11,8 +11,8 @@
 
 1. The plan owns the batch's gathering: every write, splice and edit call resolved, every file it or its macros name snapshotted once, and every call's items placed on its own file.
 2. The landing owns one file: every change on it judged in its snapshot's coordinates, the survivors written once, and the outcome recorded so a second request answers from it.
-3. The answer owns what each call reads: its own blocks, the audit's slots, the way back to its licence, and the lines its macros cut out of another file.
-4. The snapshots are the plan seen as a library a macro reads, so a macro's path resolves against the session's own directory exactly as a tool's own path does.
+3. The snapshots are the plan seen as a library a macro reads, so a macro's path resolves against the session's own directory exactly as a tool's own path does.
+4. Rendering each call's answer, diff memo, and audit slots belongs to the sibling receipt module, and running batch-end checks, tests, and commits belongs to the sibling audit module.
 
 ## Flow
 

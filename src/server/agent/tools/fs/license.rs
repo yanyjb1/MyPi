@@ -1,4 +1,4 @@
-// Shared file-write licensing, session write ledger, and audit shell registration.
+// Shared file-write licensing and session write ledger.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
-use super::lang;
-use super::transaction::fault::{Shell, Slot};
 use crate::server::agent::tools::contract::env::Env;
 
 // The session's reading memory: one module card per directory, and the stamp of every file it has read. A compaction clears it, because the conversation no longer holds what was shown.
@@ -134,43 +132,4 @@ pub(crate) fn require_approved(env: &mut Env, path: &Path, message: &str) -> Res
     }
     env.seen.revoke(path);
     bail!("`{}` {message}", path.display());
-}
-
-// Register one call's audit shell for batch-end static checking and targeted tests.
-pub(crate) fn push_shell(
-    env: &mut Env,
-    call_id: &str,
-    path: &Path,
-    unfold: bool,
-    seam: bool,
-    slots: Vec<Slot>,
-) {
-    if !env.defaults.lang_support || slots.is_empty() {
-        return;
-    }
-    let Some((root, shown)) = audit_home(path) else {
-        return;
-    };
-    env.run.plan.shells.push(Shell {
-        call_id: call_id.to_string(),
-        mine: shown,
-        root,
-        file: path.to_path_buf(),
-        unfold,
-        seam,
-        slots,
-    });
-}
-
-// The check/test unit a written file belongs to, and how that unit names the file.
-fn audit_home(path: &Path) -> Option<(PathBuf, String)> {
-    if let Some(checker) = lang::checker(path) {
-        let root = (checker.unit)(path)?;
-        let shown = (checker.shown)(&root, path);
-        return Some((root, shown));
-    }
-    let support = lang::tests(path)?;
-    let root = (support.unit)(path)?;
-    let shown = lang::graph::view::rel(&root, path);
-    Some((root, shown))
 }

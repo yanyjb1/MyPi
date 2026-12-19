@@ -314,7 +314,7 @@ pub(crate) fn apply(base: &str, patches: &[&Patch]) -> String {
 }
 
 // Compute each surviving patch's 1-based `(first, last)` line span in `merged`.
-pub(crate) fn landings(base: &str, merged: &str, patches: &[Patch]) -> Vec<(usize, usize)> {
+pub(crate) fn landings(merged: &str, patches: &[Patch]) -> Vec<(usize, usize)> {
     let mut order: Vec<usize> = (0..patches.len()).collect();
     order.sort_by_key(|at| patches[*at].start);
     let mut out = vec![(0, 0); patches.len()];
@@ -331,7 +331,6 @@ pub(crate) fn landings(base: &str, merged: &str, patches: &[Patch]) -> Vec<(usiz
         out[at] = (first, last);
         shift += patch.new.len() as isize - (patch.end - patch.start) as isize;
     }
-    let _ = base;
     out
 }
 
