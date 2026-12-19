@@ -200,12 +200,17 @@ impl ReservedZone {
         };
         for out in self.audit.drain() {
             match out {
-                hands::audit::Out::Decide { id, decision } => {
-                    self.shared.mail.send(Frame::new(
-                        "post",
-                        "audit",
-                        json!({"session": session, "id": id, "decision": decision}),
-                    ));
+                hands::audit::Out::Decide {
+                    id,
+                    decision,
+                    reason,
+                } => {
+                    let mut payload =
+                        json!({"session": session, "id": id, "decision": decision});
+                    if let Some(reason) = reason {
+                        payload["reason"] = json!(reason);
+                    }
+                    self.shared.mail.send(Frame::new("post", "audit", payload));
                 }
             }
         }
@@ -263,6 +268,9 @@ impl ReservedZone {
     }
 
     pub(in crate::ui::tui::zone::main) fn borrowed(&self) -> &'static [Claim] {
+        if matches!(self.on_duty, Some(Hire::Audit(_))) {
+            return self.audit.keys();
+        }
         self.report.map(|r| r.keys).unwrap_or(&[])
     }
 

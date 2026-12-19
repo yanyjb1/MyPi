@@ -11,16 +11,22 @@ use crate::ui::tui::text::display_width;
 use crate::ui::tui::theme::{Accent, Syntax};
 use crate::ui::tui::zone::Claim;
 use crate::ui::tui::zone::main::desk::{AuditAsk, Reply};
-use crate::ui::tui::zone::main::reserved::hand::{Hand, MAX_ROWS, Report, key, shifted};
+use crate::ui::tui::zone::main::reserved::hand::{
+    Hand, MAX_ROWS, Report, alt, alt_shifted, key, shifted,
+};
 use crate::ui::tui::zone::main::reserved::hands::render::{Align, block, clip, muted};
 
 // One user decision emitted by the approval panel for the desk to post upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Out {
-    Decide { id: String, decision: &'static str },
+    Decide {
+        id: String,
+        decision: &'static str,
+        reason: Option<String>,
+    },
 }
 
-const KEYS: &[Claim] = &[
+const KEYS_IDLE: &[Claim] = &[
     key(KeyCode::Up),
     key(KeyCode::Down),
     key(KeyCode::Esc),
@@ -42,6 +48,27 @@ const KEYS: &[Claim] = &[
     key(KeyCode::Char('D')),
     shifted(KeyCode::Char('D')),
     key(KeyCode::Char('6')),
+    alt(KeyCode::Char('4')),
+    alt(KeyCode::Char('5')),
+    alt(KeyCode::Char('6')),
+    alt(KeyCode::Char('n')),
+    alt(KeyCode::Char('d')),
+    alt(KeyCode::Char('N')),
+    alt_shifted(KeyCode::Char('N')),
+];
+
+// While the user is typing a deny reason in the bottom editor, release bare letters/digits back to the editor.
+const KEYS_WITH_TEXT: &[Claim] = &[
+    key(KeyCode::Up),
+    key(KeyCode::Down),
+    key(KeyCode::Esc),
+    alt(KeyCode::Char('4')),
+    alt(KeyCode::Char('5')),
+    alt(KeyCode::Char('6')),
+    alt(KeyCode::Char('n')),
+    alt(KeyCode::Char('d')),
+    alt(KeyCode::Char('N')),
+    alt_shifted(KeyCode::Char('N')),
 ];
 
 #[derive(Debug, Default)]
@@ -51,11 +78,20 @@ pub struct AuditHand {
     max_scroll: Cell<usize>,
     out: Vec<Out>,
     syntax: Syntax,
+    reason: String,
 }
 
 impl AuditHand {
     pub fn set_syntax(&mut self, syntax: Syntax) {
         self.syntax = syntax;
+    }
+
+    pub(in crate::ui::tui::zone::main::reserved) fn keys(&self) -> &'static [Claim] {
+        if self.reason.trim().is_empty() {
+            KEYS_IDLE
+        } else {
+            KEYS_WITH_TEXT
+        }
     }
 
     // Queue one incoming approval request; duplicate ids are ignored.
@@ -83,17 +119,25 @@ impl AuditHand {
         self.queue.clear();
         self.scroll = 0;
         self.out.clear();
+        self.reason.clear();
     }
 
-    fn decide(&mut self, decision: &'static str) {
-        let Some(front) = self.queue.pop_front() else {
-            return;
-        };
+    fn decide(&mut self, decision: &'static str, with_reason: bool) -> Option<Reply> {
+        let front = self.queue.pop_front()?;
         self.scroll = 0;
+        let trimmed = self.reason.trim();
+        let reason = if with_reason && !trimmed.is_empty() {
+            Some(trimmed.to_string())
+        } else {
+            None
+        };
+        let clear = reason.is_some();
         self.out.push(Out::Decide {
             id: front.id,
             decision,
+            reason,
         });
+        clear.then_some(Reply::Clear)
     }
 }
 
@@ -105,7 +149,7 @@ impl Hand for AuditHand {
     fn report(&self) -> Report {
         Report {
             rows: MAX_ROWS,
-            keys: KEYS,
+            keys: self.keys(),
         }
     }
 
@@ -113,11 +157,28 @@ impl Hand for AuditHand {
         !self.queue.is_empty()
     }
 
+    fn text(&mut self, text: &str, _cursor: usize) {
+        self.reason.clear();
+        self.reason.push_str(text);
+    }
+
     fn on_key(&mut self, key: &Key) -> Option<Reply> {
         let has_pattern = self
             .queue
             .front()
             .is_some_and(|ask| !ask.patterns.is_empty());
+        if key.mods.alt {
+            return match key.code {
+                KeyCode::Char('n') | KeyCode::Char('4') => self.decide("deny", true),
+                KeyCode::Char('d') | KeyCode::Char('5') if has_pattern => {
+                    self.decide("deny_session", true)
+                }
+                KeyCode::Char('N') | KeyCode::Char('6') if has_pattern => {
+                    self.decide("deny_project", true)
+                }
+                _ => None,
+            };
+        }
         match key.code {
             KeyCode::Up => {
                 self.scroll = self.scroll.saturating_sub(1);
@@ -126,22 +187,22 @@ impl Hand for AuditHand {
                 self.scroll = self.scroll.saturating_add(1).min(self.max_scroll.get());
             }
             KeyCode::Char('y') | KeyCode::Char('1') => {
-                self.decide("allow");
+                self.decide("allow", false);
             }
             KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('2') if has_pattern => {
-                self.decide("allow_session");
+                self.decide("allow_session", false);
             }
             KeyCode::Char('Y') | KeyCode::Char('3') if has_pattern => {
-                self.decide("allow_project");
+                self.decide("allow_project", false);
             }
             KeyCode::Char('n') | KeyCode::Char('4') | KeyCode::Esc => {
-                self.decide("deny");
+                self.decide("deny", false);
             }
             KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('5') if has_pattern => {
-                self.decide("deny_session");
+                self.decide("deny_session", false);
             }
             KeyCode::Char('N') | KeyCode::Char('6') if has_pattern => {
-                self.decide("deny_project");
+                self.decide("deny_project", false);
             }
             _ => {}
         }
@@ -200,6 +261,8 @@ impl Hand for AuditHand {
                 natural = natural.max(display_width(l)).max(display_width(r));
             }
         }
+        const REASON_HINT: &str = "alt + deny key: send input as reason";
+        natural = natural.max(display_width(REASON_HINT));
         for raw_line in ask.detail.lines() {
             natural = natural.max(display_width(raw_line));
         }
@@ -217,8 +280,8 @@ impl Hand for AuditHand {
             cmd_lines.push(Vec::new());
         }
 
-        // Row budget: 1 header row + optional pattern row + option rows; remaining rows display the scrollable command.
-        let footer_rows = usize::from(pattern_line.is_some()) + option_row_count;
+        // Row budget: 1 header row + optional pattern row + option rows + 1 centered hint row; remaining rows scroll the command.
+        let footer_rows = usize::from(pattern_line.is_some()) + option_row_count + 1;
         let fixed_rows = 1 + footer_rows;
         let cmd_rows = total_rows.saturating_sub(fixed_rows).max(1);
         let max_scroll = cmd_lines.len().saturating_sub(cmd_rows);
@@ -292,6 +355,10 @@ impl Hand for AuditHand {
                 ))));
             }
         }
+
+        let hint_text = clip(REASON_HINT, max_w);
+        let hint_lead = max_w.saturating_sub(display_width(&hint_text)) / 2;
+        out.push(muted(format!("{}{hint_text}", " ".repeat(hint_lead))));
 
         out
     }

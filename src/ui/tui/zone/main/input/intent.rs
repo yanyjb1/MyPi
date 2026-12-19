@@ -174,8 +174,12 @@ impl InputZone {
     }
 
     pub fn apply_reply(&mut self, reply: Reply) {
-        let Reply::Replace { from, to, text } = reply;
-        self.editor.replace_range(from, to, &text);
+        match reply {
+            Reply::Replace { from, to, text } => {
+                self.editor.replace_range(from, to, &text);
+            }
+            Reply::Clear => self.editor.clear(),
+        }
         self.finished = false;
         self.edited(true);
     }

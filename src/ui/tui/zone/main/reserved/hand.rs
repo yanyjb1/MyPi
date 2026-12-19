@@ -84,6 +84,28 @@ pub(crate) const fn shifted(code: KeyCode) -> Claim {
     })
 }
 
+pub(crate) const fn alt(code: KeyCode) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods {
+            ctrl: false,
+            alt: true,
+            shift: false,
+        },
+    })
+}
+
+pub(crate) const fn alt_shifted(code: KeyCode) -> Claim {
+    Claim::Key(Key {
+        code,
+        mods: Mods {
+            ctrl: false,
+            alt: true,
+            shift: true,
+        },
+    })
+}
+
 // Where a scrolling window starts, so the selected row stays inside it.
 pub(crate) fn window_start(len: usize, visible: usize, selected: usize) -> usize {
     if len <= visible {

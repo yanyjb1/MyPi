@@ -91,6 +91,8 @@ pub enum Reply {
         to: usize,
         text: String,
     },
+    /// Clear the input editor after consuming its draft text.
+    Clear,
 }
 
 /// What a write settles inside the input zone itself; the row is the server's business.
