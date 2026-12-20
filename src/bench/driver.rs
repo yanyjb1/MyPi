@@ -1,14 +1,17 @@
-// Headless in-process TUI driver: zero tmux latency, microsecond frame timing, and realistic user event injection.
+// Headless in-process TUI driver: a real terminal write path, microsecond frame timing, and realistic user event injection.
 
+use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use ratatui::Terminal;
-use ratatui::backend::TestBackend;
-use ratatui::widgets::Paragraph;
+use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Rect;
+use ratatui::{TerminalOptions, Viewport};
 
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
@@ -22,10 +25,27 @@ const BENCH_SIZE: TermSize = TermSize {
     rows: 40,
 };
 
+
+const CTRL: Mods = Mods {
+    ctrl: true,
+    alt: false,
+    shift: false,
+};
+
+// One scroll pass: per-frame wall and raw CPU (microseconds), plus the terminal bytes the whole pass wrote.
+pub(crate) struct FrameRun {
+    pub wall_us: Vec<u64>,
+    pub cpu_us: Vec<u64>,
+    pub bytes: u64,
+}
+
+type BenchBackend = CrosstermBackend<BufWriter<CountingWriter>>;
+
 pub(crate) struct HeadlessTui {
     session: Arc<Session>,
     app: App,
-    term: Terminal<TestBackend>,
+    term: Terminal<BenchBackend>,
+    bytes_written: Arc<AtomicU64>,
     rx: Receiver<Frame>,
     pub attached: Option<i64>,
     pub last_prompt_tokens: u64,
@@ -57,7 +77,18 @@ impl HeadlessTui {
             Some(id) => Startup::attach(cwd, id, model),
             None => Startup::main(cwd, model),
         };
-        let mut term = Terminal::new(TestBackend::new(BENCH_SIZE.cols, BENCH_SIZE.rows))?;
+        let area = Rect::new(0, 0, BENCH_SIZE.cols, BENCH_SIZE.rows);
+        let bytes_written = Arc::new(AtomicU64::new(0));
+        let backend = CrosstermBackend::new(BufWriter::with_capacity(
+            64 * 1024,
+            CountingWriter::new(terminal_sink(), Arc::clone(&bytes_written)),
+        ));
+        let mut term = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Fixed(area),
+            },
+        )?;
         let mut app = App::boot(Arc::clone(&session), BENCH_SIZE, startup, zones());
 
         // For resume, wait until `call/init` lands so the first frame reflects the restored transcript.
@@ -97,6 +128,7 @@ impl HeadlessTui {
                 session,
                 app,
                 term,
+                bytes_written,
                 rx,
                 attached: resume_id,
                 last_prompt_tokens: 0,
@@ -107,6 +139,12 @@ impl HeadlessTui {
 
     fn render_frame(&mut self) {
         draw_frame(&mut self.app, &mut self.term);
+    }
+
+
+    // Cumulative ANSI bytes every frame so far has flushed to the terminal sink.
+    pub fn write_bytes(&self) -> u64 {
+        self.bytes_written.load(Ordering::Relaxed)
     }
 
     // Drain any server frames already queued and return `(turn_closed, http_laps)`.
@@ -223,8 +261,44 @@ impl HeadlessTui {
         )
     }
 
-    // Measure `frames` random scroll/interaction frames (wheel, PgUp/PgDn, Ctrl+O, Ctrl+T).
-    pub fn measure_scroll_frames(&mut self, frames: usize, seed: u64) -> Vec<u64> {
+    // One scroll/interaction frame: wheel, page keys, or a stray inert key. Never a fold key, so the sample stays pure scroll.
+    fn scroll_action(next_u64: &mut impl FnMut() -> u64) -> Action {
+        match next_u64() % 20 {
+            0..=8 => Action::ScrollUp { shift: false },
+            9..=15 => Action::ScrollDown { shift: false },
+            16 => Action::Key(Key {
+                code: KeyCode::PageUp,
+                mods: Mods::default(),
+            }),
+            17 => Action::Key(Key {
+                code: KeyCode::PageDown,
+                mods: Mods::default(),
+            }),
+            _ => Action::Key(Key {
+                code: KeyCode::Char('a'),
+                mods: Mods::default(),
+            }),
+        }
+    }
+
+    // Drive one action, settle the app, redraw, and time the frame; also report the raw CPU this thread burned on it.
+    fn timed_frame(&mut self, action: Action) -> (u64, u64) {
+        let cpu0 = super::metrics::thread_cpu_us();
+        let t0 = Instant::now();
+        self.app.input(Input::Action(action));
+        self.app.tick();
+        self.render_frame();
+        let us = t0.elapsed().as_micros() as u64;
+        let cpu1 = super::metrics::thread_cpu_us();
+        let cpu_us = match (cpu0, cpu1) {
+            (Some(a), Some(b)) => b.saturating_sub(a),
+            _ => us,
+        };
+        (us, cpu_us)
+    }
+
+    // Measure `frames` pure scroll frames: wall and raw CPU per frame, plus the terminal bytes they wrote in total.
+    pub fn measure_scroll(&mut self, frames: usize, seed: u64) -> FrameRun {
         let mut rng = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut next_u64 = || {
             rng ^= rng << 13;
@@ -232,58 +306,47 @@ impl HeadlessTui {
             rng ^= rng << 17;
             rng
         };
-        let mut samples = Vec::with_capacity(frames);
+        let before = self.write_bytes();
+        let mut wall_us = Vec::with_capacity(frames);
+        let mut cpu_us = Vec::with_capacity(frames);
         for _ in 0..frames {
             let _ = self.drain_frames();
-            let roll = next_u64() % 20;
-            let action = match roll {
-                0..=7 => Action::ScrollUp { shift: false },
-                8..=14 => Action::ScrollDown { shift: false },
-                15 => Action::Key(Key {
-                    code: KeyCode::PageUp,
-                    mods: Mods::default(),
-                }),
-                16 => Action::Key(Key {
-                    code: KeyCode::PageDown,
-                    mods: Mods::default(),
-                }),
-                17 => Action::Key(Key {
-                    code: KeyCode::Char('o'),
-                    mods: Mods {
-                        ctrl: true,
-                        alt: false,
-                        shift: false,
-                    },
-                }),
-                18 => Action::Key(Key {
-                    code: KeyCode::Char('t'),
-                    mods: Mods {
-                        ctrl: true,
-                        alt: false,
-                        shift: false,
-                    },
-                }),
-                _ => Action::Key(Key {
-                    code: KeyCode::Char('a'),
-                    mods: Mods::default(),
-                }),
-            };
-            let t0 = Instant::now();
-            self.app.input(Input::Action(action));
-            self.app.tick();
-            self.render_frame();
-            samples.push(t0.elapsed().as_micros() as u64);
+            let action = Self::scroll_action(&mut next_u64);
+            let (us, cus) = self.timed_frame(action);
+            wall_us.push(us);
+            cpu_us.push(cus);
         }
-        // Clear any stray typed characters before the next command.
+        let after = self.write_bytes();
+        self.clear_typed();
+        FrameRun {
+            wall_us,
+            cpu_us,
+            bytes: after.saturating_sub(before),
+        }
+    }
+
+    // Measure the Ctrl+O / Ctrl+T fold toggles, one frame each, kept apart from the pure scroll so neither pollutes the other.
+    pub fn measure_reflow(&mut self, frames: usize) -> Vec<u64> {
+        let mut out = Vec::with_capacity(frames);
+        for i in 0..frames {
+            let _ = self.drain_frames();
+            let code = if i % 2 == 0 { 'o' } else { 't' };
+            let action = Action::Key(Key {
+                code: KeyCode::Char(code),
+                mods: CTRL,
+            });
+            let (us, _) = self.timed_frame(action);
+            out.push(us);
+        }
+        self.clear_typed();
+        out
+    }
+
+    fn clear_typed(&mut self) {
         self.app.input(Input::Action(Action::Key(Key {
             code: KeyCode::Char('u'),
-            mods: Mods {
-                ctrl: true,
-                alt: false,
-                shift: false,
-            },
+            mods: CTRL,
         })));
-        samples
     }
 
     // Quit cleanly via `/q` and hang up the socket.
@@ -294,15 +357,15 @@ impl HeadlessTui {
     }
 }
 
-// Mirror `Term::draw` on a headless TestBackend so Paragraph layout and buffer diff are timed.
-fn draw_frame(app: &mut App, term: &mut Terminal<TestBackend>) {
+// Mirror `Term::draw` on the real CrosstermBackend so Paragraph layout, buffer diff, ANSI dedup, and buffered terminal writes are all timed.
+fn draw_frame(app: &mut App, term: &mut Terminal<BenchBackend>) {
     let Some(canvas) = app.frame(Instant::now()) else {
         return;
     };
     let picture = app.picture();
     let _ = term.draw(|f| {
         let area = f.area();
-        f.render_widget(Paragraph::new(canvas.lines), area);
+        f.render_widget(ratatui::widgets::Paragraph::new(canvas.lines), area);
         if let Some((x, y)) = canvas.cursor {
             f.set_cursor_position((x, y));
         }
@@ -310,4 +373,168 @@ fn draw_frame(app: &mut App, term: &mut Terminal<TestBackend>) {
             picture.paint(f.buffer_mut());
         }
     });
+}
+
+// Counts bytes flushed by CrosstermBackend into a real pty (unix) or a null sink (windows).
+struct CountingWriter {
+    out: Box<dyn Write + Send>,
+    bytes: Arc<AtomicU64>,
+}
+
+impl CountingWriter {
+    fn new(out: Box<dyn Write + Send>, bytes: Arc<AtomicU64>) -> Self {
+        Self { out, bytes }
+    }
+}
+
+impl Write for CountingWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.out.write(buf)?;
+        self.bytes.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
+fn terminal_sink() -> Box<dyn Write + Send> {
+    #[cfg(unix)]
+    {
+        Box::new(unix::PtyWriter::open())
+    }
+    #[cfg(not(unix))]
+    {
+        Box::new(io::sink())
+    }
+}
+
+// The writing end of a pseudo terminal: a drain thread reads the master so a write never blocks, and every byte travels the kernel line discipline a real terminal applies.
+#[cfg(unix)]
+mod unix {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::unix::io::FromRawFd;
+
+    #[repr(C)]
+    struct Winsize {
+        ws_row: u16,
+        ws_col: u16,
+        ws_xpixel: u16,
+        ws_ypixel: u16,
+    }
+
+    // openpty lives in libutil on Linux/Android and in libSystem on Apple; same C signature either way.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[link(name = "util")]
+    unsafe extern "C" {
+        fn openpty(
+            amaster: *mut i32,
+            aslave: *mut i32,
+            name: *mut i8,
+            termp: *const core::ffi::c_void,
+            winp: *const Winsize,
+        ) -> i32;
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    unsafe extern "C" {
+        fn openpty(
+            amaster: *mut i32,
+            aslave: *mut i32,
+            name: *mut i8,
+            termp: *const core::ffi::c_void,
+            winp: *const Winsize,
+        ) -> i32;
+    }
+
+    pub(super) struct PtyWriter {
+        slave: File,
+        // The master stays open for the writer's lifetime so the peer never sees a hangup.
+        _master: Option<File>,
+        _drain: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl PtyWriter {
+        pub(super) fn open() -> Self {
+            match open_pty() {
+                Some((master, slave)) => {
+                    let drain = spawn_drain(&master);
+                    Self {
+                        slave,
+                        _master: Some(master),
+                        _drain: drain,
+                    }
+                }
+                None => Self::null(),
+            }
+        }
+
+        fn null() -> Self {
+            let devnull = File::options()
+                .write(true)
+                .open("/dev/null")
+                .expect("/dev/null is always writable");
+            Self {
+                slave: devnull,
+                _master: None,
+                _drain: None,
+            }
+        }
+    }
+
+    impl Write for PtyWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.slave.write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.slave.flush()
+        }
+    }
+
+    fn open_pty() -> Option<(File, File)> {
+        let ws = Winsize {
+            ws_row: super::BENCH_SIZE.rows,
+            ws_col: super::BENCH_SIZE.cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        let mut master: i32 = -1;
+        let mut slave: i32 = -1;
+        let rc = unsafe {
+            openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                &ws,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let master = unsafe { File::from_raw_fd(master) };
+        let slave = unsafe { File::from_raw_fd(slave) };
+        Some((master, slave))
+    }
+
+    // The drain blocks on read: it sleeps until the slave writes and burns no CPU, so the worker's own CPU figure stays clean.
+    fn spawn_drain(master: &File) -> Option<std::thread::JoinHandle<()>> {
+        let mut read_end = master.try_clone().ok()?;
+        std::thread::Builder::new()
+            .name("bench-pty-drain".to_string())
+            .spawn(move || {
+                let mut buf = [0u8; 8192];
+                loop {
+                    match read_end.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(_) => {}
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            })
+            .ok()
+    }
 }

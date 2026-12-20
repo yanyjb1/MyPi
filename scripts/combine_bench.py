@@ -138,16 +138,17 @@ def row_resume_over200(r):
 
 
 def row_scroll_field(r, field):
+    # Isolated per-session pure-scroll wall time; every stage is measured alone, so the last milestone is the single-session figure.
     stages = r.get("stages", [])
-    vals = stage_vals(stages, "scroll_frames", field)
-    if not vals:
-        return "—"
-    # Last stage is the heaviest single-session milestone; max across stages reflects peak contention.
     last = next((s["scroll_frames"][field] for s in reversed(stages) if s.get("scroll_frames", {}).get("samples")), None)
-    peak = max(vals)
-    if last is None:
-        return f"{peak:.2f} ms"
-    return f"{last:.2f} / {peak:.2f} ms"
+    return "—" if last is None else f"{last:.2f} ms"
+
+
+def row_concurrent(r):
+    c = r.get("concurrent_scroll") or {}
+    if not c.get("samples"):
+        return "—"
+    return f"{c['p80_ms']:.2f} / {c['p99_ms']:.2f} / {c['max_ms']:.2f} ms"
 
 
 def row_scroll_p80(r):
@@ -174,6 +175,7 @@ ROWS = [
     ("resume_over200", row_resume_over200),
     ("scroll_p80", row_scroll_p80),
     ("scroll_p99", row_scroll_p99),
+    ("concurrent", row_concurrent),
 ]
 
 LABELS = {
@@ -183,8 +185,8 @@ LABELS = {
         "stamp": "最后更新：{stamp}",
         "sha": "（{sha}）",
         "workload": (
-            "压测工况：5 个独立 TUI 进程并发连接同一后台服务，跨越 5 个里程碑（100 / 250 / 500 / 1000 / 2000 轮）累计完成 3850 次 HTTP 请求，"
-            "覆盖工具调用、上下文压缩、模型切换、退出恢复与 9000 帧随机滚动。"
+            "压测工况：5 个独立 TUI 进程并发连接同一后台服务，跨越 5 个里程碑（100 / 250 / 500 / 1000 / 2000 轮）累计完成 3850 次 HTTP 请求；"
+            "帧耗时在五路回合全部结束后逐会话单独挂载测量，机器空闲，单会话、真写终端。"
         ),
         "notes": (
             "说明：Android Termux 产物因无原生 CI 环境未计入；Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销以及系统默认 15.6 ms 时钟粒度影响，"
@@ -196,7 +198,7 @@ LABELS = {
         "cold_warm": "热启动（复用已运行后台）",
         "wall": "压测总耗时（请求数）",
         "server_cpu_cost": "服务端单请求 CPU（ms/req / 日常 @10s）",
-        "tui_cpu_cost": "TUI 单请求 CPU（ms/req / 60fps 滚动）",
+        "tui_cpu_cost": "TUI 单请求 CPU（ms/req / 稳态 60fps 单核占比）",
         "server_burst_cpu": "服务端压测突发 CPU（均值 / 峰值）",
         "tui_burst_cpu": "单 TUI 压测突发 CPU（均值 / 峰值）",
         "server_rss": "服务端 RSS（均值 / 峰值）",
@@ -204,8 +206,9 @@ LABELS = {
         "idle": "空闲状态 CPU（服务端 / TUI）",
         "resume_p80": "恢复历史首帧延迟 p80（250~2000 轮）",
         "resume_over200": "恢复首帧超 200ms 次数",
-        "scroll_p80": "历史滚动帧耗时 p80（2000 轮单会话 / 并发峰值）",
-        "scroll_p99": "历史滚动帧耗时 p99（2000 轮单会话 / 并发峰值）",
+        "scroll_p80": "隔离单会话滚动帧 p80（真写终端）",
+        "scroll_p99": "隔离单会话滚动帧 p99（真写终端）",
+        "concurrent": "并发滚动压力 p80 / p99 / max（调度争核，非单帧延迟）",
         "stage_title": "## 各平台分阶段明细",
         "stage_summary": "{label} 分阶段明细（{host}）",
         "stage_summary_no_host": "{label} 分阶段明细",
@@ -214,8 +217,10 @@ LABELS = {
             "并发会话",
             "恢复首帧 p80 / p99 / max (ms)",
             ">200ms",
-            "滚动帧 p80 / p99 / max (ms)",
-            "滚动采样帧数",
+            "隔离滚动墙钟 p80 / p99 / max (ms)",
+            "滚动 CPU p80 / p99 (ms)",
+            "重铺 p80 / p99 / max (ms)",
+            "字节/帧",
         ],
         "footer": "在本地运行 `mypi --bench --quick` 即可测得本机性能数据；运行 `mypi --bench` 可执行完整压测（最高 16000 轮）。",
     },
@@ -226,7 +231,7 @@ LABELS = {
         "sha": " ({sha})",
         "workload": (
             "Workload: 5 independent TUI processes connected concurrently to one local server across 5 milestones (100 / 250 / 500 / 1000 / 2000 turns), "
-            "totaling 3,850 HTTP requests with tool calls, context compaction, model switching, session resume, and 9,000 randomized scroll frames."
+            "totaling 3,850 HTTP requests; frames are measured one session at a time after all turns finish, on an idle machine with real terminal writes."
         ),
         "notes": (
             "Notes: Android Termux is excluded because GitHub Actions has no native Android runner. "
@@ -239,7 +244,7 @@ LABELS = {
         "cold_warm": "Warm start (attaching to running server)",
         "wall": "Total wall time (requests)",
         "server_cpu_cost": "Server CPU cost (ms/req / est. @10s)",
-        "tui_cpu_cost": "TUI CPU cost (ms/req / est. 60fps scroll)",
+        "tui_cpu_cost": "TUI CPU cost (ms/req / steady-60fps core share)",
         "server_burst_cpu": "Server burst CPU (avg / peak)",
         "tui_burst_cpu": "Per-process TUI burst CPU (avg / peak)",
         "server_rss": "Server RSS (avg / peak)",
@@ -247,8 +252,9 @@ LABELS = {
         "idle": "Idle CPU (server / TUI)",
         "resume_p80": "Session resume first-frame p80 (250~2000 turns)",
         "resume_over200": "Session resume frames >200ms",
-        "scroll_p80": "History scroll p80 (2000-turn single / contention peak)",
-        "scroll_p99": "History scroll p99 (2000-turn single / contention peak)",
+        "scroll_p80": "Isolated scroll p80 (real terminal writes)",
+        "scroll_p99": "Isolated scroll p99 (real terminal writes)",
+        "concurrent": "Concurrent scroll stress p80 / p99 / max (scheduler contention, not per-frame latency)",
         "stage_title": "## Per-Stage Breakdown",
         "stage_summary": "{label} per-stage breakdown ({host})",
         "stage_summary_no_host": "{label} per-stage breakdown",
@@ -257,8 +263,10 @@ LABELS = {
             "Sessions",
             "Resume 1st p80 / p99 / max (ms)",
             ">200ms",
-            "Scroll p80 / p99 / max (ms)",
-            "Scroll Samples",
+            "Isolated scroll wall p80 / p99 / max (ms)",
+            "Scroll CPU p80 / p99 (ms)",
+            "Reflow p80 / p99 / max (ms)",
+            "Bytes/frame",
         ],
         "footer": "Run `mypi --bench --quick` locally to benchmark your own machine, or `mypi --bench` for the full suite (up to 16,000 turns).",
     },
@@ -286,19 +294,17 @@ def render_stage_block(lang, label, r):
     for st in stages:
         rf = st.get("resume_first_frame", {})
         sc = st.get("scroll_frames", {})
-        rf_cell = (
-            f"{rf['p80_ms']:.2f} / {rf['p99_ms']:.2f} / {rf['max_ms']:.2f}"
-            if rf.get("samples")
-            else "—"
-        )
-        sc_cell = (
-            f"{sc['p80_ms']:.2f} / {sc['p99_ms']:.2f} / {sc['max_ms']:.2f}"
-            if sc.get("samples")
-            else "—"
-        )
+        cpu = st.get("scroll_cpu", {})
+        rl = st.get("reflow", {})
+        rf_cell = f"{rf['p80_ms']:.2f} / {rf['p99_ms']:.2f} / {rf['max_ms']:.2f}" if rf.get("samples") else "—"
+        sc_cell = f"{sc['p80_ms']:.2f} / {sc['p99_ms']:.2f} / {sc['max_ms']:.2f}" if sc.get("samples") else "—"
+        cpu_cell = f"{cpu['p80_ms']:.2f} / {cpu['p99_ms']:.2f}" if cpu.get("samples") else "—"
+        rl_cell = f"{rl['p80_ms']:.2f} / {rl['p99_ms']:.2f} / {rl['max_ms']:.2f}" if rl.get("samples") else "—"
+        samples = sc.get("samples", 0)
+        bpf = st.get("scroll_bytes", 0) // samples if samples else 0
         lines.append(
             f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | "
-            f"{rf_cell} | {rf.get('over_200ms', 0)} | {sc_cell} | {sc.get('samples', 0)} |"
+            f"{rf_cell} | {rf.get('over_200ms', 0)} | {sc_cell} | {cpu_cell} | {rl_cell} | {bpf} |"
         )
     lines += ["", "</details>", ""]
     return lines

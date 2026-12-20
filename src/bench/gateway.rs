@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 const SSE_GAP: Duration = Duration::from_millis(1);
 const TAIL_BYTES: usize = 131_072;
-const COMPACT_OUTPUT_CHARS: usize = 2000;
+const COMPACT_OUTPUT_CHARS: usize = 300;
 const TURN_MAX_CHARS: usize = 200_000;
 const MAX_CJK_LINE_CHARS: usize = 500;
 const MAX_PARAGRAPH_LINES: usize = 200;
@@ -445,7 +445,7 @@ fn gen_cjk_paragraphs(seed: u64, max_chars: usize, non_empty: bool) -> String {
 }
 
 fn build_compact_sse(model: &str, seq: u64, prompt: u64) -> Vec<String> {
-    let prefix = format!("COMPACT_SUMMARY_FIXED_LEN_{seq:06}: ");
+    let prefix = format!("COMPACT_SUMMARY_{seq:06}: ");
     let prefix_chars = prefix.chars().count();
     let pad_chars = COMPACT_OUTPUT_CHARS.saturating_sub(prefix_chars);
     let pool = cjk_pool();

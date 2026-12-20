@@ -1,4 +1,4 @@
-// Standalone single-session TUI worker subprocess for isolated per-process RSS, CPU, and startup measurements.
+// Standalone single-session TUI worker subprocess for isolated per-process RSS, CPU, startup, and frame measurements.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,6 +24,8 @@ pub(crate) struct WorkerSpec {
     pub compact_at: u64,
     pub scroll_frames: usize,
     pub seed: u64,
+    // Run the pure-scroll and reflow passes only (the isolated frame phase), instead of driving turns.
+    pub scroll_only: bool,
     pub probe_only: bool,
     pub idle_ms: u64,
     pub out_path: PathBuf,
@@ -33,9 +35,15 @@ pub(crate) struct WorkerSpec {
 pub(crate) struct WorkerResult {
     pub slot: usize,
     pub session_id: Option<i64>,
+    // Model requests this worker drove (one per streamed answer).
     pub laps_done: usize,
+    // User turns this worker drove; requests over turns is the average tool-loop depth.
+    pub turns: usize,
     pub first_frame_us: u64,
-    pub scroll_us: Vec<u64>,
+    pub scroll_wall_us: Vec<u64>,
+    pub scroll_cpu_us: Vec<u64>,
+    pub reflow_us: Vec<u64>,
+    pub scroll_bytes: u64,
     pub cpu_total_ms: f64,
     pub idle_cpu_pct: Option<f64>,
     pub peak_rss_mb: f64,
@@ -47,6 +55,11 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
         .with_context(|| format!("cannot read bench worker spec {}", spec_path.display()))?;
     let spec: WorkerSpec = serde_json::from_str(&raw)?;
     let ep = endpoint::read(&spec.endpoint_file)?;
+
+    if spec.scroll_only {
+        return run_scroll(&spec, ep);
+    }
+
     let (mut tui, first_frame_us) = HeadlessTui::open(ep, spec.cwd, spec.resume_id, None)?;
 
     if spec.probe_only {
@@ -69,21 +82,14 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
         };
         let cpu_total_ms = process_cpu_ms(std::process::id()).unwrap_or(0.0);
         tui.quit();
-        let res = WorkerResult {
-            slot: spec.slot,
-            session_id: None,
-            laps_done: 0,
-            first_frame_us,
-            scroll_us: Vec::new(),
-            cpu_total_ms,
-            idle_cpu_pct,
-            peak_rss_mb: read_peak_rss_mb(std::process::id()).unwrap_or(0.0),
-        };
-        std::fs::write(&spec.out_path, serde_json::to_vec(&res)?)?;
+        let mut res = empty_result(spec.slot, first_frame_us, cpu_total_ms);
+        res.idle_cpu_pct = idle_cpu_pct;
+        write_result(&spec.out_path, &res)?;
         return Ok(());
     }
 
     let mut laps_done = 0usize;
+    let mut turns = 0usize;
     if spec.resume_id.is_none() {
         laps_done += tui
             .run_turn(
@@ -94,6 +100,7 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
                 Duration::from_secs(15),
             )
             .with_context(|| format!("slot={} start", spec.slot))?;
+        turns += 1;
         tui.send_line(&format!("/name target-{}", spec.goal_label));
     }
 
@@ -113,6 +120,7 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
                 .with_context(|| {
                     format!("slot={} milestone={} compact", spec.slot, spec.milestone)
                 })?;
+            turns += 1;
             tui.last_prompt_tokens = 0;
             continue;
         }
@@ -142,24 +150,58 @@ pub fn run_worker(spec_path: &Path) -> Result<()> {
                     spec.slot, spec.milestone, spec.laps_to_run, spec.resume_id
                 )
             })?;
+        turns += 1;
         step += 1;
     }
 
-    let scroll_us = tui.measure_scroll_frames(spec.scroll_frames, spec.seed);
     let session_id = tui.attached;
     tui.quit();
     let cpu_total_ms = process_cpu_ms(std::process::id()).unwrap_or(0.0);
 
-    let res = WorkerResult {
-        slot: spec.slot,
-        session_id,
-        laps_done,
+    let mut res = empty_result(spec.slot, first_frame_us, cpu_total_ms);
+    res.session_id = session_id;
+    res.laps_done = laps_done;
+    res.turns = turns;
+    write_result(&spec.out_path, &res)?;
+    Ok(())
+}
+
+// The isolated frame phase: attach to an already-warm session on an otherwise idle machine, then time pure scroll and the fold toggles apart.
+fn run_scroll(spec: &WorkerSpec, ep: endpoint::Endpoint) -> Result<()> {
+    let (mut tui, first_frame_us) = HeadlessTui::open(ep, spec.cwd.clone(), spec.resume_id, None)?;
+    let run = tui.measure_scroll(spec.scroll_frames, spec.seed);
+    let reflow = tui.measure_reflow(spec.scroll_frames / 10);
+    let session_id = tui.attached;
+    tui.quit();
+    let cpu_total_ms = process_cpu_ms(std::process::id()).unwrap_or(0.0);
+    let mut res = empty_result(spec.slot, first_frame_us, cpu_total_ms);
+    res.session_id = session_id;
+    res.scroll_wall_us = run.wall_us;
+    res.scroll_cpu_us = run.cpu_us;
+    res.reflow_us = reflow;
+    res.scroll_bytes = run.bytes;
+    write_result(&spec.out_path, &res)?;
+    Ok(())
+}
+
+fn empty_result(slot: usize, first_frame_us: u64, cpu_total_ms: f64) -> WorkerResult {
+    WorkerResult {
+        slot,
+        session_id: None,
+        laps_done: 0,
+        turns: 0,
         first_frame_us,
-        scroll_us,
+        scroll_wall_us: Vec::new(),
+        scroll_cpu_us: Vec::new(),
+        reflow_us: Vec::new(),
+        scroll_bytes: 0,
         cpu_total_ms,
         idle_cpu_pct: None,
         peak_rss_mb: read_peak_rss_mb(std::process::id()).unwrap_or(0.0),
-    };
-    std::fs::write(&spec.out_path, serde_json::to_vec(&res)?)?;
+    }
+}
+
+fn write_result(path: &Path, res: &WorkerResult) -> Result<()> {
+    std::fs::write(path, serde_json::to_vec(res)?)?;
     Ok(())
 }

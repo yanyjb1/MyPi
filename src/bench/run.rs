@@ -86,50 +86,39 @@ pub fn run(quick: bool) -> Result<()> {
     std::fs::create_dir_all(db_path.parent().unwrap())?;
     let endpoint_file = Endpoint::file_path(&db_path);
 
-    // Measure cold start 1: spawning server from zero to first standalone TUI frame.
+    // Measure cold start 1: spawn the server from zero, then a standalone TUI up to its first frame (end-to-end wall clock).
     let cold_zero = Instant::now();
     let server_child = spawn_isolated_server(&cfg_dir, &data_dir)?;
     let server_pid = server_child.id();
     guard.server = Some(server_child);
     let endpoint = wait_for_endpoint(&endpoint_file)?;
-    let _ = run_probe(
-        &cfg_dir,
-        &data_dir,
-        &run_dir,
-        &endpoint_file,
-        &work_dir,
-        "cold1",
-    )?;
+    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold1")?;
     let cold_start_with_server_ms = cold_zero.elapsed().as_micros() as f64 / 1000.0;
 
     // Hold one idle IPC connection so the server does not auto-exit between stages when all workers /q.
     let keepalive = crate::ui::session::Session::open(endpoint, None)?;
 
-    // Measure cold start 2: server already running, new standalone TUI process to first frame.
+    // Measure cold start 2: server already running, a fresh standalone TUI process up to its first frame (end-to-end wall clock).
     let warm_zero = Instant::now();
-    let _ = run_probe(
-        &cfg_dir,
-        &data_dir,
-        &run_dir,
-        &endpoint_file,
-        &work_dir,
-        "cold2",
-    )?;
+    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold2")?;
     let cold_start_warm_server_ms = warm_zero.elapsed().as_micros() as f64 / 1000.0;
 
     let sampler = Arc::new(Sampler::start(server_pid));
 
-    // Execute 5 concurrent standalone TUI processes through the 5 HTTP-request milestone stages with /q + resume between stages.
+    // Five sessions walk the request milestones concurrently; frames are measured afterwards, one session at a time.
     let mut session_ids: [Option<i64>; 5] = [None; 5];
     let mut completed_laps: [usize; 5] = [0; 5];
     let mut stages = Vec::new();
     let mut tui_cpu_total_ms = 0.0_f64;
-    let mut all_scroll_us = Vec::new();
     let mut tui_peak_rss_mb = 0.0_f64;
+    let mut total_requests = 0usize;
+    let mut total_turns = 0usize;
+    let mut all_scroll_cpu_us = Vec::new();
 
     for (stage_idx, &milestone) in targets.iter().enumerate() {
         let stage_t0 = Instant::now();
         let mut handles = Vec::new();
+        let mut active_slots = Vec::new();
         for slot in 0..5 {
             if completed_laps[slot] >= targets[slot] {
                 continue;
@@ -147,8 +136,9 @@ pub fn run(quick: bool) -> Result<()> {
                 goal_label: targets[slot],
                 laps_to_run,
                 compact_at,
-                scroll_frames: SCROLL_FRAMES_PER_SESSION,
+                scroll_frames: 0,
                 seed: ((stage_idx as u64 + 1) * 1000) + slot as u64,
+                scroll_only: false,
                 probe_only: false,
                 idle_ms: 0,
                 out_path: out_path.clone(),
@@ -177,11 +167,11 @@ pub fn run(quick: bool) -> Result<()> {
                     Ok((res, is_resume))
                 },
             ));
+            active_slots.push(slot);
         }
 
         let active_count = handles.len();
         let mut resume_samples = Vec::new();
-        let mut scroll_samples = Vec::new();
         for h in handles {
             let (res, is_resume) = h
                 .join()
@@ -190,14 +180,44 @@ pub fn run(quick: bool) -> Result<()> {
                 session_ids[res.slot] = res.session_id;
             }
             completed_laps[res.slot] += res.laps_done;
+            total_requests += res.laps_done;
+            total_turns += res.turns;
             tui_cpu_total_ms += res.cpu_total_ms;
             tui_peak_rss_mb = tui_peak_rss_mb.max(res.peak_rss_mb);
             if is_resume {
                 resume_samples.push(res.first_frame_us);
             }
-            all_scroll_us.extend_from_slice(&res.scroll_us);
-            scroll_samples.extend(res.scroll_us);
         }
+
+        // Isolated frame phase: with every turn worker gone the machine is quiet, so measure one session at a time and never under contention.
+        let mut scroll_wall = Vec::new();
+        let mut scroll_cpu = Vec::new();
+        let mut reflow = Vec::new();
+        let mut scroll_bytes = 0u64;
+        for &slot in &active_slots {
+            let Some(sid) = session_ids[slot] else {
+                continue;
+            };
+            let res = run_scroll_worker(
+                &cfg_dir,
+                &data_dir,
+                &run_dir,
+                &endpoint_file,
+                &work_dir,
+                slot,
+                sid,
+                SCROLL_FRAMES_PER_SESSION,
+                (stage_idx as u64 + 1) * 9973 + slot as u64,
+                &format!("scroll_s{stage_idx}_slot{slot}"),
+            )?;
+            scroll_wall.extend_from_slice(&res.scroll_wall_us);
+            scroll_cpu.extend_from_slice(&res.scroll_cpu_us);
+            reflow.extend_from_slice(&res.reflow_us);
+            scroll_bytes += res.scroll_bytes;
+            tui_cpu_total_ms += res.cpu_total_ms;
+            tui_peak_rss_mb = tui_peak_rss_mb.max(res.peak_rss_mb);
+        }
+        all_scroll_cpu_us.extend_from_slice(&scroll_cpu);
 
         eprintln!(
             "[bench] stage {}/{} milestone={} sessions={} done in {:.1}s",
@@ -211,8 +231,56 @@ pub fn run(quick: bool) -> Result<()> {
             milestone,
             sessions_active: active_count,
             resume_first_frame: LatencyStats::from_micros(resume_samples),
-            scroll_frames: LatencyStats::from_micros(scroll_samples),
+            scroll_frames: LatencyStats::from_micros(scroll_wall),
+            scroll_cpu: LatencyStats::from_micros(scroll_cpu),
+            reflow: LatencyStats::from_micros(reflow),
+            scroll_bytes,
         });
+    }
+
+    // Contention stress: all live sessions scrolling at once, reported apart as a scheduler-pressure figure, never as per-frame latency.
+    let mut concurrent_scroll = LatencyStats::default();
+    let live: Vec<(usize, i64)> = session_ids
+        .iter()
+        .enumerate()
+        .filter_map(|(s, id)| id.map(|i| (s, i)))
+        .collect();
+    if live.len() > 1 {
+        let mut children = Vec::new();
+        for (slot, sid) in live {
+            let spec_path = run_dir.join(format!("spec_conc_slot{slot}.json"));
+            let out_path = run_dir.join(format!("out_conc_slot{slot}.json"));
+            let spec = WorkerSpec {
+                endpoint_file: endpoint_file.clone(),
+                cwd: work_dir.clone(),
+                resume_id: Some(sid),
+                slot,
+                milestone: 0,
+                goal_label: 0,
+                laps_to_run: 0,
+                compact_at: 0,
+                scroll_frames: SCROLL_FRAMES_PER_SESSION,
+                seed: 7000 + slot as u64,
+                scroll_only: true,
+                probe_only: false,
+                idle_ms: 0,
+                out_path: out_path.clone(),
+            };
+            std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
+            let child = spawn_worker(&cfg_dir, &data_dir, &spec_path)?;
+            children.push((child, out_path));
+        }
+        let mut concurrent = Vec::new();
+        for (mut child, out_path) in children {
+            let status = child.wait().context("failed waiting for concurrent scroll worker")?;
+            if status.success()
+                && let Ok(raw) = std::fs::read_to_string(&out_path)
+                && let Ok(res) = serde_json::from_str::<WorkerResult>(&raw)
+            {
+                concurrent.extend_from_slice(&res.scroll_wall_us);
+            }
+        }
+        concurrent_scroll = LatencyStats::from_micros(concurrent);
     }
 
     let sampler = Arc::try_unwrap(sampler)
@@ -254,8 +322,16 @@ pub fn run(quick: bool) -> Result<()> {
     let server_cpu_ms_per_req = server_proc.cpu_total_ms / reqs;
     let server_daily_cpu_pct = (server_cpu_ms_per_req / 10_000.0) * 100.0;
     let tui_cpu_ms_per_req = tui_proc.cpu_total_ms / reqs;
-    let scroll_p80_ms = LatencyStats::from_micros(all_scroll_us).p80_ms;
-    let tui_scroll_60fps_cpu_pct = (scroll_p80_ms / 16.667) * 100.0;
+    let avg_requests_per_turn = total_requests as f64 / total_turns.max(1) as f64;
+    let tui_scroll_60fps_cpu_pct = if all_scroll_cpu_us.is_empty() {
+        0.0
+    } else {
+        let mean_ms = all_scroll_cpu_us.iter().sum::<u64>() as f64
+            / all_scroll_cpu_us.len() as f64
+            / 1000.0;
+        // One frame's CPU at 60 frames a second, as a share of a single core-second.
+        mean_ms * 6.0
+    };
 
     let report = BenchReport {
         mode: mode.to_string(),
@@ -270,9 +346,11 @@ pub fn run(quick: bool) -> Result<()> {
         server_cpu_ms_per_req,
         server_daily_cpu_pct,
         tui_cpu_ms_per_req,
+        avg_requests_per_turn,
         tui_scroll_60fps_cpu_pct,
         server_idle_cpu_pct,
         tui_idle_cpu_pct,
+        concurrent_scroll,
         stages,
     };
 
@@ -303,6 +381,7 @@ fn run_probe(
         compact_at: 0,
         scroll_frames: 0,
         seed: 0,
+        scroll_only: false,
         probe_only: true,
         idle_ms: 0,
         out_path: out_path.clone(),
@@ -312,6 +391,46 @@ fn run_probe(
     let status = child.wait().context("failed waiting for probe worker")?;
     if !status.success() {
         anyhow::bail!("bench probe `{tag}` exited with {status}");
+    }
+    let raw = std::fs::read_to_string(&out_path)?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
+fn run_scroll_worker(
+    cfg_dir: &Path,
+    data_dir: &Path,
+    run_dir: &Path,
+    endpoint_file: &Path,
+    work_dir: &Path,
+    slot: usize,
+    resume_id: i64,
+    frames: usize,
+    seed: u64,
+    tag: &str,
+) -> Result<WorkerResult> {
+    let spec_path = run_dir.join(format!("spec_{tag}.json"));
+    let out_path = run_dir.join(format!("out_{tag}.json"));
+    let spec = WorkerSpec {
+        endpoint_file: endpoint_file.to_path_buf(),
+        cwd: work_dir.to_path_buf(),
+        resume_id: Some(resume_id),
+        slot,
+        milestone: 0,
+        goal_label: 0,
+        laps_to_run: 0,
+        compact_at: 0,
+        scroll_frames: frames,
+        seed,
+        scroll_only: true,
+        probe_only: false,
+        idle_ms: 0,
+        out_path: out_path.clone(),
+    };
+    std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
+    let mut child = spawn_worker(cfg_dir, data_dir, &spec_path)?;
+    let status = child.wait().context("failed waiting for scroll worker")?;
+    if !status.success() {
+        anyhow::bail!("bench scroll worker `{tag}` exited with {status}");
     }
     let raw = std::fs::read_to_string(&out_path)?;
     Ok(serde_json::from_str(&raw)?)
@@ -339,6 +458,7 @@ fn measure_idle(
         compact_at: 0,
         scroll_frames: 0,
         seed: 0,
+        scroll_only: false,
         probe_only: true,
         idle_ms: 1000,
         out_path: out_path.clone(),
