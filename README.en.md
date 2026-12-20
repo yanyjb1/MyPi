@@ -27,7 +27,7 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 
 #### Download Prebuilt Binary
 
-Download the prebuilt single binary for your platform (Linux / Windows / macOS) from GitHub Releases and place it on your `PATH`. No runtime files or external dependencies are required.
+Download the prebuilt single binary for your platform (Linux / Windows / macOS) from [GitHub Releases (Latest)](https://github.com/yanyjb1/MyPi/releases/latest) and place it on your `PATH`. No runtime files or external dependencies are required.
 
 #### Build from Source
 

@@ -10,7 +10,10 @@ from pathlib import Path
 # Stable column order regardless of artifact download order.
 PLATFORM_ORDER = [
     "linux-x86_64",
+    "linux-x86_64-musl",
     "linux-aarch64",
+    "linux-aarch64-musl",
+    "linux-x86-musl",
     "linux-x86",
     "windows-x86_64",
     "windows-x86",
@@ -19,7 +22,10 @@ PLATFORM_ORDER = [
 ]
 PLATFORM_LABEL = {
     "linux-x86_64": "Linux x86_64",
+    "linux-x86_64-musl": "Linux x86_64 musl",
     "linux-aarch64": "Linux aarch64",
+    "linux-aarch64-musl": "Linux aarch64 musl",
+    "linux-x86-musl": "Linux i686 musl",
     "linux-x86": "Linux i686",
     "windows-x86_64": "Windows x86_64",
     "windows-x86": "Windows i686",

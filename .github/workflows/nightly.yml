@@ -1,5 +1,5 @@
 # Rolling nightly: a push whose head commit message starts with [nightly] builds every
-# platform and overwrites the single `nightly` prerelease. Manual runs also work.
+# platform and overwrites the single `nightly` release (marked Latest). Manual runs also work.
 name: nightly
 
 on:
@@ -24,10 +24,18 @@ jobs:
             os: ubuntu-latest
             features: default
             asset: mypi-linux-x86_64.tar.gz
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-x86_64-musl.tar.gz
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             features: default
             asset: mypi-linux-aarch64.tar.gz
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            features: default
+            asset: mypi-linux-aarch64-musl.tar.gz
           - target: i686-unknown-linux-musl
             os: ubuntu-latest
             features: default
@@ -71,7 +79,7 @@ jobs:
         run: echo "MYPI_GIT_HASH=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 
       - name: Cross toolchain
-        if: matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'aarch64-linux-android'
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'aarch64-linux-android'
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
@@ -122,9 +130,15 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             asset: mypi-linux-x86_64.tar.gz
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            asset: mypi-linux-x86_64-musl.tar.gz
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             asset: mypi-linux-aarch64.tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            asset: mypi-linux-aarch64-musl.tar.gz
           - os: ubuntu-latest
             target: i686-unknown-linux-musl
             asset: mypi-linux-i686-musl.tar.gz
@@ -190,14 +204,16 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Overwrite the nightly prerelease
+      - name: Overwrite the nightly release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if ! gh release view nightly >/dev/null 2>&1; then
-            gh release create nightly --prerelease --target "$GITHUB_SHA" \
+            gh release create nightly --latest --target "$GITHUB_SHA" \
               --title "nightly" --notes "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."
+          else
+            gh release edit nightly --prerelease=false --latest
           fi
           gh release upload nightly dist/* --clobber
 

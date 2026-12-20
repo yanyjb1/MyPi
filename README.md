@@ -27,7 +27,7 @@
 
 #### 下载预编译二进制
 
-推荐直接从 GitHub Releases 下载对应平台的预编译单文件二进制（Linux / Windows / macOS），放入 `PATH` 即可运行，无需安装任何运行时依赖。
+推荐直接从 [GitHub Releases（Latest）](https://github.com/yanyjb1/MyPi/releases/latest) 下载对应平台的预编译单文件二进制（Linux / Windows / macOS），放入 `PATH` 即可运行，无需安装任何运行时依赖。
 
 #### 从源码构建
 

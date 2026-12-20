@@ -335,7 +335,11 @@ pub fn run(quick: bool) -> Result<()> {
 
     let report = BenchReport {
         mode: mode.to_string(),
-        platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        platform: if cfg!(all(target_os = "linux", target_env = "musl")) {
+            format!("{}-{}-musl", std::env::consts::OS, std::env::consts::ARCH)
+        } else {
+            format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+        },
         host: read_host_info(),
         cold_start_with_server_ms,
         cold_start_warm_server_ms,
