@@ -19,36 +19,42 @@
 
 </details>
 
-## 为什么选择 MyPi
-
-- 极低资源占用：不引入 tokio 等重型异步运行时，纯同步多线程加显式内存归还，单 TUI 常驻约 11 MB，空闲 CPU 0.00%。
-- 一个后台，多端同步：终端 TUI、浏览器 WebUI、Telegram、微信和自动化监工脚本共享同一个后台服务与 SQLite 数据库，随时切换不丢上下文。
-- 真分支回退与零拷贝历史：回退与压缩共享底层不可变数据块，开启分支保留后可在历史树中自由分叉、对比与穿梭，不重复存储。（且支持导入DeepSeek网页端对话）
-- 面向代码设计的工具链：`read` / `grep` / `splice` / `write` 协同（先读后改、行首锚点、批内事务），内置命令守卫与进程树容器，子进程整树回收。
-- 可控的有头浏览器：接管本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 29 套站点提纯规则（可自定义）把网页压成干净 Markdown。
-- 天生为 DIY 而生：绝大多数定制无需重新编译。内置 `diy-mypi` Skill，直接在 MyPi 里说“帮我加个模型 / 换个主题 / 改个 WebUI 配色”，代理就会按规范帮你改好。
-
-## 性能实测
-
-跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 nightly 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
-
-你可以随时在本机运行 `mypi --bench --quick` 测试你自己的机器。
-
 ## 快速开始
 
 ### 1. 安装
 
+> Windows 平台前置要求：为了减少语法错误，MyPi 在 Windows 上仅支持 [PowerShell 7+](https://github.com/powershell/powershell)（`pwsh.exe`，不支持系统自带的旧版 Windows PowerShell 5.1）或 [niubash](https://github.com/unixwin/niubash)（`niu.exe`，Rust 生态的 Shell）。由于默认 Profile 启用了 `shell` 工具，如果未安装上述任一 Shell 并加入 `PATH`，默认配置下将无法启动。
+
+#### 下载预编译二进制
+
 推荐直接从 GitHub Releases 下载对应平台的预编译单文件二进制（Linux / Windows / macOS），放入 `PATH` 即可运行，无需安装任何运行时依赖。
 
-Windows 平台前置要求：MyPi 在 Windows 上仅支持 PowerShell 7+（`pwsh.exe`，不支持系统自带的旧版 Windows PowerShell 5.1）或 niubash（`niu.exe`，Rust 生态的 Shell）。由于默认 Profile 启用了 `shell` 工具，如果未安装上述任一 Shell 并加入 `PATH`，默认配置下将无法启动。
+#### 从源码构建
 
-如果你希望从源码构建，请参见下文「从源码构建」。
+需要 Rust 1.85 及以上（edition 2024）：
+
+```sh
+# 默认构建（含浏览器工具族）
+cargo build --release
+
+# 精简构建（不含浏览器控制）
+cargo build --release --no-default-features
+
+# 发布配置（全量 LTO + strip，产物体积最小）
+cargo build --profile dist
+```
+
+可选 Feature：
+
+- `browser`（默认开启）：有头浏览器调试客户端（BiDi / CDP）与网页提纯工具。
+- `figures_in_tui`（默认关闭）：终端内看图页（`/figures`，支持 Kitty / Sixel / iTerm2 / 半块字符协议）。
 
 ### 2. 配置模型
 
 MyPi 采用显式配置，不会猜测隐藏密钥。首次运行会在配置目录生成模板文件，请编辑其中的 `models.yml` 填入你自己的接口与密钥：
 
 - Linux：`~/.config/mypi/models.yml`
+- macOS：`~/.config/mypi/models.yml`
 - Windows：`%APPDATA%\mypi\models.yml`
 
 最小可用示例：
@@ -74,9 +80,9 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` 支持 `openai-completion`（使用 `max_completion_tokens`）和 `openai-deepseek`（使用 `max_tokens`）。
+- `protocol` 支持 `openai-completion`和 `openai-deepseek`。
 - `apiKey` 支持明文或 `${ENV_VAR}` 环境变量展开；本地无鉴权网关可设置 `authHeader: false`。
-- `contextWindow` 与 `maxOutputTokens` 为必填项，用于上下文进度、压缩触发与输出上限控制。
+- `contextWindow` 与 `maxOutputTokens` 为必填项。
 
 如需固定默认模型和界面语言，可在同目录创建 `config.yaml`：
 
@@ -91,41 +97,81 @@ config:
 
 ### 3. 启动
 
-```bash
-# 打开原生终端界面（若后台服务未启动会自动拉起）
-mypi
+```sh
+mypi # 打开原生终端界面（若后台服务未启动会自动拉起）
 
-# 启动本地 WebUI 与多端桥接服务（默认 http://127.0.0.1:8737）
-mypi --bridge
+mypi --bridge # 启动本地 WebUI 与多端桥接服务（默认 http://127.0.0.1:8737，端口可自定义）
 ```
+
+## 匠心独运
+
+> 蒸！还能蒸！
+
+### 极致轻量
+全同步运行时告别tokio，单二进制体积<30MiB，单 TUI 常驻约 11 MB，空闲 CPU 0.00%。详见[性能实测](#性能实测)
+
+### 先天并发圣体
+终端 TUI、浏览器 WebUI、Telegram、微信和自动化监工脚本共享同一个后台服务与 SQLite 数据库，多开毫无压力。
+
+### 先天DIY圣体
+绝大多数定制无需重新编译。内置 `diy-mypi` Skill，直接在 MyPi 里说“帮我换个主题 / 改个 WebUI 配色 / 改一下自动重试间隔”，代理就会帮你改好，重启即刻生效；你也可以自己阅读[DIY.md](DIY.md)
+
+### 真分支回退与零拷贝历史
+回退与压缩共享底层不可变数据块，开启分支保留后可在历史树中自由分叉、对比与穿梭，不重复存储。（且支持导入DeepSeek网页端对话）
+
+### 面向代码设计的工具链
+`read` / `grep` / `splice/edit` / `write` 协同（先读后改、行首锚点、批内事务），内置静态语法解析器以兼顾性能和准确性。
+高度可定制化的`shell`命令审批。
+
+### 可控有头浏览器
+接入本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 29 套站点提纯规则（可自定义）把网页压成干净 Markdown。
+
+### 开放的http桥
+
+提供标准 HTTP/WebSocket 接口，自带原生WebUI，轻松接入第三方客户端与自动化脚本。
+
+### 多智能体编排（实验性功能）
+
+通过*.orchestrator.yml文件定义你的角色、并发数、重复次数、状态机、matrix、无痕探针
+
+```sh
+mypi conduct target.orchestrator.yml
+mypi conduct target.orchestrator.yml --web # 启动网页观战台
+mypi conduct target.orchestrator.yml --web --resume # 断点续跑
+```
+
+即刻开始多智能体推演！
 
 ## 日常使用
 
-### 常用启动命令
+### CLI参数
 
-| 命令 | 作用 |
-| --- | --- |
-| `mypi` | 在当前目录启动原生 TUI |
-| `mypi --resume` | 打开会话恢复列表（按 `Tab` 切换当前目录 / 本机全部目录） |
-| `mypi attach <id>` | 直接附着到指定编号的历史会话 |
-| `mypi --model <provider:id>` | 仅本次启动临时覆盖模型 |
-| `mypi --bridge` | 启动本地 WebUI 与外部机器人桥接服务（加 `--lan` 允许局域网访问） |
-| `mypi --server` | 单独运行无头后台服务（最后一个前端断开后自动退出） |
-| `mypi --bench --quick` | 在隔离临时目录运行快速性能回归压测 |
+```sh
+mypi                          # 在当前目录启动原生 TUI
+mypi --resume                 # 打开会话恢复列表（按 Tab 切换当前目录 / 本机全部目录）
+mypi attach <id>              # 直接附着到指定编号的历史会话
+mypi --model <provider:id>    # 仅本次启动临时覆盖模型
+mypi --bridge                 # 启动本地 WebUI 与外部机器人桥接服务（加 --lan 允许局域网访问）
+mypi --server                 # 单独运行无头后台服务（最后一个前端断开后自动退出）
+mypi --bench --quick          # 在隔离临时目录运行快速性能回归压测
+```
 
 ### TUI 常用斜杠命令与快捷键
 
 常用斜杠命令：
 
-- `/resume`：切换或恢复历史会话
-- `/switch <provider:model>`：会话中热切换模型
-- `/compact [保留字数] [重点]`：手动压缩上下文
-- `/profile <name>`：切换角色配置（提示词、工具白名单等）
-- `/effort <level>`：调整推理思考强度
-- `/hub`：查看并切换子代理会话
-- `/skills <name>`：启用内置或自定义 Skill
-- `/memo`：查看或记录会话备忘
-- `/new` / `/q`：新建会话 / 退出当前客户端
+```sh
+/resume                       # 切换或恢复历史会话
+/switch <provider:model>      # 会话中热切换模型
+/compact [保留字数] [重点]    # 手动压缩上下文
+/profile <name>               # 切换角色配置（提示词、工具白名单等）
+/effort <level>               # 调整推理思考强度
+/hub                          # 查看并切换子代理会话
+/skills <name>                # 启用内置或自定义 Skill
+/memo                         # 查看或记录会话备忘
+/new                          # 新建会话
+/q                            # 退出当前客户端
+```
 
 常用快捷键：
 
@@ -147,25 +193,11 @@ mypi --bridge
 
 完整配置项、四层覆盖机制与源码二开说明见 [DIY.md](DIY.md) 与 [MAP.md](MAP.md)。
 
-## 从源码构建
+## 性能实测
 
-需要 Rust 1.85 及以上（edition 2024）：
+跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 GitHub Actions 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
 
-```bash
-# 默认构建（含浏览器工具族）
-cargo build --release
-
-# 精简构建（不含浏览器控制与 HTML 提纯工具）
-cargo build --release --no-default-features
-
-# 发布配置（全量 LTO + strip，产物体积最小）
-cargo build --profile dist
-```
-
-可选 Feature：
-
-- `browser`（默认开启）：有头浏览器调试客户端（BiDi / CDP）与网页提纯工具。
-- `figures_in_tui`（默认关闭）：终端内看图页（`/figures`，支持 Kitty / Sixel / iTerm2 / 半块字符协议）。
+你可以随时运行 `mypi --bench --quick` 测试本应用在目标机器上的性能。
 
 ## 许可证
 
