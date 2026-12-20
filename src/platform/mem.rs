@@ -19,14 +19,14 @@ unsafe extern "C" {
 pub fn tune() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
-        let arenas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8));
+        let arenas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
         mallopt(M_ARENA_MAX, arenas as c_int);
     }
 }
 
 // Minimum gap between consecutive `malloc_trim(0)` calls so bursts cannot stall threads on repeated arena scans.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-const TRIM_COOLDOWN_MS: u64 = 5_000;
+const TRIM_COOLDOWN_MS: u64 = 100;
 
 // Hand the heap's idle pages back to the system, rate-limited so concurrent bursts do not thrash arenas and page faults.
 pub fn reclaim() {

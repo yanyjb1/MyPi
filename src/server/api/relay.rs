@@ -425,19 +425,20 @@ impl Relay {
     }
 
     // One piece of live output, labelled with the turn and the name that opened it.
-    fn stream(&self, session: i64, turn: i64, opened_by: &'static str, kind: &str, extra: Value) {
-        let mut payload = json!({"session": session, "turn": turn, "kind": kind});
-        if let (Some(object), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
-            for (key, value) in extra {
-                object.insert(key.clone(), value.clone());
-            }
+    fn stream(
+        &self,
+        session: i64,
+        turn: i64,
+        opened_by: &'static str,
+        kind: &str,
+        mut extra: Value,
+    ) {
+        if let Some(object) = extra.as_object_mut() {
+            object.insert("session".to_string(), json!(session));
+            object.insert("turn".to_string(), json!(turn));
+            object.insert("kind".to_string(), json!(kind));
         }
-        self.deliver(
-            session,
-            Frame::new("stream", opened_by, payload),
-            None,
-            true,
-        );
+        self.deliver(session, Frame::new("stream", opened_by, extra), None, true);
     }
 
     // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
@@ -468,6 +469,8 @@ impl Relay {
         if closed {
             state.active.remove(&session);
         }
+        drop(state);
+        mem::reclaim();
     }
 
     fn turn_of(&self, session: i64) -> (i64, &'static str) {
