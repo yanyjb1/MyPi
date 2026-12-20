@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::super::atoms::{Atom, Dialect};
+use super::super::cwd::{self, Cwd};
 use super::super::primitives::{self, glob};
 use super::data::{Arm, Ask, Mode, Spec, Table};
 
@@ -24,6 +25,7 @@ pub(crate) struct Record<'a> {
     pub from_download: bool,
     pub table: &'static Table,
     pub zone: &'a Path,
+    pub dir: Cwd,
     pub dialect: Dialect,
 }
 
@@ -34,6 +36,7 @@ impl<'a> Record<'a> {
         table: &'static Table,
         zone: &'a Path,
         dialect: Dialect,
+        dir: &Cwd,
     ) -> Self {
         let (vpos, wraps) = scan_prefix(&atom.words, table);
         let verb = vpos
@@ -69,6 +72,7 @@ impl<'a> Record<'a> {
             from_download,
             table,
             zone,
+            dir: dir.clone(),
             dialect,
         }
     }
@@ -126,16 +130,15 @@ impl<'a> Record<'a> {
 
     // One named predicate: the judgements that need real paths rather than the command's wording.
     fn predicate(&self, name: &str) -> bool {
-        let roots = &self.table.engine.system_roots;
         match name {
             "system_root" => self
                 .tail
                 .iter()
-                .any(|t| !t.starts_with('-') && primitives::is_system_root(t, roots)),
+                .any(|t| !t.starts_with('-') && self.is_root(t)),
             "out_of_zone" => self.tail.iter().any(|t| {
                 !t.starts_with('-')
-                    && !primitives::is_system_root(t, roots)
-                    && primitives::escapes_zone(t, self.zone)
+                    && !self.is_root(t)
+                    && cwd::escapes_zone(t, &self.dir, self.zone)
             }),
             "rm_recursive" => self.rm_recursive(),
             "mv_out_of_zone" => {
@@ -143,10 +146,30 @@ impl<'a> Record<'a> {
                 targets.len() >= 2
                     && targets
                         .iter()
-                        .any(|t| primitives::escapes_zone(t, self.zone))
+                        .any(|t| cwd::escapes_zone(t, &self.dir, self.zone))
             }
             "bulk_delete" => self.bulk_delete(),
             _ => false,
+        }
+    }
+
+    // Whether a tail token, once made absolute, names a machine root.
+    fn is_root(&self, token: &str) -> bool {
+        let roots = &self.table.engine.system_roots;
+        self.resolved(token)
+            .is_some_and(|p| cwd::is_system_root(&p, roots))
+    }
+
+    // A tail token resolved against the effective directory; `None` when a relative token sits on a tainted one.
+    fn resolved(&self, token: &str) -> Option<String> {
+        match self.dir {
+            Cwd::Known(ref base) => Some(
+                cwd::resolve_lexical(base, token)
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            Cwd::Tainted if cwd::is_absolute(token) => Some(token.to_string()),
+            Cwd::Tainted => None,
         }
     }
 
@@ -169,10 +192,9 @@ impl<'a> Record<'a> {
             .any(|f| engine.recursive_flags.iter().any(|r| glob(r, f, true)));
         !targets.is_empty()
             && recursive
-            && targets.iter().all(|t| {
-                !primitives::is_system_root(t, &engine.system_roots)
-                    && !primitives::escapes_zone(t, self.zone)
-            })
+            && targets
+                .iter()
+                .all(|t| !self.is_root(t) && !cwd::escapes_zone(t, &self.dir, self.zone))
     }
 
     // `find` / `fd` rooted outside the zone with a delete action attached.
@@ -180,7 +202,7 @@ impl<'a> Record<'a> {
         let rooted = self
             .path_args()
             .iter()
-            .any(|r| primitives::escapes_zone(r, self.zone));
+            .any(|r| cwd::escapes_zone(r, &self.dir, self.zone));
         if !rooted {
             return false;
         }

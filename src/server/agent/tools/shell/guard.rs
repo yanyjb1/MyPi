@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::atoms::{Atom, Dialect, parse};
+use super::cwd;
 use super::pattern::{format_atom, suggest};
 use super::policy::{Action, resolve_custom, resolve_rule};
 use super::rules::{Record, Row, Table, line_matches, table, verb_index};
@@ -189,8 +190,9 @@ pub(crate) fn classify(
     }
 
     let mut saw_download = false;
+    let mut dir = cwd::start(zone);
     for atom in &atoms {
-        let site = Record::new(atom, saw_download, table, zone, dialect);
+        let site = Record::new(atom, saw_download, table, zone, dialect, &dir);
 
         for row in table.atom_rows() {
             if row.arm.iter().any(|a| !a.is_line() && site.matches(a)) {
@@ -199,6 +201,7 @@ pub(crate) fn classify(
         }
         hits.unknown(&site);
         hits.custom(atom, &site.verb);
+        dir = cwd::advance(&site.verb, &site.tail, dialect, &dir);
         saw_download = atom.piped_out
             && table
                 .engine
