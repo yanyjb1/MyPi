@@ -180,8 +180,8 @@ impl HeadlessTui {
         (turn_closed, laps)
     }
 
-    // Send a slash command or user message via key actions and Enter.
-    pub fn send_line(&mut self, text: &str) {
+    // Paste a line and press Enter without draining responses so callers waiting on a turn never lose its receipt.
+    fn submit_line(&mut self, text: &str) {
         let _ = self.drain_frames();
         self.app.tick();
         // A trailing space closes slash-command completion without pressing Esc (which can double-Esc into TreeZone).
@@ -198,6 +198,11 @@ impl HeadlessTui {
         })));
         self.app.tick();
         self.render_frame();
+    }
+
+    // Send a slash command or user message via key actions and Enter.
+    pub fn send_line(&mut self, text: &str) {
+        self.submit_line(text);
         if text.starts_with('/') {
             std::thread::sleep(Duration::from_millis(5));
             let _ = self.drain_frames();
@@ -207,7 +212,7 @@ impl HeadlessTui {
 
     // Run one prompt turn and wait until its closing structure receipt arrives, returning HTTP lap count.
     pub fn run_turn(&mut self, prompt: &str, timeout: Duration) -> Result<usize> {
-        self.send_line(prompt);
+        self.submit_line(prompt);
         let deadline = Instant::now() + timeout;
         let mut trace = Vec::new();
         let mut laps = 0usize;
