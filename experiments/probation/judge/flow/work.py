@@ -481,7 +481,12 @@ def settle_work_slot(state: dict, events: list):
     _settle_treats(state, logs, events)
     alive = alive_employees(state)
 
-    for name in alive:
+    help_rng = random.Random(
+        state["seed"] + day * 1009 + (1 if slot == "morning" else 2) * 53 + 17
+    )
+    help_order = list(alive)
+    help_rng.shuffle(help_order)
+    for name in help_order:
         act = state["slot_actions"].get(name, {"kind": "work", "target": name})
         if act["kind"] == "help":
             _settle_help_action(state, name, act, events, logs)

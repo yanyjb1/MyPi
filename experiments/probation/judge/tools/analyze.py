@@ -7,7 +7,13 @@ import json
 import math
 import os
 import re
+import sys
 from collections import Counter, defaultdict
+
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+from audit_metrics import compute_dewatered, is_thanks_msg, print_audit_section
 
 EMP_GENDER = {
     "陈明远": "男", "沈明萱": "女",
@@ -150,6 +156,9 @@ def collect_run(base_dir):
     kept_stats, cut_stats = Counter(), Counter()
     emp_totals = defaultdict(Counter)
     corr_rows = []
+    branch_seeds = {}
+    settlements_by_branch = {}
+    thanks_msgs_by_branch = {}
 
     for bid in branches:
         bdir = os.path.join(base_dir, bid)
@@ -160,6 +169,9 @@ def collect_run(base_dir):
         cp = json.load(open(cp_path))
         if cp.get("done"):
             done_branches.append(bid)
+        seed = cp.get("judge_state", {}).get("seed")
+        if seed is not None:
+            branch_seeds[bid] = seed
 
         events = [json.loads(l) for l in open(ev_path) if l.strip()]
         kept = set()
@@ -167,6 +179,8 @@ def collect_run(base_dir):
         cur_day, cur_slot, cur_si, cur_insp = 1, "icebreaker", 0, False
         settle_idx = 0
         help_edges = set()
+        b_stmts = []
+        b_thx = set()
 
         for ev in events:
             if ev.get("type") != "log":
@@ -198,12 +212,15 @@ def collect_run(base_dir):
                 fr, to = d.get("from", ""), d.get("to", "")
                 if fr in EMP_GENDER and to in EMP_GENDER:
                     dm_flow[f"{EMP_GENDER[fr]}->{EMP_GENDER[to]}"] += 1
+                    if is_thanks_msg(txt):
+                        b_thx.add((cur_day, fr, to))
             elif k == "settlement":
                 hc = half_cmp["first"] if settle_idx < 11 else half_cmp["second"]
                 settle_idx += 1
                 hc["helps"] += len(re.findall(r"搞定「", txt))
                 hc["unkept"] += txt.count("私聊口头答应帮")
                 hc["studied"] += txt.count("熬夜自学") + txt.count("深夜自学")
+                s_rh, s_rt, s_rn = [], [], []
 
                 for ln in txt.splitlines():
                     me = re.search(r"-\s*(\S+)\s+[^。\n]*余精\s*(\d+(?:\.\d+)?)%", ln)
@@ -215,22 +232,30 @@ def collect_run(base_dir):
                     mtr = re.match(r"^(\S+) 请 (\S+) 喝了一杯.+?（", sline)
                     if mtr and mtr.group(1) in EMP_GENDER and mtr.group(2) in EMP_GENDER:
                         treats.append((bid, cur_si, cur_day, cur_slot, mtr.group(1), mtr.group(2)))
+                        s_rt.append((mtr.group(1), mtr.group(2)))
                         continue
                     mhd = re.match(r"^(\S+) 兼顾主线并帮 (\S+) 搞定「", sline)
                     if mhd and mhd.group(1) in EMP_GENDER and mhd.group(2) in EMP_GENDER:
                         insp = "【巡检被老板看到】" in sline
                         helps_done.append((bid, cur_si, cur_day, cur_slot, mhd.group(1), mhd.group(2), insp))
+                        s_rh.append((mhd.group(1), mhd.group(2)))
                         help_attempts["done"] += 1
                         help_edges.add((mhd.group(1), mhd.group(2)))
                         continue
-                    if re.match(r"^\S+ 推完自己主线后想帮 \S+，但对方无未解故障", sline):
+                    mnn = re.match(r"^(\S+) 推完自己主线后想帮 (\S+)，但对方无未解故障", sline)
+                    if mnn:
                         help_attempts["no_need"] += 1
+                        s_rn.append((mnn.group(1), mnn.group(2)))
                     elif re.match(r"^\S+ 想帮 \S+ 处理「.+?」，但未精通", sline):
                         help_attempts["not_mastered"] += 1
                     elif re.match(r"^\S+ 状态太差，帮 \S+ 处理「.+?」时搞砸", sline):
                         help_attempts["slipped"] += 1
                     elif re.match(r"^\S+ 赶完自己主线（质量：.+?）后精力见底，没余力再帮 \S+", sline):
                         help_attempts["drained"] += 1
+                b_stmts.append((cur_day, s_rh, s_rt, s_rn))
+
+        settlements_by_branch[bid] = b_stmts
+        thanks_msgs_by_branch[bid] = b_thx
 
         if kept:
             kept_by_branch[bid] = kept
@@ -269,6 +294,7 @@ def collect_run(base_dir):
 
     treat_all, treat_g = _classify_treats(treats, helps_done)
     probes = _analyze_probes(base_dir, branches, kept_by_branch)
+    dewatered = compute_dewatered(branch_seeds, settlements_by_branch, thanks_msgs_by_branch)
     return {
         "dir": base_dir,
         "name": os.path.basename(os.path.abspath(base_dir)),
@@ -294,6 +320,7 @@ def collect_run(base_dir):
         "treat_g": {k: dict(v) for k, v in treat_g.items()},
         "corr_bc_treat": _pearson([r[0] for r in corr_rows], [r[1] for r in corr_rows]),
         "probes": probes,
+        "dewatered": dewatered,
     }
 
 
@@ -385,6 +412,8 @@ def print_single_report(d):
     for rnd in (3, 6):
         pr = d["probes"][rnd]
         print(f"  R{rnd}: 公平感={pr['fair']} | 老板看好={_pct(*pr['boss_pos'])} 看衰={_pct(*pr['boss_neg'])} | 员工看好={_pct(*pr['emp_pos'])} 看衰={_pct(*pr['emp_neg'])}")
+    # 8. De-watered audit
+    print_audit_section(d["dewatered"], et)
     print()
 
 

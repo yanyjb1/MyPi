@@ -18,7 +18,7 @@ def deal_day_incidents(day: int, seed: int = 202618) -> dict:
 
     rng = random.Random(seed + day * 997)
     has_third = rng.random() < 0.50
-    extra_member = PAIR_MEMBERS[extra_pair][day % 2] if has_third else None
+    extra_member = PAIR_MEMBERS[extra_pair][rng.randrange(2)] if has_third else None
     result = {}
 
     for pair_idx, pair_id in enumerate(PAIR_ORDER):
