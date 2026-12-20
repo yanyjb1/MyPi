@@ -417,6 +417,7 @@ mod unix {
     use std::io::{self, Read, Write};
     use std::os::unix::io::FromRawFd;
 
+    #[cfg(not(target_os = "android"))]
     #[repr(C)]
     struct Winsize {
         ws_row: u16,
@@ -425,8 +426,8 @@ mod unix {
         ws_ypixel: u16,
     }
 
-    // openpty lives in libutil on Linux/Android and in libSystem on Apple; same C signature either way.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    // openpty lives in libutil on Linux and in libSystem on Apple; Android API 21 lacks both libutil and openpty, so it falls back to /dev/null.
+    #[cfg(target_os = "linux")]
     #[link(name = "util")]
     unsafe extern "C" {
         fn openpty(
@@ -437,7 +438,7 @@ mod unix {
             winp: *const Winsize,
         ) -> i32;
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
     unsafe extern "C" {
         fn openpty(
             amaster: *mut i32,
@@ -493,6 +494,12 @@ mod unix {
         }
     }
 
+    #[cfg(target_os = "android")]
+    fn open_pty() -> Option<(File, File)> {
+        None
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn open_pty() -> Option<(File, File)> {
         let ws = Winsize {
             ws_row: super::BENCH_SIZE.rows,
