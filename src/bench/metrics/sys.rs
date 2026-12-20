@@ -20,7 +20,7 @@ pub(crate) fn thread_cpu_us() -> Option<u64> {
     {
         #[repr(C)]
         struct Timespec {
-            tv_sec: i64,
+            tv_sec: std::ffi::c_long,
             tv_nsec: std::ffi::c_long,
         }
         unsafe extern "C" {
