@@ -68,7 +68,12 @@ pub(crate) fn answer(
     let mut shown: BTreeSet<usize> = BTreeSet::new();
     let mut drawn: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
 
-    let groups = groups(files);
+    // Relation scanners only match literal symbol queries, never regex patterns.
+    let groups = if mode == "regex" {
+        Vec::new()
+    } else {
+        groups(files)
+    };
     let many = groups.len() > 1;
     for (relations, members) in groups {
         let sources: Vec<Source> = members

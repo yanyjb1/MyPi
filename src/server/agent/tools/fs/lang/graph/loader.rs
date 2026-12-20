@@ -335,8 +335,6 @@ impl Loader {
         *self.cache.names.write() = HashMap::new();
         *self.cache.files.write() = HashMap::new();
         *self.cache.kinds.write() = HashMap::new();
-        // The recursive walks filled every map here with whole directories and file texts; now that all of it is gone, hand the freed pages back so a large tree does not sit in the heap until some later, unrelated trim.
-        crate::platform::mem::reclaim();
     }
 }
 

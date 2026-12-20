@@ -468,8 +468,6 @@ impl Relay {
         if closed {
             state.active.remove(&session);
         }
-        drop(state);
-        mem::reclaim();
     }
 
     fn turn_of(&self, session: i64) -> (i64, &'static str) {

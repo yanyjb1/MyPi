@@ -107,8 +107,6 @@ impl Request {
         let mut forward = Forward::new(&line, sink, self.options.streaming);
         let mut round = super::transport::headers::Round::new(&ctx.headers);
         let outcome = client.complete(req, &mut forward, &line, &ctx.stop, &ctx.link, &mut round);
-        // The wire bytes were the request's largest temporary buffer; hand freed pages back before the next lap.
-        crate::platform::mem::reclaim();
         match outcome {
             Ok(message) => {
                 let usage = (sink.is_some() && !message.interrupted).then_some(message.usage);
@@ -193,8 +191,6 @@ impl Ask for Request {
                 attached,
             )?;
         }
-        // The tool outputs this batch carried are written down; nothing reads them again, so hand their pages back now.
-        crate::platform::mem::reclaim();
         Ok(())
     }
 

@@ -15,18 +15,44 @@ unsafe extern "C" {
     fn mallopt(param: c_int, value: c_int) -> c_int;
 }
 
-// Cap the per-thread arenas once at start: a many-threaded process left with one pool per thread parks fragments out of reach of a trim.
+// Cap the per-thread arenas once at start: a many-threaded process left with one pool per thread parks fragments out of reach of a trim, while too few arenas stall concurrent sessions.
 pub fn tune() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
-        mallopt(M_ARENA_MAX, 2);
+        let arenas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8));
+        mallopt(M_ARENA_MAX, arenas as c_int);
     }
 }
 
-// Hand the heap's idle pages back to the system: the allocator keeps them on its own once threads free across each other, so the caller asks at the wide, low moments.
+// Minimum gap between consecutive `malloc_trim(0)` calls so bursts cannot stall threads on repeated arena scans.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const TRIM_COOLDOWN_MS: u64 = 5_000;
+
+// Hand the heap's idle pages back to the system, rate-limited so concurrent bursts do not thrash arenas and page faults.
 pub fn reclaim() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    unsafe {
-        malloc_trim(0);
+    {
+        use std::sync::OnceLock;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::Instant;
+
+        static ORIGIN: OnceLock<Instant> = OnceLock::new();
+        static LAST_TRIM_MS: AtomicU64 = AtomicU64::new(0);
+
+        let origin = ORIGIN.get_or_init(Instant::now);
+        let now_ms = origin.elapsed().as_millis() as u64;
+        let last = LAST_TRIM_MS.load(Ordering::Relaxed);
+        if last != 0 && now_ms.saturating_sub(last) < TRIM_COOLDOWN_MS {
+            return;
+        }
+        if LAST_TRIM_MS
+            .compare_exchange(last, now_ms.max(1), Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
+        unsafe {
+            malloc_trim(0);
+        }
     }
 }

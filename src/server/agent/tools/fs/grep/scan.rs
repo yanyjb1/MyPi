@@ -16,8 +16,9 @@ fn readable(path: &Path) -> bool {
     lang::owner(path).is_some()
 }
 
-// Threads one answer may read its files on.
-const THREADS: usize = 8;
+// Minimum files per scan before spawning helper threads, capped at available cores and 8 workers.
+const PARALLEL_THRESHOLD: usize = 24;
+const MAX_THREADS: usize = 8;
 
 // Where the root of each source tree stands: the session's own directory, and the one under the temp dir a call names.
 pub(crate) struct Zone {
@@ -253,13 +254,17 @@ pub(crate) fn collect(picked: &[Picked], matcher: &Matcher, loader: &Loader) -> 
 }
 
 fn scan_paths(paths: &[PathBuf], matcher: &Matcher, loader: &Loader) -> Vec<File> {
-    if paths.len() <= 1 {
-        return paths
-            .iter()
-            .filter_map(|path| read(path, matcher, loader))
-            .collect();
+    if paths.len() < PARALLEL_THRESHOLD {
+        return read_all(paths, matcher, loader);
     }
-    let batch = paths.len().div_ceil(THREADS).max(1);
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(MAX_THREADS)
+        .min(paths.len().div_ceil(PARALLEL_THRESHOLD));
+    if workers <= 1 {
+        return read_all(paths, matcher, loader);
+    }
+    let batch = paths.len().div_ceil(workers);
     let mut out: Vec<File> = Vec::with_capacity(paths.len());
     std::thread::scope(|scope| {
         let handles: Vec<_> = paths
@@ -503,6 +508,10 @@ fn read(path: &Path, matcher: &Matcher, loader: &Loader) -> Option<File> {
         .filter(|(_, line)| matcher.hits(line))
         .map(|(at, _)| at)
         .collect();
+    // Regex searches skip cross-file symbol relations, so zero-hit files need no line table parse.
+    if hits.is_empty() && matches!(matcher, Matcher::Pattern(_)) {
+        return None;
+    }
     let table = loader.table(path, &text);
     let items = item::group_hits(&table, &hits);
     Some(File {
