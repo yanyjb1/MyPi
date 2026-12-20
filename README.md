@@ -199,6 +199,10 @@ mypi --bench --quick          # 在隔离临时目录运行快速性能回归压
 
 你可以随时运行 `mypi --bench --quick` 测试本应用在目标机器上的性能。
 
+## 学术引用与复现打包
+
+如果你在论文或研究中使用了本项目的编排引擎（`mypi conduct`）进行多智能体推演，请结合 [CITATION.cff](CITATION.cff) 引用并注明实验对应的 commit hash；复现包目录结构、脱敏要求与预编译发行版用法见 [docs/REPLICATION.md](docs/REPLICATION.md)。
+
 ## 许可证
 
 MyPi 基于 Apache License 2.0 开源，详见 [LICENSE](LICENSE)。第三方依赖许可声明可运行 `mypi --licenses` 查看，或阅读 [docs/THIRD_PARTY_LICENSES.txt](docs/THIRD_PARTY_LICENSES.txt)。

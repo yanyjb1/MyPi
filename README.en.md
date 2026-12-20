@@ -199,6 +199,10 @@ Cross-platform (Linux / Windows / macOS across x86_64 / arm64 / i686) figures ar
 
 You can run `mypi --bench --quick` on your own machine anytime to test it yourself.
 
+## Citation & Replication
+
+If you use MyPi's orchestrator (`mypi conduct`) in academic research, please cite it via [CITATION.cff](CITATION.cff) along with the exact commit hash used in your experiment. Recommended replication-package layout, secret-sanitizing rules, and prebuilt release steps are documented in [docs/REPLICATION.en.md](docs/REPLICATION.en.md).
+
 ## License
 
 MyPi is licensed under the Apache License 2.0; see [LICENSE](LICENSE). View third-party license notices via `mypi --licenses` or in [docs/THIRD_PARTY_LICENSES.txt](docs/THIRD_PARTY_LICENSES.txt).

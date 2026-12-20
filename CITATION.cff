@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use MyPi or its multi-agent orchestrator in academic research, please cite it using this metadata and pin the exact commit hash used in your experiment."
+title: "MyPi"
+type: software
+version: "0.1.0"
+license: Apache-2.0
+repository-code: "https://github.com/yanyjb1/MyPi"
+authors:
+  - name: "yanyjb1"
