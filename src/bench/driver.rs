@@ -420,6 +420,7 @@ fn terminal_sink() -> Box<dyn Write + Send> {
 mod unix {
     use std::fs::File;
     use std::io::{self, Read, Write};
+    #[cfg(not(target_os = "android"))]
     use std::os::unix::io::FromRawFd;
 
     #[cfg(not(target_os = "android"))]

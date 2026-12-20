@@ -21,7 +21,7 @@ pub(crate) fn thread_cpu_us() -> Option<u64> {
         #[repr(C)]
         struct Timespec {
             tv_sec: i64,
-            tv_nsec: i64,
+            tv_nsec: std::ffi::c_long,
         }
         unsafe extern "C" {
             fn clock_gettime(clk_id: i32, tp: *mut Timespec) -> i32;
