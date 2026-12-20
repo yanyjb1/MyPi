@@ -18,3 +18,5 @@ __pycache__/
 GEMINI.md
 bench_report.md
 bench_report.json
+runs/**
+**/papers/**
