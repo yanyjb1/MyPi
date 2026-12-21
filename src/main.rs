@@ -24,8 +24,14 @@ fn main() -> anyhow::Result<()> {
         return mypi::bench::run_worker(Path::new(&spec));
     }
     let cli = Cli::parse(std::env::args().skip(1))?;
-    if cli.bench {
-        return mypi::bench::run(cli.quick);
+    if let Some(selected) = cli.bench.clone() {
+        let mode = match selected.as_deref() {
+            None => mypi::bench::Mode::Both,
+            Some("tui") => mypi::bench::Mode::Tui,
+            Some("orch") => mypi::bench::Mode::Orch,
+            Some(other) => anyhow::bail!("--bench expects `tui` or `orch`, got `{other}`"),
+        };
+        return mypi::bench::run(mode, cli.rate);
     }
     let db = match &cli.db {
         Some(p) => resolve_db_path(p)?,

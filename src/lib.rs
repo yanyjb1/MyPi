@@ -126,6 +126,7 @@ mod architecture {
                 "ipc::endpoint",
                 "platform",
                 "server::storage",
+                "ui::orchestra",
                 "ui::session",
                 "ui::tui",
             ],

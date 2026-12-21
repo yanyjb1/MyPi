@@ -85,6 +85,24 @@ pub(crate) fn read_peak_rss_mb(pid: u32) -> Option<f64> {
     None
 }
 
+// Parse the `Threads:` line from /proc/<pid>/status.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_threads(pid: u32) -> Option<usize> {
+    let raw = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("Threads:") {
+            return rest.split_whitespace().next()?.parse().ok();
+        }
+    }
+    None
+}
+
+// Count open file descriptors under /proc/<pid>/fd.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
+    Some(std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?.flatten().count())
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn read_cpu_ticks(pid: u32) -> Option<u64> {
     let raw = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -473,4 +491,35 @@ pub(crate) fn read_peak_rss_mb(_pid: u32) -> Option<f64> {
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn read_total_mem_gb() -> f64 {
     0.0
+}
+
+// Thread and FD counts are Linux-only; other platforms report nothing.
+#[cfg(target_os = "windows")]
+pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn read_fd_count(_pid: u32) -> Option<usize> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn read_fd_count(_pid: u32) -> Option<usize> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub(crate) fn read_fd_count(_pid: u32) -> Option<usize> {
+    None
 }

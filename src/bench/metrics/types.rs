@@ -1,6 +1,6 @@
 // Serializable report and latency/process summary structures.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::sys::HostInfo;
 
@@ -35,7 +35,7 @@ impl LatencyStats {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ProcStats {
     pub samples: usize,
     pub rss_avg_mb: f64,
@@ -59,6 +59,30 @@ pub(crate) struct StageReport {
     pub scroll_bytes: u64,
 }
 
+// One orchestra concurrency tier: throughput plus server/orchestra occupancy (no render columns).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct OrchTierReport {
+    pub concurrency: usize,
+    pub roles: usize,
+    pub turns: usize,
+    pub probes: usize,
+    pub fails: usize,
+    pub wall_secs: f64,
+    pub turns_per_sec: f64,
+    pub probes_per_sec: f64,
+    pub server_proc: ProcStats,
+    pub orch_proc: ProcStats,
+    pub server_threads_peak: usize,
+    pub server_fd_peak: usize,
+    pub orch_threads_peak: usize,
+    pub orch_fd_peak: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct OrchestraReport {
+    pub tiers: Vec<OrchTierReport>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct BenchReport {
     pub mode: String,
@@ -79,4 +103,6 @@ pub(crate) struct BenchReport {
     pub tui_idle_cpu_pct: f64,
     pub concurrent_scroll: LatencyStats,
     pub stages: Vec<StageReport>,
+    // Present only when the orchestra tier ran; omitted from TUI-only runs.
+    pub orchestra: Option<OrchestraReport>,
 }

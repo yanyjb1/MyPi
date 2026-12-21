@@ -10,19 +10,17 @@ use anyhow::{Context, Result};
 
 use super::gateway::Gateway;
 use super::metrics::{
-    BenchReport, LatencyStats, Sampler, StageReport, process_cpu_ms, read_host_info,
+    BenchReport, LatencyStats, ProcStats, Sampler, StageReport, process_cpu_ms, read_host_info,
     read_peak_rss_mb, write_reports,
 };
+use super::orchestra;
 use super::worker::{WORKER_ENV, WorkerResult, WorkerSpec};
 use crate::ipc::endpoint::{self, Endpoint};
 use crate::server::storage::DB_FILE;
 
-const QUICK_TARGETS: [usize; 5] = [100, 250, 500, 1000, 2000];
-const FULL_TARGETS: [usize; 5] = [1000, 2000, 4000, 8000, 16000];
-const QUICK_CONTEXT_WINDOW: u64 = 1_000_000;
-const QUICK_COMPACT_AT: u64 = 800_000;
-const FULL_CONTEXT_WINDOW: u64 = 2_000_000;
-const FULL_COMPACT_AT: u64 = 1_600_000;
+const TARGETS: [usize; 5] = [100, 250, 500, 1000, 2000];
+const CONTEXT_WINDOW: u64 = 1_000_000;
+const COMPACT_AT: u64 = 800_000;
 const SCROLL_FRAMES_PER_SESSION: usize = 600;
 
 struct BenchGuard {
@@ -40,20 +38,68 @@ impl Drop for BenchGuard {
     }
 }
 
-pub fn run(quick: bool) -> Result<()> {
+// Which front end the bench measures.
+pub enum Mode {
+    Tui,
+    Orch,
+    Both,
+}
+
+// Entry point: run the chosen halves, then write one report.
+pub fn run(mode: Mode, rate: usize) -> Result<()> {
+    let rate = rate.max(1);
+    let mut report = if matches!(mode, Mode::Orch) {
+        orch_only_report()
+    } else {
+        run_tui(rate)?
+    };
+    if !matches!(mode, Mode::Tui) {
+        report.orchestra = Some(orchestra::run(rate)?);
+    }
+    let out_dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+    write_reports(&report, &out_dir)?;
+    Ok(())
+}
+
+// The zeroed report an orchestra-only run starts from; only shared header fields carry values.
+fn orch_only_report() -> BenchReport {
+    BenchReport {
+        mode: "orch".to_string(),
+        platform: platform_string(),
+        host: read_host_info(),
+        cold_start_with_server_ms: 0.0,
+        cold_start_warm_server_ms: 0.0,
+        total_http_requests: 0,
+        wall_secs: 0.0,
+        server_proc: ProcStats::default(),
+        tui_proc: ProcStats::default(),
+        server_cpu_ms_per_req: 0.0,
+        server_daily_cpu_pct: 0.0,
+        tui_cpu_ms_per_req: 0.0,
+        avg_requests_per_turn: 0.0,
+        tui_scroll_60fps_cpu_pct: 0.0,
+        server_idle_cpu_pct: 0.0,
+        tui_idle_cpu_pct: 0.0,
+        concurrent_scroll: LatencyStats::default(),
+        stages: Vec::new(),
+        orchestra: None,
+    }
+}
+
+fn platform_string() -> String {
+    if cfg!(all(target_os = "linux", target_env = "musl")) {
+        format!("{}-{}-musl", std::env::consts::OS, std::env::consts::ARCH)
+    } else {
+        format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+    }
+}
+
+fn run_tui(rate: usize) -> Result<BenchReport> {
     let wall_start = Instant::now();
-    let mode = if quick { "quick" } else { "full" };
-    let targets = if quick { QUICK_TARGETS } else { FULL_TARGETS };
-    let context_window = if quick {
-        QUICK_CONTEXT_WINDOW
-    } else {
-        FULL_CONTEXT_WINDOW
-    };
-    let compact_at = if quick {
-        QUICK_COMPACT_AT
-    } else {
-        FULL_COMPACT_AT
-    };
+    let mode = "tui";
+    let targets = TARGETS.map(|t| t.saturating_mul(rate));
+    let context_window = CONTEXT_WINDOW;
+    let compact_at = COMPACT_AT;
 
     let root = std::env::temp_dir().join(format!("mypi-bench-{}", std::process::id()));
     let mut guard = BenchGuard {
@@ -335,11 +381,7 @@ pub fn run(quick: bool) -> Result<()> {
 
     let report = BenchReport {
         mode: mode.to_string(),
-        platform: if cfg!(all(target_os = "linux", target_env = "musl")) {
-            format!("{}-{}-musl", std::env::consts::OS, std::env::consts::ARCH)
-        } else {
-            format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
-        },
+        platform: platform_string(),
         host: read_host_info(),
         cold_start_with_server_ms,
         cold_start_warm_server_ms,
@@ -356,12 +398,11 @@ pub fn run(quick: bool) -> Result<()> {
         tui_idle_cpu_pct,
         concurrent_scroll,
         stages,
+        orchestra: None,
     };
 
-    let out_dir = std::env::current_dir().unwrap_or_else(|_| root.clone());
-    write_reports(&report, &out_dir)?;
     drop(guard);
-    Ok(())
+    Ok(report)
 }
 
 fn run_probe(

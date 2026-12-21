@@ -50,9 +50,14 @@ pub(crate) struct WorkerResult {
 }
 
 pub fn run_worker(spec_path: &Path) -> Result<()> {
-    crate::platform::mem::tune();
     let raw = std::fs::read_to_string(spec_path)
         .with_context(|| format!("cannot read bench worker spec {}", spec_path.display()))?;
+    let value: serde_json::Value = serde_json::from_str(&raw)?;
+    match value["kind"].as_str() {
+        Some("judge") => return super::orchestra::run_judge(),
+        _ => {}
+    }
+    crate::platform::mem::tune();
     let spec: WorkerSpec = serde_json::from_str(&raw)?;
     let ep = endpoint::read(&spec.endpoint_file)?;
 

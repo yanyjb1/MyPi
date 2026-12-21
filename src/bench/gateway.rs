@@ -26,6 +26,15 @@ pub(crate) struct Gateway {
 
 impl Gateway {
     pub fn start(fixture_files: Vec<String>) -> anyhow::Result<Self> {
+        Self::bind(false, fixture_files)
+    }
+
+    // Plain-text-only gateway for orchestra bench: always a fixed short answer, never a tool call.
+    pub fn start_plain_text() -> anyhow::Result<Self> {
+        Self::bind(true, Vec::new())
+    }
+
+    fn bind(plain: bool, fixture_files: Vec<String>) -> anyhow::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
@@ -46,7 +55,7 @@ impl Gateway {
                             let _ = std::thread::Builder::new()
                                 .name("bench-gw-conn".to_string())
                                 .spawn(move || {
-                                    let _ = handle_conn(stream, reqs, files);
+                                    let _ = handle_conn(stream, reqs, files, plain);
                                 });
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -75,6 +84,7 @@ fn handle_conn(
     stream: TcpStream,
     requests: Arc<AtomicU64>,
     fixtures: Arc<Vec<String>>,
+    plain: bool,
 ) -> anyhow::Result<()> {
     stream.set_nodelay(true)?;
     stream.set_nonblocking(false)?;
@@ -93,7 +103,9 @@ fn handle_conn(
         let last_role = find_last_role(tail);
         let is_compact = last_role == "user" && is_compaction_tail(tail);
 
-        let chunks = if is_compact {
+        let chunks = if plain {
+            build_final_text_sse(&model, seq, prompt_tokens, 64)
+        } else if is_compact {
             build_compact_sse(&model, seq, prompt_tokens)
         } else if last_role == "user" {
             let budget = parse_user_tool_budget(tail);

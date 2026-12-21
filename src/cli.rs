@@ -24,10 +24,10 @@ pub struct Cli {
     pub bridge: bool,
     // Let that door be reached from the local network (--lan).
     pub lan: bool,
-    // Run the built-in performance benchmark suite (--bench).
-    pub bench: bool,
-    // Scaled-down daily regression profile for --bench (--quick).
-    pub quick: bool,
+    // Run the benchmark suite: None = not requested, Some(None) = both halves, Some(Some(name)) = one half.
+    pub bench: Option<Option<String>>,
+    // Load multiplier for `--bench` (default 1); scales both TUI milestones and orchestra roles/concurrency.
+    pub rate: usize,
 }
 
 const USAGE: &str = "\
@@ -51,9 +51,9 @@ Options:
   --model <p:id>      Session model override (provider:id, not persisted)
   --db <path>         Use a separate SQLite database (default for `conduct`: runs/<name>/history.db)
   --web               With `conduct`: serve a local web UI for watching and human turns
-  --lan               With `--bridge`: listen on the local network, not just this machine
-  --bench             Run the built-in performance benchmark suite
-  --quick             With `--bench`: run the scaled-down quick regression profile
+  --lan               With `--bridge`: listen to the local network, not just this machine
+  --bench [tui|orch]  Run the performance benchmark: both halves by default, or just one
+  --rate <n>          With `--bench`: integer load multiplier (default 1 = the baseline run)
   --licenses          Print the bundled third-party licenses and exit
 
 Configuration: ~/.config/mypi/{config.yaml, models.yml, adapters.yml}, seeded on
@@ -104,8 +104,24 @@ impl Cli {
                 "--lan" => cli.lan = true,
                 "--bridge" => cli.bridge = true,
                 "--web" => cli.web = true,
-                "--bench" => cli.bench = true,
-                "--quick" => cli.quick = true,
+                "--bench" => {
+                    cli.bench = Some(cli.bench.take().flatten());
+                    if it.peek().is_some_and(|next| !next.starts_with('-')) {
+                        cli.bench = Some(Some(it.next().unwrap()));
+                    }
+                }
+                "--rate" => {
+                    let v = it
+                        .next()
+                        .ok_or_else(|| anyhow::anyhow!("--rate needs a value: --rate <n>"))?;
+                    let n = v.parse::<usize>().map_err(|_| {
+                        anyhow::anyhow!("--rate expects a positive integer, got `{v}`")
+                    })?;
+                    if n == 0 {
+                        anyhow::bail!("--rate must be at least 1, got `{v}`");
+                    }
+                    cli.rate = n;
+                }
                 "--model" => {
                     let v = it.next().ok_or_else(|| {
                         anyhow::anyhow!("--model needs a value: --model <provider:id>")
@@ -139,6 +155,9 @@ impl Cli {
                 }
                 other => anyhow::bail!("unknown argument `{other}` — see `mypi --help`"),
             }
+        }
+        if cli.rate == 0 {
+            cli.rate = 1;
         }
         Ok(cli)
     }

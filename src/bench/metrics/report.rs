@@ -5,6 +5,7 @@ use std::path::Path;
 use unicode_width::UnicodeWidthStr;
 
 use super::BenchReport;
+use super::types::{OrchTierReport, OrchestraReport};
 
 const STAGE_HEADERS: [&str; 8] = [
     "Milestone",
@@ -15,6 +16,23 @@ const STAGE_HEADERS: [&str; 8] = [
     "Scroll CPU p80/p99 (ms)",
     "Reflow p80/p99/max (ms)",
     "Bytes/frame",
+];
+
+const ORCH_HEADERS: [&str; 14] = [
+    "Tier",
+    "Roles",
+    "Turns",
+    "Probes",
+    "Fails",
+    "Wall s",
+    "turn/s",
+    "probe/s",
+    "Srv RSS avg/peak MB",
+    "Srv CPU avg/peak %",
+    "Orch RSS avg/peak MB",
+    "Orch CPU avg/peak %",
+    "Srv thr/fd",
+    "Orch thr/fd",
 ];
 
 fn summary_lines(r: &BenchReport) -> Vec<String> {
@@ -57,6 +75,29 @@ fn stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
             ]
         })
         .collect()
+}
+
+fn orch_cells(orch: &OrchestraReport) -> Vec<Vec<String>> {
+    orch.tiers.iter().map(orch_row).collect()
+}
+
+fn orch_row(tier: &OrchTierReport) -> Vec<String> {
+    vec![
+        tier.concurrency.to_string(),
+        tier.roles.to_string(),
+        tier.turns.to_string(),
+        tier.probes.to_string(),
+        tier.fails.to_string(),
+        format!("{:.2}", tier.wall_secs),
+        format!("{:.1}", tier.turns_per_sec),
+        format!("{:.1}", tier.probes_per_sec),
+        format!("{:.1} / {:.1}", tier.server_proc.rss_avg_mb, tier.server_proc.rss_peak_mb),
+        format!("{:.1} / {:.1}", tier.server_proc.cpu_avg_pct, tier.server_proc.cpu_peak_pct),
+        format!("{:.1} / {:.1}", tier.orch_proc.rss_avg_mb, tier.orch_proc.rss_peak_mb),
+        format!("{:.1} / {:.1}", tier.orch_proc.cpu_avg_pct, tier.orch_proc.cpu_peak_pct),
+        format!("{} / {}", tier.server_threads_peak, tier.server_fd_peak),
+        format!("{} / {}", tier.orch_threads_peak, tier.orch_fd_peak),
+    ]
 }
 
 fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
@@ -105,28 +146,47 @@ fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
 
 pub(crate) fn render_markdown(r: &BenchReport) -> String {
     let mut s = format!("# MyPi Benchmark Report ({} · {})\n\n", r.mode, r.platform);
-    for line in summary_lines(r) {
-        s.push_str(&line);
+    if r.mode != "orch" {
+        for line in summary_lines(r) {
+            s.push_str(&line);
+            s.push('\n');
+        }
+        s.push('\n');
+        s.push_str(&format!("| {} |\n", STAGE_HEADERS.join(" | ")));
+        let rule: Vec<&str> = STAGE_HEADERS.iter().map(|_| "---:").collect();
+        s.push_str(&format!("|{}|\n", rule.join("|")));
+        for row in stage_cells(r) {
+            s.push_str(&format!("| {} |\n", row.join(" | ")));
+        }
         s.push('\n');
     }
-    s.push('\n');
-    s.push_str(&format!("| {} |\n", STAGE_HEADERS.join(" | ")));
-    let rule: Vec<&str> = STAGE_HEADERS.iter().map(|_| "---:").collect();
-    s.push_str(&format!("|{}|\n", rule.join("|")));
-    for row in stage_cells(r) {
-        s.push_str(&format!("| {} |\n", row.join(" | ")));
+    if let Some(orch) = &r.orchestra {
+        s.push_str("## Orchestra Benchmark\n\n");
+        s.push_str(&format!("| {} |\n", ORCH_HEADERS.join(" | ")));
+        let rule: Vec<&str> = ORCH_HEADERS.iter().map(|_| "---:").collect();
+        s.push_str(&format!("|{}|\n", rule.join("|")));
+        for row in orch_cells(orch) {
+            s.push_str(&format!("| {} |\n", row.join(" | ")));
+        }
     }
     s
 }
 
 pub(crate) fn render_terminal(r: &BenchReport) -> String {
     let mut s = String::new();
-    for line in summary_lines(r) {
-        s.push_str(&line);
+    if r.mode != "orch" {
+        for line in summary_lines(r) {
+            s.push_str(&line);
+            s.push('\n');
+        }
+        s.push('\n');
+        s.push_str(&render_table(&STAGE_HEADERS, &stage_cells(r)));
         s.push('\n');
     }
-    s.push('\n');
-    s.push_str(&render_table(&STAGE_HEADERS, &stage_cells(r)));
+    if let Some(orch) = &r.orchestra {
+        s.push_str("Orchestra Benchmark\n");
+        s.push_str(&render_table(&ORCH_HEADERS, &orch_cells(orch)));
+    }
     s
 }
 
