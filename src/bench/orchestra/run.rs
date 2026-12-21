@@ -58,6 +58,11 @@ fn run_tier(
     let gateway = Gateway::start_plain_text()?;
     write_config(&cfg_dir, &gateway.url)?;
 
+    // Match the subprocess `LOCALAPPDATA` so Windows `Endpoint::file_path` resolves to the same directory.
+    unsafe {
+        std::env::set_var("XDG_DATA_HOME", &data_dir);
+        std::env::set_var("LOCALAPPDATA", &data_dir);
+    }
     let db = data_dir.join("mypi").join(DB_FILE);
     std::fs::create_dir_all(db.parent().unwrap())?;
     let endpoint_file = Endpoint::file_path(&db);

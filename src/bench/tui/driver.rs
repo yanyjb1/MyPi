@@ -217,12 +217,38 @@ impl HeadlessTui {
         let mut trace = Vec::new();
         let mut laps = 0usize;
         while Instant::now() < deadline {
-            let (closed, drained_laps) = self.drain_frames();
-            laps += drained_laps;
-            if closed {
-                self.app.tick();
-                self.render_frame();
-                return Ok(laps.max(1));
+            while let Ok(frame) = self.rx.try_recv() {
+                if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {
+                    trace.push(format!("{}/{}:{}", frame.kind, frame.name, frame.payload));
+                } else if trace.len() < 24 {
+                    trace.push(format!("{}/{}", frame.kind, frame.name));
+                }
+                if frame.kind == "post"
+                    && frame.name == "init"
+                    && let Some(id) = frame.payload.get("session").and_then(|v| v.as_i64())
+                {
+                    self.attached = Some(id);
+                }
+                if frame.kind == "stream"
+                    && let Some(prompt) = frame
+                        .payload
+                        .get("usage")
+                        .and_then(|u| u.get("prompt"))
+                        .and_then(|v| v.as_u64())
+                    && prompt > 0
+                {
+                    self.last_prompt_tokens = prompt;
+                    laps += 1;
+                }
+                let closed = frame.kind == "stream"
+                    && frame.payload.get("ranges").is_some()
+                    && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false);
+                self.app.input(Input::Frame(frame));
+                if closed {
+                    self.app.tick();
+                    self.render_frame();
+                    return Ok(laps.max(1));
+                }
             }
             if let Ok(frame) = self.rx.recv_timeout(Duration::from_millis(10)) {
                 if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {

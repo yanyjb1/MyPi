@@ -40,6 +40,7 @@ pub(crate) fn run(
     turn: i64,
     mode: Mode,
     first_turn: bool,
+    closed: &mut Option<Element>,
 ) -> Result<Stop> {
     let transcript = handle.transcript().clone();
     let history: Arc<dyn History> = transcript.clone();
@@ -56,7 +57,7 @@ pub(crate) fn run(
             instruction: instruction.clone(),
         }) {
             Ok(reply) => reply,
-            Err(e) => return finish_err(inner, handle, turn, None, e, "compaction_failed"),
+            Err(e) => return finish_err(inner, handle, turn, None, e, "compaction_failed", closed),
         };
         let usage = reply.usage;
         // One submission: the summary, the rounds it kept, and the mark that makes this round the history's start; a compaction that broke above leaves the list exactly as it found it.
@@ -73,9 +74,9 @@ pub(crate) fn run(
         handle.headers.renew_compact();
         // The conversation no longer holds what the reads showed: a module card may come again.
         handle.env().seen.clear();
-        settle(inner, handle, turn, Stop::Model, None)?;
         transcript.reload()?;
         crate::platform::mem::reclaim();
+        *closed = settle(inner, handle, turn, Stop::Model, None)?;
         return Ok(Stop::Model);
     }
 
@@ -93,12 +94,12 @@ pub(crate) fn run(
     );
     match outcome {
         Ok(stop) => {
-            settle(inner, handle, turn, stop, baseline)?;
+            *closed = settle(inner, handle, turn, stop, baseline)?;
             Ok(stop)
         }
         Err(e) => {
             keep_blocks(pen, handle);
-            finish_err(inner, handle, turn, baseline, e, "turn_broke")
+            finish_err(inner, handle, turn, baseline, e, "turn_broke", closed)
         }
     }
 }
@@ -124,27 +125,23 @@ fn call_ctx(
     }
 }
 
-// Close one turn: its receipt leaves on the same queue as everything else the turn said, so a front end can never see the next turn's first frame before it.
+// Close one turn in storage and build its closing receipt; the caller emits it only after `handle.busy` is cleared (or right before opening a follow-up turn on the same thread) so a front end reacting to `closed: true` never hits `already in a turn`.
 fn settle(
     inner: &Arc<Inner>,
     handle: &Handle,
     turn: i64,
     stop: Stop,
     baseline: Option<u64>,
-) -> Result<()> {
+) -> Result<Option<Element>> {
     let Some(piece) = pen::turn::settle(&inner.writer, turn, stop, baseline, handle.meta())? else {
-        return Ok(());
+        return Ok(None);
     };
-    inner.emit(
-        piece.session,
-        Element::Structure {
-            turn: piece.turn,
-            ranges: piece.ranges,
-            compact: piece.compact,
-            closed: true,
-        },
-    );
-    Ok(())
+    Ok(Some(Element::Structure {
+        turn: piece.turn,
+        ranges: piece.ranges,
+        compact: piece.compact,
+        closed: true,
+    }))
 }
 
 // One turn's laps. Every early return lands here; the caller owns the settle.
@@ -501,14 +498,17 @@ fn finish_err(
     baseline: Option<u64>,
     why: anyhow::Error,
     key: &str,
+    closed: &mut Option<Element>,
 ) -> Result<Stop> {
     if stopped(handle, &why) {
-        settle(inner, handle, turn, Stop::User, baseline)?;
+        *closed = settle(inner, handle, turn, Stop::User, baseline)?;
         return Ok(Stop::User);
     }
     let text = Text::error(key).args(serde_json::json!({"why": format!("{why:#}")}));
     inner.emit(handle.id, Element::Notice(Notice { text }));
-    let _ = settle(inner, handle, turn, Stop::Broken, baseline);
+    if let Ok(event) = settle(inner, handle, turn, Stop::Broken, baseline) {
+        *closed = event;
+    }
     Err(why)
 }
 

@@ -446,16 +446,23 @@ fn start_turn(
         .name(format!("turn-{}", thread_handle.id))
         .spawn(move || {
             // The handle goes back to idle however this thread ends, a panic included.
-            let _guard = TurnGuard {
+            let mut guard = TurnGuard {
                 inner: inner.clone(),
                 handle: thread_handle.clone(),
+                pending_close: None,
             };
             let mut current = turn;
             let mut mode = mode;
             let mut first_turn = first;
             loop {
-                let outcome =
-                    turn::cycle::run(&inner, &thread_handle, current, mode.clone(), first_turn);
+                let outcome = turn::cycle::run(
+                    &inner,
+                    &thread_handle,
+                    current,
+                    mode.clone(),
+                    first_turn,
+                    &mut guard.pending_close,
+                );
                 first_turn = false;
                 match outcome {
                     Ok(turn::Stop::User) => {
@@ -465,6 +472,9 @@ fn start_turn(
                         let Some(next) = next_start(&thread_handle) else {
                             break;
                         };
+                        if let Some(el) = guard.pending_close.take() {
+                            inner.emit(thread_handle.id, el);
+                        }
                         match open_turn(&inner, &thread_handle, next.start(), next.queued()) {
                             Ok((next_turn, next_mode)) => {
                                 current = next_turn;
@@ -500,16 +510,20 @@ fn start_turn(
     Ok(turn)
 }
 
-// A turn thread's share of the handle: the one exit that turns it back to idle and starts any waiting mail.
+// A turn thread's share of the handle: the one exit that turns it back to idle, emits its closing receipt, and starts any waiting mail.
 struct TurnGuard {
     inner: Arc<Inner>,
     handle: Arc<Handle>,
+    pending_close: Option<Element>,
 }
 
 impl Drop for TurnGuard {
     fn drop(&mut self) {
         self.handle.stop.reset();
         self.handle.mark_idle();
+        if let Some(el) = self.pending_close.take() {
+            self.inner.emit(self.handle.id, el);
+        }
         kick(&self.inner, &self.handle);
     }
 }
