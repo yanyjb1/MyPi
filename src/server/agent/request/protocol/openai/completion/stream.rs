@@ -1,11 +1,12 @@
 // Chat Completions: SSE deltas in, pieces and blocks out.
 
 use crate::platform::stop::Stop;
+use std::borrow::Cow;
 use std::io::BufRead;
 
 use anyhow::Context as _;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
@@ -91,6 +92,36 @@ impl From<ApiUsage> for Usage {
     }
 }
 
+#[derive(Deserialize)]
+struct Chunk<'a> {
+    #[serde(default)]
+    usage: Option<ApiUsage>,
+    #[serde(default, borrow)]
+    choices: Vec<Choice<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Choice<'a> {
+    #[serde(default, borrow)]
+    delta: Delta<'a>,
+    #[serde(default, borrow)]
+    finish_reason: Option<Cow<'a, str>>,
+}
+
+#[derive(Default, Deserialize)]
+struct Delta<'a> {
+    #[serde(default, borrow)]
+    reasoning_content: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    reasoning: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    reasoning_text: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    content: Option<Cow<'a, str>>,
+    #[serde(default)]
+    tool_calls: Option<Vec<Value>>,
+}
+
 pub(crate) fn decode(
     mut reader: Box<dyn BufRead>,
     out: &mut dyn Output,
@@ -103,47 +134,48 @@ pub(crate) fn decode(
     let mut calls = Calls::default();
 
     let interrupted = stream::data(reader.as_mut(), cancel, |payload| {
-        let chunk: Value = serde_json::from_str(payload)
+        let chunk: Chunk<'_> = serde_json::from_str(payload)
             .with_context(|| format!("malformed stream chunk: {payload}"))?;
 
-        if let Some(u) = chunk.get("usage").filter(|v| !v.is_null())
-            && let Ok(parsed) = serde_json::from_value::<ApiUsage>(u.clone())
-        {
+        if let Some(parsed) = chunk.usage {
             usage = Usage::from(parsed);
         }
 
-        let Some(choice) = chunk.get("choices").and_then(|c| c.get(0)) else {
+        let Some(choice) = chunk.choices.into_iter().next() else {
             return Ok(true);
         };
-        let delta = &choice["delta"];
+        let delta = choice.delta;
 
-        for field in ["reasoning_content", "reasoning", "reasoning_text"] {
-            let Some(piece) = delta.get(field).and_then(Value::as_str) else {
+        for piece in [delta.reasoning_content, delta.reasoning, delta.reasoning_text] {
+            let Some(piece) = piece else {
                 continue;
             };
             if !piece.is_empty() {
-                reasoning.push_str(piece);
-                out.stream(Stream::thinking(piece.to_string()));
+                reasoning.push_str(&piece);
+                out.stream(Stream::thinking(piece.into_owned()));
             }
             break;
         }
 
-        if let Some(text) = delta.get("content").and_then(Value::as_str)
+        if let Some(text) = delta.content
             && !text.is_empty()
         {
-            content.push_str(text);
-            out.stream(Stream::text(text.to_string()));
+            content.push_str(&text);
+            out.stream(Stream::text(text.into_owned()));
         }
 
-        calls.feed(delta, &mut |call_id, name, text| {
-            out.stream(Stream::arguments(
-                call_id.to_string(),
-                name.to_string(),
-                text.to_string(),
-            ));
-        })?;
-        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
-            finish = Some(reason.to_string());
+        if let Some(tool_calls) = delta.tool_calls {
+            let delta_val = json!({ "tool_calls": tool_calls });
+            calls.feed(&delta_val, &mut |call_id, name, text| {
+                out.stream(Stream::arguments(
+                    call_id.to_string(),
+                    name.to_string(),
+                    text.to_string(),
+                ));
+            })?;
+        }
+        if let Some(reason) = choice.finish_reason {
+            finish = Some(reason.into_owned());
         }
         Ok(true)
     })?;
