@@ -7,14 +7,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::ipc::endpoint::Endpoint;
-
 use super::checkpoint::ProbeKey;
 use super::log::{BranchLog, EventRecord, ProbeRecord};
 use super::run::BranchCtx;
-use super::runtime::driver::{self, TurnFailure};
-use super::runtime::pool::Pool;
-use super::spec::{BranchSpec, ProbeSpec, ProbeWhen, RoleSpec};
+use super::runtime::driver::{self, TurnFailure, WorkerConn};
+use super::spec::{BranchSpec, ProbeSpec, ProbeWhen};
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExhaustedRole {
@@ -44,33 +41,26 @@ pub(crate) fn join_all<T>(
 
 pub(crate) fn create_role_sessions(ctx: &BranchCtx<'_>) -> Result<BTreeMap<String, i64>> {
     let cards = load_cards(ctx.base_dir, ctx.branch)?;
-    let ai_roles: Vec<(&String, &RoleSpec)> = ctx
+    let jobs: Vec<_> = ctx
         .branch
         .spec
         .roles
         .iter()
         .filter(|(_, r)| !r.human)
+        .map(|(role_name, role)| {
+            let cwd = ctx.cwd.to_path_buf();
+            let role_name = role_name.clone();
+            let role = role.clone();
+            let session_name = format!("{}/{}/{role_name}", ctx.exp_name, ctx.branch.branch_id);
+            let card = cards.get(&role_name).cloned().unwrap_or_default();
+            move |conn: &mut WorkerConn| {
+                let id = driver::create_session(conn, &cwd, &session_name, &role_name, &role, &card)?;
+                Ok((role_name, id))
+            }
+        })
         .collect();
 
-    let pairs = std::thread::scope(|scope| {
-        let handles = ai_roles
-            .into_iter()
-            .map(|(role_name, role)| {
-                let ep = ctx.endpoint.clone();
-                let pool = ctx.pool.clone();
-                let cwd = ctx.cwd;
-                let session_name = format!("{}/{}/{role_name}", ctx.exp_name, ctx.branch.branch_id);
-                let card = cards.get(role_name).map(String::as_str).unwrap_or("");
-                scope.spawn(move || {
-                    let _permit = pool.acquire();
-                    let id = driver::create_session(ep, cwd, &session_name, role_name, role, card)?;
-                    Ok((role_name.clone(), id))
-                })
-            })
-            .collect();
-        join_all(handles, "session init")
-    })?;
-
+    let pairs = ctx.pool.execute_batch(jobs, "session init")?;
     Ok(pairs.into_iter().collect())
 }
 
@@ -90,34 +80,31 @@ pub(crate) fn infer_wake(
         }
     }
 
-    let branch_id = ctx.branch.branch_id.as_str();
+    let branch_id = ctx.branch.branch_id.clone();
+    let exp_name = ctx.exp_name.to_string();
     let retries = ctx.branch.spec.retries;
-    let ai_outcomes = std::thread::scope(|scope| {
-        let handles = ai_turns
-            .into_iter()
-            .map(|(role, mut sid, prompt)| {
-                let ep = ctx.endpoint.clone();
-                let pool = ctx.pool.clone();
-                let label_prefix = format!("{}/{branch_id}/{role} [FAIL r{round}", ctx.exp_name);
-                scope.spawn(move || {
-                    let mut fail_events = Vec::new();
-                    let outcome = retry_with_rewind(
-                        &ep,
-                        &pool,
-                        round,
-                        &role,
-                        &label_prefix,
-                        retries,
-                        &mut sid,
-                        &mut fail_events,
-                        |s| driver::run_turn(ep.clone(), s, &prompt).map(|r| r.reply),
-                    )?;
-                    Ok((role, sid, outcome, fail_events))
-                })
-            })
-            .collect();
-        join_all(handles, "inference")
-    })?;
+    let jobs: Vec<_> = ai_turns
+        .into_iter()
+        .map(|(role, mut sid, prompt)| {
+            let label_prefix = format!("{exp_name}/{branch_id}/{role} [FAIL r{round}");
+            move |conn: &mut WorkerConn| {
+                let mut fail_events = Vec::new();
+                let outcome = retry_with_rewind(
+                    conn,
+                    round,
+                    &role,
+                    &label_prefix,
+                    retries,
+                    &mut sid,
+                    &mut fail_events,
+                    |c, s| driver::run_turn(c, s, &prompt).map(|r| r.reply),
+                )?;
+                Ok((role, sid, outcome, fail_events))
+            }
+        })
+        .collect();
+
+    let ai_outcomes = ctx.pool.execute_batch(jobs, "inference")?;
 
     let mut out = WakeBatch {
         sessions: BTreeMap::new(),
@@ -172,9 +159,7 @@ pub(crate) fn run_probes(
     Ok(exhausted)
 }
 
-// Run a judge-invoked dynamic probe: ask this round's questions on each target's session, then rewind,
-// recording answers to probes.jsonl and returning them keyed by role. `answers`/`probe_done` carry a
-// paused probe across a resume so finished questions are not asked twice.
+// Run a judge-invoked dynamic probe: ask this round's questions per target then rewind, recording answers keyed by role; answers/probe_done resume a paused probe without repeats.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_dynamic_probe(
     ctx: &BranchCtx<'_>,
@@ -191,73 +176,68 @@ pub(crate) fn run_dynamic_probe(
         .iter()
         .filter_map(|name| sessions.get(name).map(|id| (name.clone(), *id)))
         .collect();
-    let branch_id = ctx.branch.branch_id.as_str();
+    let branch_id = ctx.branch.branch_id.clone();
+    let exp_name = ctx.exp_name.to_string();
     let retries = ctx.branch.spec.retries;
     let times = times.max(1);
-    let done_snapshot = probe_done.clone();
-
-    let per_role = std::thread::scope(|scope| {
-        let handles = targets
-            .into_iter()
-            .map(|(name, mut sid)| {
-                let ep = ctx.endpoint.clone();
-                let pool = ctx.pool.clone();
-                let done_ref = &done_snapshot;
-                let label_prefix =
-                    format!("{}/{branch_id}/{name} [FAIL probe r{round}", ctx.exp_name);
-                scope.spawn(move || {
-                    let mut records: Vec<(ProbeKey, ProbeRecord)> = Vec::new();
-                    let mut fail_events = Vec::new();
-                    for (question_idx, question) in ask.iter().enumerate() {
-                        for attempt_idx in 0..times {
-                            let attempt = attempt_idx + 1;
-                            let key = ProbeKey {
-                                probe_idx: usize::MAX,
-                                who: name.clone(),
-                                question_idx,
-                                attempt,
-                            };
-                            if done_ref.contains(&key) {
-                                continue;
+    let jobs: Vec<_> = targets
+        .into_iter()
+        .map(|(name, mut sid)| {
+            let ask = ask.to_vec();
+            let done_snapshot = probe_done.clone();
+            let label_prefix = format!("{exp_name}/{branch_id}/{name} [FAIL probe r{round}");
+            move |conn: &mut WorkerConn| {
+                let mut records: Vec<(ProbeKey, ProbeRecord)> = Vec::new();
+                let mut fail_events = Vec::new();
+                for (question_idx, question) in ask.iter().enumerate() {
+                    for attempt_idx in 0..times {
+                        let attempt = attempt_idx + 1;
+                        let key = ProbeKey {
+                            probe_idx: usize::MAX,
+                            who: name.clone(),
+                            question_idx,
+                            attempt,
+                        };
+                        if done_snapshot.contains(&key) {
+                            continue;
+                        }
+                        match retry_with_rewind(
+                            conn,
+                            round,
+                            &name,
+                            &label_prefix,
+                            retries,
+                            &mut sid,
+                            &mut fail_events,
+                            |c, s| driver::probe_turn(c, s, question),
+                        )? {
+                            Ok(res) => {
+                                records.push((
+                                    key,
+                                    ProbeRecord {
+                                        round,
+                                        when: ProbeWhen::After,
+                                        who: name.clone(),
+                                        question: question.clone(),
+                                        attempt,
+                                        answer: res.answer,
+                                        fork_session: res.fork_session,
+                                    },
+                                ));
+                                sid = res.next_main_session;
                             }
-                            match retry_with_rewind(
-                                &ep,
-                                &pool,
-                                round,
-                                &name,
-                                &label_prefix,
-                                retries,
-                                &mut sid,
-                                &mut fail_events,
-                                |s| driver::probe_turn(ep.clone(), s, question),
-                            )? {
-                                Ok(res) => {
-                                    records.push((
-                                        key,
-                                        ProbeRecord {
-                                            round,
-                                            when: ProbeWhen::After,
-                                            who: name.clone(),
-                                            question: question.clone(),
-                                            attempt,
-                                            answer: res.answer,
-                                            fork_session: res.fork_session,
-                                        },
-                                    ));
-                                    sid = res.next_main_session;
-                                }
-                                Err(attempts) => {
-                                    return Ok((name, sid, records, fail_events, Some(attempts)));
-                                }
+                            Err(attempts) => {
+                                return Ok((name, sid, records, fail_events, Some(attempts)));
                             }
                         }
                     }
-                    Ok((name, sid, records, fail_events, None))
-                })
-            })
-            .collect();
-        join_all(handles, "probe")
-    })?;
+                }
+                Ok((name, sid, records, fail_events, None))
+            }
+        })
+        .collect();
+
+    let per_role = ctx.pool.execute_batch(jobs, "probe")?;
 
     let mut exhausted = Vec::new();
     for (name, sid, records, fails, failed_attempts) in per_role {
@@ -295,80 +275,74 @@ fn run_probe_group(
         .iter()
         .filter_map(|who| sessions.get(who).map(|id| (who.clone(), *id)))
         .collect();
-    let branch_id = ctx.branch.branch_id.as_str();
+    let branch_id = ctx.branch.branch_id.clone();
+    let exp_name = ctx.exp_name.to_string();
     let retries = ctx.branch.spec.retries;
-    let done_snapshot = probe_done.clone();
-
-    let per_role = std::thread::scope(|scope| {
-        let handles = targets
-            .into_iter()
-            .map(|(who, mut sid)| {
-                let ep = ctx.endpoint.clone();
-                let pool = ctx.pool.clone();
-                let questions = probe.ask.clone();
-                let times = probe.times;
-                let done_ref = &done_snapshot;
-                let label_prefix =
-                    format!("{}/{branch_id}/{who} [FAIL probe r{round}", ctx.exp_name);
-                scope.spawn(move || {
-                    let mut records = Vec::new();
-                    let mut keys = Vec::new();
-                    let mut fail_events = Vec::new();
-                    for (question_idx, question) in questions.iter().enumerate() {
-                        for attempt_idx in 0..times {
-                            let attempt = attempt_idx + 1;
-                            let key = ProbeKey {
-                                probe_idx,
-                                who: who.clone(),
-                                question_idx,
-                                attempt,
-                            };
-                            if done_ref.contains(&key) {
-                                continue;
+    let jobs: Vec<_> = targets
+        .into_iter()
+        .map(|(who, mut sid)| {
+            let questions = probe.ask.clone();
+            let times = probe.times;
+            let done_snapshot = probe_done.clone();
+            let label_prefix = format!("{exp_name}/{branch_id}/{who} [FAIL probe r{round}");
+            move |conn: &mut WorkerConn| {
+                let mut records = Vec::new();
+                let mut keys = Vec::new();
+                let mut fail_events = Vec::new();
+                for (question_idx, question) in questions.iter().enumerate() {
+                    for attempt_idx in 0..times {
+                        let attempt = attempt_idx + 1;
+                        let key = ProbeKey {
+                            probe_idx,
+                            who: who.clone(),
+                            question_idx,
+                            attempt,
+                        };
+                        if done_snapshot.contains(&key) {
+                            continue;
+                        }
+                        match retry_with_rewind(
+                            conn,
+                            round,
+                            &who,
+                            &label_prefix,
+                            retries,
+                            &mut sid,
+                            &mut fail_events,
+                            |c, s| driver::probe_turn(c, s, question),
+                        )? {
+                            Ok(res) => {
+                                records.push(ProbeRecord {
+                                    round,
+                                    when,
+                                    who: who.clone(),
+                                    question: question.clone(),
+                                    attempt,
+                                    answer: res.answer,
+                                    fork_session: res.fork_session,
+                                });
+                                keys.push(key);
+                                sid = res.next_main_session;
                             }
-                            match retry_with_rewind(
-                                &ep,
-                                &pool,
-                                round,
-                                &who,
-                                &label_prefix,
-                                retries,
-                                &mut sid,
-                                &mut fail_events,
-                                |s| driver::probe_turn(ep.clone(), s, question),
-                            )? {
-                                Ok(res) => {
-                                    records.push(ProbeRecord {
-                                        round,
-                                        when,
-                                        who: who.clone(),
-                                        question: question.clone(),
-                                        attempt,
-                                        answer: res.answer,
-                                        fork_session: res.fork_session,
-                                    });
-                                    keys.push(key);
-                                    sid = res.next_main_session;
-                                }
-                                Err(attempts) => {
-                                    return Ok((
-                                        who,
-                                        sid,
-                                        records,
-                                        keys,
-                                        fail_events,
-                                        Some(attempts),
-                                    ));
-                                }
+                            Err(attempts) => {
+                                return Ok((
+                                    who,
+                                    sid,
+                                    records,
+                                    keys,
+                                    fail_events,
+                                    Some(attempts),
+                                ));
                             }
                         }
                     }
-                    Ok((who, sid, records, keys, fail_events, None))
-                })
-            })
-            .collect();
-        join_all(handles, "probe")
-    })?;
+                }
+                Ok((who, sid, records, keys, fail_events, None))
+            }
+        })
+        .collect();
+
+    let per_role = ctx.pool.execute_batch(jobs, "probe")?;
 
     let mut exhausted = Vec::new();
     for (who, sid, records, keys, fails, failed_attempts) in per_role {
@@ -393,8 +367,7 @@ fn run_probe_group(
 // Run one IPC operation with up to `retries` fail-rewind-and-tag attempts, preserving prefix cache.
 #[allow(clippy::too_many_arguments)]
 fn retry_with_rewind<T, F>(
-    endpoint: &Endpoint,
-    pool: &Pool,
+    conn: &mut WorkerConn,
     round: usize,
     who: &str,
     label_prefix: &str,
@@ -404,27 +377,24 @@ fn retry_with_rewind<T, F>(
     mut op: F,
 ) -> Result<std::result::Result<T, Vec<String>>>
 where
-    F: FnMut(i64) -> std::result::Result<T, TurnFailure>,
+    F: FnMut(&mut WorkerConn, i64) -> std::result::Result<T, TurnFailure>,
 {
     let max_attempts = retries.saturating_add(1);
     let mut errors = Vec::new();
 
     for attempt in 1..=max_attempts {
-        let permit = pool.acquire();
-        match op(*session_id) {
+        match op(conn, *session_id) {
             Ok(val) => return Ok(Ok(val)),
             Err(failure) => {
                 let failed_session = *session_id;
                 let fail_label = format!("{label_prefix}#{attempt}]");
-                let next_session = driver::recover_failed_turn(
-                    endpoint.clone(),
-                    failed_session,
-                    &failure,
-                    &fail_label,
-                )
-                .with_context(|| {
-                    format!("failed to rewind failed turn for `{who}` on session {failed_session}")
-                })?;
+                let next_session =
+                    driver::recover_failed_turn(conn, failed_session, &failure, &fail_label)
+                        .with_context(|| {
+                            format!(
+                                "failed to rewind failed turn for `{who}` on session {failed_session}"
+                            )
+                        })?;
                 *session_id = next_session;
                 fail_events.push(EventRecord::Fail {
                     round,
@@ -437,7 +407,6 @@ where
                 errors.push(failure.error);
             }
         }
-        drop(permit);
         if attempt < max_attempts {
             std::thread::sleep(Duration::from_secs((attempt as u64).min(4)));
         }

@@ -31,9 +31,7 @@ pub struct Options {
     pub resuming: bool,
 }
 
-// Resolve the run directory and, before any database or server opens, guard it: a fresh (non-resume)
-// run that finds prior data asks for confirmation and clears the directory only on `yes`. Returns the
-// resolved directory so the caller can aim the database, the server, and `conduct` at the same place.
+// Resolve and guard the run directory before any database or server opens: a fresh run that finds prior data confirms and clears it only on `yes`, returning the path to aim everything at.
 pub fn prepare(path: &Path, resume_dir: Option<PathBuf>, resuming: bool) -> Result<PathBuf> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let out_dir = match resume_dir {
@@ -93,7 +91,6 @@ pub(crate) trait HumanInput: Send + Sync {
 
 // Shared immutable context passed through one branch's execution helpers.
 pub(crate) struct BranchCtx<'a> {
-    pub endpoint: Endpoint,
     pub exp_name: &'a str,
     pub base_dir: &'a Path,
     pub cwd: &'a Path,
@@ -105,8 +102,7 @@ pub(crate) struct BranchCtx<'a> {
     pub human_input: Option<&'a dyn HumanInput>,
 }
 
-// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`, handed the run
-// directory `prepare` already resolved and guarded.
+// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`, given the run directory `prepare` already resolved and guarded.
 pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options) -> Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let exp = spec::load(path)?;
@@ -185,7 +181,7 @@ fn run_experiment(
     resuming: bool,
     human_input: Option<&dyn HumanInput>,
 ) -> Result<Vec<PauseReport>> {
-    let pool = Pool::new(exp.concurrency);
+    let pool = Pool::new(endpoint.clone(), exp.concurrency);
     let cancel = AtomicBool::new(false);
 
     let outcomes = std::thread::scope(|scope| {
@@ -194,7 +190,6 @@ fn run_experiment(
             .iter()
             .map(|branch| {
                 let ctx = BranchCtx {
-                    endpoint: endpoint.clone(),
                     exp_name: &exp.name,
                     base_dir: &exp.base_dir,
                     cwd,
@@ -209,7 +204,9 @@ fn run_experiment(
             })
             .collect();
         exec::join_all(handles, "branch worker")
-    })?;
+    });
+    pool.shutdown();
+    let outcomes = outcomes?;
 
     let mut paused = Vec::new();
     for outcome in outcomes {

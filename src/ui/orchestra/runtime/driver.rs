@@ -1,5 +1,4 @@
-// Short-lived IPC session driver: open on demand, run one turn (or probe+rewind), recover failed
-// turns by rewinding before the user message and tagging the failed branch `[FAIL]`, then disconnect.
+// IPC session driver run by pooled workers: reuse one connection across turns, run a turn or probe+rewind, and recover failures by rewinding before the user message and tagging the branch `[FAIL]`.
 
 use std::path::Path;
 
@@ -43,16 +42,66 @@ pub(crate) struct ProbeResult {
     pub next_main_session: i64,
 }
 
-// Create one role's backing session on the server and disconnect immediately.
-pub(crate) fn create_session(
+pub(crate) struct WorkerConn {
     endpoint: Endpoint,
+    session: Option<Session>,
+}
+
+impl WorkerConn {
+    pub(crate) fn new(endpoint: Endpoint) -> Self {
+        Self {
+            endpoint,
+            session: None,
+        }
+    }
+
+    fn ensure(&mut self, id: Option<i64>) -> Result<&Session> {
+        if let Some(ref session) = self.session {
+            match id {
+                Some(id) => session.attach(id),
+                None => session.detach(),
+            }
+            return Ok(session);
+        }
+        let session = Session::open(self.endpoint.clone(), id)?;
+        Ok(self.session.insert(session))
+    }
+
+    fn unwatch(&mut self) {
+        if let Some(ref session) = self.session
+            && !session.send(Frame::new(
+                "subscribe",
+                "watch",
+                json!({ "session": Value::Null }),
+            ))
+        {
+            self.discard();
+        }
+    }
+
+    pub(crate) fn discard(&mut self) {
+        if let Some(session) = self.session.take() {
+            disconnect(&session);
+        }
+    }
+}
+
+impl Drop for WorkerConn {
+    fn drop(&mut self) {
+        self.discard();
+    }
+}
+
+// Create one role's backing session on the server using this worker's connection.
+pub(crate) fn create_session(
+    conn: &mut WorkerConn,
     cwd: &Path,
     session_name: &str,
     role_name: &str,
     role: &RoleSpec,
     card_text: &str,
 ) -> Result<i64> {
-    let session = Session::open(endpoint, None)?;
+    let session = conn.ensure(None)?;
     let mut payload = Map::new();
     payload.insert("cwd".to_string(), json!(cwd.to_string_lossy()));
     payload.insert("name".to_string(), json!(session_name));
@@ -73,32 +122,45 @@ pub(crate) fn create_session(
         json!({ "name": role_name, "card": card_text }),
     );
 
-    let reply = send_and_wait(&session, Frame::new("post", "init", Value::Object(payload)))
-        .with_context(|| format!("creating session for role `{role_name}`"))?;
-    disconnect(&session);
+    let reply = send_and_wait(session, Frame::new("post", "init", Value::Object(payload)))
+        .with_context(|| format!("creating session for role `{role_name}`"));
+    let reply = match reply {
+        Ok(r) => r,
+        Err(e) => {
+            conn.discard();
+            return Err(e);
+        }
+    };
 
     reply["session"]
         .as_i64()
         .with_context(|| format!("`post/init` reply missing session id: {reply}"))
 }
 
-// Resume an existing session, submit one user message, collect assistant text, and disconnect.
+// Resume an existing session, submit one user message, collect assistant text, and unwatch.
 pub(crate) fn run_turn(
-    endpoint: Endpoint,
+    conn: &mut WorkerConn,
     session_id: i64,
     text: &str,
 ) -> std::result::Result<TurnResult, TurnFailure> {
-    let session = Session::open(endpoint, Some(session_id))
+    let session = conn
+        .ensure(Some(session_id))
         .map_err(|e| TurnFailure::plain(format!("cannot open session {session_id}: {e}")))?;
-    let res = drive_turn(&session, session_id, text);
-    disconnect(&session);
-    res
+    match drive_turn(session, session_id, text) {
+        Ok(res) => {
+            conn.unwatch();
+            Ok(res)
+        }
+        Err(err) => {
+            conn.discard();
+            Err(err)
+        }
+    }
 }
 
-// Rewind a failed turn back to just before its user message, tag the abandoned failed session with
-// `fail_label`, and return the clean main session id ready for retry or `--resume`.
+// Rewind a failed turn to just before its user message, tag the abandoned session with `fail_label`, and return the clean main session id for retry or `--resume`.
 pub(crate) fn recover_failed_turn(
-    endpoint: Endpoint,
+    conn: &mut WorkerConn,
     session_id: i64,
     failure: &TurnFailure,
     fail_label: &str,
@@ -108,41 +170,45 @@ pub(crate) fn recover_failed_turn(
     };
     let first_block = match failure.first_block {
         Some(b) => Some(b),
-        None => lookup_turn_first_block(endpoint.clone(), session_id, turn)?,
+        None => lookup_turn_first_block(conn, session_id, turn)?,
     };
     let Some(first_block) = first_block else {
         return Ok(session_id);
     };
 
-    let session = Session::open(endpoint.clone(), Some(session_id))?;
-    let next_session = send_rewind(&session, session_id, turn, first_block);
-    disconnect(&session);
-    let next_session = next_session?;
+    let session = conn.ensure(Some(session_id))?;
+    let next_session = match send_rewind(session, session_id, turn, first_block) {
+        Ok(id) => id,
+        Err(e) => {
+            conn.discard();
+            return Err(e);
+        }
+    };
 
     if next_session != session_id {
-        let _ = rename_session(endpoint, session_id, fail_label);
+        let _ = rename_session(conn, session_id, fail_label);
     }
     Ok(next_session)
 }
 
-// Ask one probe question on the current main session, then rewind so the probe stays on the
-// original session as a preserved fork while the returned session becomes the clean main line.
+// Ask one probe question, then rewind so the probe stays on the original session as a preserved fork while the returned session becomes the clean main line.
 pub(crate) fn probe_turn(
-    endpoint: Endpoint,
+    conn: &mut WorkerConn,
     session_id: i64,
     question: &str,
 ) -> std::result::Result<ProbeResult, TurnFailure> {
-    let session = Session::open(endpoint, Some(session_id))
+    let session = conn
+        .ensure(Some(session_id))
         .map_err(|e| TurnFailure::plain(format!("cannot open session {session_id}: {e}")))?;
-    let turn_res = match drive_turn(&session, session_id, question) {
+    let turn_res = match drive_turn(session, session_id, question) {
         Ok(res) => res,
         Err(err) => {
-            disconnect(&session);
+            conn.discard();
             return Err(err);
         }
     };
     let Some(first_block) = turn_res.first_block else {
-        disconnect(&session);
+        conn.discard();
         return Err(TurnFailure {
             error: format!(
                 "probe turn {} on session {} returned no block range to rewind",
@@ -153,13 +219,25 @@ pub(crate) fn probe_turn(
         });
     };
 
-    let next_main_session = send_rewind(&session, session_id, turn_res.turn, first_block);
-    disconnect(&session);
-    let next_main_session = next_main_session.map_err(|e| TurnFailure {
-        error: format!("rewinding probe turn failed: {e}"),
+    let session = conn.ensure(Some(session_id)).map_err(|e| TurnFailure {
+        error: format!("cannot open session {session_id} for rewind: {e}"),
         turn: Some(turn_res.turn),
         first_block: Some(first_block),
     })?;
+    let next_main_session = match send_rewind(session, session_id, turn_res.turn, first_block) {
+        Ok(id) => {
+            conn.unwatch();
+            id
+        }
+        Err(e) => {
+            conn.discard();
+            return Err(TurnFailure {
+                error: format!("rewinding probe turn failed: {e}"),
+                turn: Some(turn_res.turn),
+                first_block: Some(first_block),
+            });
+        }
+    };
 
     Ok(ProbeResult {
         answer: turn_res.reply,
@@ -250,14 +328,18 @@ fn drive_turn(
     })
 }
 
-fn lookup_turn_first_block(endpoint: Endpoint, session_id: i64, turn: i64) -> Result<Option<i64>> {
-    let session = Session::open(endpoint, Some(session_id))?;
-    let reply = send_and_wait(
-        &session,
+fn lookup_turn_first_block(conn: &mut WorkerConn, session_id: i64, turn: i64) -> Result<Option<i64>> {
+    let session = conn.ensure(Some(session_id))?;
+    let reply = match send_and_wait(
+        session,
         Frame::new("call", "init", json!({ "session": session_id })),
-    );
-    disconnect(&session);
-    let reply = reply?;
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            conn.discard();
+            return Err(e);
+        }
+    };
     Ok(reply["structure"].as_array().and_then(|turns| {
         turns.iter().find_map(|entry| {
             (entry["turn"].as_i64() == Some(turn))
@@ -282,16 +364,20 @@ fn send_rewind(session: &Session, session_id: i64, turn: i64, first_block: i64) 
         .with_context(|| format!("rewind reply missing session id: {reply}"))
 }
 
-fn rename_session(endpoint: Endpoint, session_id: i64, name: &str) -> Result<()> {
-    let session = Session::open(endpoint, Some(session_id))?;
+fn rename_session(conn: &mut WorkerConn, session_id: i64, name: &str) -> Result<()> {
+    let session = conn.ensure(Some(session_id))?;
     let frame = Frame::new(
         "post",
         "meta",
         json!({ "name": "name", "content": { "session": session_id, "name": name } }),
     );
-    let res = send_and_wait(&session, frame).map(|_| ());
-    disconnect(&session);
-    res
+    match send_and_wait(session, frame) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            conn.discard();
+            Err(e)
+        }
+    }
 }
 
 fn send_and_wait(session: &Session, frame: Frame) -> Result<Value> {
