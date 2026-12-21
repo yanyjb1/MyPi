@@ -7,16 +7,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from catalog import NAME_TO_ROLE, ROLE_TO_NAME
 from core.state import init_state
 from flow.engine import step
 
-
-def _env_seed() -> int:
-    raw = os.environ.get("MYPI_SEED", "")
-    try:
-        return int(raw) % (2**31 - 1) if raw else 202618
-    except ValueError:
-        return 202618
+DEFAULT_SEED = 202618
 
 
 def _seed_from_params(params) -> int | None:
@@ -52,7 +47,8 @@ def _enqueue_step(state: dict, replies: dict) -> dict:
     if stop:
         queue.append(["stop", {}])
     elif wake:
-        queue.append(["wake", wake])
+        mapped_wake = {NAME_TO_ROLE.get(k, k): v for k, v in wake.items()}
+        queue.append(["wake", mapped_wake])
     return state
 
 
@@ -68,7 +64,7 @@ def _emit_next(state: dict):
 
 
 def main():
-    seed = _env_seed()
+    seed = DEFAULT_SEED
     state = None
     for raw in sys.stdin:
         raw = raw.strip()
@@ -92,7 +88,8 @@ def main():
             if state is None:
                 state = init_state(seed=seed)
             if msg.get("call") == "wake":
-                replies = (msg.get("result") or {}).get("replies") or {}
+                raw_replies = (msg.get("result") or {}).get("replies") or {}
+                replies = {ROLE_TO_NAME.get(k, k): v for k, v in raw_replies.items()}
                 state = _enqueue_step(state, replies)
             _emit_next(state)
             continue
