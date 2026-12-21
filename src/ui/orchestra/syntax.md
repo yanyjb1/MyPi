@@ -83,7 +83,7 @@ probe:                     # 可选
 ```json
 {"event": "start", "round": 0, "roles": ["陈明远", "四号"], "params": {"model": "provider:a", "seed": 12345}}
 {"event": "load", "state": {}}
-{"event": "result", "call": "wake", "round": 2, "result": {"replies": {"陈明远": "..."}}}
+{"event": "result", "call": "wake", "round": 2, "result": {"file": "events.jsonl", "replies": {"陈明远": {"offset": 1234, "len": 456}}}}
 {"event": "end", "reason": "stop"}
 ```
 
@@ -96,7 +96,8 @@ judge 发给引擎的调用（`call` 必须是五个内置函数之一，`state`
 内置函数：
 
 - `say`：`{"to": "all" 或角色名, "text": "..."}`，把文本放进目标角色 inbox，不触发推理。
-- `wake`：`{"角色名": "文本", ...}`，并行唤醒，返回 `{"replies": {...}}`。
+- `wake`：`{"角色名": "文本", ...}`，并行唤醒，返回 `{"file": "events.jsonl", "replies": {"角色名": {"offset": ..., "len": ...}}}`（按字节偏移与长度索引 `events.jsonl` 中的对应行，不内联全文）。
+- `probe`：返回 `{"file": "probes.jsonl", "answers": {"角色名": [{"offset": ..., "len": ...}]}}`（按字节偏移与长度索引 `probes.jsonl`）。
 - `log`：`{"data": 任意 JSON}`，写入 `events.jsonl`。
 - `next_round`：执行当前回合 `after` 探针、回合号加一、新回合 `before` 探针；到达 `max_rounds` 时直接发 `end`。
 - `stop`：执行当前回合 `after` 探针，发 `end` 并关闭 judge stdin。

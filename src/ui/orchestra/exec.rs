@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 
 use super::checkpoint::ProbeKey;
-use super::log::{BranchLog, EventRecord, ProbeRecord};
+use super::log::{BranchLog, EventRecord, ProbeRecord, RecordRef};
 use super::run::BranchCtx;
 use super::runtime::driver::{self, TurnFailure, WorkerConn};
 use super::spec::{ProbeSpec, ProbeWhen};
@@ -20,8 +20,7 @@ pub(crate) struct ExhaustedRole {
 
 pub(crate) struct WakeBatch {
     pub sessions: BTreeMap<String, i64>,
-    pub replies: BTreeMap<String, String>,
-    pub fail_events: Vec<EventRecord>,
+    pub replies: BTreeMap<String, RecordRef>,
     pub exhausted: Vec<ExhaustedRole>,
 }
 
@@ -66,6 +65,7 @@ pub(crate) fn infer_wake(
     round: usize,
     sessions: &BTreeMap<String, i64>,
     turns: &BTreeMap<String, String>,
+    branch_log: &mut BranchLog,
 ) -> Result<WakeBatch> {
     let mut ai_turns = Vec::new();
     let mut human_turns = Vec::new();
@@ -101,31 +101,41 @@ pub(crate) fn infer_wake(
         })
         .collect();
 
-    let ai_outcomes = ctx.pool.execute_batch(jobs, "inference")?;
-
     let mut out = WakeBatch {
         sessions: BTreeMap::new(),
         replies: BTreeMap::new(),
-        fail_events: Vec::new(),
         exhausted: Vec::new(),
     };
-    for (role, sid, outcome, fails) in ai_outcomes {
-        out.sessions.insert(role.clone(), sid);
-        out.fail_events.extend(fails);
-        match outcome {
-            Ok(reply) => {
-                out.replies.insert(role, reply);
+    ctx.pool
+        .execute_stream(jobs, "inference", |(role, sid, outcome, fails)| {
+            out.sessions.insert(role.clone(), sid);
+            branch_log.write_events(&fails)?;
+            match outcome {
+                Ok(text) => {
+                    let record_ref = branch_log.write_event(&EventRecord::Reply {
+                        round,
+                        from: role.clone(),
+                        text,
+                    })?;
+                    out.replies.insert(role, record_ref);
+                }
+                Err(attempts) => out.exhausted.push(ExhaustedRole { role, attempts }),
             }
-            Err(attempts) => out.exhausted.push(ExhaustedRole { role, attempts }),
-        }
-    }
+            Ok(())
+        })?;
 
     if out.exhausted.is_empty() {
         for (role, prompt) in human_turns {
             let input = ctx
                 .human_input
                 .context("human role requires `--web` input channel")?;
-            out.replies.insert(role.clone(), input.ask(&role, &prompt)?);
+            let text = input.ask(&role, &prompt)?;
+            let record_ref = branch_log.write_event(&EventRecord::Reply {
+                round,
+                from: role.clone(),
+                text,
+            })?;
+            out.replies.insert(role, record_ref);
         }
     }
 
@@ -165,7 +175,7 @@ pub(crate) fn run_dynamic_probe(
     ask: &[String],
     times: usize,
     sessions: &mut BTreeMap<String, i64>,
-    answers: &mut BTreeMap<String, Vec<String>>,
+    answers: &mut BTreeMap<String, Vec<RecordRef>>,
     probe_done: &mut BTreeSet<ProbeKey>,
     branch_log: &mut BranchLog,
 ) -> Result<Vec<ExhaustedRole>> {
@@ -234,25 +244,28 @@ pub(crate) fn run_dynamic_probe(
         })
         .collect();
 
-    let per_role = ctx.pool.execute_batch(jobs, "probe")?;
-
     let mut exhausted = Vec::new();
-    for (name, sid, records, fails, failed_attempts) in per_role {
-        sessions.insert(name.clone(), sid);
-        branch_log.write_events(&fails)?;
-        let slot = answers.entry(name.clone()).or_default();
-        for (key, rec) in records {
-            branch_log.write_probe(&rec)?;
-            slot.push(rec.answer);
-            probe_done.insert(key);
-        }
-        if let Some(attempts) = failed_attempts {
-            exhausted.push(ExhaustedRole {
-                role: format!("{name} (probe)"),
-                attempts,
-            });
-        }
-    }
+    ctx.pool.execute_stream(
+        jobs,
+        "probe",
+        |(name, sid, records, fails, failed_attempts)| {
+            sessions.insert(name.clone(), sid);
+            branch_log.write_events(&fails)?;
+            let slot = answers.entry(name.clone()).or_default();
+            for (key, rec) in records {
+                let record_ref = branch_log.write_probe(&rec)?;
+                slot.push(record_ref);
+                probe_done.insert(key);
+            }
+            if let Some(attempts) = failed_attempts {
+                exhausted.push(ExhaustedRole {
+                    role: format!("{name} (probe)"),
+                    attempts,
+                });
+            }
+            Ok(())
+        },
+    )?;
     Ok(exhausted)
 }
 
@@ -339,25 +352,28 @@ fn run_probe_group(
         })
         .collect();
 
-    let per_role = ctx.pool.execute_batch(jobs, "probe")?;
-
     let mut exhausted = Vec::new();
-    for (who, sid, records, keys, fails, failed_attempts) in per_role {
-        sessions.insert(who.clone(), sid);
-        branch_log.write_events(&fails)?;
-        for rec in &records {
-            branch_log.write_probe(rec)?;
-        }
-        for key in keys {
-            probe_done.insert(key);
-        }
-        if let Some(attempts) = failed_attempts {
-            exhausted.push(ExhaustedRole {
-                role: format!("{who} (probe)"),
-                attempts,
-            });
-        }
-    }
+    ctx.pool.execute_stream(
+        jobs,
+        "probe",
+        |(who, sid, records, keys, fails, failed_attempts)| {
+            sessions.insert(who.clone(), sid);
+            branch_log.write_events(&fails)?;
+            for rec in &records {
+                branch_log.write_probe(rec)?;
+            }
+            for key in keys {
+                probe_done.insert(key);
+            }
+            if let Some(attempts) = failed_attempts {
+                exhausted.push(ExhaustedRole {
+                    role: format!("{who} (probe)"),
+                    attempts,
+                });
+            }
+            Ok(())
+        },
+    )?;
     Ok(exhausted)
 }
 

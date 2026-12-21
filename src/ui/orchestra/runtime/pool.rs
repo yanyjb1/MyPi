@@ -51,7 +51,7 @@ impl Pool {
         }
     }
 
-// Enqueue a batch of jobs, spawn workers lazily up to `limit`, and collect results in input order; waiting jobs sit in the queue with zero extra threads.
+    // Enqueue a batch of jobs, spawn workers lazily up to `limit`, and collect results in input order; waiting jobs sit in the queue with zero extra threads.
     pub(crate) fn execute_batch<T, F>(&self, jobs: Vec<F>, label: &str) -> Result<Vec<T>>
     where
         T: Send + 'static,
@@ -62,19 +62,92 @@ impl Pool {
         }
 
         let mut receivers = Vec::with_capacity(jobs.len());
-        let mut to_spawn = 0usize;
+        let mut wrapped: Vec<Job> = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            let (tx, rx) = mpsc::channel();
+            receivers.push(rx);
+            wrapped.push(Box::new(move |conn| {
+                let _ = tx.send(job(conn));
+            }));
+        }
+        self.enqueue_and_spawn(wrapped, label)?;
 
+        let mut out = Vec::with_capacity(receivers.len());
+        for rx in receivers {
+            match rx.recv() {
+                Ok(res) => out.push(res?),
+                Err(_) => bail!("{label} worker panicked"),
+            }
+        }
+        Ok(out)
+    }
+
+    // Enqueue a batch of jobs and deliver each completed result to `on_item` immediately as it finishes.
+    pub(crate) fn execute_stream<T, F, H>(
+        &self,
+        jobs: Vec<F>,
+        label: &str,
+        mut on_item: H,
+    ) -> Result<()>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut WorkerConn) -> Result<T> + Send + 'static,
+        H: FnMut(T) -> Result<()>,
+    {
+        let total = jobs.len();
+        if total == 0 {
+            return Ok(());
+        }
+
+        let (tx, rx) = mpsc::channel();
+        let mut wrapped: Vec<Job> = Vec::with_capacity(total);
+        for job in jobs {
+            let tx = tx.clone();
+            wrapped.push(Box::new(move |conn| {
+                let _ = tx.send(job(conn));
+            }));
+        }
+        drop(tx);
+        self.enqueue_and_spawn(wrapped, label)?;
+
+        let mut first_err = None;
+        for _ in 0..total {
+            match rx.recv() {
+                Ok(Ok(item)) => {
+                    if first_err.is_none()
+                        && let Err(e) = on_item(item)
+                    {
+                        first_err = Some(e);
+                    }
+                }
+                Ok(Err(e)) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+                Err(_) => {
+                    if first_err.is_none() {
+                        first_err = Some(anyhow::anyhow!("{label} worker panicked"));
+                    }
+                    break;
+                }
+            }
+        }
+        if let Some(e) = first_err {
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn enqueue_and_spawn(&self, jobs: Vec<Job>, label: &str) -> Result<()> {
+        let mut to_spawn = 0usize;
         {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             if state.closed {
                 bail!("{label} worker pool is shut down");
             }
             for job in jobs {
-                let (tx, rx) = mpsc::channel();
-                receivers.push(rx);
-                state.queue.push_back(Box::new(move |conn| {
-                    let _ = tx.send(job(conn));
-                }));
+                state.queue.push_back(job);
             }
             let demand = state.queue.len();
             if demand > state.idle && state.spawned < self.inner.limit {
@@ -106,15 +179,7 @@ impl Pool {
             let mut state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
             state.handles.extend(spawned_handles);
         }
-
-        let mut out = Vec::with_capacity(receivers.len());
-        for rx in receivers {
-            match rx.recv() {
-                Ok(res) => out.push(res?),
-                Err(_) => bail!("{label} worker panicked"),
-            }
-        }
-        Ok(out)
+        Ok(())
     }
 
     // Stop accepting jobs, wake all workers, and join them so reused IPC connections close cleanly.

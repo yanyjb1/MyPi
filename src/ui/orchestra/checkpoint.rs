@@ -8,6 +8,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::log::RecordRef;
+
 const CHECKPOINT_FILE: &str = "checkpoint.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -28,14 +30,14 @@ pub(crate) enum PendingCall {
     Wake {
         turns: BTreeMap<String, String>,
         #[serde(default)]
-        replies: BTreeMap<String, String>,
+        replies: BTreeMap<String, RecordRef>,
     },
     Probe {
         who: BTreeSet<String>,
         ask: Vec<String>,
         times: usize,
         #[serde(default)]
-        answers: BTreeMap<String, Vec<String>>,
+        answers: BTreeMap<String, Vec<RecordRef>>,
         #[serde(default)]
         probe_done: BTreeSet<ProbeKey>,
     },
@@ -105,12 +107,19 @@ impl Checkpoint {
     }
 
     pub(crate) fn save(&self, branch_dir: &Path) -> Result<()> {
+        use std::io::{BufWriter, Write};
+
         fs::create_dir_all(branch_dir)
             .with_context(|| format!("cannot create `{}`", branch_dir.display()))?;
         let path = Self::path(branch_dir);
         let tmp = branch_dir.join("checkpoint.json.tmp");
-        let text = serde_json::to_string_pretty(self)?;
-        fs::write(&tmp, text).with_context(|| format!("cannot write `{}`", tmp.display()))?;
+        let file = fs::File::create(&tmp)
+            .with_context(|| format!("cannot write `{}`", tmp.display()))?;
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, self)?;
+        writer
+            .flush()
+            .with_context(|| format!("cannot flush `{}`", tmp.display()))?;
         fs::rename(&tmp, &path)
             .with_context(|| format!("cannot commit checkpoint `{}`", path.display()))?;
         Ok(())

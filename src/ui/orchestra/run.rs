@@ -284,14 +284,15 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
             }
         }
 
-        let Some(event) = cp.undelivered_event.clone() else {
+        let Some(event) = cp.undelivered_event.as_ref() else {
             bail!(
                 "internal error: branch `{}` has neither pending_call nor undelivered_event",
                 ctx.branch.branch_id
             );
         };
+        let label = undelivered_label(event).to_string();
 
-        let send_res = match &event {
+        let send_res = match event {
             UndeliveredEvent::Start {
                 round,
                 roles,
@@ -312,15 +313,13 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
             }),
         };
         if let Err(err) = send_res {
-            let label = undelivered_label(&event);
-            return pause_on_judge_error(ctx, &mut cp, &mut branch_log, label, err);
+            return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &label, err);
         }
 
         let raw_call = match judge.read_call() {
             Ok(c) => c,
             Err(err) => {
-                let label = undelivered_label(&event);
-                return pause_on_judge_error(ctx, &mut cp, &mut branch_log, label, err);
+                return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &label, err);
             }
         };
 

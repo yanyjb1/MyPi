@@ -70,17 +70,9 @@ pub(crate) fn execute_pending_call(
                 .collect();
 
             if !remaining.is_empty() {
-                let batch = exec::infer_wake(ctx, cp.round, &cp.sessions, &remaining)?;
+                let batch = exec::infer_wake(ctx, cp.round, &cp.sessions, &remaining, branch_log)?;
                 cp.sessions.extend(batch.sessions);
-                branch_log.write_events(&batch.fail_events)?;
-                for (role, text) in batch.replies {
-                    branch_log.write_event(&EventRecord::Reply {
-                        round: cp.round,
-                        from: role.clone(),
-                        text: text.clone(),
-                    })?;
-                    replies.insert(role, text);
-                }
+                replies.extend(batch.replies);
                 if !batch.exhausted.is_empty() {
                     cp.pending_call = Some(PendingCall::Wake { turns, replies });
                     return Ok(StepControl::Finish(pause_on_inference_exhausted(
@@ -96,7 +88,10 @@ pub(crate) fn execute_pending_call(
             cp.undelivered_event = Some(UndeliveredEvent::Result {
                 call: "wake".to_string(),
                 round: cp.round,
-                result: json!({ "replies": replies }),
+                result: json!({
+                    "file": "events.jsonl",
+                    "replies": replies,
+                }),
             });
             cp.save(&ctx.branch_dir)?;
             Ok(StepControl::Continue)
@@ -135,7 +130,10 @@ pub(crate) fn execute_pending_call(
             cp.undelivered_event = Some(UndeliveredEvent::Result {
                 call: "probe".to_string(),
                 round: cp.round,
-                result: json!({ "answers": answers }),
+                result: json!({
+                    "file": "probes.jsonl",
+                    "answers": answers,
+                }),
             });
             cp.save(&ctx.branch_dir)?;
             Ok(StepControl::Continue)
