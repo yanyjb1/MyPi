@@ -88,8 +88,16 @@ def main():
             if state is None:
                 state = init_state(seed=seed)
             if msg.get("call") == "wake":
-                raw_replies = (msg.get("result") or {}).get("replies") or {}
-                replies = {ROLE_TO_NAME.get(k, k): v for k, v in raw_replies.items()}
+                res = msg.get("result") or {}
+                raw_replies = res.get("replies") or {}
+                events_file = res.get("file")
+                replies = {}
+                if events_file and raw_replies:
+                    with open(events_file, "rb") as f:
+                        for k, ref in raw_replies.items():
+                            f.seek(ref["offset"])
+                            rec = json.loads(f.read(ref["len"]).decode("utf-8"))
+                            replies[ROLE_TO_NAME.get(k, k)] = rec.get("text", "")
                 state = _enqueue_step(state, replies)
             _emit_next(state)
             continue

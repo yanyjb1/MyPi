@@ -112,7 +112,11 @@ impl<W: Write> Write for CountingWriter<'_, W> {
     }
 }
 
-fn write_json_line<W: Write, T: Serialize>(writer: &mut W, pos: &mut u64, value: &T) -> Result<RecordRef> {
+fn write_json_line<W: Write, T: Serialize>(
+    writer: &mut W,
+    pos: &mut u64,
+    value: &T,
+) -> Result<RecordRef> {
     let offset = *pos;
     let mut counter = CountingWriter {
         inner: writer,

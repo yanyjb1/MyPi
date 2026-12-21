@@ -1,10 +1,11 @@
 // Shared lazy worker pool: bounds active OS threads to `concurrency` and reuses one IPC connection per worker across all branches and tasks.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 
 use crate::ipc::endpoint::Endpoint;
 
@@ -83,6 +84,7 @@ impl Pool {
     }
 
     // Enqueue a batch of jobs and deliver each completed result to `on_item` immediately as it finishes.
+    // On the first error, unstarted jobs in this batch are skipped while already-finished items are still delivered.
     pub(crate) fn execute_stream<T, F, H>(
         &self,
         jobs: Vec<F>,
@@ -99,37 +101,46 @@ impl Pool {
             return Ok(());
         }
 
+        let aborted = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let mut wrapped: Vec<Job> = Vec::with_capacity(total);
         for job in jobs {
             let tx = tx.clone();
+            let aborted = Arc::clone(&aborted);
             wrapped.push(Box::new(move |conn| {
-                let _ = tx.send(job(conn));
+                if aborted.load(Ordering::Acquire) {
+                    let _ = tx.send(Ok(None));
+                    return;
+                }
+                let _ = tx.send(job(conn).map(Some));
             }));
         }
         drop(tx);
         self.enqueue_and_spawn(wrapped, label)?;
 
-        let mut first_err = None;
+        let mut first_err: Option<anyhow::Error> = None;
+        let mut sink_failed = false;
         for _ in 0..total {
-            match rx.recv() {
-                Ok(Ok(item)) => {
-                    if first_err.is_none()
-                        && let Err(e) = on_item(item)
-                    {
-                        first_err = Some(e);
+            let step: Result<()> = match rx.recv() {
+                Ok(Ok(Some(item))) => {
+                    if sink_failed {
+                        Ok(())
+                    } else {
+                        let res = on_item(item);
+                        if res.is_err() {
+                            sink_failed = true;
+                        }
+                        res
                     }
                 }
-                Ok(Err(e)) => {
-                    if first_err.is_none() {
-                        first_err = Some(e);
-                    }
-                }
-                Err(_) => {
-                    if first_err.is_none() {
-                        first_err = Some(anyhow::anyhow!("{label} worker panicked"));
-                    }
-                    break;
+                Ok(Ok(None)) => Ok(()),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(anyhow::anyhow!("{label} worker panicked")),
+            };
+            if let Err(e) = step {
+                aborted.store(true, Ordering::Release);
+                if first_err.is_none() {
+                    first_err = Some(e);
                 }
             }
         }

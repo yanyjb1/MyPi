@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::thread::ScopedJoinHandle;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 
 use super::checkpoint::ProbeKey;
 use super::log::{BranchLog, EventRecord, ProbeRecord, RecordRef};
@@ -335,14 +335,7 @@ fn run_probe_group(
                                 sid = res.next_main_session;
                             }
                             Err(attempts) => {
-                                return Ok((
-                                    who,
-                                    sid,
-                                    records,
-                                    keys,
-                                    fail_events,
-                                    Some(attempts),
-                                ));
+                                return Ok((who, sid, records, keys, fail_events, Some(attempts)));
                             }
                         }
                     }
@@ -401,13 +394,15 @@ where
             Err(failure) => {
                 let failed_session = *session_id;
                 let fail_label = format!("{label_prefix}#{attempt}]");
-                let next_session =
-                    driver::recover_failed_turn(conn, failed_session, &failure, &fail_label)
-                        .with_context(|| {
-                            format!(
-                                "failed to rewind failed turn for `{who}` on session {failed_session}"
-                            )
-                        })?;
+                let next_session = driver::recover_failed_turn(
+                    conn,
+                    failed_session,
+                    &failure,
+                    &fail_label,
+                )
+                .with_context(|| {
+                    format!("failed to rewind failed turn for `{who}` on session {failed_session}")
+                })?;
                 *session_id = next_session;
                 fail_events.push(EventRecord::Fail {
                     round,
@@ -426,4 +421,3 @@ where
     }
     Ok(Err(errors))
 }
-

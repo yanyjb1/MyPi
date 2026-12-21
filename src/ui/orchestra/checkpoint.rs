@@ -113,8 +113,8 @@ impl Checkpoint {
             .with_context(|| format!("cannot create `{}`", branch_dir.display()))?;
         let path = Self::path(branch_dir);
         let tmp = branch_dir.join("checkpoint.json.tmp");
-        let file = fs::File::create(&tmp)
-            .with_context(|| format!("cannot write `{}`", tmp.display()))?;
+        let file =
+            fs::File::create(&tmp).with_context(|| format!("cannot write `{}`", tmp.display()))?;
         let mut writer = BufWriter::new(file);
         serde_json::to_writer(&mut writer, self)?;
         writer

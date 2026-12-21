@@ -10,7 +10,7 @@ use super::super::log::{BranchLog, EventRecord};
 use super::super::run::BranchCtx;
 use super::super::runtime::judge::Judge;
 use super::super::spec::ProbeWhen;
-use super::pause::{BranchOutcome, pause_on_inference_exhausted};
+use super::pause::{pause_on_inference_exhausted, BranchOutcome};
 
 // The `start` params: the branch matrix values plus this branch's seed, so the judge reads one object.
 fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
@@ -89,7 +89,7 @@ pub(crate) fn execute_pending_call(
                 call: "wake".to_string(),
                 round: cp.round,
                 result: json!({
-                    "file": "events.jsonl",
+                    "file": ctx.branch_dir.join("events.jsonl"),
                     "replies": replies,
                 }),
             });
@@ -131,7 +131,7 @@ pub(crate) fn execute_pending_call(
                 call: "probe".to_string(),
                 round: cp.round,
                 result: json!({
-                    "file": "probes.jsonl",
+                    "file": ctx.branch_dir.join("probes.jsonl"),
                     "answers": answers,
                 }),
             });
