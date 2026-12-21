@@ -185,8 +185,9 @@ impl Drop for Judge {
 fn shell_command(cmd: &str) -> Command {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd");
-        c.arg("/C").arg(cmd);
+        c.arg("/S").arg("/C").raw_arg(format!("\"{cmd}\""));
         c
     }
     #[cfg(not(windows))]
