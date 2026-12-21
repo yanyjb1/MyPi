@@ -119,7 +119,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Run the quick benchmark on every native-runnable platform (7 of 8 targets; Android Termux has
+  # Run the baseline benchmark (TUI + orchestra) on every native-runnable platform (Android Termux has
   # no native CI runner), reusing the freshly built binaries shipped in the nightly release.
   bench:
     needs: build
@@ -174,15 +174,15 @@ jobs:
           mkdir -p bin
           tar -xzf "pkg/${{ matrix.asset }}" -C bin
 
-      - name: Run quick benchmark (Windows)
+      - name: Run benchmark (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./bin/mypi.exe --bench --quick
+        run: ./bin/mypi.exe --bench
 
-      - name: Run quick benchmark (Unix)
+      - name: Run benchmark (Unix)
         if: runner.os != 'Windows'
         shell: bash
-        run: ./bin/mypi --bench --quick
+        run: ./bin/mypi --bench
 
       - uses: actions/upload-artifact@v7
         with:

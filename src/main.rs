@@ -20,18 +20,9 @@ use mypi::ui::orchestra;
 use mypi::ui::tui;
 
 fn main() -> anyhow::Result<()> {
-    if let Ok(spec) = std::env::var(mypi::bench::WORKER_ENV) {
-        return mypi::bench::run_worker(Path::new(&spec));
-    }
     let cli = Cli::parse(std::env::args().skip(1))?;
-    if let Some(selected) = cli.bench.clone() {
-        let mode = match selected.as_deref() {
-            None => mypi::bench::Mode::Both,
-            Some("tui") => mypi::bench::Mode::Tui,
-            Some("orch") => mypi::bench::Mode::Orch,
-            Some(other) => anyhow::bail!("--bench expects `tui` or `orch`, got `{other}`"),
-        };
-        return mypi::bench::run(mode, cli.rate);
+    if let Some(selected) = cli.bench {
+        return mypi::bench::run(selected, cli.rate);
     }
     let db = match &cli.db {
         Some(p) => resolve_db_path(p)?,

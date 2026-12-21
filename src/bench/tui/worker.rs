@@ -7,10 +7,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::driver::HeadlessTui;
-use super::metrics::{process_cpu_ms, read_peak_rss_mb};
+use crate::bench::metrics::{process_cpu_ms, read_peak_rss_mb};
 use crate::ipc::endpoint;
-
-pub const WORKER_ENV: &str = "MYPI_BENCH_WORKER";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct WorkerSpec {
@@ -49,16 +47,9 @@ pub(crate) struct WorkerResult {
     pub peak_rss_mb: f64,
 }
 
-pub fn run_worker(spec_path: &Path) -> Result<()> {
-    let raw = std::fs::read_to_string(spec_path)
-        .with_context(|| format!("cannot read bench worker spec {}", spec_path.display()))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)?;
-    match value["kind"].as_str() {
-        Some("judge") => return super::orchestra::run_judge(),
-        _ => {}
-    }
+pub(crate) fn run_worker(raw: &str) -> Result<()> {
     crate::platform::mem::tune();
-    let spec: WorkerSpec = serde_json::from_str(&raw)?;
+    let spec: WorkerSpec = serde_json::from_str(raw)?;
     let ep = endpoint::read(&spec.endpoint_file)?;
 
     if spec.scroll_only {

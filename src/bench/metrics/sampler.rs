@@ -1,11 +1,11 @@
-// Background per-PID RSS and CPU sampling thread.
+// Background per-PID RSS, CPU, thread, and FD sampling threads for TUI and orchestra benchmarks.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::sys::{read_cpu_ticks, read_rss_mb, ticks_per_sec};
+use super::sys::{read_cpu_ticks, read_fd_count, read_rss_mb, read_threads, ticks_per_sec};
 use super::types::ProcStats;
 
 pub(crate) struct Sampler {
@@ -51,6 +51,121 @@ impl Sampler {
             .take()
             .and_then(|h| h.join().ok())
             .unwrap_or_default()
+    }
+}
+
+// External cluster sampler for one orchestra tier: monitors isolated server and conduct subprocesses from the parent.
+pub(crate) struct ClusterStats {
+    pub server: ProcStats,
+    pub orch: ProcStats,
+    pub server_threads_peak: Option<usize>,
+    pub server_fd_peak: Option<usize>,
+    pub orch_threads_peak: Option<usize>,
+    pub orch_fd_peak: Option<usize>,
+}
+
+impl Default for ClusterStats {
+    fn default() -> Self {
+        Self {
+            server: ProcStats::default(),
+            orch: ProcStats::default(),
+            server_threads_peak: None,
+            server_fd_peak: None,
+            orch_threads_peak: None,
+            orch_fd_peak: None,
+        }
+    }
+}
+
+pub(crate) struct ClusterSampler {
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<ClusterStats>>,
+}
+
+impl ClusterSampler {
+    pub fn start(server_pid: u32, orch_pid: u32) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let handle = std::thread::Builder::new()
+            .name("bench-orch-sampler".to_string())
+            .spawn(move || {
+                let mut server = ProcAcc::default();
+                let mut orch = ProcAcc::default();
+                // Sample immediately once so very fast tiers still record initial readings.
+                let now = Instant::now();
+                server.sample(server_pid, now);
+                orch.sample(orch_pid, now);
+                while !flag.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(100));
+                    let now = Instant::now();
+                    server.sample(server_pid, now);
+                    orch.sample(orch_pid, now);
+                }
+                ClusterStats {
+                    server: server.summarize(server_pid),
+                    orch: orch.summarize(orch_pid),
+                    server_threads_peak: server.threads_peak,
+                    server_fd_peak: server.fd_peak,
+                    orch_threads_peak: orch.threads_peak,
+                    orch_fd_peak: orch.fd_peak,
+                }
+            })
+            .ok();
+        Self { stop, handle }
+    }
+
+    pub fn finish(mut self) -> ClusterStats {
+        self.stop.store(true, Ordering::Release);
+        self.handle
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+struct ProcAcc {
+    rss: Vec<f64>,
+    cpu: Vec<f64>,
+    threads_peak: Option<usize>,
+    fd_peak: Option<usize>,
+    start_ticks: Option<u64>,
+    prev_ticks: Option<u64>,
+    prev_at: Option<Instant>,
+}
+
+impl ProcAcc {
+    fn sample(&mut self, pid: u32, now: Instant) {
+        if let Some(mb) = read_rss_mb(pid) {
+            self.rss.push(mb);
+        }
+        if let Some(threads) = read_threads(pid) {
+            self.threads_peak = Some(self.threads_peak.unwrap_or(0).max(threads));
+        }
+        if let Some(fds) = read_fd_count(pid) {
+            self.fd_peak = Some(self.fd_peak.unwrap_or(0).max(fds));
+        }
+        let ticks = read_cpu_ticks(pid);
+        if self.start_ticks.is_none() {
+            self.start_ticks = ticks;
+        }
+        if let (Some(a), Some(b), Some(prev_at)) = (self.prev_ticks, ticks, self.prev_at) {
+            let dt = now.duration_since(prev_at).as_secs_f64().max(0.001);
+            self.cpu.push((b.saturating_sub(a) as f64 / ticks_per_sec() / dt) * 100.0);
+        }
+        if ticks.is_some() {
+            self.prev_ticks = ticks;
+            self.prev_at = Some(now);
+        }
+    }
+
+    fn summarize(&self, pid: u32) -> ProcStats {
+        let end = read_cpu_ticks(pid).or(self.prev_ticks).or(self.start_ticks);
+        let cpu_total_ms = match (self.start_ticks, end) {
+            (Some(a), Some(b)) => (b.saturating_sub(a) as f64 / ticks_per_sec()) * 1000.0,
+            _ => 0.0,
+        };
+        summarize_proc(&self.rss, &self.cpu, cpu_total_ms)
     }
 }
 

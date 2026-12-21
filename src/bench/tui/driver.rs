@@ -288,13 +288,13 @@ impl HeadlessTui {
 
     // Drive one action, settle the app, redraw, and time the frame; also report the raw CPU this thread burned on it.
     fn timed_frame(&mut self, action: Action) -> (u64, u64) {
-        let cpu0 = super::metrics::thread_cpu_us();
+        let cpu0 = crate::bench::metrics::thread_cpu_us();
         let t0 = Instant::now();
         self.app.input(Input::Action(action));
         self.app.tick();
         self.render_frame();
         let us = t0.elapsed().as_micros() as u64;
-        let cpu1 = super::metrics::thread_cpu_us();
+        let cpu1 = crate::bench::metrics::thread_cpu_us();
         let cpu_us = match (cpu0, cpu1) {
             (Some(a), Some(b)) => b.saturating_sub(a),
             _ => us,

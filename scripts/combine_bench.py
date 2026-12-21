@@ -228,7 +228,26 @@ LABELS = {
             "重铺 p80 / p99 / max (ms)",
             "字节/帧",
         ],
-        "footer": "在本地运行 `mypi --bench --quick` 即可测得本机性能数据；运行 `mypi --bench` 可执行完整压测（最高 16000 轮）。",
+        "orch_title": "## 编排器压测明细（隔离进程）",
+        "orch_summary": "{label} 编排器三档明细（{host}）",
+        "orch_summary_no_host": "{label} 编排器三档明细",
+        "orch_headers": [
+            "并发",
+            "角色",
+            "回合回复",
+            "探针",
+            "失败",
+            "总耗时 (s)",
+            "turn/s",
+            "probe/s",
+            "Srv RSS 均值/峰值 MB",
+            "Srv CPU 均值/峰值 %",
+            "Orch RSS 均值/峰值 MB",
+            "Orch CPU 均值/峰值 %",
+            "Srv thr/fd",
+            "Orch thr/fd",
+        ],
+        "footer": "在本地运行 `mypi --bench` 可测得 TUI 与编排器基线数据；也可用 `--bench tui` 或 `--bench orch` 单独运行，并配合 `--rate <n>` 调整负载倍率。",
     },
     "en": {
         "title": "# MyPi Cross-Platform Benchmark",
@@ -274,7 +293,26 @@ LABELS = {
             "Reflow p80 / p99 / max (ms)",
             "Bytes/frame",
         ],
-        "footer": "Run `mypi --bench --quick` locally to benchmark your own machine, or `mypi --bench` for the full suite (up to 16,000 turns).",
+        "orch_title": "## Orchestra Benchmark (Isolated Subprocesses)",
+        "orch_summary": "{label} orchestra tiers ({host})",
+        "orch_summary_no_host": "{label} orchestra tiers",
+        "orch_headers": [
+            "Tier",
+            "Roles",
+            "Turns",
+            "Probes",
+            "Fails",
+            "Wall s",
+            "turn/s",
+            "probe/s",
+            "Srv RSS avg/peak MB",
+            "Srv CPU avg/peak %",
+            "Orch RSS avg/peak MB",
+            "Orch CPU avg/peak %",
+            "Srv thr/fd",
+            "Orch thr/fd",
+        ],
+        "footer": "Run `mypi --bench` locally for the baseline TUI + orchestra suite, or `--bench tui` / `--bench orch` separately with optional `--rate <n>`.",
     },
 }
 
@@ -316,6 +354,48 @@ def render_stage_block(lang, label, r):
     return lines
 
 
+def fmt_opt_pair(a, b):
+    if a is None or b is None:
+        return "—"
+    return f"{a} / {b}"
+
+
+def render_orch_block(lang, label, r):
+    t = LABELS[lang]
+    tiers = (r.get("orchestra") or {}).get("tiers") or []
+    if not tiers:
+        return []
+    host = row_host(r)
+    if host != "—":
+        summary = t["orch_summary"].format(label=label, host=host)
+    else:
+        summary = t["orch_summary_no_host"].format(label=label)
+    headers = t["orch_headers"]
+    lines = [
+        "<details>",
+        f"<summary>{summary}</summary>",
+        "",
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---:" for _ in headers) + " |",
+    ]
+    for tier in tiers:
+        sp = tier.get("server_proc") or {}
+        op = tier.get("orch_proc") or {}
+        lines.append(
+            f"| {tier.get('concurrency', '—')} | {tier.get('roles', '—')} | "
+            f"{tier.get('turns', 0)} | {tier.get('probes', 0)} | {tier.get('fails', 0)} | "
+            f"{tier.get('wall_secs', 0.0):.2f} | {tier.get('turns_per_sec', 0.0):.1f} | {tier.get('probes_per_sec', 0.0):.1f} | "
+            f"{sp.get('rss_avg_mb', 0.0):.1f} / {sp.get('rss_peak_mb', 0.0):.1f} | "
+            f"{sp.get('cpu_avg_pct', 0.0):.1f} / {sp.get('cpu_peak_pct', 0.0):.1f} | "
+            f"{op.get('rss_avg_mb', 0.0):.1f} / {op.get('rss_peak_mb', 0.0):.1f} | "
+            f"{op.get('cpu_avg_pct', 0.0):.1f} / {op.get('cpu_peak_pct', 0.0):.1f} | "
+            f"{fmt_opt_pair(tier.get('server_threads_peak'), tier.get('server_fd_peak'))} | "
+            f"{fmt_opt_pair(tier.get('orch_threads_peak'), tier.get('orch_fd_peak'))} |"
+        )
+    lines += ["", "</details>", ""]
+    return lines
+
+
 def render(lang, columns, arg, stamp, sha):
     t = LABELS[lang]
     meta = t["stamp"].format(stamp=stamp) + (t["sha"].format(sha=sha) if sha else "")
@@ -336,6 +416,10 @@ def render(lang, columns, arg, stamp, sha):
     lines += ["", t["stage_title"], ""]
     for label, r in columns:
         lines.extend(render_stage_block(lang, label, r))
+    if any((r.get("orchestra") or {}).get("tiers") for _, r in columns):
+        lines += [t["orch_title"], ""]
+        for label, r in columns:
+            lines.extend(render_orch_block(lang, label, r))
     lines += [t["footer"], ""]
     return "\n".join(lines)
 
@@ -357,7 +441,7 @@ def main():
     sha = os.environ.get("GITHUB_SHA", "")[:7]
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     mode = "/".join(sorted({r.get("mode", "?") for r in reports}))
-    arg = "--bench --quick" if mode == "quick" else "--bench"
+    arg = "--bench orch" if mode == "orch" else ("--bench tui" if mode == "tui" and not any(r.get("orchestra") for r in reports) else "--bench")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     stem = out.with_suffix("")

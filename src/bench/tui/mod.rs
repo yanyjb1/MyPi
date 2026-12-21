@@ -1,0 +1,8 @@
+// Multi-process TUI benchmark suite: isolated server, headless pty driver, and per-session workers.
+
+mod driver;
+mod run;
+mod worker;
+
+pub(crate) use run::run;
+pub(crate) use worker::run_worker;

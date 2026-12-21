@@ -6,7 +6,8 @@ use anyhow::Result;
 
 // The generated experiment: one category of `roles` workers, `max_rounds: 3`, model `mock:bench-utf8`.
 pub(crate) fn orch_yaml(judge_exe: &str, concurrency: usize, roles: usize) -> String {
-    let judge = serde_json::to_string(judge_exe).unwrap_or_else(|_| "\"mypi\"".to_string());
+    let judge_cmd = format!("\"{judge_exe}\" --bench judge");
+    let judge = serde_json::to_string(&judge_cmd).unwrap_or_else(|_| "\"mypi --bench judge\"".to_string());
     format!(
         "judge: {judge}\nmax_rounds: 3\nconcurrency: {concurrency}\nretries: 0\nroles:\n  worker:\n    profile: bench-plain\n    model: mock:bench-utf8\n    label: \"worker-{{{{index}}}}\"\n    count: {roles}\n"
     )

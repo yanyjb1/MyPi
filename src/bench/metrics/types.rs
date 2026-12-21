@@ -72,10 +72,10 @@ pub(crate) struct OrchTierReport {
     pub probes_per_sec: f64,
     pub server_proc: ProcStats,
     pub orch_proc: ProcStats,
-    pub server_threads_peak: usize,
-    pub server_fd_peak: usize,
-    pub orch_threads_peak: usize,
-    pub orch_fd_peak: usize,
+    pub server_threads_peak: Option<usize>,
+    pub server_fd_peak: Option<usize>,
+    pub orch_threads_peak: Option<usize>,
+    pub orch_fd_peak: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

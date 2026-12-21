@@ -81,6 +81,13 @@ fn orch_cells(orch: &OrchestraReport) -> Vec<Vec<String>> {
     orch.tiers.iter().map(orch_row).collect()
 }
 
+fn fmt_opt_pair(a: Option<usize>, b: Option<usize>) -> String {
+    match (a, b) {
+        (Some(x), Some(y)) => format!("{x} / {y}"),
+        _ => "—".to_string(),
+    }
+}
+
 fn orch_row(tier: &OrchTierReport) -> Vec<String> {
     vec![
         tier.concurrency.to_string(),
@@ -95,8 +102,8 @@ fn orch_row(tier: &OrchTierReport) -> Vec<String> {
         format!("{:.1} / {:.1}", tier.server_proc.cpu_avg_pct, tier.server_proc.cpu_peak_pct),
         format!("{:.1} / {:.1}", tier.orch_proc.rss_avg_mb, tier.orch_proc.rss_peak_mb),
         format!("{:.1} / {:.1}", tier.orch_proc.cpu_avg_pct, tier.orch_proc.cpu_peak_pct),
-        format!("{} / {}", tier.server_threads_peak, tier.server_fd_peak),
-        format!("{} / {}", tier.orch_threads_peak, tier.orch_fd_peak),
+        fmt_opt_pair(tier.server_threads_peak, tier.server_fd_peak),
+        fmt_opt_pair(tier.orch_threads_peak, tier.orch_fd_peak),
     ]
 }
 

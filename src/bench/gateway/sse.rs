@@ -1,14 +1,9 @@
-// Local OpenAI-compatible mock gateway with keep-alive, chunked SSE streaming, dual tokenizers, and tail-only parsing.
+// SSE payload builders, dual tokenizers, and tail-only request inspection for the mock gateway.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
-const SSE_GAP: Duration = Duration::from_millis(1);
 const TAIL_BYTES: usize = 131_072;
 const COMPACT_OUTPUT_CHARS: usize = 300;
 const TURN_MAX_CHARS: usize = 200_000;
@@ -17,206 +12,42 @@ const MAX_PARAGRAPH_LINES: usize = 200;
 // 25 three-byte CJK scalars (75 UTF-8 bytes) so any char count slices cleanly at `n * 3`.
 const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径与内存占用情况，";
 
-pub(crate) struct Gateway {
-    pub url: String,
-    pub requests: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
-    addr: std::net::SocketAddr,
+// Plain-text orchestra response: up to `TURN_MAX_CHARS` CJK chars of reasoning + content with real token counts.
+pub(super) fn build_orch_chunks(body: &[u8], seq: u64) -> Vec<String> {
+    let model = extract_model(body);
+    let prompt_tokens = count_tokens_bytes(&model, body);
+    build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
 }
 
-impl Gateway {
-    pub fn start(fixture_files: Vec<String>) -> anyhow::Result<Self> {
-        Self::bind(false, fixture_files)
-    }
+pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &[String]) -> Vec<String> {
+    let model = extract_model(body);
+    let prompt_tokens = count_tokens_bytes(&model, body);
+    let tail = tail_str(body);
+    let last_role = find_last_role(tail);
+    let is_compact = last_role == "user" && is_compaction_tail(tail);
 
-    // Plain-text-only gateway for orchestra bench: always a fixed short answer, never a tool call.
-    pub fn start_plain_text() -> anyhow::Result<Self> {
-        Self::bind(true, Vec::new())
-    }
-
-    fn bind(plain: bool, fixture_files: Vec<String>) -> anyhow::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        listener.set_nonblocking(true)?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(AtomicU64::new(0));
-        let fixtures = Arc::new(fixture_files);
-
-        let stop_bg = Arc::clone(&stop);
-        let req_bg = Arc::clone(&requests);
-        std::thread::Builder::new()
-            .name("bench-gateway".to_string())
-            .spawn(move || {
-                while !stop_bg.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            let reqs = Arc::clone(&req_bg);
-                            let files = Arc::clone(&fixtures);
-                            let _ = std::thread::Builder::new()
-                                .name("bench-gw-conn".to_string())
-                                .spawn(move || {
-                                    let _ = handle_conn(stream, reqs, files, plain);
-                                });
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(1));
-                        }
-                        Err(_) => break,
-                    }
-                }
-            })?;
-
-        Ok(Self {
-            url: format!("http://{addr}/v1"),
-            requests,
-            stop,
-            addr,
-        })
-    }
-
-    pub fn stop(self) {
-        self.stop.store(true, Ordering::Release);
-        let _ = TcpStream::connect(self.addr);
-    }
-}
-
-fn handle_conn(
-    stream: TcpStream,
-    requests: Arc<AtomicU64>,
-    fixtures: Arc<Vec<String>>,
-    plain: bool,
-) -> anyhow::Result<()> {
-    stream.set_nodelay(true)?;
-    stream.set_nonblocking(false)?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut writer = stream;
-
-    loop {
-        let Some((body, keep_alive)) = read_http_request(&mut reader)? else {
-            return Ok(());
-        };
-        let seq = requests.fetch_add(1, Ordering::Relaxed) + 1;
-        let model = extract_model(&body);
-        let prompt_tokens = count_tokens_bytes(&model, &body);
-
-        let tail = tail_str(&body);
-        let last_role = find_last_role(tail);
-        let is_compact = last_role == "user" && is_compaction_tail(tail);
-
-        let chunks = if plain {
-            build_final_text_sse(&model, seq, prompt_tokens, 64)
-        } else if is_compact {
-            build_compact_sse(&model, seq, prompt_tokens)
-        } else if last_role == "user" {
-            let budget = parse_user_tool_budget(tail);
-            let step_cap = TURN_MAX_CHARS / (budget + 1);
-            if budget == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, step_cap)
-            } else {
-                build_tool_call_sse(&model, seq, prompt_tokens, &fixtures, budget - 1, step_cap)
-            }
-        } else if last_role == "tool" {
-            let (step_cap, rem) = parse_tool_call_state(tail);
-            if rem == 0 {
-                build_final_text_sse(&model, seq, prompt_tokens, step_cap)
-            } else if let Some(path) = last_read_fixture_path(tail, &fixtures) {
-                build_splice_after_read_sse(&model, seq, prompt_tokens, &path, rem - 1, step_cap)
-            } else {
-                build_tool_call_sse(&model, seq, prompt_tokens, &fixtures, rem - 1, step_cap)
-            }
+    if is_compact {
+        build_compact_sse(&model, seq, prompt_tokens)
+    } else if last_role == "user" {
+        let budget = parse_user_tool_budget(tail);
+        let step_cap = TURN_MAX_CHARS / (budget + 1);
+        if budget == 0 {
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap)
         } else {
-            build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
-        };
-
-        let conn_hdr = if keep_alive { "keep-alive" } else { "close" };
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\nConnection: {conn_hdr}\r\n\r\n"
-        );
-        writer.write_all(header.as_bytes())?;
-        writer.flush()?;
-
-        for (idx, chunk) in chunks.iter().enumerate() {
-            if idx > 0 {
-                std::thread::sleep(SSE_GAP);
-            }
-            write_chunk(&mut writer, chunk.as_bytes())?;
-            writer.flush()?;
+            build_tool_call_sse(&model, seq, prompt_tokens, fixtures, budget - 1, step_cap)
         }
-        write_chunk(&mut writer, b"data: [DONE]\n\n")?;
-        writer.flush()?;
-        writer.write_all(b"0\r\n\r\n")?;
-        writer.flush()?;
-        if !keep_alive {
-            return Ok(());
+    } else if last_role == "tool" {
+        let (step_cap, rem) = parse_tool_call_state(tail);
+        if rem == 0 {
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap)
+        } else if let Some(path) = last_read_fixture_path(tail, fixtures) {
+            build_splice_after_read_sse(&model, seq, prompt_tokens, &path, rem - 1, step_cap)
+        } else {
+            build_tool_call_sse(&model, seq, prompt_tokens, fixtures, rem - 1, step_cap)
         }
+    } else {
+        build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
     }
-}
-
-fn write_chunk(writer: &mut TcpStream, data: &[u8]) -> anyhow::Result<()> {
-    writer.write_all(format!("{:x}\r\n", data.len()).as_bytes())?;
-    writer.write_all(data)?;
-    writer.write_all(b"\r\n")?;
-    Ok(())
-}
-
-fn read_http_request(reader: &mut BufReader<TcpStream>) -> anyhow::Result<Option<(Vec<u8>, bool)>> {
-    let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
-        return Ok(None);
-    }
-    let mut content_len: usize = 0;
-    let mut chunked = false;
-    let mut keep_alive = !line.contains("HTTP/1.0");
-    loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
-            break;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = trimmed.split_once(':') {
-            if k.eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse().unwrap_or(0);
-            } else if k.eq_ignore_ascii_case("transfer-encoding")
-                && v.to_ascii_lowercase().contains("chunked")
-            {
-                chunked = true;
-            } else if k.eq_ignore_ascii_case("connection") {
-                let lower = v.to_ascii_lowercase();
-                if lower.contains("close") {
-                    keep_alive = false;
-                } else if lower.contains("keep-alive") {
-                    keep_alive = true;
-                }
-            }
-        }
-    }
-    if chunked {
-        let mut out = Vec::new();
-        loop {
-            line.clear();
-            reader.read_line(&mut line)?;
-            let sz = usize::from_str_radix(line.trim(), 16).unwrap_or(0);
-            if sz == 0 {
-                line.clear();
-                let _ = reader.read_line(&mut line);
-                break;
-            }
-            let mut buf = vec![0u8; sz];
-            reader.read_exact(&mut buf)?;
-            out.extend_from_slice(&buf);
-            line.clear();
-            let _ = reader.read_line(&mut line);
-        }
-        return Ok(Some((out, keep_alive)));
-    }
-    let mut buf = vec![0u8; content_len];
-    if content_len > 0 {
-        reader.read_exact(&mut buf)?;
-    }
-    Ok(Some((buf, keep_alive)))
 }
 
 fn extract_model(body: &[u8]) -> String {
@@ -284,10 +115,10 @@ fn find_last_role(tail: &str) -> &str {
     for needle in ["\"role\":\"", "\"role\": \""] {
         if let Some(pos) = tail.rfind(needle) {
             let rest = &tail[pos + needle.len()..];
-            if let Some(end) = rest.find('"') {
-                if best.is_none_or(|(p, _)| pos > p) {
-                    best = Some((pos, &rest[..end]));
-                }
+            if let Some(end) = rest.find('"')
+                && best.is_none_or(|(p, _)| pos > p)
+            {
+                best = Some((pos, &rest[..end]));
             }
         }
     }
