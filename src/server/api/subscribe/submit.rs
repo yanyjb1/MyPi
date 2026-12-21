@@ -27,6 +27,19 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<V
     open(api, conn, viewer, session, message, effort, "submit")
 }
 
+struct ClaimGuard<'a> {
+    api: &'a Api,
+    claim: Option<crate::server::api::relay::Claim>,
+}
+
+impl Drop for ClaimGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(claim) = self.claim.take() {
+            self.api.relay().release(&claim);
+        }
+    }
+}
+
 // Shared by `submit` and `compact`: one turn, one writer.
 pub(crate) fn open(
     api: &Api,
@@ -37,9 +50,14 @@ pub(crate) fn open(
     effort: Option<crate::server::config::Effort>,
     opened_by: &'static str,
 ) -> Result<Value, Refuse> {
-    if api.relay().busy(session) {
-        return Err(Refuse::new("busy"));
-    }
+    let claim = api
+        .relay()
+        .claim(conn, session, viewer, opened_by)
+        .ok_or_else(|| Refuse::new("busy"))?;
+    let mut guard = ClaimGuard {
+        api,
+        claim: Some(claim),
+    };
     let reader = api.reader()?;
     let row = reader
         .session(session)?
@@ -62,16 +80,17 @@ pub(crate) fn open(
         api.ledger().apply_effort(session, effort);
     }
     let turn = api.ledger().deliver(session, message)?;
-    api.relay().open(
-        conn,
-        session,
-        viewer,
-        turn,
-        opened_by,
-        &opening,
-        prefix.as_deref(),
-        suffix.as_deref(),
-    );
+    if let Some(claim) = guard.claim.take() {
+        api.relay().opened(
+            &claim,
+            viewer,
+            turn,
+            opened_by,
+            &opening,
+            prefix.as_deref(),
+            suffix.as_deref(),
+        );
+    }
     let mut reply = json!({"turn": turn});
     if let Some(object) = reply.as_object_mut() {
         if let Some(prefix) = prefix.filter(|s| !s.is_empty()) {

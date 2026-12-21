@@ -31,7 +31,10 @@ pub(crate) fn apply(api: &Api, conn: u64, viewer: &str, ask: &Value) -> Result<(
         suffix,
     };
     api.ensure_booked(session)?;
-    api.ledger().write_mail(session, letter)?;
     api.relay().mail(conn, session, Some(viewer));
+    if let Err(e) = api.ledger().write_mail(session, letter) {
+        api.relay().mail(conn, session, None);
+        return Err(e.into());
+    }
     Ok(())
 }

@@ -28,15 +28,25 @@ struct Entry {
 
 // The turn a session is in, the name that opened it, and the viewer that did.
 struct Active {
+    ticket: u64,
     turn: i64,
     opened_by: &'static str,
     viewer: String,
+}
+
+// One reservation of a session's active slot, released unless `opened` consumes it.
+pub(crate) struct Claim {
+    session: i64,
+    ticket: u64,
 }
 
 #[derive(Default)]
 struct State {
     conns: HashMap<u64, Entry>,
     active: HashMap<i64, Active>,
+    // Highest closed turn id observed per session, so a late `opened` or early `closed` never corrupts `active`.
+    closed_turns: HashMap<i64, i64>,
+    next_ticket: u64,
     // The viewer that put a message in the slot, waiting for the turn it opens.
     pending: HashMap<i64, String>,
     buffers: HashMap<i64, Vec<Arc<Frame>>>,
@@ -167,11 +177,55 @@ impl Relay {
             .any(|entry| entry.session == Some(session))
     }
 
-    // Record the turn this viewer just opened, and tell the others the words that opened it.
-    pub(crate) fn open(
+    // Atomically reserve this session's active slot before launching its turn thread.
+    pub(crate) fn claim(
         &self,
         conn: u64,
         session: i64,
+        viewer: &str,
+        opened_by: &'static str,
+    ) -> Option<Claim> {
+        let (claim, gone) = {
+            let mut state = self.state();
+            if state.active.contains_key(&session) {
+                return None;
+            }
+            if let Some(entry) = state.conns.get_mut(&conn) {
+                entry.session = Some(session);
+            }
+            state.pending.remove(&session);
+            let ticket = next_ticket(&mut state);
+            state.active.insert(
+                session,
+                Active {
+                    ticket,
+                    turn: 0,
+                    opened_by,
+                    viewer: viewer.to_string(),
+                },
+            );
+            (Claim { session, ticket }, drop_unfollowed(&mut state))
+        };
+        self.report(gone);
+        Some(claim)
+    }
+
+    // Release a reservation that failed before its turn started.
+    pub(crate) fn release(&self, claim: &Claim) {
+        let mut state = self.state();
+        if state
+            .active
+            .get(&claim.session)
+            .is_some_and(|active| active.ticket == claim.ticket)
+        {
+            state.active.remove(&claim.session);
+        }
+    }
+
+    // Bind a reserved slot to its turn id (or drop it immediately if `closed: true` already landed), then tell other watchers.
+    pub(crate) fn opened(
+        &self,
+        claim: &Claim,
         viewer: &str,
         turn: i64,
         opened_by: &'static str,
@@ -179,28 +233,28 @@ impl Relay {
         prefix: Option<&str>,
         suffix: Option<&str>,
     ) {
-        let gone = {
+        {
             let mut state = self.state();
-            if let Some(entry) = state.conns.get_mut(&conn) {
-                entry.session = Some(session);
+            let already_closed = state
+                .closed_turns
+                .get(&claim.session)
+                .copied()
+                .is_some_and(|closed| closed >= turn);
+            if let Some(active) = state.active.get_mut(&claim.session)
+                && active.ticket == claim.ticket
+            {
+                if already_closed {
+                    state.active.remove(&claim.session);
+                } else {
+                    active.turn = turn;
+                }
             }
-            state.pending.remove(&session);
-            state.active.insert(
-                session,
-                Active {
-                    turn,
-                    opened_by,
-                    viewer: viewer.to_string(),
-                },
-            );
-            drop_unfollowed(&mut state)
-        };
-        self.report(gone);
+        }
         if !opening.is_empty() {
             let mut said = json!({"signal": "user", "text": opening});
             with_parts(&mut said, prefix, suffix);
             self.deliver(
-                session,
+                claim.session,
                 Frame::new("stream", "signal", said),
                 Some(viewer),
                 true,
@@ -210,7 +264,7 @@ impl Relay {
         if opened_by == "compact" {
             let said = json!({"signal": "compact", "turn": turn});
             self.deliver(
-                session,
+                claim.session,
                 Frame::new("stream", "signal", said),
                 Some(viewer),
                 true,
@@ -282,6 +336,7 @@ impl Relay {
             let mut state = self.state();
             state.buffers.remove(&session);
             state.active.remove(&session);
+            state.closed_turns.remove(&session);
             state.pending.remove(&session);
             for entry in state.conns.values_mut() {
                 if entry.session == Some(session) {
@@ -413,9 +468,11 @@ impl Relay {
         {
             return Some(active.viewer.clone());
         }
+        let ticket = next_ticket(&mut state);
         state.active.insert(
             session,
             Active {
+                ticket,
                 turn,
                 opened_by: "mailbox",
                 viewer: viewer.clone().unwrap_or_default(),
@@ -459,7 +516,17 @@ impl Relay {
                 .unwrap_or((0, "submit"));
             state.buffers.remove(&session);
             if closed {
-                state.active.remove(&session);
+                let entry = state.closed_turns.entry(session).or_insert(turn);
+                if turn > *entry {
+                    *entry = turn;
+                }
+                if state
+                    .active
+                    .get(&session)
+                    .is_some_and(|active| active.turn == turn)
+                {
+                    state.active.remove(&session);
+                }
             }
             entry
         };
@@ -552,6 +619,11 @@ impl Relay {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+fn next_ticket(state: &mut State) -> u64 {
+    state.next_ticket = state.next_ticket.wrapping_add(1);
+    state.next_ticket
 }
 
 // The lead and tail a user line carried; only what is not empty is worth sending.
