@@ -441,7 +441,7 @@ impl Relay {
         self.deliver(session, Frame::new("stream", opened_by, extra), None, true);
     }
 
-    // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot.
+    // A turn's structure goes out: one batch of a running turn, or the turn's last word. Either way the buffer that replayed the turn so far is spent, since what it held is now stored; only the end of the turn gives up its slot. Clear state before delivering so a client reacting to `closed: true` never observes the session as still busy.
     fn structure(
         &self,
         session: i64,
@@ -450,7 +450,19 @@ impl Relay {
         compact: bool,
         closed: bool,
     ) {
-        let (_, opened_by) = self.turn_of(session);
+        let (_, opened_by) = {
+            let mut state = self.state();
+            let entry = state
+                .active
+                .get(&session)
+                .map(|active| (active.turn, active.opened_by))
+                .unwrap_or((0, "submit"));
+            state.buffers.remove(&session);
+            if closed {
+                state.active.remove(&session);
+            }
+            entry
+        };
         let payload = json!({
             "session": session,
             "turn": turn,
@@ -462,14 +474,8 @@ impl Relay {
             session,
             Frame::new("stream", opened_by, payload),
             None,
-            true,
+            false,
         );
-        let mut state = self.state();
-        state.buffers.remove(&session);
-        if closed {
-            state.active.remove(&session);
-        }
-        drop(state);
         mem::reclaim();
     }
 

@@ -39,8 +39,9 @@ impl Refuse {
 
 impl From<anyhow::Error> for Refuse {
     fn from(err: anyhow::Error) -> Self {
-        crate::platform::log::warn("api", format!("internal error: {err:#}"));
-        Refuse::new("internal")
+        let detail = format!("{err:#}");
+        crate::platform::log::warn("api", format!("internal error: {detail}"));
+        Refuse::new("internal").args(json!({ "detail": detail }))
     }
 }
 

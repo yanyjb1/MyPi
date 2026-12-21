@@ -233,7 +233,7 @@ pub(crate) fn probe_turn(
         Err(e) => {
             conn.discard();
             return Err(TurnFailure {
-                error: format!("rewinding probe turn failed: {e}"),
+                error: format!("rewinding probe turn failed: {e:#}"),
                 turn: Some(turn_res.turn),
                 first_block: Some(first_block),
             });
