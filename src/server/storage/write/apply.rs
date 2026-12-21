@@ -11,7 +11,7 @@ use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
 /// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
 /// the closed turns produced.
 pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut ids = vec![0i64; submit.rows.len()];
     let mut pieces: Vec<Structure> = Vec::new();
     let mut pending_blocks: HashMap<i64, Vec<i64>> = HashMap::new();

@@ -48,7 +48,9 @@ impl Store {
 
     fn prune_rewind(&mut self, t: Target, idx: i64, blocks: &[[i64; 2]]) -> Result<i64> {
         let kept = before_block(blocks, t.block);
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if kept.is_empty() {
             shared::delete_list_after(&tx, t.session, idx - 1)?;
         } else {
@@ -62,7 +64,9 @@ impl Store {
     }
 
     fn fork_rewind(&mut self, t: Target, target_idx: i64) -> Result<i64> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let source = tx
             .query_row(
                 &format!("SELECT {SESSION_COLS} FROM sessions WHERE id = ?1"),

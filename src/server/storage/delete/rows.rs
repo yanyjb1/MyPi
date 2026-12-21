@@ -10,7 +10,9 @@ use super::sweep;
 impl Store {
     /// Delete these rows of one table, with whatever only they held, then sweep.
     pub fn delete_rows(&mut self, table: Table, ids: &[i64]) -> Result<usize> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut removed = 0;
         for id in ids {
             removed += remove(&tx, table, *id)?;
