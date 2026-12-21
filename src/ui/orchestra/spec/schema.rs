@@ -8,8 +8,22 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 
 use super::matrix::{self, ExpandedBranch};
+use super::roles;
 
-pub(crate) const FILE_SUFFIX: &str = ".orchestrator.yml";
+// The two accepted experiment suffixes: the long `.orchestrator.yml` and the short `.orch.yml`.
+const SPEC_SUFFIXES: [&str; 2] = [".orchestrator.yml", ".orch.yml"];
+
+// Strip whichever accepted experiment suffix `name` ends with, yielding the base experiment name.
+pub(crate) fn strip_spec_suffix(name: &str) -> Option<&str> {
+    SPEC_SUFFIXES
+        .iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+}
+
+// Whether `name` is an experiment file by suffix.
+pub(crate) fn is_spec_file(name: &str) -> bool {
+    strip_spec_suffix(name).is_some()
+}
 
 // Loaded experiment: metadata plus every expanded branch ready to run.
 #[derive(Debug, Clone)]
@@ -53,10 +67,18 @@ pub(crate) struct RoleSpec {
     pub profile: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    // Display name for observers; a concrete role must set one, a template fills it from CSV or a `{{index}}` pattern.
     #[serde(default)]
-    pub card: Option<String>,
+    pub label: Option<String>,
+    // CSV path (relative to base_dir) fanning this template into one role per `label`-bearing row.
     #[serde(default)]
-    pub title: Option<String>,
+    pub from: Option<String>,
+    // Replication count for a self-contained template; `{{index}}` is filled per copy.
+    #[serde(default)]
+    pub count: Option<usize>,
+    // Placeholders for the profile's `{{...}}` slots; a template fills these from CSV or `{{index}}`.
+    #[serde(default)]
+    pub vars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,14 +121,15 @@ pub(crate) fn load(path: &Path) -> Result<Experiment> {
         .file_name()
         .and_then(|s| s.to_str())
         .context("invalid experiment file path")?;
-    let Some(name) = file_name.strip_suffix(FILE_SUFFIX) else {
+    if !is_spec_file(file_name) {
         bail!(
-            "experiment file must end with `{FILE_SUFFIX}`, got `{}`",
+            "experiment file must end with `.orchestrator.yml` or `.orch.yml`, got `{}`",
             path.display()
         );
-    };
+    }
+    let name = strip_spec_suffix(file_name).expect("checked by is_spec_file");
     if name.is_empty() {
-        bail!("experiment file name before `{FILE_SUFFIX}` cannot be empty");
+        bail!("experiment file name before the suffix cannot be empty");
     }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("cannot read `{}`", path.display()))?;
@@ -140,8 +163,21 @@ pub(crate) fn parse_str(name: &str, base_dir: PathBuf, text: &str) -> Result<Exp
         doc,
     } in expanded
     {
-        let spec: Spec = serde_yaml::from_value(doc)
+        let mut spec: Spec = serde_yaml::from_value(doc)
             .with_context(|| format!("invalid spec in branch `{branch_id}`"))?;
+        let fanout = roles::expand(std::mem::take(&mut spec.roles), &base_dir)
+            .with_context(|| format!("role expansion failed in branch `{branch_id}`"))?;
+        spec.roles = fanout.roles;
+        for probe in &mut spec.probe {
+            let mut who = Vec::new();
+            for role in std::mem::take(&mut probe.who) {
+                match fanout.groups.get(&role) {
+                    Some(keys) => who.extend(keys.iter().cloned()),
+                    None => who.push(role),
+                }
+            }
+            probe.who = who;
+        }
         validate(&spec).with_context(|| format!("validation failed in branch `{branch_id}`"))?;
         branches.push(BranchSpec {
             branch_id,
@@ -185,10 +221,22 @@ fn validate(spec: &Spec) -> Result<()> {
 
     for (name, role) in &spec.roles {
         check_role_name(name)?;
-        if let Some(m) = &role.model
-            && !m.contains(':')
-        {
-            bail!("role `{name}` model `{m}` must be formatted as `provider:model_id`");
+        if role.label.as_deref().map_or(true, |l| l.trim().is_empty()) {
+            bail!("role `{name}` must carry a non-empty `label`");
+        }
+        if role.human {
+            if role.model.is_some() {
+                bail!("role `{name}` sets `human: true` and must not set `model`");
+            }
+        } else {
+            if role.profile.as_deref().map_or(true, |p| p.trim().is_empty()) {
+                bail!("role `{name}` must set a non-empty `profile`");
+            }
+            if let Some(m) = &role.model
+                && !m.contains(':')
+            {
+                bail!("role `{name}` model `{m}` must be formatted as `provider:model_id`");
+            }
         }
     }
 

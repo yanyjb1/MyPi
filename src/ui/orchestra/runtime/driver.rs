@@ -99,7 +99,6 @@ pub(crate) fn create_session(
     session_name: &str,
     role_name: &str,
     role: &RoleSpec,
-    card_text: &str,
 ) -> Result<i64> {
     let session = conn.ensure(None)?;
     let mut payload = Map::new();
@@ -117,10 +116,12 @@ pub(crate) fn create_session(
             json!({ "provider": provider, "model": model_id }),
         );
     }
-    payload.insert(
-        "vars".to_string(),
-        json!({ "name": role_name, "card": card_text }),
-    );
+    let vars: Map<String, Value> = role
+        .vars
+        .iter()
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    payload.insert("vars".to_string(), Value::Object(vars));
 
     let reply = send_and_wait(session, Frame::new("post", "init", Value::Object(payload)))
         .with_context(|| format!("creating session for role `{role_name}`"));

@@ -12,6 +12,13 @@ use super::super::runtime::judge::Judge;
 use super::super::spec::ProbeWhen;
 use super::pause::{BranchOutcome, pause_on_inference_exhausted};
 
+// The `start` params: the branch matrix values plus this branch's seed, so the judge reads one object.
+fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
+    let mut params = ctx.branch.params.clone();
+    params.insert("seed".to_string(), serde_json::json!(ctx.branch.seed));
+    params
+}
+
 // What one advanced call tells the branch loop to do next.
 pub(crate) enum StepControl {
     Continue,
@@ -50,7 +57,7 @@ pub(crate) fn execute_pending_call(
             cp.undelivered_event = Some(UndeliveredEvent::Start {
                 round: 0,
                 roles: role_names.to_vec(),
-                params: ctx.branch.params.clone(),
+                params: start_params(ctx),
             });
             cp.save(&ctx.branch_dir)?;
             Ok(StepControl::Continue)

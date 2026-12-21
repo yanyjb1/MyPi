@@ -85,14 +85,10 @@ impl Judge {
     pub(crate) fn spawn(
         cmd: &str,
         base_dir: &Path,
-        branch_id: &str,
-        seed: u64,
     ) -> std::result::Result<Self, JudgeError> {
         let mut command = shell_command(cmd);
         command
             .current_dir(base_dir)
-            .env("MYPI_BRANCH_ID", branch_id)
-            .env("MYPI_SEED", seed.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());

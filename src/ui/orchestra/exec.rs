@@ -1,7 +1,6 @@
 // Concurrent execution helpers: session init, fail-rewind retries, probes, and human input.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 use std::thread::ScopedJoinHandle;
 use std::time::Duration;
 
@@ -11,7 +10,7 @@ use super::checkpoint::ProbeKey;
 use super::log::{BranchLog, EventRecord, ProbeRecord};
 use super::run::BranchCtx;
 use super::runtime::driver::{self, TurnFailure, WorkerConn};
-use super::spec::{BranchSpec, ProbeSpec, ProbeWhen};
+use super::spec::{ProbeSpec, ProbeWhen};
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExhaustedRole {
@@ -40,7 +39,6 @@ pub(crate) fn join_all<T>(
 }
 
 pub(crate) fn create_role_sessions(ctx: &BranchCtx<'_>) -> Result<BTreeMap<String, i64>> {
-    let cards = load_cards(ctx.base_dir, ctx.branch)?;
     let jobs: Vec<_> = ctx
         .branch
         .spec
@@ -52,9 +50,8 @@ pub(crate) fn create_role_sessions(ctx: &BranchCtx<'_>) -> Result<BTreeMap<Strin
             let role_name = role_name.clone();
             let role = role.clone();
             let session_name = format!("{}/{}/{role_name}", ctx.exp_name, ctx.branch.branch_id);
-            let card = cards.get(&role_name).cloned().unwrap_or_default();
             move |conn: &mut WorkerConn| {
-                let id = driver::create_session(conn, &cwd, &session_name, &role_name, &role, &card)?;
+                let id = driver::create_session(conn, &cwd, &session_name, &role_name, &role)?;
                 Ok((role_name, id))
             }
         })
@@ -414,28 +411,3 @@ where
     Ok(Err(errors))
 }
 
-fn load_cards(base_dir: &Path, branch: &BranchSpec) -> Result<BTreeMap<String, String>> {
-    let mut cards = BTreeMap::new();
-    for (name, role) in &branch.spec.roles {
-        let text = match &role.card {
-            Some(rel) => {
-                let p = Path::new(rel);
-                let full = if p.is_absolute() {
-                    p.to_path_buf()
-                } else {
-                    base_dir.join(p)
-                };
-                std::fs::read_to_string(&full).with_context(|| {
-                    format!(
-                        "cannot read card `{}` for role `{name}` in branch `{}`",
-                        full.display(),
-                        branch.branch_id
-                    )
-                })?
-            }
-            None => String::new(),
-        };
-        cards.insert(name.clone(), text);
-    }
-    Ok(cards)
-}

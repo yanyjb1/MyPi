@@ -24,7 +24,7 @@ use super::runtime::pool::Pool;
 use super::spec::{self, BranchSpec, Experiment};
 use super::web::WebViewer;
 
-// Options for `mypi conduct <file>.orchestrator.yml [--web] [--resume <dir>]`.
+// Options for `mypi conduct <file>.orchestrator.yml|.orch.yml [--web] [--resume <dir>]`.
 #[derive(Debug, Default, Clone)]
 pub struct Options {
     pub web: bool,
@@ -41,7 +41,7 @@ pub fn prepare(path: &Path, resume_dir: Option<PathBuf>, resuming: bool) -> Resu
             let name = path
                 .file_name()
                 .and_then(|s| s.to_str())
-                .and_then(|s| s.strip_suffix(".orchestrator.yml"))
+                .and_then(spec::strip_spec_suffix)
                 .unwrap_or("run");
             cwd.join("runs").join(name)
         }
@@ -102,7 +102,7 @@ pub(crate) struct BranchCtx<'a> {
     pub human_input: Option<&'a dyn HumanInput>,
 }
 
-// Entry point for `mypi conduct <name>.orchestrator.yml [--web] [--resume <dir>]`, given the run directory `prepare` already resolved and guarded.
+// Entry point for `mypi conduct <name>.orchestrator.yml|.orch.yml [--web] [--resume <dir>]`, given the run directory `prepare` already resolved and guarded.
 pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options) -> Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let exp = spec::load(path)?;
@@ -249,12 +249,7 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
         branch_log.write_event(&EventRecord::Round { round: 0 })?;
     }
 
-    let mut judge = match Judge::spawn(
-        &ctx.branch.spec.judge,
-        ctx.base_dir,
-        &ctx.branch.branch_id,
-        ctx.branch.seed,
-    ) {
+    let mut judge = match Judge::spawn(&ctx.branch.spec.judge, ctx.base_dir) {
         Ok(j) => j,
         Err(err) => {
             return pause_on_judge_error(ctx, &mut cp, &mut branch_log, "spawn", err);

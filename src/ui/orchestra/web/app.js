@@ -120,10 +120,10 @@
         li.addEventListener("click", () => insertMention(r.name));
       }
       rList.appendChild(li);
-      if (state.view === "god" && r.card) {
+      if (state.view === "god" && r.vars && Object.keys(r.vars).length) {
         const cardEl = document.createElement("div");
         cardEl.className = "role-card-preview";
-        cardEl.textContent = r.card;
+        cardEl.textContent = Object.entries(r.vars).map(([k, v]) => `${k}: ${v}`).join("\n");
         rList.appendChild(cardEl);
       }
     }

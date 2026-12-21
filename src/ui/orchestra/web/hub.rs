@@ -34,7 +34,7 @@ struct RoleMeta {
     name: String,
     title: String,
     human: bool,
-    card: String,
+    vars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -289,26 +289,11 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
                 .spec
                 .roles
                 .iter()
-                .map(|(name, r)| {
-                    let card = r
-                        .card
-                        .as_deref()
-                        .and_then(|rel| {
-                            let p = Path::new(rel);
-                            let full = if p.is_absolute() {
-                                p.to_path_buf()
-                            } else {
-                                exp.base_dir.join(p)
-                            };
-                            std::fs::read_to_string(full).ok()
-                        })
-                        .unwrap_or_default();
-                    RoleMeta {
-                        name: name.clone(),
-                        title: r.title.clone().unwrap_or_else(|| name.clone()),
-                        human: r.human,
-                        card: card.trim().to_string(),
-                    }
+                .map(|(name, r)| RoleMeta {
+                    name: name.clone(),
+                    title: r.label.clone().unwrap_or_else(|| name.clone()),
+                    human: r.human,
+                    vars: r.vars.clone(),
                 })
                 .collect()
         })

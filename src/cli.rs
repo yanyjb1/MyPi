@@ -8,7 +8,7 @@ pub struct Cli {
     // Run the server alone (--server).
     pub server: bool,
     pub attach: Option<i64>,
-    // Conduct an orchestrator experiment file (`mypi conduct <name>.orchestrator.yml`).
+    // Conduct an orchestrator experiment file (`mypi conduct <name>.orchestrator.yml` or `.orch.yml`).
     pub conduct: Option<PathBuf>,
     // Open the built-in web UI when conducting an experiment (`--web`).
     pub web: bool,
@@ -38,7 +38,7 @@ Usage:
                                             then a front end on this terminal
   mypi attach <id>                          attach the front end to a stored session
   mypi conduct <file> [--web] [--resume [dir]]
-                                            conduct an experiment (<name>.orchestrator.yml)
+                                            conduct an experiment (<name>.orchestrator.yml / .orch.yml)
   mypi --server                             run the server alone (it exits when the last
                                             front end is gone)
   mypi --bridge [--lan]                     run the HTTP door for other front ends: the
@@ -135,9 +135,6 @@ impl Cli {
                             "conduct needs an experiment file: mypi conduct <name>.orchestrator.yml"
                         )
                     })?;
-                    if !v.ends_with(".orchestrator.yml") {
-                        anyhow::bail!("conduct expects a `.orchestrator.yml` file, got `{v}`");
-                    }
                     cli.conduct = Some(PathBuf::from(v));
                 }
                 other => anyhow::bail!("unknown argument `{other}` — see `mypi --help`"),
