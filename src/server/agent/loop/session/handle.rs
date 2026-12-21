@@ -79,11 +79,10 @@ impl Handle {
         self.env.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    // The turn is over: the flag drops, the idle waiters hear it, the scheduler wakes.
+    // The turn is over: the flag drops, the idle waiters hear it.
     pub(crate) fn mark_idle(&self) {
         self.busy.store(false, Ordering::Release);
         self.ring_settle();
-        self.mailbox.notify();
     }
 
     // Wake whoever waits for a session to settle.

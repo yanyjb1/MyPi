@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 
@@ -149,21 +149,21 @@ impl Loop {
                 options: cfg.browser(),
             }),
         };
-        Ok(Self {
-            inner: Arc::new(Inner {
-                writer,
-                reader: pool,
-                settings,
-                out,
-                ask,
-                batch: Arc::new(crate::server::agent::tools::engine::Engine),
-                source,
-                slots,
-                defaults: Arc::new(defaults),
-                visions,
-                task_timeout: cfg.task_timeout(),
-            }),
-        })
+        let inner = Arc::new(Inner {
+            writer,
+            reader: pool,
+            settings,
+            out,
+            ask,
+            batch: Arc::new(crate::server::agent::tools::engine::Engine),
+            source,
+            slots,
+            defaults: Arc::new(defaults),
+            visions,
+            task_timeout: cfg.task_timeout(),
+        });
+        inner.slots.attach(&inner);
+        Ok(Self { inner })
     }
 
     // The list a session's `todo` calls add up to: the switch, then a replay. The api door hands this over as a front end's starting point.
@@ -195,7 +195,9 @@ impl Loop {
 
     // The front end's slot: written whole, taken by the loop, cleared by the front end.
     pub fn write_mail(&self, session: i64, letter: Letter) -> Result<()> {
-        self.handle(session)?.mailbox.write(letter);
+        let handle = self.handle(session)?;
+        handle.mailbox.write(letter);
+        kick(&self.inner, &handle);
         Ok(())
     }
 
@@ -295,7 +297,7 @@ impl Loop {
     }
 }
 
-// One session on the table: its two sides built from the birth, then its scheduler.
+// One session on the table: its two sides built from the birth.
 pub(crate) fn bind(inner: &Arc<Inner>, birth: Birth) -> Result<Arc<Handle>> {
     let transcript = Arc::new(super::history::Transcript::open(
         inner.reader.clone(),
@@ -320,10 +322,6 @@ pub(crate) fn bind(inner: &Arc<Inner>, birth: Birth) -> Result<Arc<Handle>> {
     if !inner.slots.insert(handle.id, handle.clone()) {
         bail!("session {} is already booked", handle.id);
     }
-    if let Err(e) = spawn_scheduler(inner, handle.clone()) {
-        inner.slots.remove(handle.id);
-        return Err(e);
-    }
     Ok(handle)
 }
 pub(crate) fn book_child(inner: &Arc<Inner>, birth: Birth, start: String) -> Result<Arc<Handle>> {
@@ -347,8 +345,6 @@ pub(crate) fn unbook(inner: &Arc<Inner>, id: i64) {
     if let Some(handle) = inner.slots.remove(id) {
         handle.gone.store(true, Ordering::Release);
         handle.interrupt();
-        // `interrupt` is a no-op on an idle session; the scheduler is parked either way.
-        handle.mailbox.notify();
     }
     // A finished session keeps no browser tabs: the work and search tabs belong to the session's life, not to the browser's.
     #[cfg(feature = "browser")]
@@ -356,47 +352,22 @@ pub(crate) fn unbook(inner: &Arc<Inner>, id: i64) {
     crate::platform::mem::reclaim();
 }
 
-fn spawn_scheduler(inner: &Arc<Inner>, handle: Arc<Handle>) -> Result<()> {
-    let weak = Arc::downgrade(inner);
-    std::thread::Builder::new()
-        .name(format!("sched-{}", handle.id))
-        .spawn(move || schedule(weak, handle))
-        .context("cannot start the session scheduler")?;
-    Ok(())
-}
-
-fn schedule(weak: Weak<Inner>, handle: Arc<Handle>) {
-    loop {
-        handle.mailbox.wait_any(&handle.gone);
-        if handle.gone.load(Ordering::Acquire) {
-            break;
-        }
-        // A letter that arrives while a turn runs waits on the bell that turn rings when it ends.
-        if handle.busy.load(Ordering::Acquire) {
-            handle.mailbox.wait_free(&handle.gone, &handle.busy);
-            if handle.gone.load(Ordering::Acquire) {
-                break;
-            }
-        }
-        let Some(next) = next_start(&handle) else {
-            continue;
-        };
-        let queued = next.queued();
-        let start = next.start();
-        let Some(inner) = weak.upgrade() else {
-            break;
-        };
-        if !handle.busy.load(Ordering::Acquire) {
-            if let Err(e) = start_turn(&inner, &handle, start, queued) {
-                crate::platform::log::error(
-                    "loop",
-                    format!("session {}: queued mail did not start: {e:#}", handle.id),
-                );
-                next.requeue(&handle);
-            }
-        } else {
-            next.requeue(&handle);
-        }
+// Start a turn if the session is idle and mail or a wake is waiting.
+pub(crate) fn kick(inner: &Arc<Inner>, handle: &Arc<Handle>) {
+    if handle.gone.load(Ordering::Acquire) || handle.busy.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(next) = next_start(handle) else {
+        return;
+    };
+    let queued = next.queued();
+    let start = next.start();
+    if let Err(e) = start_turn(inner, handle, start, queued) {
+        crate::platform::log::error(
+            "loop",
+            format!("session {}: queued mail did not start: {e:#}", handle.id),
+        );
+        next.requeue(handle);
     }
 }
 
@@ -476,6 +447,7 @@ fn start_turn(
         .spawn(move || {
             // The handle goes back to idle however this thread ends, a panic included.
             let _guard = TurnGuard {
+                inner: inner.clone(),
                 handle: thread_handle.clone(),
             };
             let mut current = turn;
@@ -528,8 +500,9 @@ fn start_turn(
     Ok(turn)
 }
 
-// A turn thread's share of the handle: the one exit that turns it back to idle.
+// A turn thread's share of the handle: the one exit that turns it back to idle and starts any waiting mail.
 struct TurnGuard {
+    inner: Arc<Inner>,
     handle: Arc<Handle>,
 }
 
@@ -537,6 +510,7 @@ impl Drop for TurnGuard {
     fn drop(&mut self) {
         self.handle.stop.reset();
         self.handle.mark_idle();
+        kick(&self.inner, &self.handle);
     }
 }
 

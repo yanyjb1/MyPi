@@ -1,8 +1,9 @@
 // The job service, one per session, the session table it wakes, and its numbers from config.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+use super::book::Inner;
 use super::handle::Handle;
 use crate::server::agent::r#loop::job;
 use crate::server::agent::r#loop::job::{Wake, WakeSink};
@@ -17,13 +18,19 @@ use crate::server::storage::ReadPool;
 // The loop's open sessions; a finished job's wake goes to its session's mailbox.
 pub(crate) struct Slots {
     inner: Mutex<HashMap<i64, Arc<Handle>>>,
+    loop_ref: OnceLock<Weak<Inner>>,
 }
 
 impl Slots {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(HashMap::new()),
+            loop_ref: OnceLock::new(),
         })
+    }
+
+    pub(crate) fn attach(&self, inner: &Arc<Inner>) {
+        let _ = self.loop_ref.set(Arc::downgrade(inner));
     }
 
     pub(crate) fn get(&self, session: i64) -> Option<Arc<Handle>> {
@@ -68,6 +75,9 @@ impl WakeSink for Slots {
     fn wake(&self, wake: Wake) {
         if let Some(handle) = self.get(wake.session) {
             handle.mailbox.push_wake(wake.text);
+            if let Some(inner) = self.loop_ref.get().and_then(Weak::upgrade) {
+                super::book::kick(&inner, &handle);
+            }
         }
     }
 }
