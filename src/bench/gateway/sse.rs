@@ -7,16 +7,17 @@ use serde_json::{Value, json};
 const TAIL_BYTES: usize = 131_072;
 const COMPACT_OUTPUT_CHARS: usize = 300;
 const TURN_MAX_CHARS: usize = 200_000;
+const ORCH_TURN_MAX_CHARS: usize = 10_000;
 const MAX_CJK_LINE_CHARS: usize = 500;
 const MAX_PARAGRAPH_LINES: usize = 200;
 // 25 three-byte CJK scalars (75 UTF-8 bytes) so any char count slices cleanly at `n * 3`.
 const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径与内存占用情况，";
 
-// Plain-text orchestra response: up to `TURN_MAX_CHARS` CJK chars of reasoning + content with real token counts.
+// Plain-text orchestra response: up to `ORCH_TURN_MAX_CHARS` CJK chars of reasoning + content with real token counts.
 pub(super) fn build_orch_chunks(body: &[u8], seq: u64) -> Vec<String> {
     let model = extract_model(body);
     let prompt_tokens = count_tokens_bytes(&model, body);
-    build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
+    build_final_text_sse(&model, seq, prompt_tokens, ORCH_TURN_MAX_CHARS)
 }
 
 pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &[String]) -> Vec<String> {
