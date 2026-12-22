@@ -9,6 +9,7 @@ pub(crate) mod mcp;
 pub(crate) mod memo;
 pub(crate) mod registry;
 pub(crate) mod search;
+pub(crate) mod secrets;
 mod shell;
 pub(crate) mod skill;
 pub(crate) mod spec;

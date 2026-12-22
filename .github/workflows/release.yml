@@ -75,7 +75,13 @@ jobs:
 
       - name: Short hash into version
         shell: bash
-        run: echo "MYPI_GIT_HASH=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+        run: |
+          hash="${GITHUB_SHA:0:7}"
+          tag="${GITHUB_REF_NAME:-}"
+          if [[ "$tag" == *-spec-* ]]; then
+            hash="${hash}+${tag#*-spec-}"
+          fi
+          echo "MYPI_GIT_HASH=${hash}" >> "$GITHUB_ENV"
 
       - name: Cross toolchain
         if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'aarch64-linux-android'

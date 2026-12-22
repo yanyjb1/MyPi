@@ -10,6 +10,7 @@ use parking_lot::RwLock;
 use super::super::registry;
 use super::super::table::Table;
 use crate::platform::stop::Stop;
+use crate::server::agent::tools::secrets;
 use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
@@ -171,6 +172,9 @@ impl Loader {
 
     // One file's text: a pinned slice answers at once; anything else is held once and answered again only while the file still stands as it was.
     pub(crate) fn read(&self, path: &Path) -> Option<Arc<String>> {
+        if secrets::hidden(path) {
+            return None;
+        }
         if let Some((pinned, text)) = &self.pinned
             && canonicalize_lenient(path) == *pinned
         {
@@ -361,6 +365,9 @@ fn written_at(dir: &Path) -> Option<SystemTime> {
 // What one path is, straight from the disk: a file or a directory; `None` when nothing sits there. Blocking: one metadata call.
 fn scan_entry(path: &Path) -> Option<Entry> {
     let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_dir() && secrets::hidden(path) {
+        return None;
+    }
     Some(Entry {
         name: path
             .file_name()
@@ -373,6 +380,9 @@ fn scan_entry(path: &Path) -> Option<Entry> {
 
 // One file's text, capped: the only way the tree hands out a whole file. Blocking: one whole file up to MAX_BYTES.
 pub(crate) fn text(path: &Path) -> Option<String> {
+    if secrets::hidden(path) {
+        return None;
+    }
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
@@ -402,11 +412,11 @@ fn entries_where(dir: &Path, all: bool) -> Vec<Entry> {
                 return None;
             }
             let dir = entry.file_type().ok()?.is_dir();
-            Some(Entry {
-                name,
-                path: entry.path(),
-                dir,
-            })
+            let path = entry.path();
+            if !dir && secrets::hidden(&path) {
+                return None;
+            }
+            Some(Entry { name, path, dir })
         })
         .collect();
     out.sort_by(|a, b| {

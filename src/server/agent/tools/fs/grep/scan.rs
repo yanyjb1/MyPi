@@ -147,7 +147,9 @@ pub(crate) fn roots(zone: &Zone, scope: &mut Vec<String>, loader: &Loader) -> Sc
             };
             canonicalize_lenient(&joined)
         };
-        if !loader.is_file(&base) && !loader.is_dir(&base) {
+        if !loader.is_dir(&base) && crate::server::agent::tools::secrets::hidden(&base) {
+            misses.push(format!("[scope] {raw}: a protected file"));
+        } else if !loader.is_file(&base) && !loader.is_dir(&base) {
             misses.push(format!("[scope] {raw}: does not exist"));
         } else if !zone
             .roots

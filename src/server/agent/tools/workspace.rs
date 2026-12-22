@@ -228,6 +228,9 @@ fn resolve_path(
     {
         anyhow::bail!("denied: target is outside the workspace and the temp dir");
     }
+    if !real.is_dir() && super::secrets::hidden(&real) {
+        anyhow::bail!("denied: {} is a protected file", shown_path(cwd, &real));
+    }
     if must_exist {
         if !real.exists() {
             return Err(anyhow!("file not found: {}", shown_path(cwd, &real)));

@@ -178,6 +178,26 @@ pub(crate) fn classify(
     let raw_lower = command.to_ascii_lowercase();
     let atoms = parse(command, dialect);
     let mut hits = Collector::new(policy, dialect, table);
+    let mut secret_warn = false;
+    for atom in &atoms {
+        for word in atom.words.iter().chain(atom.redirects.iter()) {
+            match crate::server::agent::tools::secrets::classify_word(word) {
+                Some(crate::server::agent::tools::secrets::Level::Block) => {
+                    return Verdict::Block(vec![RuleHit {
+                        rule_id: "secret-file".to_string(),
+                        pattern: None,
+                    }]);
+                }
+                Some(crate::server::agent::tools::secrets::Level::Warn) => {
+                    secret_warn = true;
+                }
+                None => {}
+            }
+        }
+    }
+    if secret_warn {
+        hits.push(Action::Warn, "secret-file".to_string(), None);
+    }
 
     for row in table.line_rows() {
         if row
