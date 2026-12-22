@@ -2,7 +2,7 @@
 
 轻量、低内存、多端共享的 Rust 编码代理（Coding Agent）——单二进制打包后台会话服务、原生终端界面（TUI）、HTTP/WebSocket 桥接层与 100% 原生零框架 WebUI。
 
-[English](README.en.md) · [DIY 定制指南](DIY.md) · [性能压测说明](src/bench/README.md) · [源码地图](MAP.md)
+[English](README.en.md)
 
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
@@ -18,6 +18,10 @@
 ![MyPi 启动主界面](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
 
 </details>
+
+## 引用本项目
+
+如果你希望在学术研究中使用本项目的编排引擎（`mypi conduct`）进行多智能体推演，请参考[docs/REPLICATION.md](docs/REPLICATION.md)进行复现打包。
 
 ## 快速开始
 
@@ -198,10 +202,6 @@ mypi --bench --quick          # 在隔离临时目录运行快速性能回归压
 跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 GitHub Actions 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
 
 你可以随时运行 `mypi --bench --quick` 测试本应用在目标机器上的性能。
-
-## 学术引用与复现打包
-
-如果你在论文或研究中使用了本项目的编排引擎（`mypi conduct`）进行多智能体推演，请结合 [CITATION.cff](CITATION.cff) 引用并注明实验对应的 commit hash；复现包目录结构、脱敏要求与预编译发行版用法见 [docs/REPLICATION.md](docs/REPLICATION.md)。
 
 ## 许可证
 

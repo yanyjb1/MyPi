@@ -2,7 +2,7 @@
 
 A lightweight, low-memory, multi-client Rust coding agent — one single binary packing the background session server, native terminal UI (TUI), HTTP/WebSocket bridge, and a 100% native framework-free WebUI.
 
-[中文文档](README.md) · [DIY Guide](DIY.md) · [Benchmark Notes](src/bench/README.md) · [Source Map](MAP.md)
+[中文文档](README.md)
 
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
 ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
@@ -18,6 +18,10 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 ![MyPi Startup View](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
 
 </details>
+
+## Citation
+
+If you would like to use this project's orchestrator (`mypi conduct`) for multi-agent simulation in academic research, please refer to [docs/REPLICATION.en.md](docs/REPLICATION.en.md) for replication packaging.
 
 ## Quick Start
 
@@ -198,10 +202,6 @@ For full customization references, four-layer config precedence, and source-leve
 Cross-platform (Linux / Windows / macOS across x86_64 / arm64 / i686) figures are generated each nightly by running `mypi --bench --quick` on the freshly built binaries; see [BENCHMARK.en.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.en.md) for the full report.
 
 You can run `mypi --bench --quick` on your own machine anytime to test it yourself.
-
-## Citation & Replication
-
-If you use MyPi's orchestrator (`mypi conduct`) in academic research, please cite it via [CITATION.cff](CITATION.cff) along with the exact commit hash used in your experiment. Recommended replication-package layout, secret-sanitizing rules, and prebuilt release steps are documented in [docs/REPLICATION.en.md](docs/REPLICATION.en.md).
 
 ## License
 
