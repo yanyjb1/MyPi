@@ -17,7 +17,7 @@ DEFAULT_SEED = 202618
 def _seed_from_params(params) -> int | None:
     if not isinstance(params, dict):
         return None
-    raw = params.get("seed")
+    raw = params.get("judge_seed")
     if raw is None:
         return None
     try:
@@ -66,6 +66,7 @@ def _emit_next(state: dict):
 def main():
     seed = DEFAULT_SEED
     state = None
+    restored = False
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
@@ -74,14 +75,17 @@ def main():
         ev = msg.get("event")
         if ev == "load":
             loaded = msg.get("state")
-            state = loaded if isinstance(loaded, dict) else init_state(seed=seed)
+            if isinstance(loaded, dict):
+                state = loaded
+                restored = True
             continue
         if ev == "start":
             override = _seed_from_params(msg.get("params"))
             if override is not None:
                 seed = override
-            state = init_state(seed=seed)
-            state = _enqueue_step(state, {})
+            if not restored:
+                state = init_state(seed=seed)
+                state = _enqueue_step(state, {})
             _emit_next(state)
             continue
         if ev == "result":
@@ -92,7 +96,9 @@ def main():
                 raw_replies = res.get("replies") or {}
                 events_file = res.get("file")
                 replies = {}
-                if events_file and raw_replies:
+                if raw_replies:
+                    if not events_file:
+                        raise SystemExit("wake result carries replies but no `file` path")
                     with open(events_file, "rb") as f:
                         for k, ref in raw_replies.items():
                             f.seek(ref["offset"])

@@ -7,7 +7,7 @@ repeat: 1
 matrix:
   emp_model:
     - ca:raccoon/sn-glm-5-3-flash
-  seed:
+  judge_seed:
     - 202705
     - 202706
     - 202720

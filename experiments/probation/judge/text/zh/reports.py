@@ -82,7 +82,7 @@ def branch_pending(branch_id: str, label: str) -> str:
 def branch_header(
     branch_id: str,
     label: str,
-    tick,
+    round_no,
     done: bool,
     day,
     slot_label: str,
@@ -99,7 +99,7 @@ def branch_header(
     fail_tag = f" | 报错重试: {fails}次" if fails else ""
     model_tag = f" | 模型={label}" if label else ""
     return (
-        f"[{branch_id}]{model_tag} | tick={tick} | "
+        f"[{branch_id}]{model_tag} | round={round_no} | "
         f"{status_tag}{fail_tag}{extra}"
     )
 

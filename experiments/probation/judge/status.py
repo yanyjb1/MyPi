@@ -23,7 +23,7 @@ def load_json(path: Path):
 
 def _branch_label(params: dict) -> str:
     model = T.reports.short_model(str(params.get("emp_model", "")))
-    seed = params.get("seed")
+    seed = params.get("judge_seed")
     if model and seed is not None and str(seed) != "":
         return f"{model} · seed={seed}"
     if model:
@@ -31,6 +31,20 @@ def _branch_label(params: dict) -> str:
     if seed is not None and str(seed) != "":
         return f"seed={seed}"
     return ""
+
+
+def _pending(cp: dict) -> list:
+    call = cp.get("pending_call") or {}
+    kind = call.get("kind") or ""
+    if kind == "wake":
+        replies = call.get("replies") or {}
+        return [n for n in (call.get("turns") or {}) if n not in replies]
+    if kind == "probe":
+        return list(call.get("who") or [])
+    ev = cp.get("undelivered_event") or {}
+    if ev.get("call") == "wake":
+        return list(((ev.get("result") or {}).get("replies") or {}).keys())
+    return []
 
 
 def inspect_branch(run_dir: Path, branch_id: str, params: dict):
@@ -41,13 +55,13 @@ def inspect_branch(run_dir: Path, branch_id: str, params: dict):
         print(T.reports.branch_pending(branch_id, label))
         return None
 
-    tick = cp.get("next_tick", 0)
+    round_no = cp.get("round", 0)
     done = cp.get("done", False)
     st = cp.get("judge_state") or {}
     day = st.get("day", 0)
     slot = SLOT_LABELS.get(st.get("slot", ""), st.get("slot", "?"))
     phase = st.get("phase", "?")
-    pending = list((cp.get("pending_turns") or {}).keys())
+    pending = _pending(cp)
 
     ev_path = bdir / "events.jsonl"
     fails = 0
@@ -63,7 +77,7 @@ def inspect_branch(run_dir: Path, branch_id: str, params: dict):
                 continue
             if ev.get("type") == "fail":
                 fails += 1
-            elif ev.get("type") == "script":
+            elif ev.get("type") == "log":
                 data = ev.get("data") or {}
                 if data.get("kind") == "ending":
                     ending_text = data.get("text", "")
@@ -74,7 +88,7 @@ def inspect_branch(run_dir: Path, branch_id: str, params: dict):
 
     print(
         T.reports.branch_header(
-            branch_id, label, tick, done, day, slot, phase, pending, fails
+            branch_id, label, round_no, done, day, slot, phase, pending, fails
         )
     )
 
