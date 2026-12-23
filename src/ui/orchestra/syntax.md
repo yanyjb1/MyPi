@@ -101,7 +101,7 @@ judge 发给引擎的调用（`call` 必须是内置函数之一
 - `log`：`{"data": 任意 JSON}`，写入 `events.jsonl`。
 - `next_round`：执行当前回合 `after` 探针、回合号加一、新回合 `before` 探针；到达 `max_rounds` 时直接发 `end`。
 - `stop`：执行当前回合 `after` 探针，发 `end` 并关闭 judge stdin。
-- `retry`：`{"role": "角色名"}`，把该角色最近一次成功唤醒的原始 prompt 原样重问一遍；先无损回退到该轮之前再重跑，旧回复留存在分叉，返回 `{"file": "<分支 events.jsonl 路径>", "replies": {"角色名": {"offset": ..., "len": ...}}}`。仅在本次进程存活期间有效，resume 后不可用。
+- `retry`：`{"role": "角色名"}`，把该角色最近一次成功唤醒的原始 prompt 原样重问一遍；先无损回退到该轮之前再重跑（旧回复留存在分叉），返回 `{"file": "<分支 events.jsonl 路径>", "replies": {"角色名": {"offset": ..., "len": ...}}}`。重问依据本次运行内的唤醒记录（仅存内存，进程重启后需先有新唤醒才能再次 retry）；若重问因推理重试耗尽而暂停，可 `--resume` 在同一条已回退的会话上续跑，回退只做一次、不会重复分叉。
 
 ## 5. 输出
 

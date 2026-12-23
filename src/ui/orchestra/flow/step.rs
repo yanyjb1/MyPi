@@ -236,6 +236,66 @@ pub(crate) fn execute_pending_call(
             let outcome = finish_branch(cp.round, "stop", &ctx.branch_dir, cp, branch_log)?;
             Ok(StepControl::Finish(outcome))
         }
+        PendingCall::Retry {
+            role,
+            session,
+            prompt,
+            mut replies,
+            rewound,
+        } => {
+            let rewind_pending = !rewound;
+            let (result, final_sid) = exec::retry(
+                ctx,
+                cp.round,
+                &role,
+                session,
+                &prompt,
+                rewind_pending,
+                branch_log,
+            )?;
+            match result {
+                Ok(res) => {
+                    let record = branch_log.write_event(&EventRecord::Reply {
+                        round: cp.round,
+                        from: role.clone(),
+                        text: res.reply,
+                    })?;
+                    cp.sessions.insert(role.clone(), final_sid);
+                    replies.insert(role.clone(), record);
+                    branch_log.write_event(&EventRecord::Unparsed {
+                        round: cp.round,
+                        who: role.clone(),
+                    })?;
+                    cp.pending_call = None;
+                    cp.undelivered_event = Some(UndeliveredEvent::Result {
+                        call: "retry".to_string(),
+                        round: cp.round,
+                        result: json!({
+                            "file": ctx.branch_dir.join("events.jsonl"),
+                            "replies": replies,
+                        }),
+                    });
+                    cp.save(&ctx.branch_dir)?;
+                    Ok(StepControl::Continue)
+                }
+                Err(attempts) => {
+                    cp.pending_call = Some(PendingCall::Retry {
+                        role: role.clone(),
+                        session: final_sid,
+                        prompt,
+                        replies,
+                        rewound: true,
+                    });
+                    Ok(StepControl::Finish(pause_on_inference_exhausted(
+                        ctx,
+                        cp,
+                        branch_log,
+                        "retry",
+                        vec![exec::ExhaustedRole { role, attempts }],
+                    )?))
+                }
+            }
+        }
     }
 }
 

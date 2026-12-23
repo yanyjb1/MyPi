@@ -51,6 +51,16 @@ pub(crate) enum PendingCall {
         #[serde(default)]
         probe_done: BTreeSet<ProbeKey>,
     },
+    Retry {
+        role: String,
+        session: i64,
+        #[serde(default)]
+        prompt: String,
+        #[serde(default)]
+        replies: BTreeMap<String, RecordRef>,
+        #[serde(default)]
+        rewound: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -159,7 +159,7 @@ pub(crate) fn parse_call(
             Ok(ParsedCall::Stop)
         }
         _ => Err(invalid(
-            "unknown built-in function (expected say, wake, log, next_round, probe, or stop)"
+            "unknown built-in function (expected say, wake, log, next_round, probe, retry, or stop)"
                 .into(),
         )),
     }
