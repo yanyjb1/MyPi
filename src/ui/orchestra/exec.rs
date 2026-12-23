@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::thread::ScopedJoinHandle;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use super::checkpoint::ProbeKey;
 use super::log::{BranchLog, EventRecord, ProbeRecord, RecordRef};
@@ -18,9 +18,16 @@ pub(crate) struct ExhaustedRole {
     pub attempts: Vec<String>,
 }
 
+// One role's last wake prompt, replayed verbatim on a judge re-ask; the rewind anchor is read live, never cached.
+#[derive(Debug, Clone)]
+pub(crate) struct LastWake {
+    pub prompt: String,
+}
+
 pub(crate) struct WakeBatch {
     pub sessions: BTreeMap<String, i64>,
     pub replies: BTreeMap<String, RecordRef>,
+    pub last: BTreeMap<String, LastWake>,
     pub exhausted: Vec<ExhaustedRole>,
 }
 
@@ -94,9 +101,9 @@ pub(crate) fn infer_wake(
                     retries,
                     &mut sid,
                     &mut fail_events,
-                    |c, s| driver::run_turn(c, s, &prompt).map(|r| r.reply),
+                    |c, s| driver::run_turn(c, s, &prompt),
                 )?;
-                Ok((role, sid, outcome, fail_events))
+                Ok((role, sid, prompt, outcome, fail_events))
             }
         })
         .collect();
@@ -104,19 +111,22 @@ pub(crate) fn infer_wake(
     let mut out = WakeBatch {
         sessions: BTreeMap::new(),
         replies: BTreeMap::new(),
+        last: BTreeMap::new(),
         exhausted: Vec::new(),
     };
     ctx.pool
-        .execute_stream(jobs, "inference", |(role, sid, outcome, fails)| {
+        .execute_stream(jobs, "inference", |(role, sid, prompt, outcome, fails)| {
             out.sessions.insert(role.clone(), sid);
             branch_log.write_events(&fails)?;
             match outcome {
-                Ok(text) => {
+                Ok(res) => {
+                    let reply = res.reply;
                     let record_ref = branch_log.write_event(&EventRecord::Reply {
                         round,
                         from: role.clone(),
-                        text,
+                        text: reply,
                     })?;
+                    out.last.insert(role.clone(), LastWake { prompt });
                     out.replies.insert(role, record_ref);
                 }
                 Err(attempts) => out.exhausted.push(ExhaustedRole { role, attempts }),
@@ -140,6 +150,47 @@ pub(crate) fn infer_wake(
     }
 
     Ok(out)
+}
+
+// Re-ask one role's last wake verbatim: rewind that turn onto a preserved fork, then run the identical prompt through the fail-rewind retry cycle.
+pub(crate) fn retry_one(
+    ctx: &BranchCtx<'_>,
+    round: usize,
+    role: &str,
+    session: i64,
+    last: &LastWake,
+    branch_log: &mut BranchLog,
+) -> Result<std::result::Result<(driver::TurnResult, i64), Vec<String>>> {
+    let branch_id = ctx.branch.branch_id.clone();
+    let exp_name = ctx.exp_name.to_string();
+    let retries = ctx.branch.spec.retries;
+    let prompt = last.prompt.clone();
+    let role = role.to_string();
+    let label_prefix = format!("{exp_name}/{branch_id}/{role} [UNPARSED r{round}");
+    let fail_label = format!("{exp_name}/{branch_id}/{role} [UNPARSED r{round}]");
+    let job = move |conn: &mut WorkerConn| {
+        let mut fail_events = Vec::new();
+        let failure = driver::last_reask_failure(conn, session)?;
+        let mut sid = driver::recover_failed_turn(conn, session, &failure, &fail_label)?;
+        let outcome = retry_with_rewind(
+            conn,
+            round,
+            &role,
+            &label_prefix,
+            retries,
+            &mut sid,
+            &mut fail_events,
+            |c, s| driver::run_turn(c, s, &prompt),
+        )?;
+        Ok((outcome, sid, fail_events))
+    };
+    let mut results = ctx.pool.execute_batch(vec![job], "retry")?;
+    let (outcome, sid, fail_events) = results.pop().expect("one retry job");
+    branch_log.write_events(&fail_events)?;
+    Ok(match outcome {
+        Ok(res) => Ok((res, sid)),
+        Err(errors) => Err(errors),
+    })
 }
 
 pub(crate) fn run_probes(

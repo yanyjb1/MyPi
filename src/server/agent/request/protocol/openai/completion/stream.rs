@@ -146,7 +146,11 @@ pub(crate) fn decode(
         };
         let delta = choice.delta;
 
-        for piece in [delta.reasoning_content, delta.reasoning, delta.reasoning_text] {
+        for piece in [
+            delta.reasoning_content,
+            delta.reasoning,
+            delta.reasoning_text,
+        ] {
             let Some(piece) = piece else {
                 continue;
             };

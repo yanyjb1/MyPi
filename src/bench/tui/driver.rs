@@ -25,7 +25,6 @@ const BENCH_SIZE: TermSize = TermSize {
     rows: 40,
 };
 
-
 const CTRL: Mods = Mods {
     ctrl: true,
     alt: false,
@@ -140,7 +139,6 @@ impl HeadlessTui {
     fn render_frame(&mut self) {
         draw_frame(&mut self.app, &mut self.term);
     }
-
 
     // Cumulative ANSI bytes every frame so far has flushed to the terminal sink.
     pub fn write_bytes(&self) -> u64 {

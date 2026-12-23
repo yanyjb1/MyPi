@@ -147,11 +147,7 @@ fn tally(branch_dir: &Path) -> Result<(usize, usize, usize)> {
 }
 
 fn ratio(count: usize, secs: f64) -> f64 {
-    if secs > 0.0 {
-        count as f64 / secs
-    } else {
-        0.0
-    }
+    if secs > 0.0 { count as f64 / secs } else { 0.0 }
 }
 
 fn spawn_server(exe: &Path, cfg_dir: &Path, data_dir: &Path, db: &Path) -> Result<Child> {

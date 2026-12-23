@@ -37,16 +37,58 @@ const ORCH_HEADERS: [&str; 14] = [
 
 fn summary_lines(r: &BenchReport) -> Vec<String> {
     vec![
-        format!("- Host: {} ({} cores / {:.1} GB RAM)", r.platform, r.host.cpu_cores, r.host.mem_gb),
-        format!("- Cold start (with server): {:.2} ms", r.cold_start_with_server_ms),
-        format!("- Cold start (warm server): {:.2} ms", r.cold_start_warm_server_ms),
-        format!("- Total HTTP requests: {} (avg {:.1} per turn; wall {:.2} s)", r.total_http_requests, r.avg_requests_per_turn, r.wall_secs),
-        format!("- Server RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%", r.server_proc.rss_avg_mb, r.server_proc.rss_peak_mb, r.server_proc.cpu_avg_pct, r.server_proc.cpu_peak_pct, r.server_idle_cpu_pct),
-        format!("- Server CPU, whole mixed run: {:.2} ms/req (est. daily @10s/req: {:.2}%)", r.server_cpu_ms_per_req, r.server_daily_cpu_pct),
-        format!("- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%", r.tui_proc.rss_avg_mb, r.tui_proc.rss_peak_mb, r.tui_proc.cpu_avg_pct, r.tui_proc.cpu_peak_pct, r.tui_idle_cpu_pct),
-        format!("- TUI CPU, whole mixed run: {:.2} ms/req", r.tui_cpu_ms_per_req),
-        format!("- TUI scroll: {:.2}% of one core at a steady 60fps (raw CPU, one session on an idle machine)", r.tui_scroll_60fps_cpu_pct),
-        format!("- Concurrent scroll stress (all sessions at once on {} cores; scheduler pressure, not per-frame latency): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} frames", r.host.cpu_cores, r.concurrent_scroll.p80_ms, r.concurrent_scroll.p99_ms, r.concurrent_scroll.max_ms, r.concurrent_scroll.samples),
+        format!(
+            "- Host: {} ({} cores / {:.1} GB RAM)",
+            r.platform, r.host.cpu_cores, r.host.mem_gb
+        ),
+        format!(
+            "- Cold start (with server): {:.2} ms",
+            r.cold_start_with_server_ms
+        ),
+        format!(
+            "- Cold start (warm server): {:.2} ms",
+            r.cold_start_warm_server_ms
+        ),
+        format!(
+            "- Total HTTP requests: {} (avg {:.1} per turn; wall {:.2} s)",
+            r.total_http_requests, r.avg_requests_per_turn, r.wall_secs
+        ),
+        format!(
+            "- Server RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
+            r.server_proc.rss_avg_mb,
+            r.server_proc.rss_peak_mb,
+            r.server_proc.cpu_avg_pct,
+            r.server_proc.cpu_peak_pct,
+            r.server_idle_cpu_pct
+        ),
+        format!(
+            "- Server CPU, whole mixed run: {:.2} ms/req (est. daily @10s/req: {:.2}%)",
+            r.server_cpu_ms_per_req, r.server_daily_cpu_pct
+        ),
+        format!(
+            "- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
+            r.tui_proc.rss_avg_mb,
+            r.tui_proc.rss_peak_mb,
+            r.tui_proc.cpu_avg_pct,
+            r.tui_proc.cpu_peak_pct,
+            r.tui_idle_cpu_pct
+        ),
+        format!(
+            "- TUI CPU, whole mixed run: {:.2} ms/req",
+            r.tui_cpu_ms_per_req
+        ),
+        format!(
+            "- TUI scroll: {:.2}% of one core at a steady 60fps (raw CPU, one session on an idle machine)",
+            r.tui_scroll_60fps_cpu_pct
+        ),
+        format!(
+            "- Concurrent scroll stress (all sessions at once on {} cores; scheduler pressure, not per-frame latency): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} frames",
+            r.host.cpu_cores,
+            r.concurrent_scroll.p80_ms,
+            r.concurrent_scroll.p99_ms,
+            r.concurrent_scroll.max_ms,
+            r.concurrent_scroll.samples
+        ),
     ]
 }
 
@@ -98,10 +140,22 @@ fn orch_row(tier: &OrchTierReport) -> Vec<String> {
         format!("{:.2}", tier.wall_secs),
         format!("{:.1}", tier.turns_per_sec),
         format!("{:.1}", tier.probes_per_sec),
-        format!("{:.1} / {:.1}", tier.server_proc.rss_avg_mb, tier.server_proc.rss_peak_mb),
-        format!("{:.1} / {:.1}", tier.server_proc.cpu_avg_pct, tier.server_proc.cpu_peak_pct),
-        format!("{:.1} / {:.1}", tier.orch_proc.rss_avg_mb, tier.orch_proc.rss_peak_mb),
-        format!("{:.1} / {:.1}", tier.orch_proc.cpu_avg_pct, tier.orch_proc.cpu_peak_pct),
+        format!(
+            "{:.1} / {:.1}",
+            tier.server_proc.rss_avg_mb, tier.server_proc.rss_peak_mb
+        ),
+        format!(
+            "{:.1} / {:.1}",
+            tier.server_proc.cpu_avg_pct, tier.server_proc.cpu_peak_pct
+        ),
+        format!(
+            "{:.1} / {:.1}",
+            tier.orch_proc.rss_avg_mb, tier.orch_proc.rss_peak_mb
+        ),
+        format!(
+            "{:.1} / {:.1}",
+            tier.orch_proc.cpu_avg_pct, tier.orch_proc.cpu_peak_pct
+        ),
         fmt_opt_pair(tier.server_threads_peak, tier.server_fd_peak),
         fmt_opt_pair(tier.orch_threads_peak, tier.orch_fd_peak),
     ]

@@ -80,7 +80,14 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     let server_pid = server_child.id();
     guard.server = Some(server_child);
     let endpoint = wait_for_endpoint(&endpoint_file)?;
-    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold1")?;
+    let _ = run_probe(
+        &cfg_dir,
+        &data_dir,
+        &run_dir,
+        &endpoint_file,
+        &work_dir,
+        "cold1",
+    )?;
     let cold_start_with_server_ms = cold_zero.elapsed().as_micros() as f64 / 1000.0;
 
     // Hold one idle IPC connection so the server does not auto-exit between stages when all workers /q.
@@ -88,7 +95,14 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
 
     // Measure cold start 2: server already running, a fresh standalone TUI process up to its first frame (end-to-end wall clock).
     let warm_zero = Instant::now();
-    let _ = run_probe(&cfg_dir, &data_dir, &run_dir, &endpoint_file, &work_dir, "cold2")?;
+    let _ = run_probe(
+        &cfg_dir,
+        &data_dir,
+        &run_dir,
+        &endpoint_file,
+        &work_dir,
+        "cold2",
+    )?;
     let cold_start_warm_server_ms = warm_zero.elapsed().as_micros() as f64 / 1000.0;
 
     let sampler = Arc::new(Sampler::start(server_pid));
@@ -260,7 +274,9 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         }
         let mut concurrent = Vec::new();
         for (mut child, out_path) in children {
-            let status = child.wait().context("failed waiting for concurrent scroll worker")?;
+            let status = child
+                .wait()
+                .context("failed waiting for concurrent scroll worker")?;
             if status.success()
                 && let Ok(raw) = std::fs::read_to_string(&out_path)
                 && let Ok(res) = serde_json::from_str::<WorkerResult>(&raw)
@@ -314,9 +330,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     let tui_scroll_60fps_cpu_pct = if all_scroll_cpu_us.is_empty() {
         0.0
     } else {
-        let mean_ms = all_scroll_cpu_us.iter().sum::<u64>() as f64
-            / all_scroll_cpu_us.len() as f64
-            / 1000.0;
+        let mean_ms =
+            all_scroll_cpu_us.iter().sum::<u64>() as f64 / all_scroll_cpu_us.len() as f64 / 1000.0;
         // One frame's CPU at 60 frames a second, as a share of a single core-second.
         mean_ms * 6.0
     };

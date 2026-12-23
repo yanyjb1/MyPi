@@ -229,7 +229,11 @@ fn validate(spec: &Spec) -> Result<()> {
                 bail!("role `{name}` sets `human: true` and must not set `model`");
             }
         } else {
-            if role.profile.as_deref().map_or(true, |p| p.trim().is_empty()) {
+            if role
+                .profile
+                .as_deref()
+                .map_or(true, |p| p.trim().is_empty())
+            {
                 bail!("role `{name}` must set a non-empty `profile`");
             }
             if let Some(m) = &role.model

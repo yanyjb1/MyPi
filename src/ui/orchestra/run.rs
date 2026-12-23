@@ -16,7 +16,7 @@ use super::checkpoint::{Checkpoint, PendingCall, UndeliveredEvent};
 use super::exec;
 use super::flow::{
     BranchOutcome, ParsedCall, PauseReport, build_wake_turns, execute_pending_call, parse_call,
-    pause_on_judge_error, undelivered_label,
+    pause_on_inference_exhausted, pause_on_judge_error, undelivered_label,
 };
 use super::log::{self, BranchLog, EventRecord, IndexRecord};
 use super::runtime::judge::{EngineEvent, Judge};
@@ -219,6 +219,7 @@ fn run_experiment(
 
 fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
     let role_names: Vec<String> = ctx.branch.spec.roles.keys().cloned().collect();
+    let mut last: BTreeMap<String, exec::LastWake> = BTreeMap::new();
 
     let (mut cp, resumed_from_cp) = if ctx.resuming
         && let Some(loaded) = Checkpoint::load(&ctx.branch_dir)?
@@ -276,6 +277,7 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 &role_names,
                 pending,
                 &mut cp,
+                &mut last,
                 &mut branch_log,
                 &mut judge,
             )? {
@@ -409,6 +411,64 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                     probe_done: BTreeSet::new(),
                 });
                 cp.save(&ctx.branch_dir)?;
+            }
+            ParsedCall::Retry { role } => {
+                let missing_session = cp.sessions.get(&role).copied();
+                let replay = last.get(&role).cloned();
+                let (Some(session), Some(last_wake)) = (missing_session, replay) else {
+                    cp.undelivered_event = Some(UndeliveredEvent::Result {
+                        call: "retry".to_string(),
+                        round: cp.round,
+                        result: json!({"error": format!("role `{role}` has no wake to re-ask")}),
+                    });
+                    cp.save(&ctx.branch_dir)?;
+                    continue;
+                };
+                let outcome =
+                    exec::retry_one(ctx, cp.round, &role, session, &last_wake, &mut branch_log)?;
+                match outcome {
+                    Ok((res, new_session)) => {
+                        let reply = branch_log.write_event(&EventRecord::Reply {
+                            round: cp.round,
+                            from: role.clone(),
+                            text: res.reply,
+                        })?;
+                        cp.sessions.insert(role.clone(), new_session);
+                        last.insert(
+                            role.clone(),
+                            exec::LastWake {
+                                prompt: last_wake.prompt,
+                            },
+                        );
+                        branch_log.write_event(&EventRecord::Unparsed {
+                            round: cp.round,
+                            who: role.clone(),
+                        })?;
+                        let mut replies = BTreeMap::new();
+                        replies.insert(role.clone(), reply);
+                        cp.undelivered_event = Some(UndeliveredEvent::Result {
+                            call: "retry".to_string(),
+                            round: cp.round,
+                            result: json!({
+                                "file": ctx.branch_dir.join("events.jsonl"),
+                                "replies": replies,
+                            }),
+                        });
+                        cp.save(&ctx.branch_dir)?;
+                    }
+                    Err(attempts) => {
+                        return pause_on_inference_exhausted(
+                            ctx,
+                            &mut cp,
+                            &mut branch_log,
+                            "retry",
+                            vec![exec::ExhaustedRole {
+                                role: role.clone(),
+                                attempts,
+                            }],
+                        );
+                    }
+                }
             }
             ParsedCall::Stop => {
                 cp.pending_call = Some(PendingCall::Stop {

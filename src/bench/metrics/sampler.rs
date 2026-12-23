@@ -151,7 +151,8 @@ impl ProcAcc {
         }
         if let (Some(a), Some(b), Some(prev_at)) = (self.prev_ticks, ticks, self.prev_at) {
             let dt = now.duration_since(prev_at).as_secs_f64().max(0.001);
-            self.cpu.push((b.saturating_sub(a) as f64 / ticks_per_sec() / dt) * 100.0);
+            self.cpu
+                .push((b.saturating_sub(a) as f64 / ticks_per_sec() / dt) * 100.0);
         }
         if ticks.is_some() {
             self.prev_ticks = ticks;

@@ -1,9 +1,9 @@
 // The registry: one slot per session, and the only way a turn starts.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 

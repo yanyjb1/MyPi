@@ -4,4 +4,6 @@ mod matrix;
 mod roles;
 mod schema;
 
-pub(crate) use schema::{BranchSpec, Experiment, ProbeSpec, ProbeWhen, RoleSpec, load, strip_spec_suffix};
+pub(crate) use schema::{
+    BranchSpec, Experiment, ProbeSpec, ProbeWhen, RoleSpec, load, strip_spec_suffix,
+};

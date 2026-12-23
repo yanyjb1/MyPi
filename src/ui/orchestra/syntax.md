@@ -1,6 +1,6 @@
 # Orchestra 编排器语法手册
 
-编排器是 MyPi 的一个前端，只通过 `ui::session` 与 IPC 和后端对话。引擎只维护一个业务状态：当前回合号 `round`（从 0 开始），回合语义由外部 `judge` 定义。judge 是主动方，通过 stdin/stdout 一问一答调用引擎内置函数（`say`、`wake`、`log`、`next_round`、`stop`）；引擎不在角色间转发发言，探针按回合自动分叉。
+编排器是 MyPi 的一个前端，只通过 `ui::session` 与 IPC 和后端对话。引擎只维护一个业务状态：当前回合号 `round`（从 0 开始），回合语义由外部 `judge` 定义。judge 是主动方，通过 stdin/stdout 一问一答调用引擎内置函数（`say`、`wake`、`log`、`next_round`、`probe`、`retry`、`stop`）；引擎不在角色间转发发言，探针按回合自动分叉。
 
 启动：`mypi conduct <实验名>.orchestrator.yml|.orch.yml [--web] [--resume <dir>]`。
 
@@ -87,7 +87,7 @@ probe:                     # 可选
 {"event": "end", "reason": "stop"}
 ```
 
-judge 发给引擎的调用（`call` 必须是五个内置函数之一，`state` 可选，表示刚发出该调用时的完整状态，引擎收到后立即落盘）：
+judge 发给引擎的调用（`call` 必须是内置函数之一
 
 ```json
 {"call": "wake", "args": {"陈明远": "天亮了，请发言。"}, "state": {"step": 1}}
@@ -101,6 +101,7 @@ judge 发给引擎的调用（`call` 必须是五个内置函数之一，`state`
 - `log`：`{"data": 任意 JSON}`，写入 `events.jsonl`。
 - `next_round`：执行当前回合 `after` 探针、回合号加一、新回合 `before` 探针；到达 `max_rounds` 时直接发 `end`。
 - `stop`：执行当前回合 `after` 探针，发 `end` 并关闭 judge stdin。
+- `retry`：`{"role": "角色名"}`，把该角色最近一次成功唤醒的原始 prompt 原样重问一遍；先无损回退到该轮之前再重跑，旧回复留存在分叉，返回 `{"file": "<分支 events.jsonl 路径>", "replies": {"角色名": {"offset": ..., "len": ...}}}`。仅在本次进程存活期间有效，resume 后不可用。
 
 ## 5. 输出
 

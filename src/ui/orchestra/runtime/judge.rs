@@ -82,10 +82,7 @@ pub(crate) struct Judge {
 }
 
 impl Judge {
-    pub(crate) fn spawn(
-        cmd: &str,
-        base_dir: &Path,
-    ) -> std::result::Result<Self, JudgeError> {
+    pub(crate) fn spawn(cmd: &str, base_dir: &Path) -> std::result::Result<Self, JudgeError> {
         let mut command = shell_command(cmd);
         command
             .current_dir(base_dir)

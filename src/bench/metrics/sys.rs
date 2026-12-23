@@ -100,7 +100,12 @@ pub(crate) fn read_threads(pid: u32) -> Option<usize> {
 // Count open file descriptors under /proc/<pid>/fd.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
-    Some(std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?.flatten().count())
+    Some(
+        std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .ok()?
+            .flatten()
+            .count(),
+    )
 }
 
 #[cfg(target_os = "linux")]

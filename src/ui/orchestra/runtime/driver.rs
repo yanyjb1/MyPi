@@ -329,7 +329,11 @@ fn drive_turn(
     })
 }
 
-fn lookup_turn_first_block(conn: &mut WorkerConn, session_id: i64, turn: i64) -> Result<Option<i64>> {
+fn lookup_turn_first_block(
+    conn: &mut WorkerConn,
+    session_id: i64,
+    turn: i64,
+) -> Result<Option<i64>> {
     let session = conn.ensure(Some(session_id))?;
     let reply = match send_and_wait(
         session,
@@ -348,6 +352,35 @@ fn lookup_turn_first_block(conn: &mut WorkerConn, session_id: i64, turn: i64) ->
                 .flatten()
         })
     }))
+}
+
+// The newest turn of `session` and its head block: a judge re-ask rewinds to just before the last reply.
+pub(crate) fn last_reask_failure(conn: &mut WorkerConn, session_id: i64) -> Result<TurnFailure> {
+    let session = conn.ensure(Some(session_id))?;
+    let reply = match send_and_wait(
+        session,
+        Frame::new("call", "init", json!({ "session": session_id })),
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            conn.discard();
+            return Err(e);
+        }
+    };
+    let span = reply["structure"].as_array().and_then(|turns| {
+        let last = turns.last()?;
+        let turn = last.get("turn").and_then(Value::as_i64)?;
+        let first_block = first_block_from_ranges(last.get("ranges")?)?;
+        Some((turn, first_block))
+    });
+    match span {
+        Some((turn, first_block)) => Ok(TurnFailure {
+            error: "judge asked to re-ask the last reply".to_string(),
+            turn: Some(turn),
+            first_block: Some(first_block),
+        }),
+        None => bail!("session {session_id} has no completed turn to re-ask"),
+    }
 }
 
 fn send_rewind(session: &Session, session_id: i64, turn: i64, first_block: i64) -> Result<i64> {

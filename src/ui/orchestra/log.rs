@@ -58,6 +58,10 @@ pub(crate) enum EventRecord {
         next_session: i64,
         error: String,
     },
+    Unparsed {
+        round: usize,
+        who: String,
+    },
     Pause {
         round: usize,
         reason: String,

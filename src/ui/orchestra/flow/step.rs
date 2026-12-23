@@ -10,7 +10,7 @@ use super::super::log::{BranchLog, EventRecord};
 use super::super::run::BranchCtx;
 use super::super::runtime::judge::Judge;
 use super::super::spec::ProbeWhen;
-use super::pause::{pause_on_inference_exhausted, BranchOutcome};
+use super::pause::{BranchOutcome, pause_on_inference_exhausted};
 
 // The `start` params: the branch matrix values plus this branch's seed, so the judge reads one object.
 fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
@@ -31,6 +31,7 @@ pub(crate) fn execute_pending_call(
     role_names: &[String],
     pending: PendingCall,
     cp: &mut Checkpoint,
+    last: &mut BTreeMap<String, exec::LastWake>,
     branch_log: &mut BranchLog,
     judge: &mut Judge,
 ) -> anyhow::Result<StepControl> {
@@ -73,6 +74,7 @@ pub(crate) fn execute_pending_call(
                 let batch = exec::infer_wake(ctx, cp.round, &cp.sessions, &remaining, branch_log)?;
                 cp.sessions.extend(batch.sessions);
                 replies.extend(batch.replies);
+                last.extend(batch.last);
                 if !batch.exhausted.is_empty() {
                     cp.pending_call = Some(PendingCall::Wake { turns, replies });
                     return Ok(StepControl::Finish(pause_on_inference_exhausted(

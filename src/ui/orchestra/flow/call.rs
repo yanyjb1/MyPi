@@ -21,6 +21,7 @@ pub(crate) enum ParsedCall {
     NextRound,
     Probe(ProbeRequest),
     Stop,
+    Retry { role: String },
 }
 
 pub(crate) fn parse_call(
@@ -132,6 +133,24 @@ pub(crate) fn parse_call(
                     as usize,
             };
             Ok(ParsedCall::Probe(ProbeRequest { who, ask, times }))
+        }
+        "retry" => {
+            let obj = raw
+                .args
+                .as_object()
+                .ok_or_else(|| invalid("`args` must be an object with `role`".into()))?;
+            let role = obj
+                .get("role")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("missing string field `args.role`".into()))?;
+            match roles.get(role) {
+                Some(spec) if !spec.human => {}
+                Some(_) => return Err(invalid(format!("role `{role}` is human, cannot retry"))),
+                None => return Err(invalid(format!("unknown role `{role}`"))),
+            }
+            Ok(ParsedCall::Retry {
+                role: role.to_string(),
+            })
         }
         "stop" => {
             if !raw.args.is_null() && !raw.args.is_object() {
