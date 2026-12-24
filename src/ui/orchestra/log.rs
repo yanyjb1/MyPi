@@ -172,7 +172,9 @@ impl BranchLog {
 
     pub(crate) fn write_event(&mut self, rec: &EventRecord) -> Result<RecordRef> {
         let record_ref = write_json_line(&mut self.events, &mut self.events_pos, rec)?;
-        self.events.flush()?;
+        if !matches!(rec, EventRecord::Log { .. }) {
+            self.events.flush()?;
+        }
         Ok(record_ref)
     }
 

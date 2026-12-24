@@ -318,23 +318,40 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
             return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &label, err);
         }
 
-        let raw_call = match judge.read_call() {
-            Ok(c) => c,
-            Err(err) => {
-                return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &label, err);
-            }
-        };
+        let (next_state, parsed) = loop {
+            let raw_call = match judge.read_call() {
+                Ok(c) => c,
+                Err(err) => {
+                    return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &label, err);
+                }
+            };
 
-        let parsed = match parse_call(&raw_call, &ctx.branch.spec.roles) {
-            Ok(p) => p,
-            Err(err) => {
-                return pause_on_judge_error(ctx, &mut cp, &mut branch_log, &raw_call.call, err);
+            let parsed = match parse_call(&raw_call, &ctx.branch.spec.roles) {
+                Ok(p) => p,
+                Err(err) => {
+                    return pause_on_judge_error(
+                        ctx,
+                        &mut cp,
+                        &mut branch_log,
+                        &raw_call.call,
+                        err,
+                    );
+                }
+            };
+
+            if let ParsedCall::Log { data } = parsed {
+                branch_log.write_event(&EventRecord::Log {
+                    round: cp.round,
+                    data,
+                })?;
+                continue;
             }
+            break (raw_call.state, parsed);
         };
 
         // Call validated: consume undelivered event and persist updated judge state.
         cp.undelivered_event = None;
-        if let Some(st) = raw_call.state {
+        if let Some(st) = next_state {
             cp.judge_state = st;
         }
 
@@ -362,18 +379,7 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 });
                 cp.save(&ctx.branch_dir)?;
             }
-            ParsedCall::Log { data } => {
-                branch_log.write_event(&EventRecord::Log {
-                    round: cp.round,
-                    data,
-                })?;
-                cp.undelivered_event = Some(UndeliveredEvent::Result {
-                    call: "log".to_string(),
-                    round: cp.round,
-                    result: json!({}),
-                });
-                cp.save(&ctx.branch_dir)?;
-            }
+            ParsedCall::Log { .. } => unreachable!("log frames are consumed before suspension"),
             ParsedCall::Wake(wake_map) => {
                 let turns = build_wake_turns(&mut cp.inboxes, wake_map);
                 branch_log.write_event(&EventRecord::Wake {
