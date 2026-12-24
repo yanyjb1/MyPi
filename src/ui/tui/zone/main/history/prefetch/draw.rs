@@ -214,14 +214,13 @@ impl Draw<'_> {
             }
             Start::Pin(at) => self.run.body_len() + at,
             Start::At(id, row) => {
-                let (rows, ended) = self.fixed(id, row, height);
-                if ended {
-                    *self.start = Start::Latest;
-                    return self.render(height, accent);
-                }
+                let (rows, _) = self.fixed(id, row, height);
                 let top = self.run.index_of(id, row).unwrap_or(0);
                 self.run.trim(top, top + height);
-                return rows.iter().map(|row| row.paint(accent)).collect();
+                let mut lines: Vec<Line<'static>> =
+                    rows.iter().map(|row| row.paint(accent)).collect();
+                lines.resize_with(height, Line::default);
+                return lines;
             }
         };
         let mut lines: Vec<Line<'static>> = self
@@ -242,6 +241,12 @@ impl Draw<'_> {
         };
         let mut reached_end = false;
         for _ in 0..count.max(1) {
+            if !older
+                && matches!(at, Start::At(id, row) if self.fixed(id, row, height).1)
+            {
+                reached_end = true;
+                break;
+            }
             let moved = match at {
                 Start::Pin(0) if older => self.pin_up(),
                 Start::Pin(row) if older => Some(Start::Pin(row - 1)),
@@ -269,7 +274,18 @@ impl Draw<'_> {
                 None => break,
             }
         }
-        *self.start = if reached_end { Start::Latest } else { at };
+        *self.start = if reached_end
+            || (!older
+                && match at {
+                    Start::Latest => true,
+                    Start::Pin(row) => self.run.pin_len().saturating_sub(row) <= height,
+                    Start::At(id, row) => self.fixed(id, row, height).1,
+                })
+        {
+            Start::Latest
+        } else {
+            at
+        };
     }
 
     // Where a focus would put the window, and what it still needs before landing.
