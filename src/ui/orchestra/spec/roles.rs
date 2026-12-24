@@ -35,6 +35,7 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                     let mut expanded = role.clone();
                     expanded.from = None;
                     expanded.count = None;
+                    expanded.group = name.clone();
                     let mut vars = BTreeMap::new();
                     let mut label = None;
                     for (i, (column, value)) in header.iter().zip(row).enumerate() {
@@ -65,6 +66,7 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                     let mut expanded = role.clone();
                     expanded.from = None;
                     expanded.count = None;
+                    expanded.group = name.clone();
                     let mut vars = BTreeMap::new();
                     vars.insert("name".to_string(), key.clone());
                     vars.insert("index".to_string(), row_index.to_string());
@@ -81,7 +83,9 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                 groups.insert(name, keys);
             }
             (None, None) => {
-                if roles.insert(name.clone(), role).is_some() {
+                let mut concrete = role;
+                concrete.group = name.clone();
+                if roles.insert(name.clone(), concrete).is_some() {
                     bail!("role `{name}` collides with an expanded role key");
                 }
             }

@@ -63,6 +63,8 @@ pub(crate) struct Spec {
 pub(crate) struct RoleSpec {
     #[serde(default)]
     pub human: bool,
+    #[serde(skip)]
+    pub group: String,
     #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]

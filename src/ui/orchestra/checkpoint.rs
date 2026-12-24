@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::log::RecordRef;
+use super::runtime::judge::RoleInfo;
 
 const CHECKPOINT_FILE: &str = "checkpoint.json";
 
@@ -68,7 +69,7 @@ pub(crate) enum PendingCall {
 pub(crate) enum UndeliveredEvent {
     Start {
         round: usize,
-        roles: Vec<String>,
+        roles: Vec<RoleInfo>,
         params: BTreeMap<String, Value>,
     },
     Result {

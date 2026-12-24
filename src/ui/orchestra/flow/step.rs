@@ -8,15 +8,34 @@ use super::super::checkpoint::{Checkpoint, PendingCall, UndeliveredEvent};
 use super::super::exec;
 use super::super::log::{BranchLog, EventRecord};
 use super::super::run::BranchCtx;
-use super::super::runtime::judge::Judge;
+use super::super::runtime::judge::{Judge, RoleInfo};
 use super::super::spec::ProbeWhen;
 use super::pause::{BranchOutcome, pause_on_inference_exhausted};
 
-// The `start` params: the branch matrix values plus this branch's seed, so the judge reads one object.
+// The `start` params: branch matrix values plus seed and max_rounds, so the judge reads one object.
 fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
     let mut params = ctx.branch.params.clone();
     params.insert("seed".to_string(), serde_json::json!(ctx.branch.seed));
+    params.insert(
+        "max_rounds".to_string(),
+        serde_json::json!(ctx.branch.spec.max_rounds),
+    );
     params
+}
+
+fn start_roles(ctx: &BranchCtx<'_>, role_names: &[String]) -> Vec<RoleInfo> {
+    role_names
+        .iter()
+        .map(|name| {
+            let spec = &ctx.branch.spec.roles[name];
+            RoleInfo {
+                name: name.clone(),
+                group: spec.group.clone(),
+                label: spec.label.clone(),
+                vars: spec.vars.clone(),
+            }
+        })
+        .collect()
 }
 
 // What one advanced call tells the branch loop to do next.
@@ -57,7 +76,7 @@ pub(crate) fn execute_pending_call(
             }
             cp.undelivered_event = Some(UndeliveredEvent::Start {
                 round: 0,
-                roles: role_names.to_vec(),
+                roles: start_roles(ctx, role_names),
                 params: start_params(ctx),
             });
             cp.save(&ctx.branch_dir)?;

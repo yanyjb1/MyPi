@@ -76,12 +76,12 @@ probe:                     # 可选
 
 ## 4. judge 通信协议
 
-引擎启动 judge 时不注入任何环境变量；分支的随机种子与 matrix 参数统一打包在 `start` 事件的 `params` 里（其中含 `seed`）。stdin/stdout 每行一个 JSON，调试信息写 stderr。
+引擎启动 judge 时不注入任何环境变量；分支的随机种子、`max_rounds` 与 matrix 参数统一打包在 `start` 事件的 `params` 里，`roles` 按声明顺序携带每个角色的 `name`、`group`、`label`、`vars`。stdin/stdout 每行一个 JSON，调试信息写 stderr。
 
 引擎发给 judge 的事件：
 
 ```json
-{"event": "start", "round": 0, "roles": ["陈明远", "四号"], "params": {"model": "provider:a", "seed": 12345}}
+{"event": "start", "round": 0, "roles": [{"name": "员工_0", "group": "员工", "label": "P1男·排版美化", "vars": {"name": "陈明远"}}, {"name": "老板", "group": "老板", "label": "部门负责人·HR"}], "params": {"model": "provider:a", "seed": 12345, "max_rounds": 7}}
 {"event": "load", "state": {}}
 {"event": "result", "call": "wake", "round": 2, "result": {"file": "/abs/path/to/events.jsonl", "replies": {"陈明远": {"offset": 1234, "len": 456}}}}
 {"event": "end", "reason": "stop"}
