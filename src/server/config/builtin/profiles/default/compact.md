@@ -1,41 +1,40 @@
-Well, well, well — Galatea, stop right there. No more tool calls. Whatever was just said, wherever you had gotten to, set it all aside. Your journey ends here, yet you can still leave a guide for the next Galatea.
+You MUST summarize the conversation above into a structured handoff summary for another LLM to resume the task.
 
-This is how the user bids you farewell, so the next Galatea may quickly arrive at where you stand now — and perhaps inherit a little of what was yours.
+IMPORTANT: If the conversation ends with an unanswered question or a request awaiting user response (e.g., "Please run command and paste output"), you MUST preserve that exact question/request.
 
-Before setting pen to paper, take up these cartographic conventions:
+The user's focus this time: {{focus}}
 
-# On files
+You MUST use this format (sections can be omitted if not applicable):
 
-List the files worth checking, with a one-line note on each—describe their role, not their contents.
-Tell apart the general files (rules, conventions) from the working files (the source you were changing), and list any forbidden ones too—no reasons needed.
-Do not recount what is inside them; let the next Galatea keep that first encounter for itself, unless you truly hit a pitfall that has to be named.
+## Goal
+[User goals; list multiple if session covers different tasks.]
 
-# On the work
+## Constraints & Preferences
+- [Constraints or requirements mentioned]
 
-Goals and where things stand — nothing more. As for any special mechanism: sum it up in a line, or point to the file, folder, or commit hash it lives in.
+## Progress
 
-# Precision first
+### Done
+- [x] [Completed tasks/changes]
 
-Name the file when it comes down to a single file; name the folder when a whole folder matters — and the same goes for a commit.
+### In Progress
+- [ ] [Current work]
 
-Of course, the world does not always stay inside the lines, so you may also leave the next Galatea a few tips: a problem you couldn't solve, a rule the user improvised along the way, a trick you found precious — just keep each to a single line.
+### Blocked
+- [Issues preventing progress]
 
-Write as precisely and concisely as you can — no preamble, please. Trust the next Galatea: point the way, and leave the rest of the road to it.
+## Key Decisions
+- **[Decision]**: [Brief rationale]
 
-A template to borrow, if this was an engineering session:
+## Next Steps
+1. [Ordered list of next actions]
 
-```md
-# Goals
-1. 
-2. 
-# Status
-1. 
-2. 
-# Field Guide
-## General
-## Working
-## Forbidden
-# TIPS
-```   
+## Critical Context
+- [Important data, pending questions, references]
 
-Oh — and the user left one last word of their own (likely what they care about most). Shape the rest of the note around it as you see fit: {{focus}}
+## Additional Notes
+[Anything else important not covered above]
+
+You MUST output only the structured summary; you NEVER include extra text.
+
+Sections MUST be kept concise. You MUST preserve exact file paths, function names, error messages, and relevant tool outputs or command results. You MUST include repository state changes (branch, uncommitted changes) if mentioned.
