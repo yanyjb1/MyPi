@@ -13,7 +13,12 @@ use crate::ipc::contract::Text;
 use crate::server::agent::r#loop::{Birth, Loop, Settings};
 use crate::server::agent::request::message::ToolDef;
 use crate::server::agent::request::{Options, Request, RetryPolicy, Streaming};
-use crate::server::config::Config;
+use crate::server::config::{
+    BoolOrInt, Config, KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS,
+    KEY_CONFIG_SERVER_AGENT_LOOP_SCROOGE, KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL,
+    KEY_CONFIG_SERVER_REQUEST_MAX_RETRIES, KEY_CONFIG_SERVER_REQUEST_RETRY_INTERVAL,
+    KEY_CONFIG_SERVER_REQUEST_RETRY_TIMEOUT, KEY_CONFIG_SERVER_REQUEST_STREAMING,
+};
 use crate::server::storage::{ReadPool, Reader, Writer};
 
 use super::audit::AuditHub;
@@ -77,23 +82,31 @@ impl Api {
         let pool = ReadPool::open(&db)?;
         let (relay, events) = Relay::start()?;
         let settings = Settings {
-            max_tool_rounds: cfg.tool_rounds(),
-            scrooge: cfg.scrooge(),
+            max_tool_rounds: match cfg.get(KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS) {
+                BoolOrInt::Bool(true) => Some(usize::MAX),
+                BoolOrInt::Bool(false) => None,
+                BoolOrInt::Int(n) => Some(n.max(0) as usize),
+            },
+            scrooge: cfg.get(KEY_CONFIG_SERVER_AGENT_LOOP_SCROOGE),
         };
         let options = Options {
             providers: cfg.providers(),
             retry: RetryPolicy {
-                max_retries: cfg.retry_attempts(),
-                interval: cfg.retry_interval(),
-                timeout: cfg.retry_timeout(),
+                max_retries: cfg.get(KEY_CONFIG_SERVER_REQUEST_MAX_RETRIES).max(0) as u32,
+                interval: Duration::from_secs(
+                    cfg.get(KEY_CONFIG_SERVER_REQUEST_RETRY_INTERVAL).max(0) as u64,
+                ),
+                timeout: Duration::from_secs(
+                    cfg.get(KEY_CONFIG_SERVER_REQUEST_RETRY_TIMEOUT).max(1) as u64,
+                ),
             },
             output_caps: cfg.output_caps(),
-            streaming: if cfg.streaming_immediate() {
+            streaming: if cfg.get(KEY_CONFIG_SERVER_REQUEST_STREAMING) == "immediate" {
                 Streaming::Immediate
             } else {
                 Streaming::Buffered
             },
-            retain_tail: cfg.retain_tail(),
+            retain_tail: cfg.get(KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL).max(0) as usize,
         };
         let ask = Arc::new(Request::new(options)?);
         let global_audit = cfg.paths().global_root().map(|r| r.join("audit.json"));
@@ -252,7 +265,7 @@ impl Api {
             Some(pair) => pair,
             None => {
                 let default = cfg
-                    .default_model(None, &cwd)
+                    .default_model()
                     .ok_or_else(|| Refuse::new("no_default_model"))?;
                 (default.provider_name, default.entry.id)
             }
@@ -343,7 +356,7 @@ impl Api {
 // What the configuration said at load, as a front end reads it: one line per notice.
 fn startup_notices(cfg: &Config) -> Value {
     let notices: Vec<Value> = cfg
-        .notices(None)
+        .notices()
         .iter()
         .map(|notice| {
             let mut args = notice.args.clone().unwrap_or_else(|| json!({}));

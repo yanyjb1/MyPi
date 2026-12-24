@@ -10,7 +10,7 @@ use crate::platform::proc::{Origin, Process};
 use super::super::driver::Seat;
 use super::browser::Browser;
 use super::port::{free_port, port_alive};
-use crate::server::config::BrowserOptions;
+use crate::browser::BrowserOptions;
 
 // How long a launched browser gets to open its port before it is called a failure.
 const PORT_WAIT: Duration = Duration::from_secs(15);

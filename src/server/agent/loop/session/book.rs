@@ -20,6 +20,18 @@ use crate::server::agent::request::live::{Element, Event, Stream};
 use crate::server::agent::tools::contract::call::{Batch, Cwd};
 use crate::server::agent::tools::contract::env::{Aliases, Defaults};
 use crate::server::agent::tools::contract::view::Source;
+use crate::server::config::{
+    KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS, KEY_CONFIG_SERVER_AGENT_SUBAGENT_TIMEOUT_SECS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN, KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT, KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX, KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT,
+};
 use crate::server::storage::{ReadPool, Writer};
 
 // What a caller needs to open one session. The caller resolves the profile or the session's meta row; the loop never reads either.
@@ -101,9 +113,18 @@ impl Loop {
         cfg: &crate::server::config::Config,
         auditor: Option<Arc<dyn crate::server::agent::tools::contract::audit::Auditor>>,
     ) -> anyhow::Result<Self> {
-        let export = Arc::new(super::export::Files::new(pool.clone(), cfg.export_dir()));
-        let (lines, bytes) = cfg.limits();
-        let (deep, fold) = cfg.grep_limits();
+        let export = Arc::new(super::export::Files::new(
+            pool.clone(),
+            crate::platform::env::temp_dir().join("mypi"),
+        ));
+        let limits = crate::server::agent::tools::contract::env::Limits {
+            lines: count(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES)),
+            bytes: count(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES)),
+        };
+        let grep = crate::server::agent::tools::contract::env::GrepLimits {
+            deep: count(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX)),
+            fold: count(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX)),
+        };
         let global_root = cfg
             .paths()
             .global_root()
@@ -126,18 +147,31 @@ impl Loop {
             );
         }
         let defaults = Defaults {
-            limits: crate::server::agent::tools::contract::env::Limits { lines, bytes },
-            grep: crate::server::agent::tools::contract::env::GrepLimits { deep, fold },
+            limits,
+            grep,
             shell: crate::server::agent::tools::contract::env::ShellEnv {
-                timeout: cfg.shell_timeout(),
+                timeout: count_secs(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT)),
                 backend: cfg.shell()?,
             },
-            aliases: cfg.aliases(),
+            aliases: cfg
+                .get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES)
+                .iter()
+                .filter_map(|entry| {
+                    crate::server::config::split_alias(entry).ok()
+                })
+                .collect(),
             models,
-            default_budget: cfg.subagent_budget(),
-            persistent_docs: cfg.persistent_docs().into(),
-            lang_support: cfg.fs_lang_support(),
-            audit_yourself: cfg.audit_yourself(),
+            default_budget: cfg
+                .get(KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS)
+                .clamp(0, u32::MAX as i64) as u32,
+            persistent_docs: cfg
+                .get(KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS)
+                .iter()
+                .map(|doc| doc.trim().to_ascii_uppercase())
+                .filter(|doc| !doc.is_empty())
+                .collect(),
+            lang_support: cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT),
+            audit_yourself: cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF),
             auditor,
             export,
             global_agents: global_root.join("agents"),
@@ -146,7 +180,16 @@ impl Loop {
             rules: cfg.web_rules(),
             #[cfg(feature = "browser")]
             browser: Arc::new(crate::browser::Setup {
-                options: cfg.browser(),
+                options: crate::browser::BrowserOptions {
+                    bin: cfg
+                        .get(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN)
+                        .map(PathBuf::from),
+                    profile_dir: cfg
+                        .get(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR)
+                        .map(PathBuf::from),
+                    idle: count_secs(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS)),
+                    extra_args: cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS),
+                },
             }),
         };
         let inner = Arc::new(Inner {
@@ -160,7 +203,7 @@ impl Loop {
             slots,
             defaults: Arc::new(defaults),
             visions,
-            task_timeout: cfg.task_timeout(),
+            task_timeout: count_secs(cfg.get(KEY_CONFIG_SERVER_AGENT_SUBAGENT_TIMEOUT_SECS)),
         });
         inner.slots.attach(&inner);
         Ok(Self { inner })
@@ -604,4 +647,14 @@ fn next_start(handle: &Handle) -> Option<Next> {
         return Some(Next::Wake(text));
     }
     handle.mailbox.take().map(Next::Send)
+}
+
+// A count a config value holds: never negative.
+fn count(value: i64) -> usize {
+    value.max(0) as usize
+}
+
+// A number of seconds a config value holds: at least one.
+fn count_secs(value: i64) -> std::time::Duration {
+    std::time::Duration::from_secs(value.max(1) as u64)
 }

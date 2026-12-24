@@ -1,4 +1,5 @@
-use super::super::registry::{self, Value};
+use super::super::registry::Value;
+use super::fields;
 use super::types::{ModelEntry, ModelsConfig, Provider, ResolvedModel};
 
 impl ModelsConfig {
@@ -77,7 +78,7 @@ impl ModelsConfig {
         let rest = key
             .strip_prefix("models.model.")
             .ok_or_else(|| format!("unknown key: {key}"))?;
-        for suffix in registry::model_suffixes() {
+        for suffix in fields::SUFFIXES {
             let tail = format!(".{suffix}");
             let Some(address) = rest.strip_suffix(&tail) else {
                 continue;
@@ -86,13 +87,13 @@ impl ModelsConfig {
                 .model_by_id(address)
                 .ok_or_else(|| format!("unknown model: {address}"))?;
             let entry = &model.entry;
-            return match suffix.as_str() {
+            return match *suffix {
                 "subagent" => Ok(Value::Bool(entry.subagent)),
                 "id" => Ok(Value::Text(entry.id.clone())),
                 "name" => Ok(Value::Text(entry.display_name().to_string())),
                 "currency" => Ok(Value::Text(entry.currency.as_str().to_string())),
-                "contextWindow" => Ok(optional_int(entry.context_window)),
-                "maxOutputTokens" => Ok(optional_int(entry.max_output_tokens)),
+                "contextWindow" => Ok(capped(entry.context_window)),
+                "maxOutputTokens" => Ok(capped(entry.max_output_tokens)),
                 "vision" => Ok(Value::Bool(entry.vision)),
                 "reasoningEfforts" => Ok(Value::List(
                     entry
@@ -124,12 +125,9 @@ impl ModelsConfig {
     }
 }
 
-fn optional_int(value: Option<u64>) -> Value {
-    match value {
-        Some(n) if n <= i64::MAX as u64 => Value::Int(n as i64),
-        Some(_) => Value::Int(i64::MAX),
-        None => Value::Null,
-    }
+// A stored cap, as a keyed read answers it.
+fn capped(value: u64) -> Value {
+    Value::Int(value.min(i64::MAX as u64) as i64)
 }
 
 pub fn is_model_key(key: &str) -> bool {

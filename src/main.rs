@@ -12,7 +12,8 @@ use mypi::platform::proc;
 use mypi::platform::time;
 use mypi::server::api::Api;
 use mypi::server::config::{
-    Config, KEY_CONFIG_SERVER_PLATFORM_IPC, KEY_CONFIG_SERVER_PLATFORM_TIMEZONE,
+    Config, KEY_CONFIG_SERVER_PLATFORM_HOME, KEY_CONFIG_SERVER_PLATFORM_IPC,
+    KEY_CONFIG_SERVER_PLATFORM_TIMEZONE,
 };
 use mypi::server::storage;
 use mypi::ui::bridge;
@@ -128,7 +129,7 @@ fn run_server(db: &Path) -> anyhow::Result<()> {
     };
     init_time(&cfg);
     init_home(&cfg);
-    let endpoint = Endpoint::for_db(db, ipc_kind(&cfg));
+    let endpoint = Endpoint::for_db(db, ipc_kind(&cfg)?);
     let served = server::run(Api::open(db.to_path_buf(), cfg)?, db, endpoint, claim);
     #[cfg(feature = "browser")]
     mypi::browser::shutdown();
@@ -179,35 +180,32 @@ fn run_orchestra(path: &Path, cli: &Cli) -> anyhow::Result<()> {
     )
 }
 
-// The endpoint kind this process asks for.
-fn ipc_kind(cfg: &Config) -> Kind {
-    let value = cfg
-        .get(KEY_CONFIG_SERVER_PLATFORM_IPC, None)
-        .expect("config.server.platform.ipc must be readable");
-    let name = value
-        .as_text()
-        .expect("config.server.platform.ipc must be text");
-    let Some(kind) = Kind::from_name(name) else {
-        panic!(
+// The endpoint kind this process asks for; a name this platform does not take stops the start.
+fn ipc_kind(cfg: &Config) -> anyhow::Result<Kind> {
+    let name = cfg.get(KEY_CONFIG_SERVER_PLATFORM_IPC);
+    Kind::from_name(name.trim()).ok_or_else(|| {
+        anyhow::anyhow!(
             "config.server.platform.ipc: `{name}` is not one of {}",
             Kind::NAMES.join(", ")
         )
-    };
-    kind
+    })
 }
 
 // The time zone by name; an unset key leaves the system's.
 fn init_time(cfg: &Config) {
-    let zone = cfg
-        .get(KEY_CONFIG_SERVER_PLATFORM_TIMEZONE, None)
-        .ok()
-        .and_then(|value| value.as_text().map(str::to_string));
+    let zone = cfg.get(KEY_CONFIG_SERVER_PLATFORM_TIMEZONE);
     time::init(zone.as_deref());
 }
 
 // What `~` stands for: the configured directory, else nothing and the platform's own home answers.
 fn init_home(cfg: &Config) {
-    mypi::platform::env::anchor(cfg.home());
+    let named = cfg.get(KEY_CONFIG_SERVER_PLATFORM_HOME);
+    let named = named
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    mypi::platform::env::anchor(named);
 }
 
 // The front end on an open connection: read the launch directory, pick the first zone, go.

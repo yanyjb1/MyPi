@@ -39,13 +39,14 @@ pub struct Options {
 }
 
 impl Options {
-    // The cap one address runs with.
-    fn cap(&self, transport: &super::contract::Transport) -> u32 {
+// The cap one address runs with; the model table declares one per address, so a missing one is a
+// session naming a model that file no longer carries.
+    fn cap(&self, transport: &super::contract::Transport) -> Result<u32> {
         let address = format!("{}:{}", transport.provider, transport.model);
-        match self.output_caps.get(&address) {
-            Some(cap) => *cap,
-            None => panic!("models.yml: {address} has no maxOutputTokens"),
-        }
+        self.output_caps
+            .get(&address)
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("models.yml carries no maxOutputTokens for {address}"))
     }
 }
 
@@ -94,7 +95,7 @@ impl Request {
         let client = self.client(&ctx.transport)?;
         let req = assembly::build(
             client.model(),
-            self.options.cap(&ctx.transport),
+            self.options.cap(&ctx.transport)?,
             true,
             &ctx.system,
             messages,

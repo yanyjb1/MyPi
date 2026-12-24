@@ -7,6 +7,7 @@ mod halt;
 mod html;
 pub mod lifecycle;
 mod ops;
+mod options;
 mod page;
 mod process;
 mod run;
@@ -17,5 +18,6 @@ mod url;
 
 pub use args::WebArgs;
 pub use lifecycle::{Setup, shutdown};
+pub use options::BrowserOptions;
 pub use run::run;
 pub use session::close_session;

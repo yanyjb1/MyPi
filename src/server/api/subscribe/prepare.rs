@@ -35,7 +35,10 @@ fn wanted(api: &Api, session: i64, ask: &Value) -> Result<bool, Refuse> {
     if opt_bool_of(ask, "prepare")?.unwrap_or(false) {
         return Ok(true);
     }
-    if !api.cfg().auto_prepare() {
+    if !api
+        .cfg()
+        .get(crate::server::config::KEY_CONFIG_SERVER_AGENT_LOOP_AUTO_PREPARE)
+    {
         return Ok(false);
     }
     let reader = api.reader()?;

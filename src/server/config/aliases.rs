@@ -1,7 +1,7 @@
-//! `name=command` entries of the user alias list.
+// The `name=command` entries of the user alias list.
 
-/// The name before the first `=`, the command after it; both trimmed and non-empty.
-pub(super) fn split(entry: &str) -> Result<(String, String), String> {
+// The name before the first `=`, the command after it; both trimmed and non-empty.
+pub fn split(entry: &str) -> Result<(String, String), String> {
     let Some((name, command)) = entry.split_once('=') else {
         return Err("expected `name=command`".into());
     };

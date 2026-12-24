@@ -50,7 +50,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         Some(pair) => pair,
         None => {
             let default = cfg
-                .default_model(profile.as_deref(), &cwd)
+                .default_model()
                 .ok_or_else(|| Refuse::new("no_default_model"))?;
             (default.provider_name, default.entry.id)
         }
@@ -69,7 +69,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         Some(map) if !map.is_empty() => render_vars(&resolved.system, map),
         _ => resolved.system,
     };
-    if cfg.skill_auto_injection() {
+    if cfg.get(crate::server::config::KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION) {
         let index = crate::server::agent::tools::skill::index(&cwd);
         if !index.is_empty() {
             system.push_str("\n\n");

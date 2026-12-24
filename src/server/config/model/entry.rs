@@ -6,7 +6,7 @@ use serde_yaml::{Mapping, Value as Yaml};
 use crate::server::config::Effort;
 
 use super::super::notice::{ConfigNotice, warn, warn_args};
-use super::super::registry;
+use super::fields;
 use super::parse::unknown_keys;
 use super::sampling::Sampling;
 use super::types::{Cost, Currency, ModelEntry};
@@ -19,8 +19,7 @@ pub(super) fn parse_model(
 ) -> Option<ModelEntry> {
     let map = raw.as_mapping()?;
     let key = format!("{base}.models");
-    let allowed: Vec<&str> = registry::model_fields().collect();
-    unknown_keys(map, &allowed, &key, file, notices);
+    unknown_keys(map, fields::MODEL, &key, file, notices);
     let id = match map.get("id") {
         None => {
             notices.push(warn(&key, file, "config_id_missing", "entry skipped"));
@@ -48,8 +47,12 @@ pub(super) fn parse_model(
             }
         },
     };
-    let context_window = optional_u64(map, "contextWindow", &key, file, notices);
-    let max_output_tokens = optional_u64(map, "maxOutputTokens", &key, file, notices);
+    let Some(context_window) = required_u64(map, "contextWindow", &key, file, notices) else {
+        return None;
+    };
+    let Some(max_output_tokens) = required_u64(map, "maxOutputTokens", &key, file, notices) else {
+        return None;
+    };
     let currency = match map.get("currency").and_then(Yaml::as_str) {
         None => Currency::CNY,
         Some(raw) => match Currency::parse(raw) {
@@ -144,8 +147,7 @@ fn parse_sampling(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNo
         notices.push(warn(base, file, "config_sampling_not_mapping", "absent"));
         return Sampling::default();
     };
-    let allowed: Vec<&str> = registry::sampling_fields().collect();
-    unknown_keys(map, &allowed, &format!("{base}.sampling"), file, notices);
+    unknown_keys(map, fields::SAMPLING, &format!("{base}.sampling"), file, notices);
     let mut sampling = Sampling::default();
     for (field, slot) in [
         ("temperature", &mut sampling.temperature),
@@ -190,8 +192,7 @@ fn parse_cost(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNotice
         notices.push(warn(base, file, "config_cost_not_mapping", "zero prices"));
         return Cost::default();
     };
-    let allowed: Vec<&str> = registry::cost_fields().collect();
-    unknown_keys(map, &allowed, &format!("{base}.cost"), file, notices);
+    unknown_keys(map, fields::COST, &format!("{base}.cost"), file, notices);
     let mut cost = Cost::default();
     for (field, slot) in [
         ("input", &mut cost.input),
@@ -227,27 +228,23 @@ fn parse_cost(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNotice
     cost
 }
 
-fn optional_u64(
+// A field the table cannot work without: a missing or unusable one fails the entry.
+fn required_u64(
     map: &Mapping,
     field: &str,
     key: &str,
     file: &str,
     notices: &mut Vec<ConfigNotice>,
 ) -> Option<u64> {
-    match map.get(field) {
-        None | Some(Yaml::Null) => None,
-        Some(value) => match value.as_u64() {
-            Some(number) => Some(number),
-            None => {
-                notices.push(warn_args(
-                    key,
-                    file,
-                    "config_uint_bad",
-                    "absent",
-                    json!({"field": field}),
-                ));
-                None
-            }
-        },
+    if let Some(value) = map.get(field).and_then(Yaml::as_u64) {
+        return Some(value);
     }
+    notices.push(warn_args(
+        key,
+        file,
+        "config_uint_bad",
+        "entry skipped",
+        json!({"field": field}),
+    ));
+    None
 }

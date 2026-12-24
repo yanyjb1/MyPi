@@ -17,7 +17,9 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Value, Refus
     if api.relay().busy(session) {
         return Err(Refuse::new("busy"));
     }
-    let prune = api.cfg().prune_on_rewind();
+    let prune = api
+        .cfg()
+        .get(crate::server::config::KEY_CONFIG_SERVER_PRUNE_ON_REWIND);
     let target_session = api.writer().rewind(Target {
         session,
         turn,

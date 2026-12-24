@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::browser::driver::Seat;
 use crate::browser::process;
 use crate::browser::tabs;
-use crate::server::config::BrowserOptions;
+use crate::browser::BrowserOptions;
 
 use super::{idle, timer};
 

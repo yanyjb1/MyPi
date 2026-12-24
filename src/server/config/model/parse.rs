@@ -3,7 +3,7 @@ use serde_json::json;
 use serde_yaml::{Mapping, Value as Yaml};
 
 use super::super::notice::{ConfigNotice, warn, warn_args};
-use super::super::registry;
+use super::fields;
 use super::protocol::ProtocolId;
 use super::types::{ModelEntry, ModelsConfig, Provider};
 
@@ -43,8 +43,7 @@ pub fn parse(text: &str, file: &str) -> anyhow::Result<(ModelsConfig, Vec<Config
             notices.push(warn(&key, file, "config_provider_not_mapping", "skipped"));
             continue;
         };
-        let allowed: Vec<&str> = registry::provider_fields().collect();
-        unknown_keys(map, &allowed, &key, file, &mut notices);
+        unknown_keys(map, fields::PROVIDER, &key, file, &mut notices);
         let base_url = match text_field(map, "baseUrl") {
             Some(v) if v.starts_with("http://") || v.starts_with("https://") => v.to_string(),
             Some(_) => {

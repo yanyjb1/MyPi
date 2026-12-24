@@ -2,7 +2,7 @@ use super::super::schema::KEYS;
 use super::types::{BoolOrInt, Key, Value};
 
 pub fn lookup(full: &str) -> Option<&'static Key> {
-    KEYS.iter().find(|k| k.full == full && k.queryable)
+    KEYS.iter().find(|k| k.full == full)
 }
 
 pub fn is_config_key(full: &str) -> bool {
@@ -20,14 +20,6 @@ pub fn is_config_prefix(prefix: &str) -> bool {
 
 pub fn config_keys() -> impl Iterator<Item = &'static Key> {
     KEYS.iter().filter(|k| k.head == "config")
-}
-
-pub fn provider_key(provider: &str, field: &str) -> String {
-    format!("models.provider.{provider}.{field}")
-}
-
-pub fn model_key(address: &str, field: &str) -> String {
-    format!("models.model.{address}.{field}")
 }
 
 pub fn template() -> String {
@@ -83,51 +75,4 @@ fn yaml_scalar(value: &Value) -> String {
         Value::BoolOrInt(BoolOrInt::Int(i)) => i.to_string(),
         Value::Null => "null".into(),
     }
-}
-
-const MODEL_PREFIX: &str = "model.<address>";
-
-pub fn provider_fields() -> impl Iterator<Item = &'static str> {
-    KEYS.iter()
-        .filter(|k| k.head == "models" && k.path == "provider.<name>")
-        .map(|k| k.name)
-}
-
-pub fn model_fields() -> impl Iterator<Item = &'static str> {
-    KEYS.iter()
-        .filter(|k| k.head == "models" && k.path.starts_with(MODEL_PREFIX))
-        .map(|k| {
-            if k.path == MODEL_PREFIX {
-                k.name
-            } else {
-                k.path[MODEL_PREFIX.len() + 1..]
-                    .split('.')
-                    .next()
-                    .unwrap_or("")
-            }
-        })
-}
-
-pub fn cost_fields() -> impl Iterator<Item = &'static str> {
-    KEYS.iter()
-        .filter(|k| k.head == "models" && k.path.starts_with("model.<address>.cost"))
-        .map(|k| k.name)
-}
-
-pub fn sampling_fields() -> impl Iterator<Item = &'static str> {
-    KEYS.iter()
-        .filter(|k| k.head == "models" && k.path.starts_with("model.<address>.sampling"))
-        .map(|k| k.name)
-}
-
-pub fn model_suffixes() -> impl Iterator<Item = String> {
-    KEYS.iter()
-        .filter(|k| k.head == "models" && k.path.starts_with(MODEL_PREFIX))
-        .map(|k| {
-            if k.path == MODEL_PREFIX {
-                k.name.to_string()
-            } else {
-                format!("{}.{}", &k.path[MODEL_PREFIX.len() + 1..], k.name)
-            }
-        })
 }

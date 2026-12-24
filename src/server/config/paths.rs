@@ -1,24 +1,23 @@
-//! Where the config sources live.
+// Where the config sources live.
 
 use std::path::{Path, PathBuf};
 
 pub const CONFIG_FILE: &str = "config.yaml";
 pub const MODELS_FILE: &str = "models.yml";
 pub const PROFILES_SUBDIR: &str = "profiles";
-pub const PROFILE_CONFIG: &str = "config.yaml";
 pub const SYSTEM_FILE: &str = "system.md";
 pub const COMPACT_FILE: &str = "compact.md";
 pub const TOOLS_FILE: &str = "tools.yaml";
-/// The folder that marks a startup directory as a project.
+// The folder that marks a startup directory as a project.
 pub const PROJECT_DIR: &str = ".mypi";
 
-/// The startup directory as a project root: only when it carries `.mypi`.
+// The startup directory as a project root: only when it carries `.mypi`.
 pub fn project_root() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
     project_dir(&cwd).is_dir().then_some(cwd)
 }
 
-/// The folder a project keeps its own state in: its `.mypi`, never the directory around it.
+// The folder a project keeps its own state in: its `.mypi`, never the directory around it.
 pub fn project_dir(cwd: &Path) -> PathBuf {
     cwd.join(PROJECT_DIR)
 }
@@ -47,22 +46,18 @@ impl ConfigPaths {
         Self { roots: out }
     }
 
-    /// The process's roots: the startup project's `.mypi`, then the global root.
+    // The process's roots: the startup project's `.mypi`, then the global root.
     pub fn startup() -> Self {
-        if let Some(dir) = env_root() {
-            return Self::new(vec![(Origin::Global, dir)]);
-        }
-        let mut roots = Vec::new();
-        if let Some(root) = project_root() {
-            roots.push((Origin::Project, project_dir(&root)));
-        }
-        roots.push((Origin::Global, crate::platform::env::config_dir()));
-        Self::new(roots)
+        Self::roots_at(&std::env::current_dir().unwrap_or_default())
     }
 
-    /// One directory's roots: the project's `.mypi` when it exists, then the global root. Only
-    /// that directory is asked; no parent is searched.
+    // One directory's roots: the project's `.mypi` when it exists, then the global root. Only that
+    // directory is asked; no parent is searched.
     pub fn for_cwd(cwd: &Path) -> Self {
+        Self::roots_at(cwd)
+    }
+
+    fn roots_at(cwd: &Path) -> Self {
         if let Some(dir) = env_root() {
             return Self::new(vec![(Origin::Global, dir)]);
         }

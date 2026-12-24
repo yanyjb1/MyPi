@@ -1,3 +1,5 @@
+// Reading the layers off disk once each, and the files a first start lays down.
+
 use std::path::Path;
 
 use anyhow::Context as _;
@@ -16,14 +18,11 @@ impl Layers {
         let mut global = None;
         for (origin, path) in paths.config_files() {
             let file = path.display().to_string();
-            match read_layer(&path) {
-                Ok(map) => {
-                    unknown_top(&path, notices);
-                    match origin {
-                        paths::Origin::Project => project = Some((path.clone(), map)),
-                        paths::Origin::Global => global = Some((path.clone(), map)),
-                    }
-                }
+            match read(&path, notices) {
+                Ok(map) => match origin {
+                    paths::Origin::Project => project = Some((path.clone(), map)),
+                    paths::Origin::Global => global = Some((path.clone(), map)),
+                },
                 Err(problem) => notices.push(super::super::notice::warn_args(
                     "config",
                     &file,
@@ -37,30 +36,14 @@ impl Layers {
     }
 }
 
-pub(super) fn read_layer(path: &Path) -> Result<Mapping, String> {
+// One file, read and parsed once: the `config:` block it carries, and a notice per other top key.
+pub(super) fn read(path: &Path, notices: &mut Vec<ConfigNotice>) -> Result<Mapping, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let root: Yaml = serde_yaml::from_str(&text).map_err(|e| e.to_string())?;
     let top = root
         .as_mapping()
         .ok_or_else(|| "the file must be a mapping".to_string())?;
-    let config = top
-        .get("config")
-        .ok_or_else(|| "missing the `config:` block".to_string())?;
-    config
-        .as_mapping()
-        .cloned()
-        .ok_or_else(|| "`config:` must be a mapping".to_string())
-}
-
-pub(super) fn unknown_top(path: &Path, notices: &mut Vec<ConfigNotice>) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return;
-    };
-    let Ok(root) = serde_yaml::from_str::<Yaml>(&text) else {
-        return;
-    };
-    let Some(map) = root.as_mapping() else { return };
-    for key in map.keys() {
+    for key in top.keys() {
         if let Some(name) = key.as_str()
             && name != "config"
         {
@@ -72,6 +55,13 @@ pub(super) fn unknown_top(path: &Path, notices: &mut Vec<ConfigNotice>) {
             ));
         }
     }
+    let config = top
+        .get("config")
+        .ok_or_else(|| "missing the `config:` block".to_string())?;
+    config
+        .as_mapping()
+        .cloned()
+        .ok_or_else(|| "`config:` must be a mapping".to_string())
 }
 
 /// The built-in tree, written where the root misses a file. A profile whose prompt any root already

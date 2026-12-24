@@ -1,181 +1,188 @@
+// The merge over the layers, and the two reads that answer out of it.
+
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
 use serde_json::json;
 use serde_yaml::Mapping;
 
-use super::super::model;
+use super::super::model::{self, ModelsConfig};
 use super::super::notice::warn_args;
-use super::super::paths;
-use super::super::paths::ConfigPaths;
-use super::super::profile;
-use super::super::registry::{self, Value};
+use super::super::registry::{self, ConfigValue, TypedKey, Value};
+use super::super::schema::{
+    KEY_CONFIG_SERVER_API_DEFAULT_MODEL, KEY_CONFIG_SERVER_PLATFORM_HOME,
+    KEY_CONFIG_SERVER_PLATFORM_TIMEZONE, KEY_CONFIG_UI_TUI_THEME_SYNTAX,
+};
+use super::super::themes;
 use super::check::{check, walk_unknown};
-use super::source::{child, read_layer, unknown_top};
-use super::types::{Config, Effective, Layers, ProjectScope};
+use super::source::child;
+use super::types::{Config, ConfigState, Effective, Layers};
 
 impl Config {
-    pub fn effective(&self, profile: Option<&str>) -> Arc<Effective> {
-        let cache_key = profile.unwrap_or("").to_string();
-        if let Ok(cache) = self.inner.cache.lock()
-            && let Some(hit) = cache.get(&cache_key)
-        {
-            return hit.clone();
+    // One key, as the merged values hold it.
+    pub fn get<T: ConfigValue>(&self, key: TypedKey<T>) -> T {
+        let state = self.inner.state.read().unwrap_or_else(|e| e.into_inner());
+        match state.effective.values.get(key.full()) {
+            Some(value) => T::extract(value).unwrap_or_else(|| T::fallback(key.key().default)),
+            None => T::fallback(key.key().default),
         }
-        let effective = self.compose(
-            &self.inner.paths,
-            self.inner.layers.project.as_ref(),
-            profile,
-        );
-        if let Ok(mut cache) = self.inner.cache.lock() {
-            cache.insert(cache_key, effective.clone());
-        }
-        effective
     }
 
-    /// One directory's values: its project layer above the global one, under the profile's overlay.
-    pub fn effective_in(&self, cwd: &Path, profile: Option<&str>) -> Arc<Effective> {
-        let scope = self.scope(cwd);
-        let cache_key = format!("{}\u{1}{}", cwd.display(), profile.unwrap_or(""));
-        if let Ok(cache) = self.inner.scoped.lock()
-            && let Some(hit) = cache.get(&cache_key)
-        {
-            return hit.clone();
+    // One key by name: a front end asks with the string it was given, and a model entry answers whole.
+    pub fn get_json(&self, key: &str) -> Result<serde_json::Value, String> {
+        if let Some(value) = self.resolved(key) {
+            return Ok(value);
         }
-        let effective = self.compose(&scope.paths, scope.layer.as_ref(), profile);
-        if let Ok(mut cache) = self.inner.scoped.lock() {
-            cache.insert(cache_key, effective.clone());
-        }
-        effective
-    }
-
-    /// One directory's roots and project layer, read once and kept for the process.
-    pub(super) fn scope(&self, cwd: &Path) -> Arc<ProjectScope> {
-        let root = paths::project_dir(cwd);
-        if let Ok(scopes) = self.inner.projects.lock()
-            && let Some(hit) = scopes.get(&root)
-        {
-            return hit.clone();
-        }
-        let paths = ConfigPaths::for_cwd(cwd);
-        let mut notices = Vec::new();
-        let layer = Layers::read(&paths, &mut notices).project;
-        if let Ok(mut runtime) = self.inner.runtime.lock() {
-            runtime.extend(notices);
-        }
-        let scope = Arc::new(ProjectScope { paths, layer });
-        if let Ok(mut scopes) = self.inner.projects.lock() {
-            scopes.insert(root, scope.clone());
-        }
-        scope
-    }
-
-    /// The merge itself: one value per key, from the highest layer that has a valid one.
-    fn compose(
-        &self,
-        paths: &ConfigPaths,
-        project: Option<&(PathBuf, Mapping)>,
-        profile: Option<&str>,
-    ) -> Arc<Effective> {
-        let mut notices = Vec::new();
-        let mut overlay: Option<(PathBuf, Mapping)> = None;
-        if let Some(name) = profile {
-            let dir = profile::locate(paths, name, &mut notices);
-            if let Some(dir) = dir {
-                let path = dir.join(paths::PROFILE_CONFIG);
-                if path.is_file() {
-                    match read_layer(&path) {
-                        Ok(map) => {
-                            unknown_top(&path, &mut notices);
-                            overlay = Some((path, map));
-                        }
-                        Err(problem) => notices.push(warn_args(
-                            &format!("profile.{name}"),
-                            &path.display().to_string(),
-                            "config_profile_unreadable",
-                            "next layer",
-                            json!({"detail": problem}),
-                        )),
-                    }
-                }
-            }
-        }
-
-        let mut layers: Vec<(String, &Mapping)> = Vec::new();
-        if let Some((path, map)) = &overlay {
-            layers.push((path.display().to_string(), map));
-        }
-        if let Some((path, map)) = project {
-            layers.push((path.display().to_string(), map));
-        }
-        if let Some((path, map)) = &self.inner.layers.global {
-            layers.push((path.display().to_string(), map));
-        }
-
-        let mut values: HashMap<&'static str, Value> = HashMap::new();
-        for key in registry::config_keys() {
-            let mut chosen: Option<(usize, Value)> = None;
-            let mut bad: Option<(String, String)> = None;
-            for (index, (file, map)) in layers.iter().enumerate() {
-                let Some(raw) = child(map, key.path).and_then(|m| m.get(key.name)) else {
-                    continue;
-                };
-                match key.parse(raw) {
-                    Ok(value) => {
-                        chosen = Some((index, value));
-                        break;
-                    }
-                    Err(problem) => {
-                        if bad.is_none() {
-                            bad = Some((file.clone(), problem));
-                        }
-                    }
-                }
-            }
-            let used = match &chosen {
-                Some((index, _)) => layers[*index].0.clone(),
-                None => "default".to_string(),
-            };
-            if let Some((file, problem)) = bad {
-                notices.push(warn_args(
-                    key.full,
-                    &file,
-                    "config_value_bad",
-                    &used,
-                    json!({"detail": problem}),
-                ));
-            }
-            let value = chosen
-                .map(|(_, value)| value)
-                .unwrap_or_else(|| key.default_value());
-            values.insert(key.full, value);
-        }
-
-        let mut warned: HashSet<String> = HashSet::new();
-        for (file, map) in &layers {
-            walk_unknown(map, "config", file, &mut notices, &mut warned);
-        }
-
-        check(&mut values, &mut notices, &self.inner.models);
-        Arc::new(Effective { values, notices })
-    }
-
-    pub fn get(&self, key: &str, profile: Option<&str>) -> Result<Value, String> {
         if model::is_model_key(key) {
-            return self.inner.models.get(key);
+            return self.inner.models.get(key).map(|value| value.to_json());
         }
         if registry::lookup(key).is_none() {
             return Err(format!("unknown key: {key}"));
         }
-        self.effective(profile)
+        let state = self.inner.state.read().unwrap_or_else(|e| e.into_inner());
+        state
+            .effective
             .values
             .get(key)
-            .cloned()
+            .map(Value::to_json)
             .ok_or_else(|| format!("unknown key: {key}"))
     }
 
-    pub fn get_json(&self, key: &str, profile: Option<&str>) -> Result<serde_json::Value, String> {
-        self.get(key, profile).map(|value| value.to_json())
+    // Every warning the load and its later merges produced, once each.
+    pub fn notices(&self) -> Vec<crate::server::config::ConfigNotice> {
+        let mut out = self.inner.load_notices.clone();
+        out.extend(
+            self.inner
+                .state
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .effective
+                .notices
+                .iter()
+                .cloned(),
+        );
+        if let Ok(runtime) = self.inner.runtime.lock() {
+            out.extend(runtime.iter().cloned());
+        }
+        let mut seen = HashSet::new();
+        out.retain(|notice| {
+            seen.insert((
+                notice.key.clone(),
+                notice.file.clone(),
+                notice.problem.clone(),
+            ))
+        });
+        out
     }
+
+    // The merge run again over the layers as they stand, after a write changed one of them.
+    pub(super) fn refresh(&self) {
+        let mut state = self.inner.state.write().unwrap_or_else(|e| e.into_inner());
+        state.effective = merge(&state.layers, &self.inner.models);
+    }
+
+    // The keys whose answer is more than the stored value: a front end reads what they mean.
+    fn resolved(&self, key: &str) -> Option<serde_json::Value> {
+        if key == KEY_CONFIG_SERVER_PLATFORM_TIMEZONE.full() {
+            return Some(serde_json::Value::String(crate::platform::time::display()));
+        }
+        if key == KEY_CONFIG_SERVER_PLATFORM_HOME.full() {
+            return Some(crate::platform::env::tilde_home().map_or(
+                serde_json::Value::Null,
+                |home| serde_json::Value::String(home.to_string_lossy().into_owned()),
+            ));
+        }
+        if key == KEY_CONFIG_UI_TUI_THEME_SYNTAX.full() {
+            return Some(serde_json::Value::String(self.palette()));
+        }
+        if key == KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full() {
+            return Some(match self.default_model() {
+                Some(model) => serde_json::Value::String(format!(
+                    "{}:{}",
+                    model.provider_name, model.entry.id
+                )),
+                None => serde_json::Value::Null,
+            });
+        }
+        None
+    }
+
+    // A palette is answered as the file it means: the front end reads that file itself.
+    fn palette(&self) -> String {
+        let named = self.get(KEY_CONFIG_UI_TUI_THEME_SYNTAX);
+        let named = crate::platform::env::expand(&named)
+            .unwrap_or_else(|| std::path::PathBuf::from(&named));
+        let root = self
+            .paths()
+            .global_root()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        themes::locate(&root, &named.to_string_lossy()).to_string_lossy().into_owned()
+    }
+}
+
+// One value per table row, from the highest layer carrying a usable one.
+pub(super) fn merge(layers: &Layers, models: &ModelsConfig) -> Effective {
+    let mut notices = Vec::new();
+    let mut ordered: Vec<(String, &Mapping)> = Vec::new();
+    if let Some((path, map)) = &layers.project {
+        ordered.push((path.display().to_string(), map));
+    }
+    if let Some((path, map)) = &layers.global {
+        ordered.push((path.display().to_string(), map));
+    }
+
+    let mut values: HashMap<&'static str, Value> = HashMap::new();
+    for key in registry::config_keys() {
+        let mut chosen: Option<(usize, Value)> = None;
+        let mut bad: Option<(String, String)> = None;
+        for (index, (file, map)) in ordered.iter().enumerate() {
+            let Some(raw) = child(map, key.path).and_then(|m| m.get(key.name)) else {
+                continue;
+            };
+            match key.parse(raw) {
+                Ok(value) => {
+                    chosen = Some((index, value));
+                    break;
+                }
+                Err(problem) => {
+                    if bad.is_none() {
+                        bad = Some((file.clone(), problem));
+                    }
+                }
+            }
+        }
+        let used = match &chosen {
+            Some((index, _)) => ordered[*index].0.clone(),
+            None => "default".to_string(),
+        };
+        if let Some((file, problem)) = bad {
+            notices.push(warn_args(
+                key.full,
+                &file,
+                "config_value_bad",
+                &used,
+                json!({"detail": problem}),
+            ));
+        }
+        let value = chosen
+            .map(|(_, value)| value)
+            .unwrap_or_else(|| key.default_value());
+        values.insert(key.full, value);
+    }
+
+    let mut warned: HashSet<String> = HashSet::new();
+    for (file, map) in &ordered {
+        walk_unknown(map, "config", file, &mut notices, &mut warned);
+    }
+
+    let mut effective = Effective { values, notices };
+    check(&mut effective, models);
+    effective
+}
+
+// The state a fresh read of the layers produces.
+pub(super) fn compose(layers: Layers, models: &ModelsConfig) -> ConfigState {
+    let effective = merge(&layers, models);
+    ConfigState { layers, effective }
 }

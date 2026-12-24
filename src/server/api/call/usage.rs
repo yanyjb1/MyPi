@@ -124,7 +124,7 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
 
     let cfg = api.cfg();
     let fx = cfg
-        .get_json("config.ui.tui.fx.usdCny", None)
+        .get_json("config.ui.tui.fx.usdCny")
         .ok()
         .and_then(|value| value.as_f64())
         .filter(|rate| *rate > 0.0)

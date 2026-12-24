@@ -84,21 +84,19 @@ impl WakeSink for Slots {
 
 // The scheduler's numbers, as the config hands them over.
 pub(crate) fn values(cfg: &Config, reader: ReadPool) -> job::Values {
-    let int = |key: &str, fallback: i64| -> u64 {
-        cfg.get(key, None)
-            .ok()
-            .and_then(|value| value.as_int())
-            .unwrap_or(fallback)
-            .max(0) as u64
-    };
     job::Values {
-        max_concurrent: int(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_CONCURRENT, 4).max(1) as usize,
-        timeout_secs: int(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_TIMEOUT_SECS, 3600).max(1),
-        max_output_bytes: int(
-            KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_OUTPUT_BYTES,
-            8_388_608,
-        ) as usize,
-        max_retained: int(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_RETAINED, 8).max(1) as usize,
+        max_concurrent: cfg
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_CONCURRENT)
+            .max(1) as usize,
+        timeout_secs: cfg
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_TIMEOUT_SECS)
+            .max(1) as u64,
+        max_output_bytes: cfg
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_OUTPUT_BYTES)
+            .max(0) as usize,
+        max_retained: cfg
+            .get(KEY_CONFIG_SERVER_AGENT_TOOLS_KAIROS_MAX_RETAINED)
+            .max(1) as usize,
         reader,
     }
 }

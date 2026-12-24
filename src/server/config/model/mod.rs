@@ -2,6 +2,7 @@
 
 mod effort;
 mod entry;
+mod fields;
 mod header;
 mod parse;
 mod protocol;

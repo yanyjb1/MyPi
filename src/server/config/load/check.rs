@@ -1,20 +1,18 @@
-// Cross-key checks on the merged config; a wrong platform choice stops the load.
+// Cross-key checks on the merged values; a wrong choice warns and falls to the next usable one.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde_yaml::Mapping;
-
-use crate::ipc::endpoint::Kind;
 
 use super::super::model::ModelsConfig;
 use super::super::notice::{ConfigNotice, warn};
 use super::super::registry::{self, Value};
 use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
-    KEY_CONFIG_SERVER_PLATFORM_IPC, KEY_CONFIG_SERVER_REQUEST_STREAMING,
-    KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS, STREAMING,
+    KEY_CONFIG_SERVER_REQUEST_STREAMING, STREAMING,
 };
-use super::aliases;
+use super::super::aliases;
+use super::types::Effective;
 
 pub(super) fn walk_unknown(
     map: &Mapping,
@@ -44,86 +42,86 @@ pub(super) fn walk_unknown(
     }
 }
 
-pub(super) fn check(
-    values: &mut HashMap<&'static str, Value>,
-    notices: &mut Vec<ConfigNotice>,
-    models: &ModelsConfig,
-) {
-    if matches!(
-        values.get(KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS),
-        Some(Value::Int(n)) if *n <= 0
-    ) {
-        let fallback = registry::lookup(KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS)
-            .map(|key| key.default_value())
-            .unwrap_or(Value::Null);
-        notices.push(warn(
-            KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS,
-            "(merged)",
-            "config_must_be_positive",
-            "default",
-        ));
-        values.insert(KEY_CONFIG_SERVER_STORAGE_BATCH_TOOLS, fallback);
-    }
-    if let Some(Value::List(entries)) = values.get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES) {
-        let mut seen = HashSet::new();
+// Checks the merge cannot answer one key at a time: alias syntax, the streaming mode, the default
+// model. A bad or duplicated alias is dropped from the list, never fatal.
+pub(super) fn check(values: &mut Effective, models: &ModelsConfig) {
+    let listed = match values.values.get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full()) {
+        Some(Value::List(entries)) => Some(entries.clone()),
+        _ => None,
+    };
+    if let Some(entries) = listed {
+        let mut kept: Vec<String> = Vec::with_capacity(entries.len());
+        let mut seen: HashSet<String> = HashSet::new();
         for entry in entries {
-            match aliases::split(entry) {
+            match aliases::split(&entry) {
                 Ok((name, _)) => {
-                    if !seen.insert(name.clone()) {
-                        panic!("config.server.agent.tools.aliases: `{name}` is defined twice");
+                    if seen.insert(name) {
+                        kept.push(entry);
+                    } else {
+                        values.notices.push(warn(
+                            KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full(),
+                            "(merged)",
+                            "config_alias_duplicate",
+                            "dropped",
+                        ));
                     }
                 }
-                Err(e) => panic!("config.server.agent.tools.aliases: `{entry}`: {e}"),
+                Err(_) => values.notices.push(warn(
+                    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full(),
+                    "(merged)",
+                    "config_alias_bad",
+                    "dropped",
+                )),
             }
         }
+        values
+            .values
+            .insert(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full(), Value::List(kept));
     }
-    if let Some(Value::Text(mode)) = values.get(KEY_CONFIG_SERVER_REQUEST_STREAMING).cloned()
+    if let Some(Value::Text(mode)) = values
+        .values
+        .get(KEY_CONFIG_SERVER_REQUEST_STREAMING.full())
+        .cloned()
         && !STREAMING.contains(&mode.as_str())
     {
-        notices.push(warn(
-            KEY_CONFIG_SERVER_REQUEST_STREAMING,
+        values.notices.push(warn(
+            KEY_CONFIG_SERVER_REQUEST_STREAMING.full(),
             "(merged)",
             "config_unknown_mode",
             STREAMING[0],
         ));
-        values.insert(
-            KEY_CONFIG_SERVER_REQUEST_STREAMING,
+        values.values.insert(
+            KEY_CONFIG_SERVER_REQUEST_STREAMING.full(),
             Value::Text(STREAMING[0].to_string()),
         );
     }
-    if let Some(Value::Text(kind)) = values.get(KEY_CONFIG_SERVER_PLATFORM_IPC)
-        && Kind::from_name(kind).is_none()
-    {
-        panic!(
-            "config.server.platform.ipc: `{kind}` is not one of {}",
-            Kind::NAMES.join(", ")
-        );
-    }
-    if let Some(Value::Text(address)) = values.get(KEY_CONFIG_SERVER_API_DEFAULT_MODEL).cloned()
+    if let Some(Value::Text(address)) = values
+        .values
+        .get(KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full())
+        .cloned()
         && models.model_by_id(&address).is_none()
     {
         let fallback = models
             .alphabetical_default()
             .map(|m| format!("{}:{}", m.provider_name, m.entry.id));
-        notices.push(warn(
-            KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
+        values.notices.push(warn(
+            KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full(),
             "(merged)",
             "config_model_unresolved",
             fallback.as_deref().unwrap_or("none"),
         ));
         match fallback {
             Some(address) => {
-                values.insert(KEY_CONFIG_SERVER_API_DEFAULT_MODEL, Value::Text(address));
+                values.values.insert(
+                    KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full(),
+                    Value::Text(address),
+                );
             }
             None => {
-                values.insert(KEY_CONFIG_SERVER_API_DEFAULT_MODEL, Value::Null);
+                values
+                    .values
+                    .insert(KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full(), Value::Null);
             }
-        }
-    }
-    // The gauge and every compaction decision read this window; a model without one is unusable.
-    for (provider, entry) in models.models() {
-        if entry.context_window.is_none() {
-            panic!("models.yml: {provider}:{} has no contextWindow", entry.id);
         }
     }
 }

@@ -1,4 +1,6 @@
-//! Key kinds, defaults and values.
+//! Key kinds, defaults, values, and the typed handle a reader holds.
+
+use std::marker::PhantomData;
 
 use serde_json::{Value as Json, json};
 use serde_yaml::Value as Yaml;
@@ -49,7 +51,151 @@ pub struct Key {
     pub kind: Kind,
     pub default: DefaultValue,
     pub comment: &'static str,
-    pub queryable: bool,
+}
+
+// One declared key, carrying the Rust type its value is read as.
+pub struct TypedKey<T> {
+    key: &'static Key,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> TypedKey<T> {
+    pub const fn new(key: &'static Key) -> Self {
+        Self {
+            key,
+            marker: PhantomData,
+        }
+    }
+
+    pub const fn full(&self) -> &'static str {
+        self.key.full
+    }
+
+    pub const fn key(&self) -> &'static Key {
+        self.key
+    }
+}
+
+impl<T> Clone for TypedKey<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for TypedKey<T> {}
+
+// What a reader may ask for: one Rust type per key kind, taken from the merged value.
+pub trait ConfigValue: Sized {
+    fn extract(value: &Value) -> Option<Self>;
+
+    fn fallback(default: DefaultValue) -> Self;
+}
+
+impl ConfigValue for bool {
+    fn extract(value: &Value) -> Option<Self> {
+        match value {
+            Value::Bool(flag) => Some(*flag),
+            _ => None,
+        }
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Bool(flag) => flag,
+            _ => false,
+        }
+    }
+}
+
+impl ConfigValue for i64 {
+    fn extract(value: &Value) -> Option<Self> {
+        value.as_int()
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Int(number) => number,
+            _ => 0,
+        }
+    }
+}
+
+impl ConfigValue for f64 {
+    fn extract(value: &Value) -> Option<Self> {
+        match value {
+            Value::Float(number) => Some(*number),
+            _ => None,
+        }
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Float(number) => number,
+            _ => 0.0,
+        }
+    }
+}
+
+impl ConfigValue for String {
+    fn extract(value: &Value) -> Option<Self> {
+        value.as_text().map(str::to_string)
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Text(text) => text.to_string(),
+            _ => String::new(),
+        }
+    }
+}
+
+impl ConfigValue for Option<String> {
+    fn extract(value: &Value) -> Option<Self> {
+        match value {
+            Value::Text(text) => Some(Some(text.clone())),
+            Value::Null => Some(None),
+            _ => None,
+        }
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Text(text) => Some(text.to_string()),
+            _ => None,
+        }
+    }
+}
+
+impl ConfigValue for Vec<String> {
+    fn extract(value: &Value) -> Option<Self> {
+        value.as_list().map(<[String]>::to_vec)
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::List(items) => items.iter().map(|s| s.to_string()).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl ConfigValue for BoolOrInt {
+    fn extract(value: &Value) -> Option<Self> {
+        match value {
+            Value::BoolOrInt(flag) => Some(*flag),
+            Value::Bool(flag) => Some(BoolOrInt::Bool(*flag)),
+            Value::Int(number) => Some(BoolOrInt::Int(*number)),
+            _ => None,
+        }
+    }
+
+    fn fallback(default: DefaultValue) -> Self {
+        match default {
+            DefaultValue::Bool(flag) => BoolOrInt::Bool(flag),
+            DefaultValue::Int(number) => BoolOrInt::Int(number),
+            _ => BoolOrInt::Bool(false),
+        }
+    }
 }
 
 impl DefaultValue {

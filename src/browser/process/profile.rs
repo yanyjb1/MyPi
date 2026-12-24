@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::server::config::BrowserOptions;
+use crate::browser::BrowserOptions;
 
 pub(crate) fn profile_dir(cfg: &BrowserOptions) -> PathBuf {
     cfg.profile_dir.clone().unwrap_or_else(|| {
