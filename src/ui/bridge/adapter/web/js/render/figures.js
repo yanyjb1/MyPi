@@ -3,6 +3,7 @@
 import { esc, inline as mdInline } from "./markdown.js";
 
 const IMG = /^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/;
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 const inline = (text) => mdInline(text).replace(/\n/g, "<br>");
 
@@ -230,7 +231,7 @@ function buildFigure(host) {
     }
     const pair = figure.closest("[data-fig-pair]");
     if (pair) {
-      media.style.maxWidth = Math.max(160, Math.round(ratio * 420)) + "px";
+      media.style.maxWidth = Math.max(220, Math.round(ratio * 420)) + "px";
       tunePair(pair, ratio);
       return;
     }
@@ -247,7 +248,7 @@ function buildFigure(host) {
       return;
     }
     // Standalone wide figure: scale up small images and cap height via max-width so the frame hugs the image tightly.
-    media.style.maxWidth = Math.max(160, Math.round(ratio * 480)) + "px";
+    media.style.maxWidth = Math.max(240, Math.round(ratio * 480)) + "px";
   };
   img.addEventListener("load", onLoad);
   img.addEventListener("error", () => {
@@ -297,25 +298,43 @@ function tunePair(pair, ratio) {
   }
 }
 
-// Two compared pictures share row space by their true ratios so both stand at equal height without cropping.
+// Two compared pictures share row space by clamped true ratios without cropping; extreme mismatches stack cleanly.
 function tuneCompare(compare) {
   const items = [...compare.querySelectorAll(".fig-compare-grid > .fig-item")];
+  if (!items.length) return;
+  const loaded = items.map((item) => Number(item.dataset.ratio)).filter((r) => r > 0);
+  const stack = loaded.length === 2 && Math.max(...loaded) / Math.min(...loaded) >= 2.6;
+  compare.classList.toggle("is-stack", stack);
   for (const item of items) {
     const ratio = Number(item.dataset.ratio) || 1.33;
-    item.style.setProperty("--fig-flex", String(ratio));
+    item.style.setProperty("--fig-flex", stack ? "1" : String(clamp(ratio, 0.55, 2.6)));
   }
 }
 
-// Three pictures pick a lead-left or lead-top bento depending on the lead image's natural aspect ratio.
+// Three pictures pick a lead-left or lead-top bento and compute column shares from their true ratios so nothing crops.
 function tuneBento(bento) {
   const items = [...bento.querySelectorAll(":scope > .fig-item")];
   if (items.length !== 3) return;
-  const leadRatio = Number(items[0].dataset.ratio);
-  if (!leadRatio) return;
-  bento.classList.toggle("is-top", leadRatio >= 1.45);
+  const r0 = Number(items[0].dataset.ratio);
+  const r1 = Number(items[1].dataset.ratio) || 1.33;
+  const r2 = Number(items[2].dataset.ratio) || 1.33;
+  if (!r0) return;
+  const isTop = r0 >= 1.45;
+  bento.classList.toggle("is-top", isTop);
+  if (isTop) {
+    bento.style.setProperty("--fig-bento-b1", String(clamp(r1, 0.55, 2.6)));
+    bento.style.setProperty("--fig-bento-b2", String(clamp(r2, 0.55, 2.6)));
+  } else {
+    // Side stack matches the lead height when right-col width ratio equals 1 / (1/r1 + 1/r2).
+    const rightShare = 1 / (1 / clamp(r1, 0.5, 3) + 1 / clamp(r2, 0.5, 3));
+    const total = r0 + rightShare;
+    const leftPct = clamp(r0 / total, 0.3, 0.72);
+    bento.style.setProperty("--fig-bento-a", leftPct.toFixed(3) + "fr");
+    bento.style.setProperty("--fig-bento-b", (1 - leftPct).toFixed(3) + "fr");
+  }
 }
 
-// The gallery's pictures share a row height that follows their true ratios and the container's width.
+// The gallery's pictures share a row height that follows their clamped true ratios without cropping.
 function layoutGallery(gallery) {
   const items = [...gallery.querySelectorAll(".fig-item")];
   if (!items.length) return;
@@ -325,6 +344,7 @@ function layoutGallery(gallery) {
   const maxCols = narrow ? 2 : 3;
   const maxSum = narrow ? 2.2 : 4.2;
   const ratios = items.map((item) => Number(item.dataset.ratio) || 1.33);
+  const effRatios = ratios.map((r) => clamp(r, 0.55, 2.8));
   let row = [];
   let sum = 0;
   const flush = () => {
@@ -334,7 +354,9 @@ function layoutGallery(gallery) {
     const single = row.length === 1;
     if (single) line.classList.add("is-single");
     for (const item of row) {
-      const ratio = ratios[items.indexOf(item)];
+      const idx = items.indexOf(item);
+      const ratio = ratios[idx];
+      const eff = effRatios[idx];
       const media = item.querySelector(".fig-media");
       if (single) {
         item.style.flex = "0 1 auto";
@@ -342,10 +364,10 @@ function layoutGallery(gallery) {
         if (media) {
           media.style.height = "";
           media.style.aspectRatio = "";
-          media.style.maxWidth = Math.max(160, Math.round(ratio * 440)) + "px";
+          media.style.maxWidth = Math.max(240, Math.round(ratio * 440)) + "px";
         }
       } else {
-        item.style.flex = ratio + " 1 0%";
+        item.style.flex = eff + " 1 0%";
         item.style.width = "";
         if (media) {
           media.style.height = "";
@@ -361,10 +383,10 @@ function layoutGallery(gallery) {
   };
   gallery.textContent = "";
   items.forEach((item, idx) => {
-    const ratio = ratios[idx];
-    if (row.length >= maxCols || (row.length > 0 && sum + ratio > maxSum)) flush();
+    const eff = effRatios[idx];
+    if (row.length >= maxCols || (row.length > 0 && sum + eff > maxSum)) flush();
     row.push(item);
-    sum += ratio;
+    sum += eff;
   });
   flush();
 }
@@ -391,7 +413,7 @@ function wire() {
       const figure = mini.closest(".fig-item");
       const img = figure && figure.querySelector("img");
       if (mini.dataset.figAct === "copy-image") copyImage(img);
-      else openLightbox(img && img.src, figure && figure.dataset.cap);
+      else openLightbox(figure);
       return;
     }
     const action = event.target.closest(".fig-btn");
@@ -406,7 +428,7 @@ function wire() {
     if (media) {
       const figure = media.closest(".fig-item");
       const img = media.querySelector("img");
-      if (img && img.naturalWidth) openLightbox(img.src, figure && figure.dataset.cap);
+      if (img && img.naturalWidth) openLightbox(figure);
     }
   });
   const box = document.getElementById("fig-lightbox");
@@ -414,8 +436,30 @@ function wire() {
     box.addEventListener("click", (event) => {
       if (event.target === box) closeLightbox();
     });
+  const prev = document.getElementById("fig-lightbox-prev");
+  if (prev)
+    prev.addEventListener("click", (event) => {
+      event.stopPropagation();
+      stepLightbox(-1);
+    });
+  const next = document.getElementById("fig-lightbox-next");
+  if (next)
+    next.addEventListener("click", (event) => {
+      event.stopPropagation();
+      stepLightbox(1);
+    });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeLightbox();
+    const lb = document.getElementById("fig-lightbox");
+    if (!lb || !lb.classList.contains("open")) return;
+    if (event.key === "Escape") {
+      closeLightbox();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      stepLightbox(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      stepLightbox(1);
+    }
   });
 }
 
@@ -661,19 +705,64 @@ function drawText(ctx, text, x, y, width, lineHeight) {
   }
 }
 
-function openLightbox(src, cap) {
-  const box = document.getElementById("fig-lightbox");
+let lbItems = [];
+let lbIndex = -1;
+
+function showLightboxItem(index) {
+  if (!lbItems.length) return;
+  lbIndex = ((index % lbItems.length) + lbItems.length) % lbItems.length;
+  const item = lbItems[lbIndex];
   const img = document.getElementById("fig-lightbox-img");
-  if (!box || !img || !src) return;
-  img.src = src;
+  if (img) {
+    img.src = item.src;
+    img.alt = item.cap || "figure";
+  }
   const label = document.getElementById("fig-lightbox-cap");
-  if (label) label.textContent = cap || "";
+  if (label) label.textContent = item.cap || "";
+  const multi = lbItems.length > 1;
+  const count = document.getElementById("fig-lightbox-count");
+  if (count) {
+    count.hidden = !multi;
+    count.textContent = multi
+      ? String(lbIndex + 1).padStart(2, "0") + " / " + String(lbItems.length).padStart(2, "0")
+      : "";
+  }
+  const prev = document.getElementById("fig-lightbox-prev");
+  const next = document.getElementById("fig-lightbox-next");
+  if (prev) prev.hidden = !multi;
+  if (next) next.hidden = !multi;
+}
+
+function stepLightbox(delta) {
+  if (lbItems.length <= 1) return;
+  showLightboxItem(lbIndex + delta);
+}
+
+function openLightbox(figure) {
+  const box = document.getElementById("fig-lightbox");
+  if (!box || !figure) return;
+  const img = figure.querySelector("img");
+  if (!img || !img.src) return;
+  const card = figure.closest("[data-fig-card]");
+  const figures = card ? [...card.querySelectorAll(".fig-item")] : [figure];
+  lbItems = [];
+  let start = 0;
+  for (const el of figures) {
+    const pic = el.querySelector("img");
+    if (!pic || !pic.src || !pic.naturalWidth) continue;
+    if (el === figure) start = lbItems.length;
+    lbItems.push({ src: pic.src, cap: el.dataset.cap || "" });
+  }
+  if (!lbItems.length) lbItems.push({ src: img.src, cap: figure.dataset.cap || "" });
+  showLightboxItem(start);
   box.classList.add("open");
 }
 
 function closeLightbox() {
   const box = document.getElementById("fig-lightbox");
   if (box) box.classList.remove("open");
+  lbItems = [];
+  lbIndex = -1;
 }
 
 let toastTimer = 0;

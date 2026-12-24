@@ -152,7 +152,15 @@
     gap: 0.6rem;
   }
 
-  /* Two pictures held to one height by their true ratios, with their conclusion under them. */
+  .fig-pair .fig-item {
+    align-items: center;
+  }
+
+  .fig-pair .fig-caption {
+    align-self: stretch;
+  }
+
+  /* Two pictures held to one height by clamped ratios, stacking when ratios diverge too far. */
   .fig-compare {
     display: flex;
     flex-direction: column;
@@ -165,7 +173,7 @@
   .fig-compare-grid {
     display: flex;
     gap: 0.85rem;
-    align-items: stretch;
+    align-items: flex-start;
   }
 
   .fig-compare-grid .fig-item {
@@ -183,35 +191,57 @@
     object-fit: contain;
   }
 
-  /* A lead picture with two small ones beside it, or below it when the lead is wide. */
+  .fig-compare.is-stack .fig-compare-grid {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fig-compare.is-stack .fig-compare-grid .fig-item {
+    flex: none;
+    width: 100%;
+    align-items: center;
+  }
+
+  .fig-compare.is-stack .fig-compare-grid .fig-media {
+    width: auto;
+    max-width: 100%;
+    max-height: 420px;
+  }
+
+  .fig-compare.is-stack .fig-compare-grid .fig-media img {
+    max-height: 420px;
+  }
+
+  .fig-compare.is-stack .fig-caption {
+    align-self: stretch;
+  }
+
+  /* A lead picture with two small ones beside it, or below it when the lead is wide. Column shares come from true ratios with no cropping. */
   .fig-bento {
     display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    grid-template-rows: 175px 175px;
+    grid-template-columns: minmax(0, var(--fig-bento-a, 1.25fr)) minmax(0, var(--fig-bento-b, 1fr));
+    grid-template-rows: auto auto;
     gap: 0.6rem;
+    align-items: start;
   }
 
   .fig-bento .fig-item:first-child {
     grid-row: 1 / 3;
   }
 
-  .fig-bento .fig-item {
-    height: 100%;
-  }
-
   .fig-bento .fig-media {
-    flex: 1;
+    width: 100%;
     min-height: 0;
   }
 
   .fig-bento .fig-media img {
     height: 100%;
     max-height: none;
-    object-fit: cover;
+    object-fit: contain;
   }
 
   .fig-bento.is-top {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, var(--fig-bento-b1, 1fr)) minmax(0, var(--fig-bento-b2, 1fr));
     grid-template-rows: auto auto;
   }
 
@@ -221,11 +251,11 @@
   }
 
   .fig-bento.is-top .fig-item:first-child .fig-media {
-    max-height: 340px;
+    max-height: 360px;
   }
 
   .fig-bento.is-top .fig-item:not(:first-child) .fig-media {
-    max-height: 240px;
+    max-height: 360px;
   }
 
   .fig-bento.is-top .fig-media img {
@@ -262,7 +292,7 @@
   .fig-gallery-row {
     display: flex;
     gap: 0.6rem;
-    align-items: stretch;
+    align-items: flex-start;
   }
 
   .fig-gallery-row .fig-item {
@@ -293,7 +323,7 @@
   .fig-gallery-row .fig-media img {
     height: 100%;
     max-height: none;
-    object-fit: cover;
+    object-fit: contain;
   }
 
   .fig-gallery-row.is-single .fig-media img {
@@ -512,10 +542,89 @@
     border: 1px solid rgb(255 255 255 / 0.2);
   }
 
+  .fig-lightbox-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.65rem;
+    max-width: 90vw;
+  }
+
+  .fig-lightbox-count {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.05em;
+    color: #a1a1aa;
+  }
+
   .fig-lightbox-cap {
     color: #d4d4d8;
     font-size: 12.5px;
     text-align: center;
+  }
+
+  .fig-lightbox-nav {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 101;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.4rem;
+    height: 3.2rem;
+    border: 1px solid rgb(255 255 255 / 0.2);
+    border-radius: 0;
+    background: rgb(16 16 18 / 0.78);
+    color: #f4f4f5;
+    cursor: pointer;
+    transition:
+      background 0.12s ease,
+      border-color 0.12s ease;
+  }
+
+  .fig-lightbox-nav[hidden] {
+    display: none;
+  }
+
+  .fig-lightbox-nav.prev {
+    left: 1rem;
+  }
+
+  .fig-lightbox-nav.next {
+    right: 1rem;
+  }
+
+  .fig-lightbox-nav:hover {
+    background: rgb(var(--accent));
+    border-color: rgb(var(--accent));
+    color: #fff;
+  }
+
+  .fig-lightbox-nav svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+  }
+
+  @media (max-width: 40rem) {
+    .fig-lightbox-nav {
+      width: 2rem;
+      height: 2.6rem;
+    }
+
+    .fig-lightbox-nav.prev {
+      left: 0.45rem;
+    }
+
+    .fig-lightbox-nav.next {
+      right: 0.45rem;
+    }
   }
 
   .fig-toast {

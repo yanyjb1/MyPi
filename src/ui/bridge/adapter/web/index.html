@@ -223,10 +223,23 @@
 			<div class="panel-body" id="panel-body"></div>
 		</aside>
 		<div class="fig-lightbox" id="fig-lightbox">
+			<button type="button" class="fig-lightbox-nav prev" id="fig-lightbox-prev" aria-label="previous image" hidden>
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<path d="M10 3.5L5.5 8l4.5 4.5" />
+				</svg>
+			</button>
 			<div class="fig-lightbox-box">
 				<img id="fig-lightbox-img" alt="" />
-				<div class="fig-lightbox-cap" id="fig-lightbox-cap"></div>
+				<div class="fig-lightbox-meta">
+					<span class="fig-lightbox-count" id="fig-lightbox-count" hidden></span>
+					<div class="fig-lightbox-cap" id="fig-lightbox-cap"></div>
+				</div>
 			</div>
+			<button type="button" class="fig-lightbox-nav next" id="fig-lightbox-next" aria-label="next image" hidden>
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<path d="M6 3.5L10.5 8L6 12.5" />
+				</svg>
+			</button>
 		</div>
 		<div class="fig-toast" id="fig-toast"></div>
 		<template id="tpl-rail-item">
