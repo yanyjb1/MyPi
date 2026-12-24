@@ -237,13 +237,13 @@ function buildFigure(host) {
     }
     const compare = figure.closest(".fig-compare");
     if (compare) {
-      media.style.aspectRatio = String(ratio);
+      media.style.setProperty("--fig-ratio", String(ratio));
       tuneCompare(compare);
       return;
     }
     const bento = figure.closest(".fig-bento");
     if (bento) {
-      media.style.aspectRatio = String(ratio);
+      media.style.setProperty("--fig-ratio", String(ratio));
       tuneBento(bento);
       return;
     }
@@ -363,7 +363,7 @@ function layoutGallery(gallery) {
         item.style.width = "100%";
         if (media) {
           media.style.height = "";
-          media.style.aspectRatio = "";
+          media.style.removeProperty("--fig-ratio");
           media.style.maxWidth = Math.max(240, Math.round(ratio * 440)) + "px";
         }
       } else {
@@ -372,7 +372,7 @@ function layoutGallery(gallery) {
         if (media) {
           media.style.height = "";
           media.style.maxWidth = "";
-          if (item.dataset.ratio) media.style.aspectRatio = String(ratio);
+          if (item.dataset.ratio) media.style.setProperty("--fig-ratio", String(ratio));
         }
       }
       line.append(item);
