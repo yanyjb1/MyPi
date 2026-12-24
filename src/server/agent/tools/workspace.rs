@@ -1,4 +1,4 @@
-// Zones and paths: what the file tools, `shell` and `cd` may touch. One criterion: the session workspace plus the system temp dir (rationale in `src/server/agent/README.md`).
+// Zones and paths: what the file tools, `shell` and `cd` may touch. One criterion: the session workspace plus the system temp dir.
 
 use anyhow::{Context as _, Result, anyhow};
 use std::collections::HashMap;
