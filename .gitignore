@@ -20,3 +20,4 @@ bench_report.md
 bench_report.json
 runs/**
 **/papers/**
+.mypi/audit.json
