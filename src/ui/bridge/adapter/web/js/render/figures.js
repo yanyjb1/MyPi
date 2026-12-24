@@ -707,6 +707,7 @@ function drawText(ctx, text, x, y, width, lineHeight) {
 
 let lbItems = [];
 let lbIndex = -1;
+let lbOpener = null;
 
 function showLightboxItem(index) {
   if (!lbItems.length) return;
@@ -754,8 +755,12 @@ function openLightbox(figure) {
     lbItems.push({ src: pic.src, cap: el.dataset.cap || "" });
   }
   if (!lbItems.length) lbItems.push({ src: img.src, cap: figure.dataset.cap || "" });
+  lbOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   showLightboxItem(start);
   box.classList.add("open");
+  const next = document.getElementById("fig-lightbox-next");
+  if (lbItems.length > 1 && next) next.focus();
+  else box.focus();
 }
 
 function closeLightbox() {
@@ -763,6 +768,8 @@ function closeLightbox() {
   if (box) box.classList.remove("open");
   lbItems = [];
   lbIndex = -1;
+  if (lbOpener && lbOpener.isConnected) lbOpener.focus();
+  lbOpener = null;
 }
 
 let toastTimer = 0;

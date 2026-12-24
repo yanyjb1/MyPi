@@ -360,7 +360,9 @@
   }
 
   .fig-media:hover .fig-num,
-  .fig-media:hover .fig-item-tools {
+  .fig-media:hover .fig-item-tools,
+  .fig-media:focus-within .fig-num,
+  .fig-media:focus-within .fig-item-tools {
     opacity: 1;
   }
 
