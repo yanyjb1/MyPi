@@ -6,6 +6,10 @@
 
 linux系统上必须手动mem reclaim，因为glibc不会自动释放空闲内存。而内存碎片会导致linux上rss线性增长。
 
+### ？？？
+
+tui在某些时候会丢弃工具运行的结果，导致shell卡片一直处于accent块。
+
 ### 改善
 
  - scholar的WOS分支
