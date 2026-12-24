@@ -49,6 +49,8 @@ pub fn serve_ws(
     options: &Options,
     hub: &Hub,
 ) -> std::io::Result<()> {
+    let tab = request.tab();
+
     let Some(adapter) = find_adapter(request, options) else {
         let answer = respond::error(
             "unknown_adapter",
@@ -92,7 +94,7 @@ pub fn serve_ws(
     loop {
         match ws_reader.read() {
             Ok(Message::Text(text)) => {
-                if !handle_text(&text, adapter, hub, &ws_writer, &mut watcher) {
+                if !handle_text(&text, adapter, hub, &tab, &ws_writer, &mut watcher) {
                     break;
                 }
             }
@@ -120,6 +122,7 @@ fn handle_text(
     text: &str,
     adapter: &Adapter,
     hub: &Hub,
+    tab: &str,
     ws_writer: &WsWriter,
     watcher: &mut Option<(u64, Arc<Held>)>,
 ) -> bool {
@@ -135,7 +138,7 @@ fn handle_text(
         Err((_, err)) => return send_json(ws_writer, with_id(err, id.as_ref())).is_ok(),
     };
     if frame.kind == "subscribe" && frame.name == "watch" {
-        let reply = start_watch(&frame, adapter, hub, ws_writer, watcher);
+        let reply = start_watch(&frame, adapter, hub, tab, ws_writer, watcher);
         return send_json(ws_writer, with_id(reply, id.as_ref())).is_ok();
     }
     if frame.kind == "host" {
@@ -155,7 +158,7 @@ fn handle_text(
         return send_json(ws_writer, with_id(res, id.as_ref())).is_ok();
     }
     let held = match rpc::session_of(&frame) {
-        Some(s) => hub.get(s),
+        Some(s) => hub.get(tab, s),
         None => hub.bare(),
     };
     let ans = match held {
@@ -172,6 +175,7 @@ fn start_watch(
     frame: &crate::ipc::contract::Frame,
     adapter: &Adapter,
     hub: &Hub,
+    tab: &str,
     ws_writer: &WsWriter,
     watcher: &mut Option<(u64, Arc<Held>)>,
 ) -> Value {
@@ -182,7 +186,7 @@ fn start_watch(
             "a frame that follows a conversation names `session`",
         );
     };
-    let held = match hub.watch(session) {
+    let held = match hub.watch(tab, session) {
         Ok(h) => h,
         Err(e) => return respond::error("upstream_closed", &e),
     };

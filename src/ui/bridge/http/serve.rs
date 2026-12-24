@@ -20,6 +20,18 @@ use crate::ui::bridge::adapter::manifest::Adapter;
 use crate::ui::bridge::manager::Hub;
 use crate::ui::bridge::run::Options;
 
+// Closes a tab's last socket when this connection ends, whatever path the request leaves by, so the tab's connections go with it.
+pub(super) struct TabClose<'a> {
+    pub hub: &'a Hub,
+    pub tab: String,
+}
+
+impl Drop for TabClose<'_> {
+    fn drop(&mut self) {
+        self.hub.close_socket(&self.tab);
+    }
+}
+
 pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result<()> {
     let peer = stream.peer_addr()?;
     let mut reader = BufReader::new(stream);
@@ -34,6 +46,10 @@ pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result
             return respond::respond_json(reader.get_mut(), "400 Bad Request", &answer, false);
         }
     };
+
+    let tab = first.tab();
+    hub.open_socket(&tab);
+    let _close = TabClose { hub, tab };
 
     if first.is_websocket() {
         let part = reader.buffer().to_vec();
@@ -154,7 +170,7 @@ fn handle_request(
         return Ok(false);
     }
     if rpc::is_watch(&frame) {
-        follow(stream, adapter, hub, &frame)?;
+        follow(stream, adapter, hub, &request.tab(), &frame)?;
         return Ok(true);
     }
     if frame.kind == "subscribe" && frame.name == "watch" {
@@ -165,13 +181,13 @@ fn handle_request(
         respond::respond_json(stream, "400 Bad Request", &answer, keep_alive)?;
         return Ok(false);
     }
-    ask(stream, hub, frame, keep_alive)?;
+    ask(stream, hub, &request.tab(), frame, keep_alive)?;
     Ok(false)
 }
 
-fn ask(stream: &mut TcpStream, hub: &Hub, frame: Frame, keep_alive: bool) -> std::io::Result<()> {
+fn ask(stream: &mut TcpStream, hub: &Hub, tab: &str, frame: Frame, keep_alive: bool) -> std::io::Result<()> {
     let held = match rpc::session_of(&frame) {
-        Some(session) => hub.get(session),
+        Some(session) => hub.get(tab, session),
         None => hub.bare(),
     };
     let held = match held {
@@ -194,6 +210,7 @@ fn follow(
     stream: &mut TcpStream,
     adapter: &Adapter,
     hub: &Hub,
+    tab: &str,
     frame: &Frame,
 ) -> std::io::Result<()> {
     let Some(session) = rpc::session_of(frame) else {
@@ -203,7 +220,7 @@ fn follow(
         );
         return respond::respond_json(stream, "400 Bad Request", &answer, false);
     };
-    let held = match hub.watch(session) {
+    let held = match hub.watch(tab, session) {
         Ok(held) => held,
         Err(e) => {
             let answer = respond::error("upstream_closed", &e);

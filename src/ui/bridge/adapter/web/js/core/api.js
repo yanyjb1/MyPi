@@ -10,6 +10,17 @@ const LATER = [500, 1000, 2000, 4000, 8000];
 const HANDSHAKE = 5000;
 const PATIENCE = 35_000;
 
+// This tab's own name, made once and kept in its own storage: each socket carries it so the bridge treats every tab as its own front end.
+const TAB = tabName();
+
+function tabName() {
+  const kept = sessionStorage.getItem("mypi.tab");
+  if (kept) return kept;
+  const made = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+  sessionStorage.setItem("mypi.tab", made);
+  return made;
+}
+
 // The socket questions go on, the dial in flight, and the turn a question's id is taken from.
 let link = null;
 let dialing = null;
@@ -71,7 +82,7 @@ function socket(take) {
   return new Promise((resolve, reject) => {
     let ws;
     try {
-      ws = new WebSocket(`${scheme}//${location.host}/`, ADAPTER);
+      ws = new WebSocket(`${scheme}//${location.host}/?tab=${TAB}`, ADAPTER);
     } catch (e) {
       reject(new Refused("unreachable", `the bridge is not answering: ${e.message}`));
       return;

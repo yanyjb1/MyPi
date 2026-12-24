@@ -652,7 +652,7 @@ fn bill(usage: Option<Usage>) -> Value {
     }
 }
 
-// A session with no watcher left keeps no buffer, is handed back to be unbooked, and leaves its turn's slot for the next front end to claim.
+// A session with no watcher left keeps no buffer; and a writer whose own connection no longer follows keeps no slot, so the next write may claim it.
 fn drop_unfollowed(state: &mut State) -> Vec<i64> {
     let followed: HashSet<i64> = state
         .conns
@@ -663,8 +663,13 @@ fn drop_unfollowed(state: &mut State) -> Vec<i64> {
     state
         .buffers
         .retain(|session, _| followed.contains(session));
-    for session in &gone {
-        if let Some(active) = state.active.get_mut(session) {
+    let watching: HashSet<(i64, String)> = state
+        .conns
+        .values()
+        .filter_map(|entry| entry.session.zip(entry.viewer.clone()))
+        .collect();
+    for (session, active) in state.active.iter_mut() {
+        if !active.viewer.is_empty() && !watching.contains(&(*session, active.viewer.clone())) {
             active.viewer.clear();
         }
     }

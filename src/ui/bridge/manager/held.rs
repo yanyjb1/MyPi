@@ -1,4 +1,4 @@
-// One held conversation: the session behind it, the question in flight, its listeners, and whether it is booked.
+// One held conversation: the session behind it, the question in flight, and its listeners.
 
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, MutexGuard};
@@ -35,9 +35,6 @@ struct State {
     busy: bool,
     // A reader has listened on this connection before, so the watch `open` sent is the one that has run and a later listener needs its own.
     listened: bool,
-
-    // Booked
-    hosted: bool,
 }
 
 impl Held {
@@ -52,7 +49,6 @@ impl Held {
                 next: 0,
                 busy: false,
                 listened: false,
-                hosted: false,
             }),
             job: Mutex::new(()),
             touched: Mutex::new(Instant::now()),
@@ -100,7 +96,7 @@ impl Held {
         self.touch();
     }
 
-    // Nothing follows this connection any more: handing it back unbooks it, its jobs and tabs with it.
+    // Nothing follows this connection any more: handing it back unsubscribes it, its jobs and tabs with it.
     pub fn close(&self) {
         if self.session.is_some() {
             let _ = self
@@ -148,21 +144,6 @@ impl Held {
     // Whether a round is running on this conversation, as its own frames have said.
     pub fn busy(&self) -> bool {
         self.state().busy
-    }
-
-    // Keep this connection open with nobody watching: the whole of what hosting is.
-    pub fn book(&self) {
-        self.state().hosted = true;
-    }
-
-    // Give it back: from here only a watcher or a running round keeps it.
-    pub fn unbook(&self) {
-        self.state().hosted = false;
-    }
-
-    // Whether an adapter handed this connection over and has not taken it back.
-    pub fn is_hosted(&self) -> bool {
-        self.state().hosted
     }
 
     pub(super) fn is_stale(&self, idle: Duration) -> bool {

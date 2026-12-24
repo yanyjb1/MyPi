@@ -35,6 +35,18 @@ impl Request {
             .map(|v| v.eq_ignore_ascii_case("websocket"))
             .unwrap_or(false)
     }
+
+    // The tab this request speaks for: the page names its own in the query, every other adapter names none and shares one.
+    pub fn tab(&self) -> String {
+        self.query
+            .as_deref()
+            .unwrap_or_default()
+            .split('&')
+            .find_map(|part| part.strip_prefix("tab="))
+            .filter(|value| !value.is_empty())
+            .unwrap_or_default()
+            .to_string()
+    }
 }
 
 // Read one request off the existing buffered reader.
