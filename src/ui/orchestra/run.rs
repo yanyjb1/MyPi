@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -184,23 +184,50 @@ fn run_experiment(
     let pool = Pool::new(endpoint.clone(), exp.concurrency);
     let cancel = AtomicBool::new(false);
 
+    // Keep active branches bounded to whole-branch slots so one branch finishes with its full concurrency before the next starts, preserving prompt cache locality.
+    let max_roles = exp
+        .branches
+        .iter()
+        .map(|b| b.spec.roles.values().filter(|r| !r.human).count())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let active_branches = (exp.concurrency / max_roles)
+        .max(1)
+        .min(exp.branches.len().max(1));
+    let next_idx = AtomicUsize::new(0);
+
     let outcomes = std::thread::scope(|scope| {
-        let handles = exp
-            .branches
-            .iter()
-            .map(|branch| {
-                let ctx = BranchCtx {
-                    exp_name: &exp.name,
-                    base_dir: &exp.base_dir,
-                    cwd,
-                    branch_dir: out_dir.join(&branch.branch_id),
-                    branch,
-                    pool: pool.clone(),
-                    resuming,
-                    cancel: &cancel,
-                    human_input,
-                };
-                scope.spawn(move || run_branch(&ctx))
+        let handles = (0..active_branches)
+            .map(|_| {
+                let next_idx = &next_idx;
+                let pool = &pool;
+                let cancel = &cancel;
+                scope.spawn(move || -> Result<Vec<BranchOutcome>> {
+                    let mut out = Vec::new();
+                    loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        let Some(branch) = exp.branches.get(idx) else {
+                            break;
+                        };
+                        let ctx = BranchCtx {
+                            exp_name: &exp.name,
+                            base_dir: &exp.base_dir,
+                            cwd,
+                            branch_dir: out_dir.join(&branch.branch_id),
+                            branch,
+                            pool: pool.clone(),
+                            resuming,
+                            cancel,
+                            human_input,
+                        };
+                        out.push(run_branch(&ctx)?);
+                    }
+                    Ok(out)
+                })
             })
             .collect();
         exec::join_all(handles, "branch worker")
@@ -209,9 +236,11 @@ fn run_experiment(
     let outcomes = outcomes?;
 
     let mut paused = Vec::new();
-    for outcome in outcomes {
-        if let BranchOutcome::Paused(report) = outcome {
-            paused.push(report);
+    for batch in outcomes {
+        for outcome in batch {
+            if let BranchOutcome::Paused(report) = outcome {
+                paused.push(report);
+            }
         }
     }
     Ok(paused)
