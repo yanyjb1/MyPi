@@ -47,10 +47,14 @@ pub(crate) fn expand(raw: &Value) -> Result<Vec<ExpandedBranch>> {
             } else {
                 format!("b{ci:03}-r{r:02}")
             };
+            let seed = combo
+                .get("seed")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(|| seed_for_repeat(r));
             out.push(ExpandedBranch {
                 branch_id,
                 repeat_index: r,
-                seed: seed_for_repeat(r),
+                seed,
                 params: json_params.clone(),
                 doc: substituted.clone(),
             });
@@ -59,7 +63,7 @@ pub(crate) fn expand(raw: &Value) -> Result<Vec<ExpandedBranch>> {
     Ok(out)
 }
 
-// Deterministic non-zero seed derived purely from repeat index so parallel matrix arms share draws.
+// Fallback nonzero seed derived from repeat index when the matrix does not supply `seed`.
 pub(crate) fn seed_for_repeat(repeat_index: usize) -> u64 {
     let mut z = (repeat_index as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
