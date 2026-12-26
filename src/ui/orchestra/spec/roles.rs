@@ -18,78 +18,80 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
     let mut roles: BTreeMap<String, RoleSpec> = BTreeMap::new();
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, role) in raw {
-        match (&role.from, role.count) {
-            (Some(_), Some(_)) => {
-                bail!("role `{name}` cannot set both `from` and `count`");
-            }
-            (Some(csv), None) => {
-                let (header, rows) = read_csv(&base_dir.join(csv))
-                    .with_context(|| format!("role `{name}` CSV `{csv}`"))?;
-                if rows.is_empty() {
-                    bail!("role `{name}` CSV `{csv}` has no data rows");
-                }
-                let mut keys = Vec::with_capacity(rows.len());
-                let label_at = header.iter().position(|h| h == "label");
-                for (row_index, row) in rows.into_iter().enumerate() {
-                    let key = format!("{name}_{row_index}");
-                    let mut expanded = role.clone();
-                    expanded.from = None;
-                    expanded.count = None;
-                    expanded.group = name.clone();
-                    let mut vars = BTreeMap::new();
-                    let mut label = None;
-                    for (i, (column, value)) in header.iter().zip(row).enumerate() {
-                        if label_at == Some(i) {
-                            label = Some(value);
-                        } else {
-                            vars.insert(column.clone(), value);
-                        }
+        let members: Vec<(BTreeMap<String, String>, Option<String>)> =
+            match (&role.from, role.count) {
+                (None, None) => {
+                    let mut concrete = role;
+                    concrete.group = name.clone();
+                    if roles.insert(name.clone(), concrete).is_some() {
+                        bail!("role `{name}` collides with an expanded role key");
                     }
-                    if label.is_some() {
-                        expanded.label = label;
+                    continue;
+                }
+                (Some(_), Some(_)) => bail!("role `{name}` cannot set both `from` and `count`"),
+                (Some(csv), None) if role.vars.is_empty() => {
+                    let (header, rows) = read_csv(&base_dir.join(csv))
+                        .with_context(|| format!("role `{name}` CSV `{csv}`"))?;
+                    if rows.is_empty() {
+                        bail!("role `{name}` CSV `{csv}` has no data rows");
                     }
-                    expanded.vars = vars;
-                    if roles.insert(key.clone(), expanded).is_some() {
-                        bail!("expanded role key `{key}` collides with another role");
+                    let label_at = header.iter().position(|h| h == "label");
+                    if header.len() == usize::from(label_at.is_some()) {
+                        bail!("role `{name}` CSV `{csv}` has no vars columns besides `label`");
                     }
-                    keys.push(key);
+                    rows.into_iter()
+                        .map(|row| {
+                            let mut vars = BTreeMap::new();
+                            let mut label = None;
+                            for (i, value) in row.into_iter().enumerate() {
+                                if Some(i) == label_at {
+                                    label = Some(value);
+                                } else {
+                                    vars.insert(header[i].clone(), value);
+                                }
+                            }
+                            (vars, label)
+                        })
+                        .collect()
                 }
-                groups.insert(name, keys);
-            }
-            (None, Some(count)) => {
-                if count == 0 {
-                    bail!("role `{name}` `count` must be at least 1");
-                }
-                let mut keys = Vec::with_capacity(count);
-                for row_index in 0..count {
-                    let key = format!("{name}_{row_index}");
-                    let mut expanded = role.clone();
-                    expanded.from = None;
-                    expanded.count = None;
-                    expanded.group = name.clone();
-                    let mut vars = BTreeMap::new();
-                    vars.insert("name".to_string(), key.clone());
-                    vars.insert("index".to_string(), row_index.to_string());
-                    expanded.vars = vars;
-                    expanded.label = Some(match &role.label {
-                        Some(pattern) => substitute(pattern, &expanded.vars),
-                        None => key.clone(),
-                    });
-                    if roles.insert(key.clone(), expanded).is_some() {
-                        bail!("expanded role key `{key}` collides with another role");
+                (None, Some(count)) if role.vars.is_empty() => {
+                    if count == 0 {
+                        bail!("role `{name}` `count` must be at least 1");
                     }
-                    keys.push(key);
+                    (0..count)
+                        .map(|i| {
+                            let key = format!("{name}_{i}");
+                            let vars = BTreeMap::from([
+                                ("name".to_string(), key.clone()),
+                                ("index".to_string(), i.to_string()),
+                            ]);
+                            let label = match &role.label {
+                                Some(pattern) => substitute(pattern, &vars),
+                                None => key,
+                            };
+                            (vars, Some(label))
+                        })
+                        .collect()
                 }
-                groups.insert(name, keys);
+                _ => bail!("template role `{name}` must not set `vars`"),
+            };
+        let mut keys = Vec::with_capacity(members.len());
+        for (i, (vars, label)) in members.into_iter().enumerate() {
+            let key = format!("{name}_{i}");
+            let mut expanded = role.clone();
+            expanded.from = None;
+            expanded.count = None;
+            expanded.group = name.clone();
+            expanded.vars = vars;
+            if label.is_some() {
+                expanded.label = label;
             }
-            (None, None) => {
-                let mut concrete = role;
-                concrete.group = name.clone();
-                if roles.insert(name.clone(), concrete).is_some() {
-                    bail!("role `{name}` collides with an expanded role key");
-                }
+            if roles.insert(key.clone(), expanded).is_some() {
+                bail!("expanded role key `{key}` collides with another role");
             }
+            keys.push(key);
         }
+        groups.insert(name, keys);
     }
     Ok(Expanded { roles, groups })
 }

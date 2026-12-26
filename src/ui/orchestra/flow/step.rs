@@ -15,11 +15,12 @@ use super::pause::{BranchOutcome, pause_on_inference_exhausted};
 // The `start` params: branch matrix values plus seed and max_rounds, so the judge reads one object.
 fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
     let mut params = ctx.branch.params.clone();
-    params.insert("seed".to_string(), serde_json::json!(ctx.branch.seed));
-    params.insert(
-        "max_rounds".to_string(),
-        serde_json::json!(ctx.branch.spec.max_rounds),
-    );
+    params
+        .entry("seed".to_string())
+        .or_insert_with(|| serde_json::json!(ctx.branch.seed));
+    params.entry("max_rounds".to_string()).or_insert_with(|| {
+        serde_json::json!(ctx.branch.spec.max_rounds)
+    });
     params
 }
 

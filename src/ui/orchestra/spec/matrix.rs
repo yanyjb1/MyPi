@@ -47,10 +47,12 @@ pub(crate) fn expand(raw: &Value) -> Result<Vec<ExpandedBranch>> {
             } else {
                 format!("b{ci:03}-r{r:02}")
             };
-            let seed = combo
-                .get("seed")
-                .and_then(Value::as_u64)
-                .unwrap_or_else(|| seed_for_repeat(r));
+            let seed = match combo.get("seed") {
+                Some(value) => value
+                    .as_u64()
+                    .context("`matrix.seed` entries must be non-negative integers")?,
+                None => seed_for_repeat(r),
+            };
             out.push(ExpandedBranch {
                 branch_id,
                 repeat_index: r,
