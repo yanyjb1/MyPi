@@ -35,6 +35,7 @@ Agent的所有行为都处于网站风控的注视下，Agent的错误行为将�
 
 - 知网（CNKI）：`references/cnki.md`
 - 北大法宝（PKUlaw）：`references/pkulaw.md`
+- Web of Science 核心集（WoS）：`references/wos.md`
 
 ## 汇报格式
 
