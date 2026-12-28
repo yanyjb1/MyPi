@@ -3,6 +3,7 @@
 mod cd;
 pub mod contract;
 pub(crate) mod engine;
+pub(crate) mod fetch;
 pub(crate) mod fs;
 mod kairos;
 pub(crate) mod mcp;

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::cd;
+use super::fetch;
 use super::fs::{edit, grep, read, splice, write};
 use super::kairos::tool;
 use super::mcp;
@@ -33,6 +34,7 @@ pub const TOOLS: &[Tool] = &[
     mcp::TOOL,
     #[cfg(feature = "browser")]
     browser::TOOL,
+    fetch::TOOL,
     search::TOOL,
     memo_tool::TOOL,
     todo::TOOL,
