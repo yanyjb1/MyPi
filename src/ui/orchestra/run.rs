@@ -10,7 +10,6 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use crate::ipc::endpoint::Endpoint;
-use crate::ui::session::Session;
 
 use super::checkpoint::{Checkpoint, PendingCall, UndeliveredEvent};
 use super::exec;
@@ -129,9 +128,14 @@ pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options)
         log::write_index(&out_dir, &rows)?;
     }
 
+    let lang = super::report::read_ui_lang(&endpoint);
     let viewer = if opts.web {
-        let v = WebViewer::start(&exp, &out_dir)?;
-        eprintln!("[orchestra web] 观战与交互页面已启动：{}", v.url());
+        let v = WebViewer::start(&exp, &out_dir, &lang)?;
+        if lang == "zh" {
+            eprintln!("[orchestra web] 观战与交互页面已启动：{}", v.url());
+        } else {
+            eprintln!("[orchestra web] viewer started at {}", v.url());
+        }
         Some(v)
     } else {
         None
@@ -150,22 +154,24 @@ pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options)
     )?;
 
     if !paused.is_empty() {
-        super::report::print_resume_report(path, &out_dir, &paused);
+        super::report::print_resume_report(path, &out_dir, &paused, &lang);
         bail!("experiment paused; fix the issue and resume with `--resume`");
     }
 
-    // A short-lived reader carries the closing bill; the server is still serving for now.
-    if let Ok(session) = Session::open(endpoint, None) {
-        let _ = super::report::print_bill(&session, &out_dir, &exp);
-        session.close();
-        session.hang_up();
-    }
+    let _ = super::report::print_bill(&endpoint, &out_dir, &exp, &lang);
 
     if let Some(v) = viewer {
-        eprintln!(
-            "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
-            v.url()
-        );
+        if lang == "zh" {
+            eprintln!(
+                "[orchestra web] 实验已结束，可继续在 {} 回看（按 Ctrl+C 退出）",
+                v.url()
+            );
+        } else {
+            eprintln!(
+                "[orchestra web] run finished; replay stays available at {} (Ctrl+C to exit)",
+                v.url()
+            );
+        }
         loop {
             std::thread::park();
         }

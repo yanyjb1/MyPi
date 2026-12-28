@@ -3,5 +3,5 @@
 mod bill;
 mod pause;
 
-pub(crate) use bill::print_bill;
+pub(crate) use bill::{print_bill, read_ui_lang};
 pub(crate) use pause::print_resume_report;

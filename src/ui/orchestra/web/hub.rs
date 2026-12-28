@@ -20,6 +20,7 @@ const RESET_CSS: &str = include_str!("../../bridge/adapter/web/styles/01-reset.c
 const TOKENS_CSS: &str = include_str!("../../bridge/adapter/web/styles/02-tokens.css");
 const STYLE_CSS: &str = include_str!("style.css");
 const INDEX_HTML: &str = include_str!("index.html");
+const I18N_JS: &str = include_str!("i18n.js");
 const RENDER_JS: &str = include_str!("render.js");
 const APP_JS: &str = include_str!("app.js");
 
@@ -30,6 +31,7 @@ const MAX_PAGE_LIMIT: usize = 200;
 #[derive(Debug, Clone, Serialize)]
 struct MetaPayload {
     name: String,
+    lang: String,
     branches: Vec<String>,
     roles: Vec<RoleMeta>,
 }
@@ -132,7 +134,7 @@ impl BranchStream {
                 self.snapshot.paused = Some(
                     ev.get("reason")
                         .and_then(Value::as_str)
-                        .unwrap_or("已暂停")
+                        .unwrap_or("")
                         .to_string(),
                 );
                 self.snapshot.waking.clear();
@@ -264,10 +266,10 @@ pub(crate) struct WebViewer {
 }
 
 impl WebViewer {
-    pub(crate) fn start(exp: &Experiment, out_dir: &Path) -> Result<Arc<Self>> {
+    pub(crate) fn start(exp: &Experiment, out_dir: &Path, lang: &str) -> Result<Arc<Self>> {
         let listener = bind_local()?;
         let addr = format!("http://{}", listener.local_addr()?);
-        let meta = build_meta(exp);
+        let meta = build_meta(exp, lang);
         let mut map = BTreeMap::new();
         for b in &meta.branches {
             map.insert(b.clone(), BranchStream::new());
@@ -454,7 +456,7 @@ fn bind_local() -> Result<TcpListener> {
     TcpListener::bind(("127.0.0.1", 0)).context("cannot bind orchestra web port")
 }
 
-fn build_meta(exp: &Experiment) -> MetaPayload {
+fn build_meta(exp: &Experiment, lang: &str) -> MetaPayload {
     let branches: Vec<String> = exp.branches.iter().map(|b| b.branch_id.clone()).collect();
     let roles = exp
         .branches
@@ -475,6 +477,7 @@ fn build_meta(exp: &Experiment) -> MetaPayload {
         .unwrap_or_default();
     MetaPayload {
         name: exp.name.clone(),
+        lang: if lang == "zh" { "zh" } else { "en" }.to_string(),
         branches,
         roles,
     }
@@ -514,42 +517,13 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
 
     let mut out = stream;
     match (method, path) {
-        ("GET", "/") => write_res(
-            &mut out,
-            "200 OK",
-            "text/html; charset=utf-8",
-            INDEX_HTML.as_bytes(),
-        ),
-        ("GET", "/reset.css") => write_res(
-            &mut out,
-            "200 OK",
-            "text/css; charset=utf-8",
-            RESET_CSS.as_bytes(),
-        ),
-        ("GET", "/tokens.css") => write_res(
-            &mut out,
-            "200 OK",
-            "text/css; charset=utf-8",
-            TOKENS_CSS.as_bytes(),
-        ),
-        ("GET", "/style.css") => write_res(
-            &mut out,
-            "200 OK",
-            "text/css; charset=utf-8",
-            STYLE_CSS.as_bytes(),
-        ),
-        ("GET", "/render.js") => write_res(
-            &mut out,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            RENDER_JS.as_bytes(),
-        ),
-        ("GET", "/app.js") => write_res(
-            &mut out,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            APP_JS.as_bytes(),
-        ),
+        ("GET", "/") => write_res(&mut out, "200 OK", "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
+        ("GET", "/reset.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", RESET_CSS.as_bytes()),
+        ("GET", "/tokens.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", TOKENS_CSS.as_bytes()),
+        ("GET", "/style.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
+        ("GET", "/i18n.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", I18N_JS.as_bytes()),
+        ("GET", "/render.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", RENDER_JS.as_bytes()),
+        ("GET", "/app.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", APP_JS.as_bytes()),
         ("GET", "/api/meta") => {
             let pending = viewer.input.lock().unwrap().pending.clone();
             let payload = json!({ "meta": viewer.meta, "pending": pending });

@@ -1,4 +1,5 @@
-// End-of-run bill: sum every branch role's session-tree usage and print one amount for the run.
+// End-of-run bill: sum every branch role's session-tree usage and print one amount for the run,
+// plus shared config queries (`ui.lang`, `ui.tui.fx.currency`) over the existing IPC session.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -7,16 +8,30 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::ipc::contract::Frame;
+use crate::ipc::endpoint::Endpoint;
 use crate::ui::session::Session;
 
 use super::super::checkpoint::Checkpoint;
 use super::super::spec::Experiment;
 
-// The display-currency key: CNY or USD.
 const CURRENCY_KEY: &str = "config.ui.tui.fx.currency";
+const LANG_KEY: &str = "config.ui.lang";
+
+// Read the user's configured UI language (`zh` or `en`), defaulting to `en` when unreadable.
+pub(crate) fn read_ui_lang(endpoint: &Endpoint) -> String {
+    let Ok(session) = Session::open(endpoint.clone(), None) else {
+        return "en".to_string();
+    };
+    let lang = read_config_str(&session, LANG_KEY)
+        .filter(|v| v == "zh" || v == "en")
+        .unwrap_or_else(|| "en".to_string());
+    session.close();
+    session.hang_up();
+    lang
+}
 
 // Read the whole experiment's bill (each role session tree sums its own forks) and print it once.
-pub(crate) fn print_bill(session: &Session, out_dir: &Path, exp: &Experiment) -> Result<()> {
+pub(crate) fn print_bill(endpoint: &Endpoint, out_dir: &Path, exp: &Experiment, lang: &str) -> Result<()> {
     let mut roots = BTreeSet::new();
     for branch in &exp.branches {
         if let Some(cp) = Checkpoint::load(&out_dir.join(&branch.branch_id))? {
@@ -29,12 +44,22 @@ pub(crate) fn print_bill(session: &Session, out_dir: &Path, exp: &Experiment) ->
         return Ok(());
     }
 
+    let Ok(session) = Session::open(endpoint.clone(), None) else {
+        return Ok(());
+    };
+    let res = print_bill_with_session(&session, &roots, lang);
+    session.close();
+    session.hang_up();
+    res
+}
+
+fn print_bill_with_session(session: &Session, roots: &BTreeSet<i64>, lang: &str) -> Result<()> {
     let currency = read_currency(session);
     let mut cny = 0.0;
     let mut usd = 0.0;
     let mut prompt = 0i64;
     let mut completion = 0i64;
-    for sid in roots {
+    for &sid in roots {
         if let Some(usage) = ask(session, "usage", json!({ "session": sid }))? {
             cny += usage["cny"].as_f64().unwrap_or(0.0);
             usd += usage["usd"].as_f64().unwrap_or(0.0);
@@ -48,20 +73,30 @@ pub(crate) fn print_bill(session: &Session, out_dir: &Path, exp: &Experiment) ->
     } else {
         ("¥", cny)
     };
-    eprintln!(
-        "[orchestra] 本次推演金额：{symbol}{amount:.4}（输入 {prompt} / 输出 {completion} tokens）"
-    );
+    if lang == "zh" {
+        eprintln!(
+            "[orchestra] 本次推演金额：{symbol}{amount:.4}（输入 {prompt} / 输出 {completion} tokens）"
+        );
+    } else {
+        eprintln!(
+            "[orchestra] run cost: {symbol}{amount:.4} (prompt {prompt} / completion {completion} tokens)"
+        );
+    }
     Ok(())
 }
 
 // The configured display currency, defaulting to CNY when unreadable.
 fn read_currency(session: &Session) -> String {
-    ask(session, "config", json!({ "key": CURRENCY_KEY }))
+    read_config_str(session, CURRENCY_KEY)
+        .filter(|name| name == "USD" || name == "CNY")
+        .unwrap_or_else(|| "CNY".to_string())
+}
+
+fn read_config_str(session: &Session, key: &str) -> Option<String> {
+    ask(session, "config", json!({ "key": key }))
         .ok()
         .flatten()
         .and_then(|value| value["value"].as_str().map(str::to_string))
-        .filter(|name| name == "USD" || name == "CNY")
-        .unwrap_or_else(|| "CNY".to_string())
 }
 
 // One call round trip: the matching reply payload, or `None` on a dead or erroring connection.

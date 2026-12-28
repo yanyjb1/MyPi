@@ -1,4 +1,5 @@
 (() => {
+  const { t } = window.OrchI18n;
   const DISPLAY_LOG_KINDS = new Set([
     "public",
     "whisper",
@@ -133,18 +134,18 @@
 
   function buildBatonLogNode(ev, data) {
     const round = ev.round ?? data.round ?? 0;
-    const t = data.type;
+    const t_type = data.type;
 
-    if (t === "retry_error") {
+    if (t_type === "retry_error") {
       const div = document.createElement("div");
       div.className = "p5-card msg-fail";
-      div.textContent = `[重试报错 · R${round} · ${data.role || "?"}] ${data.error || ""}`;
+      div.textContent = t("retry_error", { round, role: data.role || "?", error: data.error || "" });
       return div;
     }
 
-    if (t === "action") {
+    if (t_type === "action") {
       const actor = data.actor || "?";
-      const kind = data.kind || "动作";
+      const kind = data.kind || "action";
       const slots = data.slots && typeof data.slots === "object" ? data.slots : {};
       const targetKey = ["目标", "被批", "to", "target"].find((k) => slots[k] !== undefined);
       const bodyKey = ["内容", "理由", "text", "content", "message"].find(
@@ -156,32 +157,34 @@
         .map(([k, v]) => `${k}=${formatCompactValue(v)}`);
       const extraText = extras.length ? ` · ${extras.join(" · ")}` : "";
       const detail = bodyKey ? formatCompactValue(slots[bodyKey]) : "";
-      return buildCompactLog(`动作 · R${round}`, `${actor} · ${kind}${target}${extraText}`, detail);
+      return buildCompactLog(t("log_action", { round }), `${actor} · ${kind}${target}${extraText}`, detail);
     }
 
-    if (t === "relation") {
-      const summary = `${data.relation || "关系"} (${data.op || ""}) ${data.from || "?"} → ${formatCompactValue(data.to)}`;
-      return buildCompactLog(`关系 · R${round}`, summary, "");
+    if (t_type === "relation") {
+      const summary = `${data.relation || "relation"} (${data.op || ""}) ${data.from || "?"} → ${formatCompactValue(data.to)}`;
+      return buildCompactLog(t("log_relation", { round }), summary, "");
     }
 
-    if (t === "unmatched") {
+    if (t_type === "unmatched") {
       const items = Array.isArray(data.items) ? data.items : [];
       const text = items
         .map((it) => `${it.role || "?"}: ${(it.lines || []).join(" / ")}`)
         .join("\n");
-      return buildCompactLog(`未匹配 · R${round}`, `${items.length} 条未命中语法`, text);
+      return buildCompactLog(t("log_unmatched", { round }), t("log_unmatched_sum", { n: items.length }), text);
     }
 
-    if (t === "missing_required") {
+    if (t_type === "missing_required") {
       const items = Array.isArray(data.items) ? data.items : [];
+      const sep = t("role_sep");
+      const prefix = t("log_missing_prefix");
       const text = items
-        .map((it) => `${it.role || "?"}: 缺少 ${(it.missing || []).join("、")}`)
+        .map((it) => `${it.role || "?"}: ${prefix}${(it.missing || []).join(sep)}`)
         .join("\n");
-      return buildCompactLog(`缺必填 · R${round}`, `${items.length} 项缺失`, text);
+      return buildCompactLog(t("log_missing", { round }), t("log_missing_sum", { n: items.length }), text);
     }
 
-    if (t === "wake_skipped" || t === "say_skipped") {
-      const label = t === "wake_skipped" ? `跳过唤醒 · R${round}` : `跳过发言 · R${round}`;
+    if (t_type === "wake_skipped" || t_type === "say_skipped") {
+      const label = t_type === "wake_skipped" ? t("log_wake_skipped", { round }) : t("log_say_skipped", { round });
       const prefix = data.to ? `→ ${data.to} · ` : "";
       return buildCompactLog(label, `${prefix}${data.reason || ""}`, "");
     }
@@ -189,14 +192,14 @@
     if (typeof data.text === "string") {
       const div = document.createElement("div");
       div.className = "p5-card msg-narrate";
-      div.textContent = `[${data.label || t || "日志"}] ${data.text}`;
+      div.textContent = `[${data.label || t_type || t("tag_log")}] ${data.text}`;
       return div;
     }
 
     const pairs = Object.entries(data)
       .filter(([k]) => k !== "type" && k !== "round")
       .map(([k, v]) => `${k}=${formatCompactValue(v)}`);
-    return buildCompactLog(`${t || "记录"} · R${round}`, pairs.join(" · "), "");
+    return buildCompactLog(`${t_type || t("tag_record")} · R${round}`, pairs.join(" · "), "");
   }
 
   function buildLogNode(ctx, ev) {
@@ -204,7 +207,7 @@
     if (!data || typeof data !== "object") {
       const div = document.createElement("div");
       div.className = "p5-card msg-narrate";
-      div.textContent = `[日志 · R${ev.round}] ${JSON.stringify(data)}`;
+      div.textContent = `[${t("tag_log")} · R${ev.round}] ${JSON.stringify(data)}`;
       return div;
     }
 
@@ -214,16 +217,16 @@
 
     const kind = data.kind || "";
     if (kind === "public" && typeof data.from === "string" && typeof data.text === "string") {
-      return buildSpeechRow(ctx, data.from, data.text, ev.round, "公屏", "is-public");
+      return buildSpeechRow(ctx, data.from, data.text, ev.round, t("badge_public"), "is-public");
     }
 
     if ((kind === "whisper" || kind === "radio") && typeof data.text === "string") {
       const card = document.createElement("div");
       card.className = `p5-card msg-secret is-${kind}`;
-      const tag = kind === "radio" ? "匿名无线电" : "暗中私聊";
+      const tag = kind === "radio" ? t("tag_radio") : t("tag_whisper");
       const route = `${escapeHtml(data.from || "?")} ▶ ${escapeHtml(data.to || "?")}`;
       card.innerHTML =
-        `<div class="secret-head"><span class="skew-tag">${tag}</span><span class="secret-route">${route}</span></div>` +
+        `<div class="secret-head"><span class="skew-tag">${escapeHtml(tag)}</span><span class="secret-route">${route}</span></div>` +
         `<div class="secret-body">${escapeHtml(data.text)}</div>`;
       return card;
     }
@@ -242,7 +245,7 @@
       const card = document.createElement("div");
       card.className = "p5-card msg-broadcast";
       card.innerHTML =
-        `<div class="broadcast-head">${escapeHtml(data.label || "紧急广播")}</div>` +
+        `<div class="broadcast-head">${escapeHtml(data.label || t("tag_broadcast"))}</div>` +
         `<div class="broadcast-body">${escapeHtml(data.text || "")}</div>`;
       return card;
     }
@@ -255,7 +258,7 @@
           ? `<div class="death-strip">OUT: ${data.deaths.map(escapeHtml).join(" / ")}</div>`
           : "";
       card.innerHTML =
-        `<div class="settle-head"><span>${escapeHtml(data.label || "夜晚结算")}</span>${deaths}</div>` +
+        `<div class="settle-head"><span>${escapeHtml(data.label || t("tag_settlement"))}</span>${deaths}</div>` +
         `<div class="settle-body">${escapeHtml(data.text || "")}</div>`;
       return card;
     }
@@ -276,7 +279,7 @@
           return (
             `<div class="dossier-cell${s.alive ? "" : " is-dead"}">` +
             `<div class="dossier-top"><span class="dossier-name">${escapeHtml(s.name)}</span>${dead}${wp}</div>` +
-            `<div class="dossier-stats"><span class="hp-pips">${pips}</span><span class="dossier-food">粮 ×${s.food}</span></div>` +
+            `<div class="dossier-stats"><span class="hp-pips">${pips}</span><span class="dossier-food">${escapeHtml(t("food_count", { n: s.food }))}</span></div>` +
             `</div>`
           );
         });
@@ -286,7 +289,7 @@
         .split("\n")
         .filter((l) => !l.trim().startsWith("- "));
       card.innerHTML =
-        `<div class="ledger-head">${escapeHtml(data.label || "黑手账本")}</div>` +
+        `<div class="ledger-head">${escapeHtml(data.label || t("tag_ledger"))}</div>` +
         gridHtml +
         `<div class="ledger-note">${escapeHtml(guideLines.join("\n"))}</div>`;
       return card;
@@ -296,7 +299,7 @@
       const div = document.createElement("div");
       div.className = "p5-card msg-receipt";
       div.innerHTML =
-        `<span class="skew-tag">${escapeHtml(data.label || "回执")}</span>` +
+        `<span class="skew-tag">${escapeHtml(data.label || t("tag_receipt"))}</span>` +
         `<span>${escapeHtml(data.text || "")}</span>`;
       return div;
     }
@@ -304,7 +307,7 @@
     if (typeof data.text === "string") {
       const div = document.createElement("div");
       div.className = "p5-card msg-narrate";
-      div.textContent = `[${data.label || kind || "日志"}] ${data.text}`;
+      div.textContent = `[${data.label || kind || t("tag_log")}] ${data.text}`;
       return div;
     }
 
@@ -322,7 +325,7 @@
     if (ev.type === "done") {
       const card = document.createElement("div");
       card.className = "p5-card msg-ending";
-      const reason = ev.reason ? `结束原因：${ev.reason}` : "实验已结束";
+      const reason = ev.reason ? t("done_reason", { reason: ev.reason }) : t("done_default");
       card.innerHTML =
         `<div class="banner-head"><span class="banner-tag">SHOW'S OVER · R${escapeHtml(ev.round)}</span></div>` +
         `<div class="banner-body">${escapeHtml(reason)}</div>`;
@@ -335,7 +338,7 @@
         card.className = "p5-card msg-broadcast";
         const head = document.createElement("div");
         head.className = "broadcast-head";
-        head.textContent = `全体公告 · R${ev.round}`;
+        head.textContent = t("broadcast_head", { round: ev.round });
         const body = document.createElement("div");
         body.className = "broadcast-body";
         appendMentionText(body, ev.text);
@@ -348,7 +351,7 @@
       const head = document.createElement("div");
       head.className = "secret-head";
       head.innerHTML =
-        `<span class="skew-tag">定向消息</span>` +
+        `<span class="skew-tag">${escapeHtml(t("direct_tag"))}</span>` +
         `<span class="secret-route">▶ ${escapeHtml(ev.to)}</span>` +
         `<span class="msg-tick">R${escapeHtml(ev.round)}</span>`;
       const body = document.createElement("div");
@@ -362,16 +365,21 @@
     if (ev.type === "fail") {
       const div = document.createElement("div");
       div.className = "p5-card msg-fail";
-      div.textContent =
-        `[FAIL · R${ev.round} · ${ev.who} · 第 ${ev.attempt} 次] ` +
-        `已回滚 #${ev.failed_session} → #${ev.next_session}\n${ev.error}`;
+      div.textContent = t("fail_line", {
+        round: ev.round,
+        who: ev.who,
+        attempt: ev.attempt,
+        failed: ev.failed_session,
+        next: ev.next_session,
+        error: ev.error,
+      });
       return div;
     }
 
     if (ev.type === "pause") {
       const div = document.createElement("div");
       div.className = "p5-card msg-fail";
-      div.textContent = `[PAUSE · R${ev.round}] ${ev.reason || "实验已暂停"}`;
+      div.textContent = `[PAUSE · R${ev.round}] ${ev.reason || t("pause_default")}`;
       return div;
     }
 
@@ -382,14 +390,14 @@
     if (ev.type === "reply") {
       const isMe = ctx.humanRole && ev.from === ctx.humanRole;
       if (isMe) {
-        return buildSpeechRow(ctx, ev.from, ev.text, ev.round, "你的指令", "");
+        return buildSpeechRow(ctx, ev.from, ev.text, ev.round, t("badge_your_cmd"), "");
       }
       if (ctx.hasLogEvents) {
         const thoughts = extractInnerThoughts(ev.text);
         if (!thoughts) return null;
-        return buildSpeechRow(ctx, ev.from, thoughts, ev.round, "心里话", "is-raw");
+        return buildSpeechRow(ctx, ev.from, thoughts, ev.round, t("badge_thoughts"), "is-raw");
       }
-      return buildSpeechRow(ctx, ev.from, ev.text, ev.round, "发言", "");
+      return buildSpeechRow(ctx, ev.from, ev.text, ev.round, t("badge_speech"), "");
     }
 
     return null;

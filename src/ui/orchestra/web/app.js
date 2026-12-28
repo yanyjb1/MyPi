@@ -1,4 +1,6 @@
 (() => {
+  const i18n = window.OrchI18n;
+  const { t } = i18n;
   const { escapeHtml, isDisplayLog, buildEventNode, buildProbeCard } = window.OrchRender;
   const PALETTE = ["#e60012", "#00b4d8", "#ffd100", "#2ec4b6", "#ff6b35", "#9b5de5", "#f15bb5", "#8ac926"];
   const EVENT_PAGE_SIZE = 80;
@@ -100,8 +102,8 @@
     bar.className = "feed-more";
     bar.disabled = loading;
     bar.textContent = loading
-      ? "正在加载更早记录…"
-      : `还有 ${remaining} 条更早记录 · 向上滑动或点击加载`;
+      ? t("loading_older")
+      : t("load_older", { n: remaining });
     bar.addEventListener("click", () => loadOlderEvents());
     return bar;
   }
@@ -175,7 +177,7 @@
         `<span class="nav-name">${escapeHtml(r.name)}${subtitle}</span>` +
         badge;
       if (state.humanRole && !r.human) {
-        li.title = `点击插入 @${r.name} 私信`;
+        li.title = t("mention_title", { name: r.name });
         li.addEventListener("click", () => insertMention(r.name));
       }
       rFrag.appendChild(li);
@@ -212,7 +214,7 @@
       updateComposer();
       updateStatus();
     } else if (ev.type === "pause") {
-      state.paused = ev.reason || "已暂停";
+      state.paused = ev.reason || t("pause_default");
       state.waking.clear();
       renderSidebar();
       updateComposer();
@@ -248,8 +250,8 @@
     btn.className = "feed-more";
     btn.disabled = state.loadingOlderProbes;
     btn.textContent = state.loadingOlderProbes
-      ? "正在加载更早探针…"
-      : `还有 ${state.probesStart} 条更早探针 · 向下滑动或点击加载`;
+      ? t("loading_older_probes")
+      : t("load_older_probes", { n: state.probesStart });
     btn.addEventListener("click", () => loadOlderProbes());
     return btn;
   }
@@ -258,18 +260,25 @@
     $("probe-count").textContent = String(state.probesTotal);
     probesBodyEl.innerHTML = "";
     if (state.view === "player" && state.humanRole) {
-      probesBodyEl.innerHTML =
-        `<div class="empty-note">当前为玩家视角，已屏蔽探针大实话以防剧透。<br/>点击顶部「上帝视角」即可偷看全员内心戏。</div>`;
+      const note = document.createElement("div");
+      note.className = "empty-note";
+      note.style.whiteSpace = "pre-line";
+      note.textContent = t("probes_hidden");
+      probesBodyEl.appendChild(note);
       return;
     }
     if (!state.probesLoaded) {
-      probesBodyEl.innerHTML = state.probesTotal
-        ? `<div class="empty-note">点击加载最新探针…</div>`
-        : `<div class="empty-note">暂无探针记录</div>`;
+      const note = document.createElement("div");
+      note.className = "empty-note";
+      note.textContent = state.probesTotal ? t("probes_click_load") : t("probes_empty");
+      probesBodyEl.appendChild(note);
       return;
     }
     if (!state.probes.length) {
-      probesBodyEl.innerHTML = `<div class="empty-note">暂无探针记录</div>`;
+      const note = document.createElement("div");
+      note.className = "empty-note";
+      note.textContent = t("probes_empty");
+      probesBodyEl.appendChild(note);
       return;
     }
     const frag = document.createDocumentFragment();
@@ -349,30 +358,32 @@
     if (state.pending) {
       composerEl.dataset.state = "active";
       sendBtn.disabled = false;
-      $("composer-hint").textContent = `YOUR TURN · 轮到 ${state.pending.role} 出手（Enter 发送）`;
+      $("composer-hint").textContent = t("composer_your_turn", { role: state.pending.role });
       if (document.activeElement !== inputEl) inputEl.focus();
     } else {
       composerEl.dataset.state = "idle";
       sendBtn.disabled = true;
       const hint = state.done
-        ? "SHOW'S OVER · 实验已结束"
+        ? t("composer_done")
         : state.paused
-          ? "PAUSED · 实验已暂停"
+          ? t("composer_paused")
           : state.waking.size
-            ? `等待 ${Array.from(state.waking).join("、")} 行动中…`
-            : "等待下一回合…";
+            ? t("composer_waiting_roles", { roles: Array.from(state.waking).join(t("role_sep")) })
+            : t("composer_waiting_next");
       $("composer-hint").textContent = hint;
     }
   }
 
   function updateStatus() {
     $("round-badge").textContent = `ROUND ${state.round}`;
-    if (state.done) $("status-text").textContent = "SHOW'S OVER · 实验已结束";
-    else if (state.paused) $("status-text").textContent = `PAUSED · ${state.paused}`;
-    else if (state.pending) $("status-text").textContent = `YOUR TURN · 轮到 ${state.pending.role} 出手`;
+    if (state.done) $("status-text").textContent = t("status_done");
+    else if (state.paused) $("status-text").textContent = t("status_paused", { reason: state.paused });
+    else if (state.pending) $("status-text").textContent = t("status_your_turn", { role: state.pending.role });
     else if (state.waking.size) {
-      $("status-text").textContent = `正在等待 ${Array.from(state.waking).join("、")} 思考…`;
-    } else $("status-text").textContent = "运行中";
+      $("status-text").textContent = t("status_thinking", {
+        roles: Array.from(state.waking).join(t("role_sep")),
+      });
+    } else $("status-text").textContent = t("status_running");
   }
 
   async function submitInput() {
@@ -485,7 +496,7 @@
         if (item.prompt && !duplicated) {
           const div = document.createElement("div");
           div.className = "p5-card msg-narrate";
-          div.textContent = `[输入提示 → ${item.role}]\n${item.prompt}`;
+          div.textContent = t("input_prompt", { role: item.role, prompt: item.prompt });
           feedEl.appendChild(div);
           feedEl.scrollTop = feedEl.scrollHeight;
         }
@@ -528,7 +539,7 @@
     state.probesTotal = 0;
     state.loadingOlderProbes = false;
 
-    feedEl.innerHTML = `<div class="empty-note">正在加载最新记录…</div>`;
+    feedEl.innerHTML = `<div class="empty-note">${escapeHtml(t("loading_latest"))}</div>`;
     renderSidebar();
     renderProbes();
     updateComposer();
@@ -547,7 +558,7 @@
       const snap = data.snapshot || {};
       state.round = snap.round || 0;
       state.waking = new Set(snap.waking || []);
-      state.paused = snap.paused || null;
+      state.paused = snap.paused != null ? (snap.paused || t("pause_default")) : null;
       state.done = Boolean(snap.done);
       state.hasLogEvents = Boolean(snap.has_display_logs);
       state.probesTotal = snap.probe_total || 0;
@@ -605,6 +616,14 @@
 
   $("view-player").addEventListener("click", () => setView("player"));
   $("view-god").addEventListener("click", () => setView("god"));
+  $("lang-btn").addEventListener("click", () => {
+    i18n.toggle();
+    renderSidebar();
+    renderFeed(false);
+    renderProbes();
+    updateComposer();
+    updateStatus();
+  });
   logsBtn.addEventListener("click", () => {
     state.includeLogs = !state.includeLogs;
     logsBtn.classList.toggle("active", state.includeLogs);
@@ -642,6 +661,7 @@
     const res = await fetch("/api/meta");
     const data = await res.json();
     state.meta = data.meta;
+    i18n.init(state.meta.lang);
     const human = state.meta.roles.find((r) => r.human);
     if (human) {
       state.humanRole = human.name;

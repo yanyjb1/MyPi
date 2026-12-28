@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -29,11 +29,11 @@
     </header>
     <div class="rail-scroll">
       <div class="rail-section" id="branch-section" hidden>
-        <div class="rail-label">BRANCHES · 分支</div>
+        <div class="rail-label" data-i18n="branches">BRANCHES</div>
         <ul id="branch-list" class="nav-list"></ul>
       </div>
       <div class="rail-section">
-        <div class="rail-label">CAST · 角色名册</div>
+        <div class="rail-label" data-i18n="cast">CAST</div>
         <ul id="role-list" class="nav-list"></ul>
       </div>
     </div>
@@ -43,17 +43,18 @@
     <header id="topbar">
       <div class="top-left">
         <span id="round-badge" class="pill">ROUND 0</span>
-        <span id="status-text" class="status-text">连接中…</span>
+        <span id="status-text" class="status-text" data-i18n="connecting">Connecting…</span>
       </div>
       <div class="top-right">
-        <fieldset class="seg" aria-label="视角切换">
-          <button type="button" id="view-player" class="seg-btn">玩家视角</button>
-          <button type="button" id="view-god" class="seg-btn">上帝视角</button>
+        <fieldset class="seg">
+          <button type="button" id="view-player" class="seg-btn" data-i18n="view_player">Player</button>
+          <button type="button" id="view-god" class="seg-btn" data-i18n="view_god">God View</button>
         </fieldset>
-        <button type="button" id="theme-btn" class="icon-btn" title="切换暗黑/漫画白主题">◐</button>
-        <button type="button" id="logs-btn" class="pill-btn" title="显示或隐藏 Baton 动作与调试日志">日志</button>
-        <button type="button" id="probes-btn" class="pill-btn" title="探针记录">
-          探针 <span id="probe-count" class="count-badge">0</span>
+        <button type="button" id="lang-btn" class="icon-btn" data-i18n="lang_btn" data-i18n-title="lang_title">中</button>
+        <button type="button" id="theme-btn" class="icon-btn" data-i18n-title="theme_title">◐</button>
+        <button type="button" id="logs-btn" class="pill-btn" data-i18n="logs_btn" data-i18n-title="logs_title">Logs</button>
+        <button type="button" id="probes-btn" class="pill-btn" data-i18n-title="probes_title">
+          <span data-i18n="probes_btn">Probes</span> <span id="probe-count" class="count-badge">0</span>
         </button>
       </div>
     </header>
@@ -63,14 +64,15 @@
     <footer id="composer" data-state="idle" hidden>
       <div class="composer-box">
         <div class="composer-bar">
-          <span class="target-chip" id="role-chip">真人角色</span>
-          <span class="composer-hint" id="composer-hint">等待开局…</span>
+          <span class="target-chip" id="role-chip">HUMAN</span>
+          <span class="composer-hint" id="composer-hint" data-i18n="composer_wait_start">Waiting to start…</span>
         </div>
         <div class="composer-row">
           <textarea
             id="input"
             rows="2"
-            placeholder="随时可打草稿，点击左侧角色可快捷 @私信；轮到你时按 Enter 发送（Shift+Enter 换行）"
+            data-i18n-placeholder="composer_placeholder"
+            placeholder="Draft anytime; click a role on the left to @mention; press Enter to send (Shift+Enter for newline)"
           ></textarea>
           <button type="button" id="send-btn" class="send-btn" disabled>SEND</button>
         </div>
@@ -80,12 +82,13 @@
 
   <aside id="probes-panel">
     <header class="probes-head">
-      <span class="probes-title">PROBES · 探针大实话</span>
-      <button type="button" id="probes-close" class="icon-btn" title="关闭">✕</button>
+      <span class="probes-title" data-i18n="probes_head">PROBES</span>
+      <button type="button" id="probes-close" class="icon-btn" data-i18n-title="close">✕</button>
     </header>
     <div id="probes-body" class="probes-body"></div>
   </aside>
 
+  <script src="/i18n.js"></script>
   <script src="/render.js"></script>
   <script src="/app.js"></script>
 </body>
