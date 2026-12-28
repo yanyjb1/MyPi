@@ -15,25 +15,54 @@ use crate::browser::BrowserOptions;
 // How long a launched browser gets to open its port before it is called a failure.
 const PORT_WAIT: Duration = Duration::from_secs(15);
 
-pub(crate) fn launch(cfg: &BrowserOptions, profile: &Path) -> anyhow::Result<Browser> {
+pub(crate) fn launch(
+    cfg: &BrowserOptions,
+    profile: &Path,
+    initial_url: Option<&str>,
+) -> anyhow::Result<Browser> {
     let exe = executable(cfg)?;
     std::fs::create_dir_all(profile)
         .with_context(|| format!("creating browser profile dir {}", profile.display()))?;
-    // The binary names no kernel, so the first launch's own protocol answers which it is: a binary the Chromium flags suit opens a DevTools endpoint, and any other kernel falls to its own.
-    match attempt(&exe, &chromium_args(profile), cfg) {
+    let start_url = initial_url.unwrap_or("about:blank");
+    // Prefer the flag set matching the existing profile's own layout, falling back to the other kernel if needed.
+    let (first_name, first_args, second_name, second_args) = if gecko_profile(profile) {
+        (
+            "gecko",
+            gecko_args(profile),
+            "chromium",
+            chromium_args(profile),
+        )
+    } else {
+        (
+            "chromium",
+            chromium_args(profile),
+            "gecko",
+            gecko_args(profile),
+        )
+    };
+    match attempt(&exe, &first_args, start_url, cfg) {
         Ok(browser) => Ok(browser),
-        Err(chromium) => match attempt(&exe, &gecko_args(profile), cfg) {
+        Err(first) => match attempt(&exe, &second_args, start_url, cfg) {
             Ok(browser) => Ok(browser),
-            Err(gecko) => anyhow::bail!(
-                "{} answered neither kernel (chromium flags: {chromium}; gecko flags: {gecko})",
+            Err(second) => anyhow::bail!(
+                "{} answered neither kernel ({first_name} flags: {first}; {second_name} flags: {second})",
                 exe.display()
             ),
         },
     }
 }
 
+fn gecko_profile(profile: &Path) -> bool {
+    profile.join("prefs.js").exists() && !profile.join("Local State").exists()
+}
+
 // One launch and one probe: the port must open, and the browser must name a protocol it speaks.
-fn attempt(exe: &Path, args: &[String], cfg: &BrowserOptions) -> anyhow::Result<Browser> {
+fn attempt(
+    exe: &Path,
+    args: &[String],
+    start_url: &str,
+    cfg: &BrowserOptions,
+) -> anyhow::Result<Browser> {
     let port = free_port()?;
     let mut argv: Vec<String> = args
         .iter()
@@ -42,7 +71,7 @@ fn attempt(exe: &Path, args: &[String], cfg: &BrowserOptions) -> anyhow::Result<
     argv.extend(cfg.extra_args.iter().cloned());
     let mut cmd = Command::new(exe);
     cmd.args(&argv)
-        .arg("about:blank")
+        .arg(start_url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -105,6 +134,6 @@ fn wait_for_port(port: u16, process: &Process) -> anyhow::Result<()> {
         if Instant::now() > deadline {
             anyhow::bail!("timeout waiting for the debugging port");
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(30));
     }
 }

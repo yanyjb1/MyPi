@@ -14,10 +14,9 @@ use crate::platform::stop::{Hook, Stop};
 pub(crate) const RENDER_WAIT: Duration = Duration::from_secs(8);
 const NAVIGATE_TIMEOUT: Duration = Duration::from_secs(20);
 
-// How long one look at the page waits before it looks again, and how quiet the body must stay.
-const LOOK_AGAIN: Duration = Duration::from_millis(200);
-// A body that holds still this long is settled: a page painting its hits in batches leaves gaps of a few hundred milliseconds, and a shorter window reads a half-painted page.
-const QUIET: u64 = 1_500;
+// How long one look at the page waits before it looks again, and how long the visible text must stay stable.
+const LOOK_AGAIN: Duration = Duration::from_millis(120);
+const QUIET: Duration = Duration::from_millis(450);
 
 // Whether a page was read once it had settled, or only when the budget ran out.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,19 +25,9 @@ pub(crate) enum Settled {
     Forced,
 }
 
-// The sentinel a page carries: when the body last changed, and whether it finished loading. It watches structure and text, never a class or a style, so an animation cannot keep a page awake.
-const SENTINEL: &str = "(() => { const w = window; \
-     if (!w.__mypi) { \
-       w.__mypi = {quiet: Date.now()}; \
-       const obs = new MutationObserver(rs => { \
-         if (rs.some(r => (r.type === 'childList' && (r.addedNodes.length || r.removedNodes.length)) \
-                          || r.type === 'characterData')) w.__mypi.quiet = Date.now(); \
-       }); \
-       if (document.documentElement) obs.observe(document.documentElement, \
-         {childList: true, subtree: true, characterData: true}); \
-     } \
-     return {state: document.readyState, quiet: Date.now() - w.__mypi.quiet, \
-             text: document.body ? document.body.innerText.trim().length : 0}; })()";
+// Lightweight page readiness probe: checks load state and visible text length without leaving globals on `window`.
+const PROBE: &str = "({state: document.readyState, \
+     text: document.body ? document.body.innerText.trim().length : 0})";
 
 pub(crate) struct Page {
     seat: Seat,
@@ -66,7 +55,13 @@ impl Page {
     }
 
     pub(crate) fn navigate(&self, url: &str) -> anyhow::Result<()> {
-        self.resilient(|view| view.navigate(url, NAVIGATE_TIMEOUT))
+        self.resilient(|view| view.navigate(url, NAVIGATE_TIMEOUT))?;
+        self.mark_navigated();
+        Ok(())
+    }
+
+    pub(crate) fn mark_navigated(&self) {
+        self.act.lock().mark_navigated();
     }
 
     pub(crate) fn eval(&self, script: &str, world: World) -> anyhow::Result<Value> {
@@ -150,29 +145,28 @@ impl Page {
     }
 
     pub(crate) fn scroll(&self, pixels: i64) -> anyhow::Result<String> {
-        self.resilient(|view| {
-            let size = view.eval(
-                "[window.innerWidth, window.innerHeight]",
-                World::Isolated,
-                ACTION_TIMEOUT,
-            )?;
-            let width = size.get(0).and_then(Value::as_f64).unwrap_or(0.0);
-            let height = size.get(1).and_then(Value::as_f64).unwrap_or(0.0);
-            view.wheel(width / 2.0, height / 2.0, pixels)?;
+        self.act(|act, view| {
+            act.scroll(pixels, view)?;
             Ok("scrolled".to_string())
         })
     }
 
-    // Wait until the body stops changing, and say whether it settled or the budget ran out.
+    // Wait until the document is complete and its visible text length stays stable for `QUIET`, or the budget runs out.
     pub(crate) fn wait(&self, budget: Duration, stop: &Arc<Stop>) -> anyhow::Result<Settled> {
         let deadline = Instant::now() + budget;
+        let mut last_text: Option<u64> = None;
+        let mut stable_since = Instant::now();
         loop {
-            match self.eval(SENTINEL, World::Isolated) {
+            match self.eval(PROBE, World::Isolated) {
                 Ok(status) => {
-                    let quiet = status.get("quiet").and_then(Value::as_u64).unwrap_or(0);
+                    let now = Instant::now();
                     let text = status.get("text").and_then(Value::as_u64).unwrap_or(0);
                     let loaded = status.get("state").and_then(Value::as_str) == Some("complete");
-                    if loaded && text > 0 && quiet >= QUIET {
+                    if last_text != Some(text) {
+                        last_text = Some(text);
+                        stable_since = now;
+                    }
+                    if loaded && text > 0 && now.saturating_duration_since(stable_since) >= QUIET {
                         return Ok(Settled::Settled);
                     }
                 }

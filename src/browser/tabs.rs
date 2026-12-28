@@ -118,8 +118,9 @@ struct Lease {
     _active: Active,
 }
 
-// One new tab: the browser's own blank tab the first time, a fresh target after, never one another session holds.
-fn claim(seat: Seat) -> anyhow::Result<Tab> {
+// One new tab: the browser's own launch tab the first time, a fresh target after, never one another session holds.
+// Returns `(tab, already_navigated)` so callers skip a redundant navigation when the tab opened directly at `initial_url`.
+fn claim(seat: Seat, freshly_launched: bool, initial_url: Option<&str>) -> anyhow::Result<(Tab, bool)> {
     let live = seat.tabs()?;
     let reused = {
         let mut guard = POOL.lock();
@@ -138,8 +139,11 @@ fn claim(seat: Seat) -> anyhow::Result<Tab> {
         }
     };
     match reused {
-        Some(tab) => Ok(tab),
-        None => seat.open("about:blank"),
+        Some(tab) => Ok((tab, freshly_launched && initial_url.is_some())),
+        None => {
+            let tab = seat.open(initial_url.unwrap_or("about:blank"))?;
+            Ok((tab, initial_url.is_some()))
+        }
     }
 }
 
@@ -170,7 +174,8 @@ fn hold(key: i64, generation: u64, seat: Seat, tab: &Tab) -> bool {
 fn with_tab<T>(
     setup: &lifecycle::Setup,
     session: i64,
-    mut f: impl FnMut(&Page) -> anyhow::Result<T>,
+    initial_url: Option<&str>,
+    mut f: impl FnMut(&Page, bool) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     let key = session;
     let (gate, generation) = {
@@ -181,11 +186,11 @@ fn with_tab<T>(
     if current(key) != generation {
         return Err(ended(session));
     }
-    match attempt(setup, session, generation, &mut f) {
+    match attempt(setup, session, generation, initial_url, &mut f) {
         // A page that answered nothing is closed and replaced, so one held page costs a single call.
         Err(e) if halt::is_silent(&e) => {
             discard(key);
-            attempt(setup, session, generation, &mut f)
+            attempt(setup, session, generation, initial_url, &mut f)
         }
         other => other,
     }
@@ -196,18 +201,19 @@ fn attempt<T>(
     setup: &lifecycle::Setup,
     session: i64,
     generation: u64,
-    f: &mut impl FnMut(&Page) -> anyhow::Result<T>,
+    initial_url: Option<&str>,
+    f: &mut impl FnMut(&Page, bool) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let seat = lifecycle::seat_of(setup)?;
+    let (seat, freshly_launched) = lifecycle::seat_of(setup, initial_url)?;
     let known = POOL.lock().as_ref().and_then(|pool| {
         pool.tabs
             .get(&session)
             .filter(|held| held.seat.port == seat.port)
             .map(|held| held.tab.clone())
     });
-    let tab = match known {
-        Some(tab) if seat.tabs()?.iter().any(|live| live.id == tab.id) => tab,
-        _ => claim(seat)?,
+    let (tab, already_navigated) = match known {
+        Some(tab) if seat.tabs()?.iter().any(|live| live.id == tab.id) => (tab, false),
+        _ => claim(seat, freshly_launched, initial_url)?,
     };
     if !hold(session, generation, seat, &tab) {
         seat.shut(&tab.id);
@@ -226,7 +232,7 @@ fn attempt<T>(
         _active: active,
         page,
     };
-    f(&lease.page)
+    f(&lease.page, already_navigated)
 }
 
 // A tab taken out of the pool and closed; a claim still holding it closes it on its way out.
@@ -253,7 +259,16 @@ pub(crate) fn with_work<T>(
     session: i64,
     mut f: impl FnMut(&Page) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    with_tab(setup, session, &mut f)
+    with_tab(setup, session, None, |page, _| f(page))
+}
+
+pub(crate) fn with_work_at<T>(
+    setup: &lifecycle::Setup,
+    session: i64,
+    initial_url: Option<&str>,
+    f: impl FnMut(&Page, bool) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    with_tab(setup, session, initial_url, f)
 }
 
 pub fn close_session(session: i64) {

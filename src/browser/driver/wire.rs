@@ -16,7 +16,7 @@ const ABORT: u64 = u64::MAX;
 const RESET: u64 = u64::MAX - 1;
 
 // How long the pump sleeps on a socket with nothing to read before it looks at the outbox again.
-const TICK: Duration = Duration::from_millis(50);
+const TICK: Duration = Duration::from_millis(10);
 
 type Inbox = Sender<(u64, Value)>;
 

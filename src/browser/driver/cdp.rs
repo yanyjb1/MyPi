@@ -273,11 +273,12 @@ impl View for Cdp {
             .map(|_| ())
     }
 
-    // One character as a real press: the down carries the text, and the up ends it.
+    // One character as a real press: the down carries the text, lingers briefly, and the up ends it.
     fn type_char(&mut self, cluster: &str) -> anyhow::Result<()> {
         let (code, points) = physical(cluster);
         let down = json!({"type": "keyDown", "key": cluster, "code": code, "windowsVirtualKeyCode": points, "text": cluster, "unmodifiedText": cluster});
         self.wire.call("Input.dispatchKeyEvent", down, SHORT)?;
+        std::thread::sleep(Duration::from_millis(super::input::key_dwell_ms()));
         self.key_event("keyUp", cluster, &code, points)
     }
 
@@ -288,15 +289,18 @@ impl View for Cdp {
                 json!({"type": "rawKeyDown", "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 2}),
                 SHORT,
             )?;
+            std::thread::sleep(Duration::from_millis(super::input::key_dwell_ms()));
             return self.key_event("keyUp", "a", "KeyA", 65);
         }
         let (name, code, points) = match key {
             Key::Home => ("Home", "Home", 36),
             Key::ArrowDown => ("ArrowDown", "ArrowDown", 40),
             Key::Enter => ("Enter", "Enter", 13),
+            Key::Backspace => ("Backspace", "Backspace", 8),
             Key::SelectAll => unreachable!("answered above"),
         };
         self.key_event("rawKeyDown", name, code, points)?;
+        std::thread::sleep(Duration::from_millis(super::input::key_dwell_ms()));
         self.key_event("keyUp", name, code, points)
     }
 }

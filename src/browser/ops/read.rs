@@ -28,15 +28,25 @@ pub(crate) fn run(
         Some(raw) => Some(url::normalize(raw)?),
         None => None,
     };
-    tabs::with_work(setup, session, |page: &Page| {
+    tabs::with_work_at(setup, session, target.as_deref(), |page: &Page, already_navigated| {
         let _hook = page.end_on_stop(stop);
         let settled = match target.as_deref() {
             Some(target) => {
-                if let Err(e) = page.navigate(target) {
-                    return match halt::is_stopped(&e) {
-                        true => Ok(empty()),
-                        false => Err(e),
-                    };
+                if already_navigated {
+                    page.mark_navigated();
+                } else {
+                    let same = page
+                        .address()
+                        .ok()
+                        .is_some_and(|cur| same_url(&cur, target));
+                    if !same
+                        && let Err(e) = page.navigate(target)
+                    {
+                        return match halt::is_stopped(&e) {
+                            true => Ok(empty()),
+                            false => Err(e),
+                        };
+                    }
                 }
                 page.wait(RENDER_WAIT, stop)?
             }
@@ -107,4 +117,8 @@ fn split(address: &str) -> Option<(String, String)> {
 fn saved(site: &str, html: &str, opening: &str) -> Result<String> {
     let path = artifact::save(site, "html", html.as_bytes())?;
     Ok(format!("{opening}html: {}", path.display()))
+}
+
+fn same_url(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
 }

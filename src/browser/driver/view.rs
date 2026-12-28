@@ -25,6 +25,7 @@ pub(crate) enum Key {
     Home,
     ArrowDown,
     Enter,
+    Backspace,
     SelectAll,
 }
 

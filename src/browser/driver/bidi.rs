@@ -266,25 +266,36 @@ impl View for Bidi {
         self.actions(json!([{"type": "key", "id": "keyboard", "actions": keys}]))
     }
 
-    // One cluster is already the unit a key press carries, so the same pair of actions answers one character.
+    // One cluster is already the unit a key press carries, with a brief hold between down and up.
     fn type_char(&mut self, cluster: &str) -> anyhow::Result<()> {
+        let dwell = super::input::key_dwell_ms();
         let keys = json!([
             {"type": "keyDown", "value": cluster},
+            {"type": "pause", "duration": dwell},
             {"type": "keyUp", "value": cluster},
         ]);
         self.actions(json!([{"type": "key", "id": "keyboard", "actions": keys}]))
     }
 
     fn key(&mut self, key: Key) -> anyhow::Result<()> {
+        let dwell = super::input::key_dwell_ms();
         // The codepoints BiDi names for the keys it has no letter for.
-        let plain = |name: &str| json!([{"type": "keyDown", "value": name}, {"type": "keyUp", "value": name}]);
+        let plain = |name: &str| {
+            json!([
+                {"type": "keyDown", "value": name},
+                {"type": "pause", "duration": dwell},
+                {"type": "keyUp", "value": name},
+            ])
+        };
         let actions = match key {
             Key::Home => plain("\u{e011}"),
             Key::ArrowDown => plain("\u{e015}"),
             Key::Enter => plain("\u{e007}"),
+            Key::Backspace => plain("\u{e003}"),
             Key::SelectAll => json!([
                 {"type": "keyDown", "value": "\u{e009}"},
                 {"type": "keyDown", "value": "a"},
+                {"type": "pause", "duration": dwell},
                 {"type": "keyUp", "value": "a"},
                 {"type": "keyUp", "value": "\u{e009}"},
             ]),

@@ -23,13 +23,13 @@ pub(super) struct Live {
 
 pub(super) static STATE: Mutex<Option<Live>> = Mutex::new(None);
 
-// The seat to talk through, launching the browser if there is none.
-pub(crate) fn seat_of(setup: &Setup) -> anyhow::Result<Seat> {
+// The seat to talk through, launching the browser if there is none; also reports whether it was just launched.
+pub(crate) fn seat_of(setup: &Setup, initial_url: Option<&str>) -> anyhow::Result<(Seat, bool)> {
     let mut guard = STATE.lock();
     if let Some(live) = guard.as_mut()
         && live.browser.alive()
     {
-        return Ok(live.browser.seat());
+        return Ok((live.browser.seat(), false));
     }
     *guard = None;
     // A dead browser takes its tabs and its BiDi session with it.
@@ -37,7 +37,7 @@ pub(crate) fn seat_of(setup: &Setup) -> anyhow::Result<Seat> {
     tabs::clear();
     let opts = &setup.options;
     let profile = process::profile_dir(opts);
-    let browser = process::launch(opts, &profile)?;
+    let browser = process::launch(opts, &profile, initial_url)?;
     let seat = browser.seat();
     *guard = Some(Live {
         browser,
@@ -47,7 +47,7 @@ pub(crate) fn seat_of(setup: &Setup) -> anyhow::Result<Seat> {
     timer::start();
     #[cfg(unix)]
     super::signal::install();
-    Ok(seat)
+    Ok((seat, true))
 }
 
 // Close the browser and forget every tab. Idempotent.
