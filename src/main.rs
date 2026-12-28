@@ -39,6 +39,9 @@ fn main() -> anyhow::Result<()> {
     if let Some(path) = &cli.conduct {
         return run_orchestra(path, &cli);
     }
+    if let Some(acp_cmd) = &cli.acp {
+        return run_acp_client(acp_cmd, cfg, &cli);
+    }
     let file = Endpoint::file_path(&db);
     if cli.bridge {
         return run_bridge(&cfg, &cli, &file, &db);
@@ -156,6 +159,36 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path, db: &Path) -> anyhow::Result
         webui,
         lan: cli.lan,
     })
+}
+
+// `mypi --acp "<cmd>" [--bridge [--lan]]`: drive an external ACP agent through MyPi's TUI or WebUI.
+fn run_acp_client(command: &str, cfg: Config, cli: &Cli) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
+    let cwd = std::env::current_dir().context("cannot read the current directory")?;
+    let kind = ipc_kind(&cfg)?;
+    let root = cfg
+        .paths()
+        .global_root()
+        .map(Path::to_path_buf);
+    let acp_server = mypi::acp::client::start(command, &cwd, cfg, kind)?;
+    if cli.bridge {
+        let root = root.context("no global config directory to read adapters.yml from")?;
+        let manifest =
+            bridge::Manifest::load(&root.join(bridge::FILE)).context("the bridge cannot start")?;
+        let webui = bridge::Webui::open(&root);
+        let res = bridge::run(bridge::Options {
+            endpoint: acp_server.endpoint().clone(),
+            manifest,
+            webui,
+            lan: cli.lan,
+        });
+        drop(acp_server);
+        return res;
+    }
+    let session = mypi::ui::session::Session::open(acp_server.endpoint().clone(), None)?;
+    let res = run(session, cli);
+    drop(acp_server);
+    res
 }
 
 // `mypi conduct <name>.orchestrator.yml [--web] [--resume [dir]] [--db <path>]`: conduct a multi-role experiment over IPC.

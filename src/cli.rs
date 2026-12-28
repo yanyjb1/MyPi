@@ -24,6 +24,8 @@ pub struct Cli {
     pub bridge: bool,
     // Let that door be reached from the local network (--lan).
     pub lan: bool,
+    // Connect TUI or WebUI to an external ACP agent command (`--acp "<cmd>"`).
+    pub acp: Option<String>,
     // Run the benchmark suite: None = not requested, Some(None) = both halves, Some(Some(name)) = one half.
     pub bench: Option<Option<String>>,
     // Load multiplier for `--bench` (default 1); scales both TUI milestones and orchestra roles/concurrency.
@@ -52,6 +54,7 @@ Options:
   --db <path>         Use a separate SQLite database (default for `conduct`: runs/<name>/history.db)
   --web               With `conduct`: serve a local web UI for watching and human turns
   --lan               With `--bridge`: listen to the local network, not just this machine
+  --acp <cmd>         Drive an external ACP agent command with MyPi's TUI or `--bridge` WebUI
   --bench [tui|orch]  Run the performance benchmark: both halves by default, or just one
   --rate <n>          With `--bench`: integer load multiplier (default 1 = the baseline run)
   --licenses          Print the bundled third-party licenses and exit
@@ -102,6 +105,12 @@ impl Cli {
                     }
                 }
                 "--lan" => cli.lan = true,
+                "--acp" => {
+                    let v = it.next().ok_or_else(|| {
+                        anyhow::anyhow!("--acp needs a command: --acp \"agy acp\"")
+                    })?;
+                    cli.acp = Some(v);
+                }
                 "--bridge" => cli.bridge = true,
                 "--web" => cli.web = true,
                 "--bench" => {

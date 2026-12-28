@@ -1,6 +1,7 @@
 // mypi — a terminal coding agent: session service, agent loop, TUI.
 // The module graph is a contract, and `mod architecture` below enforces it.
 
+pub mod acp;
 pub mod ansi;
 pub mod bench;
 #[cfg(feature = "browser")]
@@ -60,6 +61,23 @@ mod architecture {
                 "ipc::stream",
                 "ipc::transport",
                 "server::api",
+            ],
+        ),
+        // ACP protocol layer: shared schema/wire leaves, plus client bridge translating ACP <-> MyPi IPC.
+        ("acp::schema", &[]),
+        ("acp::wire", &["platform"]),
+        (
+            "acp::client",
+            &[
+                "acp::schema",
+                "acp::wire",
+                "ipc::contract",
+                "ipc::endpoint",
+                "ipc::line",
+                "ipc::stream",
+                "ipc::transport",
+                "platform",
+                "server::config",
             ],
         ),
         // The backend, bottom to top.
@@ -288,7 +306,7 @@ mod architecture {
         let mut parts = module.split("::");
         let first = parts.next().unwrap_or(module);
         match (first, parts.next()) {
-            ("server" | "ui" | "ipc", Some(second)) => {
+            ("server" | "ui" | "ipc" | "acp", Some(second)) => {
                 let end = first.len() + 2 + second.len();
                 module.get(..end).unwrap_or(module)
             }
