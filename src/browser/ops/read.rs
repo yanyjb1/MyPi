@@ -8,11 +8,12 @@ use crate::browser::WebArgs;
 use crate::browser::artifact;
 use crate::browser::driver::World;
 use crate::browser::halt;
-use crate::browser::html::{expression, html_to_markdown, scan};
+use crate::browser::html::{expression, scan};
 use crate::browser::page::{Page, RENDER_WAIT, Settled};
 use crate::browser::seen;
 use crate::browser::tabs;
 use crate::browser::url;
+use crate::platform::html::html_to_markdown;
 use crate::platform::stop::Stop;
 use crate::server::config::rules::{Part, Rules};
 

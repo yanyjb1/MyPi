@@ -73,12 +73,8 @@ pub(super) fn seed(paths: &ConfigPaths) -> anyhow::Result<()> {
     builtin::install(root, |inside| skip(paths, inside))
 }
 
-// A file the root already holds somewhere else, or one this build carries no reader for.
+// A file the root already holds somewhere else.
 fn skip(paths: &ConfigPaths, inside: &Path) -> bool {
-    #[cfg(not(feature = "browser"))]
-    if inside == Path::new("web-rules.json") || inside.starts_with("web-rulesets") {
-        return true;
-    }
     held_profile(paths, inside)
 }
 

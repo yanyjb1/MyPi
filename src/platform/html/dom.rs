@@ -211,6 +211,10 @@ impl Dom {
         self.root
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
     pub(crate) fn name(&self, node: usize) -> Option<&str> {
         match self.nodes.get(node)? {
             Node::Element(element) => Some(&element.name),
@@ -225,7 +229,6 @@ impl Dom {
         }
     }
 
-    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
     pub(crate) fn text(&self, node: usize) -> Option<&str> {
         match self.nodes.get(node)? {
             Node::Text(text) => Some(text),
@@ -266,6 +269,28 @@ impl Dom {
             Node::Element(element) if node != self.root => Some(element.parent),
             _ => None,
         }
+    }
+
+    pub(crate) fn prev_element_sibling(&self, node: usize) -> Option<usize> {
+        let parent = self.parent(node)?;
+        let siblings = self.children(parent);
+        let pos = siblings.iter().position(|&id| id == node)?;
+        siblings[..pos]
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.name(id).is_some())
+    }
+
+    pub(crate) fn element_siblings(&self, node: usize) -> Vec<usize> {
+        let Some(parent) = self.parent(node) else {
+            return Vec::new();
+        };
+        self.children(parent)
+            .iter()
+            .copied()
+            .filter(|&id| self.name(id).is_some())
+            .collect()
     }
 
     // This element, then its parent, and so on up to the document.
@@ -329,7 +354,6 @@ impl Dom {
     }
 
     // The subtree's text as it stood, for a block that keeps its own spacing.
-    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
     pub(crate) fn raw_text(&self, node: usize) -> String {
         let mut raw = String::new();
         self.gather(node, &mut raw);

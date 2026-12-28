@@ -4,7 +4,6 @@ pub mod aliases;
 pub mod builtin;
 pub mod paths;
 pub mod profile;
-#[cfg(feature = "browser")]
 pub mod rules;
 pub mod themes;
 

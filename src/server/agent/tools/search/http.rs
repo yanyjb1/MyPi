@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::platform::http::{Connector, Request};
 use crate::platform::stop::Stop;
+use crate::platform::url;
 
 // A descriptive agent, so a public API sees who is asking rather than a blank client.
 const AGENT: &str = "mypi-search/0.1 (a personal terminal agent; one query per call)";
@@ -69,7 +70,7 @@ fn walk(url: &str, headers: &[(String, String)], stop: &Arc<Stop>, hops: usize) 
             bail!("{url} redirects again, to {location}");
         }
         // A gate that moves the caller elsewhere is followed once, so the answer is the page arrived at.
-        let target = follow(url, location)?;
+        let target = url::resolve(url, location);
         return walk(&target, headers, stop, hops - 1);
     }
     if response.status == 429 {
@@ -82,28 +83,4 @@ fn walk(url: &str, headers: &[(String, String)], stop: &Arc<Stop>, hops: usize) 
     let mut raw = Vec::new();
     response.body.read_to_end(&mut raw)?;
     Ok(String::from_utf8_lossy(&raw).into_owned())
-}
-
-fn follow(from: &str, location: &str) -> Result<String> {
-    if location.starts_with("http://") || location.starts_with("https://") {
-        return Ok(location.to_string());
-    }
-    let (scheme, rest) = from
-        .split_once("://")
-        .ok_or_else(|| anyhow!("{from} is not an absolute address"))?;
-    let authority = rest.split('/').next().unwrap_or_default();
-    if let Some(after) = location.strip_prefix("//") {
-        return Ok(format!("{scheme}://{after}"));
-    }
-    let origin = format!("{scheme}://{authority}");
-    // A `Location` is an address head: one beginning with `/` continues the host's root, and anything else continues the page's own directory.
-    if let Some(path) = location.strip_prefix('/') {
-        return Ok(format!("{origin}/{path}"));
-    }
-    let head = from.split(['?', '#']).next().unwrap_or(from);
-    let directory = match head.rfind('/') {
-        Some(at) if at + 1 > origin.len() => &head[..at],
-        _ => &origin,
-    };
-    Ok(format!("{directory}/{location}"))
 }

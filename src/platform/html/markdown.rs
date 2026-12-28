@@ -1,18 +1,21 @@
 // A page's tree as Markdown: the prose, with the controls left to a list.
 
-use ::url::Url;
+use crate::platform::url;
 
-use crate::platform::html::{self as tree, Dom};
+use super::dom::{self as tree, Dom};
+use super::filter::{FilterMask, Region};
 
 // A page can nest deeper than the call stack holds, so past this depth a node answers its text alone.
 const DEPTH: usize = 200;
 
-// The page's prose as Markdown: one line per row of a table, and the words of a control rather than its tags.
+// The page's prose as Markdown (for already-filtered HTML from `browser`).
+#[cfg_attr(not(feature = "browser"), allow(dead_code))]
 pub(crate) fn html_to_markdown(html: &str, address: &str) -> String {
     let dom = tree::parse(html);
     let mut writer = Writer {
         dom: &dom,
-        base: Url::parse(address).ok(),
+        mask: None,
+        base: (!address.is_empty()).then_some(address),
         out: String::new(),
         gap: false,
         fresh: true,
@@ -22,9 +25,30 @@ pub(crate) fn html_to_markdown(html: &str, address: &str) -> String {
     collapse_blank(&writer.out)
 }
 
+// Parse raw HTML, apply global noise + site-rule filters, and render the kept regions to Markdown (for `fetch`).
+pub(crate) fn render(html: &str, address: &str, regions: &[Region<'_>]) -> String {
+    let dom = tree::parse(html);
+    let mask = FilterMask::apply(&dom, regions);
+    let mut writer = Writer {
+        dom: &dom,
+        mask: Some(&mask),
+        base: (!address.is_empty()).then_some(address),
+        out: String::new(),
+        gap: false,
+        fresh: true,
+        level: 0,
+    };
+    for &root in mask.roots() {
+        writer.block(root, 0);
+        writer.blank();
+    }
+    collapse_blank(&writer.out)
+}
+
 struct Writer<'a> {
     dom: &'a Dom,
-    base: Option<Url>, // the page's own address, so a relative one is answered whole
+    mask: Option<&'a FilterMask>,
+    base: Option<&'a str>, // the page's own address, so a relative one is answered whole
     out: String,
     gap: bool,    // whitespace stood between the last word and the next one
     fresh: bool,  // nothing has been written yet
@@ -35,12 +59,21 @@ impl<'a> Writer<'a> {
     fn nested(&self) -> Writer<'a> {
         Writer {
             dom: self.dom,
-            base: self.base.clone(),
+            mask: self.mask,
+            base: self.base,
             out: String::new(),
             gap: false,
             fresh: true,
             level: self.level,
         }
+    }
+
+    fn is_ignored(&self, node: usize) -> bool {
+        self.mask.is_some_and(|m| m.is_ignored(node))
+    }
+
+    fn is_plain(&self, node: usize) -> bool {
+        self.mask.is_some_and(|m| m.is_plain(node))
     }
 
     fn blocks(&mut self, parent: usize) {
@@ -50,6 +83,13 @@ impl<'a> Writer<'a> {
     }
 
     fn block(&mut self, node: usize, depth: usize) {
+        if self.is_ignored(node) {
+            return;
+        }
+        if self.is_plain(node) {
+            self.plain_text(node);
+            return;
+        }
         if self.level >= DEPTH {
             let text = self.dom.text_of(node);
             self.words(&text);
@@ -58,6 +98,30 @@ impl<'a> Writer<'a> {
         self.level += 1;
         self.opened(node, depth);
         self.level -= 1;
+    }
+
+    fn plain_text(&mut self, node: usize) {
+        if self.is_ignored(node) {
+            return;
+        }
+        let Some(name) = self.dom.name(node) else {
+            self.words(self.dom.text(node).unwrap_or_default());
+            return;
+        };
+        if name == "br" {
+            self.line();
+            return;
+        }
+        let is_block = tree::BLOCKS.contains(&name);
+        if is_block {
+            self.blank();
+        }
+        for child in self.dom.children(node).to_vec() {
+            self.plain_text(child);
+        }
+        if is_block {
+            self.blank();
+        }
     }
 
     fn opened(&mut self, node: usize, depth: usize) {
@@ -104,7 +168,7 @@ impl<'a> Writer<'a> {
             "button" | "select" | "textarea" | "summary" | "input" => self.control(node, name),
             other if tree::BLOCKS.contains(&other) => {
                 self.blank();
-                self.inline_children(node);
+                self.blocks(node);
                 self.blank();
             }
             _ => self.inline(node),
@@ -152,7 +216,7 @@ impl<'a> Writer<'a> {
         self.blank();
         let marker = if ordered { "1. " } else { "- " };
         for child in self.dom.children(node).to_vec() {
-            if self.dom.name(child) != Some("li") {
+            if self.is_ignored(child) || self.dom.name(child) != Some("li") {
                 continue;
             }
             self.out.push_str(&"  ".repeat(depth));
@@ -168,7 +232,9 @@ impl<'a> Writer<'a> {
             self.out.push_str(collapse_blank(&body.out).trim());
             self.out.push('\n');
             for item in self.dom.children(child).to_vec() {
-                if self.dom.name(item).is_some_and(|n| n == "ul" || n == "ol") {
+                if !self.is_ignored(item)
+                    && self.dom.name(item).is_some_and(|n| n == "ul" || n == "ol")
+                {
                     self.list(item, depth + 1, self.dom.name(item) == Some("ol"));
                 }
             }
@@ -182,10 +248,13 @@ impl<'a> Writer<'a> {
         self.dom.tags(node, "tr", &mut rows);
         let lines: Vec<String> = rows
             .iter()
+            .filter(|&&row| !self.is_ignored(row))
             .filter_map(|&row| {
                 let mut cells = Vec::new();
                 for &cell in self.dom.children(row) {
-                    if !matches!(self.dom.name(cell), Some("td") | Some("th")) {
+                    if self.is_ignored(cell)
+                        || !matches!(self.dom.name(cell), Some("td") | Some("th"))
+                    {
                         continue;
                     }
                     let mut written = self.nested();
@@ -215,6 +284,9 @@ impl<'a> Writer<'a> {
         let mut captions = Vec::new();
         self.dom.tags(node, "caption", &mut captions);
         let first = *captions.first()?;
+        if self.is_ignored(first) {
+            return None;
+        }
         let mut written = self.nested();
         written.inline_children(first);
         let text = written.out.trim().replace('|', "\\|");
@@ -228,6 +300,13 @@ impl<'a> Writer<'a> {
     }
 
     fn inline(&mut self, node: usize) {
+        if self.is_ignored(node) {
+            return;
+        }
+        if self.is_plain(node) {
+            self.plain_text(node);
+            return;
+        }
         if self.level >= DEPTH {
             let text = self.dom.text_of(node);
             self.words(&text);
@@ -371,12 +450,9 @@ impl<'a> Writer<'a> {
         if raw.is_empty() || raw.starts_with('#') {
             return raw.to_string();
         }
-        let Some(base) = self.base.as_ref() else {
-            return raw.to_string();
-        };
-        match base.join(raw) {
-            Ok(joined) => joined.to_string(),
-            Err(_) => raw.to_string(),
+        match self.base {
+            Some(base) => url::resolve(base, raw),
+            None => raw.to_string(),
         }
     }
 
@@ -535,5 +611,10 @@ fn collapse_blank(markdown: &str) -> String {
         out.push_str(line.trim_end());
         out.push('\n');
     }
-    out.trim_end().to_string() + "\n"
+    let trimmed = out.trim_end();
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("{trimmed}\n")
+    }
 }

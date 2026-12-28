@@ -7,7 +7,6 @@ use anyhow::{Context as _, anyhow};
 use super::super::model;
 use super::super::paths;
 use super::super::paths::ConfigPaths;
-#[cfg(feature = "browser")]
 use super::super::rules;
 use super::effective;
 use super::source;
@@ -42,14 +41,12 @@ impl Config {
         source::template(&paths, first.as_deref())?;
         let layers = Layers::read(&paths, &mut notices);
         let state = effective::compose(layers, &models.0);
-        #[cfg(feature = "browser")]
         let web_rules = Arc::new(rules::load(&paths, &mut notices));
         Ok(Config {
             inner: Arc::new(Inner {
                 paths,
                 models: models.0,
                 state: RwLock::new(state),
-                #[cfg(feature = "browser")]
                 web_rules,
                 load_notices: notices,
                 runtime: Mutex::new(Vec::new()),

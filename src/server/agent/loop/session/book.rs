@@ -20,12 +20,15 @@ use crate::server::agent::request::live::{Element, Event, Stream};
 use crate::server::agent::tools::contract::call::{Batch, Cwd};
 use crate::server::agent::tools::contract::env::{Aliases, Defaults};
 use crate::server::agent::tools::contract::view::Source;
+#[cfg(feature = "browser")]
 use crate::server::config::{
-    KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS, KEY_CONFIG_SERVER_AGENT_SUBAGENT_TIMEOUT_SECS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF,
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_BIN, KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_EXTRA_ARGS,
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_IDLE_SECS,
     KEY_CONFIG_SERVER_AGENT_TOOLS_BROWSER_PROFILE_DIR,
+};
+use crate::server::config::{
+    KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS, KEY_CONFIG_SERVER_AGENT_SUBAGENT_TIMEOUT_SECS,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF,
     KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT, KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX, KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES,
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
@@ -176,7 +179,6 @@ impl Loop {
             export,
             global_agents: global_root.join("agents"),
             source: source.clone(),
-            #[cfg(feature = "browser")]
             rules: cfg.web_rules(),
             #[cfg(feature = "browser")]
             browser: Arc::new(crate::browser::Setup {

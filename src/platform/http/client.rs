@@ -66,6 +66,15 @@ impl Response {
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
     }
+
+    pub fn content_length(&self) -> Option<u64> {
+        self.header("content-length")
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    }
+
+    pub fn content_type(&self) -> Option<&str> {
+        self.header("content-type")
+    }
 }
 
 // The response body as a Reader: length, chunked, or up to close. Draining it to the end leaves the connection reusable.
@@ -278,6 +287,25 @@ impl Body {
             && let Ok(raw) = conn.raw()
         {
             let _ = raw.set_read_timeout(Some(limit));
+        }
+    }
+
+    // Read up to `limit` bytes; returns `(bytes, truncated)` without buffering an unbounded body.
+    pub fn read_capped(&mut self, limit: usize) -> io::Result<(Vec<u8>, bool)> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = self.read(&mut buf)?;
+            if n == 0 {
+                return Ok((out, false));
+            }
+            let room = limit.saturating_sub(out.len());
+            if n <= room {
+                out.extend_from_slice(&buf[..n]);
+            } else {
+                out.extend_from_slice(&buf[..room]);
+                return Ok((out, true));
+            }
         }
     }
 }

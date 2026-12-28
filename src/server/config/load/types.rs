@@ -10,7 +10,6 @@ use super::super::model::ModelsConfig;
 use super::super::notice::ConfigNotice;
 use super::super::paths::ConfigPaths;
 use super::super::registry::Value;
-#[cfg(feature = "browser")]
 use super::super::rules::Rules;
 
 #[derive(Clone)]
@@ -23,8 +22,7 @@ pub(super) struct Inner {
     pub(super) models: ModelsConfig,
     // The source layers and the merge over them: one write refreshes both under one lock.
     pub(super) state: RwLock<ConfigState>,
-    // The site rules the browser domain narrows a page with: read once, beside `config.yaml`.
-    #[cfg(feature = "browser")]
+    // The site rules `browser` and `fetch` narrow a page with: read once, beside `config.yaml`.
     pub(super) web_rules: Arc<Rules>,
     pub(super) load_notices: Vec<ConfigNotice>,
     pub(super) runtime: std::sync::Mutex<Vec<ConfigNotice>>,

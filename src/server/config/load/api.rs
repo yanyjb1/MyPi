@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "browser")]
 use std::sync::Arc;
 
 use anyhow::anyhow;
@@ -11,7 +10,6 @@ use super::super::model::{self, ResolvedModel};
 use super::super::paths::{self, ConfigPaths};
 use super::super::profile::{self, ResolvedProfile};
 use super::super::registry::{TypedKey, Value};
-#[cfg(feature = "browser")]
 use super::super::rules::Rules;
 use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL, KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
@@ -59,8 +57,7 @@ impl Config {
         self.inner.models.default_model(configured.as_deref())
     }
 
-    #[cfg(feature = "browser")]
-    // The site rules the web tool narrows a page with: one read, at load.
+    // The site rules `browser` and `fetch` narrow a page with: one read, at load.
     pub fn web_rules(&self) -> Arc<Rules> {
         Arc::clone(&self.inner.web_rules)
     }

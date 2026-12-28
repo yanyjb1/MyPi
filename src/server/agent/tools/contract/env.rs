@@ -9,7 +9,6 @@ use super::audit::Auditor;
 use super::view::{Export, Source};
 use crate::server::agent::tools::fs::license::{Ledger, Seen};
 use crate::server::agent::tools::workspace::Workspace;
-#[cfg(feature = "browser")]
 use crate::server::config::rules::Rules;
 
 // What a tool reads: process-level defaults, one session's own state, and the active batch's transient run state.
@@ -224,7 +223,6 @@ pub struct Defaults {
     // User-level subagent templates folder (project `.mypi/agents` is read from live cwd).
     pub global_agents: PathBuf,
     pub source: Arc<dyn Source>,
-    #[cfg(feature = "browser")]
     pub rules: Arc<Rules>,
     #[cfg(feature = "browser")]
     pub browser: Arc<crate::browser::Setup>,
