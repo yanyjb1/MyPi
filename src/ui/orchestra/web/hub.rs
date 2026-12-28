@@ -1,5 +1,5 @@
-// Decoupled local HTTP + SSE observer that tails `events.jsonl` and `probes.jsonl` from disk
-// and implements `HumanInput` for browser-driven human roles.
+// Local HTTP + SSE observer that tails `events.jsonl` and `probes.jsonl` from disk,
+// serves paginated history snapshots, streams live deltas over SSE, and bridges human turns.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -20,7 +20,12 @@ const RESET_CSS: &str = include_str!("../../bridge/adapter/web/styles/01-reset.c
 const TOKENS_CSS: &str = include_str!("../../bridge/adapter/web/styles/02-tokens.css");
 const STYLE_CSS: &str = include_str!("style.css");
 const INDEX_HTML: &str = include_str!("index.html");
+const RENDER_JS: &str = include_str!("render.js");
 const APP_JS: &str = include_str!("app.js");
+
+const DEFAULT_EVENT_LIMIT: usize = 80;
+const DEFAULT_PROBE_LIMIT: usize = 50;
+const MAX_PAGE_LIMIT: usize = 200;
 
 #[derive(Debug, Clone, Serialize)]
 struct MetaPayload {
@@ -54,10 +59,199 @@ struct InputSlot {
     submitted: Option<(String, String)>,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+struct BranchSnapshot {
+    round: u64,
+    waking: Vec<String>,
+    paused: Option<String>,
+    done: bool,
+    has_display_logs: bool,
+    probe_total: usize,
+}
+
+enum LiveEntry {
+    Event { idx: usize, clean: bool },
+    Status(Value),
+    Probe(usize),
+    Control(Value),
+}
+
 struct BranchStream {
-    items: Vec<Value>,
+    events: Vec<Value>,
+    clean_indices: Vec<usize>,
+    probes: Vec<Value>,
+    live: Vec<LiveEntry>,
+    snapshot: BranchSnapshot,
     events_offset: u64,
     probes_offset: u64,
+}
+
+impl BranchStream {
+    fn new() -> Self {
+        Self {
+            events: Vec::new(),
+            clean_indices: Vec::new(),
+            probes: Vec::new(),
+            live: Vec::new(),
+            snapshot: BranchSnapshot::default(),
+            events_offset: 0,
+            probes_offset: 0,
+        }
+    }
+
+    fn push_event(&mut self, ev: Value) {
+        let ev_type = ev.get("type").and_then(Value::as_str).unwrap_or("");
+        match ev_type {
+            "round" => {
+                if let Some(r) = ev.get("round").and_then(Value::as_u64) {
+                    self.snapshot.round = r;
+                }
+                self.snapshot.paused = None;
+            }
+            "wake" => {
+                self.snapshot.waking = ev
+                    .get("who")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.snapshot.paused = None;
+                self.live.push(LiveEntry::Status(ev));
+                return;
+            }
+            "done" => {
+                self.snapshot.done = true;
+                self.snapshot.paused = None;
+                self.snapshot.waking.clear();
+            }
+            "pause" => {
+                self.snapshot.paused = Some(
+                    ev.get("reason")
+                        .and_then(Value::as_str)
+                        .unwrap_or("已暂停")
+                        .to_string(),
+                );
+                self.snapshot.waking.clear();
+            }
+            "reply" => {
+                if let Some(from) = ev.get("from").and_then(Value::as_str) {
+                    self.snapshot.waking.retain(|w| w != from);
+                }
+            }
+            "log" => {
+                if is_display_log(&ev) {
+                    self.snapshot.has_display_logs = true;
+                }
+            }
+            _ => {}
+        }
+
+        let clean = is_clean_event(&ev);
+        let idx = self.events.len();
+        self.events.push(ev);
+        if clean {
+            self.clean_indices.push(idx);
+        }
+        self.live.push(LiveEntry::Event { idx, clean });
+    }
+
+    fn push_probe(&mut self, pr: Value) {
+        let idx = self.probes.len();
+        self.probes.push(pr);
+        self.snapshot.probe_total = self.probes.len();
+        self.live.push(LiveEntry::Probe(idx));
+    }
+
+    fn push_control(&mut self, payload: Value) {
+        self.live.push(LiveEntry::Control(payload));
+    }
+
+    fn materialize_live(&self, seq: usize) -> Option<Value> {
+        let entry = self.live.get(seq)?;
+        match entry {
+            LiveEntry::Event { idx, clean } => Some(json!({
+                "seq": seq,
+                "kind": "event",
+                "clean": clean,
+                "event": self.events[*idx],
+            })),
+            LiveEntry::Status(ev) => Some(json!({
+                "seq": seq,
+                "kind": "event",
+                "clean": true,
+                "event": ev,
+            })),
+            LiveEntry::Probe(idx) => Some(json!({
+                "seq": seq,
+                "kind": "probe",
+                "probe": self.probes[*idx],
+            })),
+            LiveEntry::Control(payload) => {
+                let mut item = payload.clone();
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("seq".to_string(), json!(seq));
+                }
+                Some(item)
+            }
+        }
+    }
+}
+
+fn is_display_log(ev: &Value) -> bool {
+    if ev.get("type").and_then(Value::as_str) != Some("log") {
+        return false;
+    }
+    let Some(data) = ev.get("data").and_then(Value::as_object) else {
+        return false;
+    };
+    if data.contains_key("type") {
+        return false;
+    }
+    matches!(
+        data.get("kind").and_then(Value::as_str),
+        Some(
+            "public"
+                | "whisper"
+                | "radio"
+                | "phase"
+                | "ending"
+                | "broadcast"
+                | "settlement"
+                | "ledger"
+                | "receipt"
+        )
+    )
+}
+
+fn is_clean_event(ev: &Value) -> bool {
+    match ev.get("type").and_then(Value::as_str) {
+        Some("say" | "reply" | "fail" | "pause" | "round" | "done") => true,
+        Some("log") => {
+            let Some(data) = ev.get("data").and_then(Value::as_object) else {
+                return true;
+            };
+            if is_display_log(ev) {
+                return true;
+            }
+            match data.get("type").and_then(Value::as_str) {
+                Some("retry_error") => true,
+                Some(
+                    "action"
+                    | "relation"
+                    | "unmatched"
+                    | "missing_required"
+                    | "wake_skipped"
+                    | "say_skipped",
+                ) => false,
+                _ => data.get("text").and_then(Value::as_str).is_some(),
+            }
+        }
+        _ => false,
+    }
 }
 
 pub(crate) struct WebViewer {
@@ -76,14 +270,7 @@ impl WebViewer {
         let meta = build_meta(exp);
         let mut map = BTreeMap::new();
         for b in &meta.branches {
-            map.insert(
-                b.clone(),
-                BranchStream {
-                    items: Vec::new(),
-                    events_offset: 0,
-                    probes_offset: 0,
-                },
-            );
+            map.insert(b.clone(), BranchStream::new());
         }
         let viewer = Arc::new(Self {
             addr,
@@ -97,7 +284,6 @@ impl WebViewer {
             input_cv: Condvar::new(),
         });
 
-        // Background poller tails each branch's JSONL files independently of the core engine.
         let poll_viewer = Arc::clone(&viewer);
         let poll_dir = out_dir.to_path_buf();
         std::thread::spawn(move || poll_jsonl_loop(&poll_viewer, &poll_dir));
@@ -133,12 +319,7 @@ impl WebViewer {
     fn push_control_all(&self, payload: Value) {
         let mut streams = self.streams.lock().unwrap();
         for branch in streams.values_mut() {
-            let mut item = payload.clone();
-            let seq = branch.items.len();
-            if let Some(obj) = item.as_object_mut() {
-                obj.insert("seq".to_string(), json!(seq));
-            }
-            branch.items.push(item);
+            branch.push_control(payload.clone());
         }
         self.notify.notify_all();
     }
@@ -205,14 +386,10 @@ fn poll_jsonl_loop(viewer: &WebViewer, out_dir: &Path) {
                     s.events_offset = next_ev_off;
                     s.probes_offset = next_pr_off;
                     for ev in new_events {
-                        let seq = s.items.len();
-                        s.items
-                            .push(json!({ "seq": seq, "kind": "event", "event": ev }));
+                        s.push_event(ev);
                     }
                     for pr in new_probes {
-                        let seq = s.items.len();
-                        s.items
-                            .push(json!({ "seq": seq, "kind": "probe", "probe": pr }));
+                        s.push_probe(pr);
                     }
                     changed = true;
                 }
@@ -234,7 +411,6 @@ fn read_jsonl_tail(path: &Path, mut offset: u64) -> (Vec<Value>, u64) {
     };
     let len = meta.len();
     if len < offset {
-        // File was truncated (e.g. fresh run); restart from the beginning.
         offset = 0;
     }
     if len == offset {
@@ -254,7 +430,6 @@ fn read_jsonl_tail(path: &Path, mut offset: u64) -> (Vec<Value>, u64) {
         if n == 0 {
             break;
         }
-        // Only consume complete newline-terminated lines so partial writes are never parsed early.
         if !line.ends_with('\n') {
             break;
         }
@@ -363,6 +538,12 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
             "text/css; charset=utf-8",
             STYLE_CSS.as_bytes(),
         ),
+        ("GET", "/render.js") => write_res(
+            &mut out,
+            "200 OK",
+            "application/javascript; charset=utf-8",
+            RENDER_JS.as_bytes(),
+        ),
         ("GET", "/app.js") => write_res(
             &mut out,
             "200 OK",
@@ -372,6 +553,107 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
         ("GET", "/api/meta") => {
             let pending = viewer.input.lock().unwrap().pending.clone();
             let payload = json!({ "meta": viewer.meta, "pending": pending });
+            write_res(
+                &mut out,
+                "200 OK",
+                "application/json; charset=utf-8",
+                payload.to_string().as_bytes(),
+            )
+        }
+        ("GET", "/api/branch/events") => {
+            let branch = resolve_branch(viewer, query);
+            let before = query_usize(query, "before");
+            let limit = query_usize(query, "limit")
+                .unwrap_or(DEFAULT_EVENT_LIMIT)
+                .clamp(1, MAX_PAGE_LIMIT);
+            let include_logs = matches!(
+                query_param(query, "include_logs").as_deref(),
+                Some("1" | "true")
+            );
+            let pending = viewer.input.lock().unwrap().pending.clone();
+            let payload = {
+                let streams = viewer.streams.lock().unwrap();
+                match streams.get(&branch) {
+                    Some(s) => {
+                        let (total, items, start, end) = if include_logs {
+                            let total = s.events.len();
+                            let end = before.unwrap_or(total).min(total);
+                            let start = end.saturating_sub(limit);
+                            (total, s.events[start..end].to_vec(), start, end)
+                        } else {
+                            let total = s.clean_indices.len();
+                            let end = before.unwrap_or(total).min(total);
+                            let start = end.saturating_sub(limit);
+                            let slice = s.clean_indices[start..end]
+                                .iter()
+                                .map(|&i| s.events[i].clone())
+                                .collect();
+                            (total, slice, start, end)
+                        };
+                        json!({
+                            "branch": branch,
+                            "items": items,
+                            "start": start,
+                            "end": end,
+                            "total": total,
+                            "has_more": start > 0,
+                            "sse_cursor": s.live.len(),
+                            "snapshot": s.snapshot,
+                            "pending": pending,
+                        })
+                    }
+                    None => json!({
+                        "branch": branch,
+                        "items": [],
+                        "start": 0,
+                        "end": 0,
+                        "total": 0,
+                        "has_more": false,
+                        "sse_cursor": 0,
+                        "snapshot": BranchSnapshot::default(),
+                        "pending": pending,
+                    }),
+                }
+            };
+            write_res(
+                &mut out,
+                "200 OK",
+                "application/json; charset=utf-8",
+                payload.to_string().as_bytes(),
+            )
+        }
+        ("GET", "/api/branch/probes") => {
+            let branch = resolve_branch(viewer, query);
+            let before = query_usize(query, "before");
+            let limit = query_usize(query, "limit")
+                .unwrap_or(DEFAULT_PROBE_LIMIT)
+                .clamp(1, MAX_PAGE_LIMIT);
+            let payload = {
+                let streams = viewer.streams.lock().unwrap();
+                match streams.get(&branch) {
+                    Some(s) => {
+                        let total = s.probes.len();
+                        let end = before.unwrap_or(total).min(total);
+                        let start = end.saturating_sub(limit);
+                        json!({
+                            "branch": branch,
+                            "items": &s.probes[start..end],
+                            "start": start,
+                            "end": end,
+                            "total": total,
+                            "has_more": start > 0,
+                        })
+                    }
+                    None => json!({
+                        "branch": branch,
+                        "items": [],
+                        "start": 0,
+                        "end": 0,
+                        "total": 0,
+                        "has_more": false,
+                    }),
+                }
+            };
             write_res(
                 &mut out,
                 "200 OK",
@@ -408,10 +690,9 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
             }
         }
         ("GET", "/events") => {
-            let branch = query_param(query, "branch")
-                .or_else(|| viewer.meta.branches.first().cloned())
-                .unwrap_or_else(|| "b0".to_string());
-            serve_sse(&mut out, viewer, &branch)
+            let branch = resolve_branch(viewer, query);
+            let after = query_usize(query, "after");
+            serve_sse(&mut out, viewer, &branch, after)
         }
         _ => write_res(
             &mut out,
@@ -420,6 +701,12 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
             b"not found",
         ),
     }
+}
+
+fn resolve_branch(viewer: &WebViewer, query: &str) -> String {
+    query_param(query, "branch")
+        .or_else(|| viewer.meta.branches.first().cloned())
+        .unwrap_or_else(|| "b0".to_string())
 }
 
 fn query_param(query: &str, key: &str) -> Option<String> {
@@ -434,6 +721,10 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     None
 }
 
+fn query_usize(query: &str, key: &str) -> Option<usize> {
+    query_param(query, key).and_then(|v| v.parse().ok())
+}
+
 fn write_res(out: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) -> Result<()> {
     write!(
         out,
@@ -445,28 +736,53 @@ fn write_res(out: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) -> Res
     Ok(())
 }
 
-fn serve_sse(out: &mut TcpStream, viewer: &WebViewer, branch_id: &str) -> Result<()> {
+fn serve_sse(
+    out: &mut TcpStream,
+    viewer: &WebViewer,
+    branch_id: &str,
+    after: Option<usize>,
+) -> Result<()> {
     write!(
         out,
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n"
     )?;
     out.flush()?;
 
-    let mut cursor = 0usize;
+    let mut cursor = {
+        let streams = viewer.streams.lock().unwrap();
+        let len = streams.get(branch_id).map(|s| s.live.len()).unwrap_or(0);
+        after.map(|a| a.min(len)).unwrap_or(len)
+    };
+
     loop {
         let batch: Vec<Value> = {
             let mut streams = viewer.streams.lock().unwrap();
             loop {
-                let len = streams.get(branch_id).map(|s| s.items.len()).unwrap_or(0);
+                let len = streams.get(branch_id).map(|s| s.live.len()).unwrap_or(0);
                 if len > cursor {
                     let s = streams.get(branch_id).unwrap();
-                    let slice = s.items[cursor..].to_vec();
+                    let slice = (cursor..len)
+                        .filter_map(|seq| s.materialize_live(seq))
+                        .collect();
                     cursor = len;
                     break slice;
                 }
-                streams = viewer.notify.wait(streams).unwrap();
+                let (guard, timeout) = viewer
+                    .notify
+                    .wait_timeout(streams, Duration::from_secs(15))
+                    .unwrap();
+                streams = guard;
+                if timeout.timed_out() {
+                    break Vec::new();
+                }
             }
         };
+        if batch.is_empty() {
+            if out.write_all(b": ping\n\n").is_err() || out.flush().is_err() {
+                return Ok(());
+            }
+            continue;
+        }
         for item in batch {
             let line = format!("data: {}\n\n", item);
             if out.write_all(line.as_bytes()).is_err() || out.flush().is_err() {
