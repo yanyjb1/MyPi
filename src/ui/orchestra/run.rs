@@ -18,6 +18,7 @@ use super::flow::{
     pause_on_judge_error, undelivered_label,
 };
 use super::log::{self, BranchLog, EventRecord, IndexRecord};
+use super::report::ProgressBoard;
 use super::runtime::judge::{EngineEvent, Judge};
 use super::runtime::pool::Pool;
 use super::spec::{self, BranchSpec, Experiment};
@@ -98,6 +99,7 @@ pub(crate) struct BranchCtx<'a> {
     pub pool: Pool,
     pub resuming: bool,
     pub cancel: &'a AtomicBool,
+    pub board: &'a ProgressBoard,
     pub human_input: Option<&'a dyn HumanInput>,
 }
 
@@ -144,21 +146,40 @@ pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options)
         .as_ref()
         .map(|v| Arc::clone(v) as Arc<dyn HumanInput>);
 
+    let cancel = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
+    let board = ProgressBoard::new(&exp, &lang);
+    install_interrupt_handler(
+        Arc::clone(&cancel),
+        Arc::clone(&finished),
+        Arc::clone(&board),
+        endpoint.clone(),
+        path.to_path_buf(),
+        out_dir.clone(),
+        exp.clone(),
+        lang.clone(),
+    );
+
     let paused = run_experiment(
         endpoint.clone(),
         &exp,
         &cwd,
         &out_dir,
         resuming,
+        &cancel,
+        &board,
         human_input.as_deref(),
     )?;
+    board.freeze();
 
     if !paused.is_empty() {
+        finished.store(true, Ordering::Relaxed);
         super::report::print_resume_report(path, &out_dir, &paused, &lang);
         bail!("experiment paused; fix the issue and resume with `--resume`");
     }
 
     let _ = super::report::print_bill(&endpoint, &out_dir, &exp, &lang);
+    finished.store(true, Ordering::Relaxed);
 
     if let Some(v) = viewer {
         if lang == "zh" {
@@ -179,16 +200,63 @@ pub fn conduct(endpoint: Endpoint, path: &Path, out_dir: PathBuf, opts: Options)
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn install_interrupt_handler(
+    cancel: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    board: Arc<ProgressBoard>,
+    endpoint: Endpoint,
+    spec_path: PathBuf,
+    out_dir: PathBuf,
+    exp: Experiment,
+    lang: String,
+) {
+    let on_signal = move || {
+        if finished.load(Ordering::Relaxed) {
+            std::process::exit(0);
+        }
+        cancel.store(true, Ordering::Relaxed);
+        board.freeze();
+        super::report::print_interrupt_summary(&endpoint, &spec_path, &out_dir, &exp, &lang);
+        std::process::exit(130);
+    };
+    #[cfg(unix)]
+    {
+        use signal_hook::consts::{SIGINT, SIGTERM};
+        use signal_hook::iterator::Signals;
+        if let Ok(mut signals) = Signals::new([SIGINT, SIGTERM]) {
+            std::thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    on_signal();
+                }
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let hit = Arc::new(AtomicBool::new(false));
+        let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&hit));
+        std::thread::spawn(move || {
+            while !hit.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            on_signal();
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_experiment(
     endpoint: Endpoint,
     exp: &Experiment,
     cwd: &Path,
     out_dir: &Path,
     resuming: bool,
+    cancel: &AtomicBool,
+    board: &ProgressBoard,
     human_input: Option<&dyn HumanInput>,
 ) -> Result<Vec<PauseReport>> {
     let pool = Pool::new(endpoint.clone(), exp.concurrency);
-    let cancel = AtomicBool::new(false);
 
     // Keep active branches bounded to whole-branch slots so one branch finishes with its full concurrency before the next starts, preserving prompt cache locality.
     let max_roles = exp
@@ -208,7 +276,6 @@ fn run_experiment(
             .map(|_| {
                 let next_idx = &next_idx;
                 let pool = &pool;
-                let cancel = &cancel;
                 scope.spawn(move || -> Result<Vec<BranchOutcome>> {
                     let mut out = Vec::new();
                     loop {
@@ -228,9 +295,14 @@ fn run_experiment(
                             pool: pool.clone(),
                             resuming,
                             cancel,
+                            board,
                             human_input,
                         };
-                        out.push(run_branch(&ctx)?);
+                        let outcome = run_branch(&ctx)?;
+                        if let BranchOutcome::Paused(ref report) = outcome {
+                            board.set_paused(&report.branch_id, report.round);
+                        }
+                        out.push(outcome);
                     }
                     Ok(out)
                 })
@@ -260,6 +332,7 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
         && let Some(loaded) = Checkpoint::load(&ctx.branch_dir)?
     {
         if loaded.done {
+            ctx.board.set_done(&ctx.branch.branch_id, loaded.round);
             return Ok(BranchOutcome::Done);
         }
         (loaded, true)
@@ -279,6 +352,8 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
         fresh.save(&ctx.branch_dir)?;
         (fresh, false)
     };
+    ctx.board.start_branch(&ctx.branch.branch_id, cp.round);
+    let mut shown_round = cp.round;
 
     let mut branch_log = BranchLog::open(&ctx.branch_dir, resumed_from_cp)?;
     if !resumed_from_cp {
@@ -316,8 +391,18 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
                 &mut branch_log,
                 &mut judge,
             )? {
-                super::flow::StepControl::Continue => {}
-                super::flow::StepControl::Finish(outcome) => return Ok(outcome),
+                super::flow::StepControl::Continue => {
+                    if cp.round != shown_round {
+                        shown_round = cp.round;
+                        ctx.board.set_round(&ctx.branch.branch_id, cp.round);
+                    }
+                }
+                super::flow::StepControl::Finish(outcome) => {
+                    if matches!(outcome, BranchOutcome::Done) {
+                        ctx.board.set_done(&ctx.branch.branch_id, cp.round);
+                    }
+                    return Ok(outcome);
+                }
             }
         }
 
@@ -417,9 +502,11 @@ fn run_branch(ctx: &BranchCtx<'_>) -> Result<BranchOutcome> {
             ParsedCall::Log { .. } => unreachable!("log frames are consumed before suspension"),
             ParsedCall::Wake(wake_map) => {
                 let turns = build_wake_turns(&mut cp.inboxes, wake_map);
+                let who: Vec<String> = turns.keys().cloned().collect();
+                ctx.board.set_waking(&ctx.branch.branch_id, cp.round, &who);
                 branch_log.write_event(&EventRecord::Wake {
                     round: cp.round,
-                    who: turns.keys().cloned().collect(),
+                    who,
                 })?;
                 cp.pending_call = Some(PendingCall::Wake {
                     turns,
