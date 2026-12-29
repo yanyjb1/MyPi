@@ -11,7 +11,9 @@ use crate::platform::time;
 
 use super::events::pick_permission_outcome;
 use super::state::{ACP_PROVIDER, AcpSession, ActiveTurn};
-use super::translate::{AcpBridge, opt_str, parse_ranges, req_i64, req_str};
+use super::translate::{
+    AcpBridge, deliver_mailbox_signal, opt_str, parse_ranges, req_i64, req_str,
+};
 
 const LATEST_BLOCKS: usize = 32;
 
@@ -688,35 +690,7 @@ impl AcpBridge {
                         sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
                         sess.acp_id.clone()
                     };
-                    match viewer.as_deref() {
-                        Some(who) => {
-                            st.deliver(
-                                session_id,
-                                Frame::new(
-                                    "stream",
-                                    "signal",
-                                    json!({ "signal": "mailbox", "text": text }),
-                                ),
-                                Some(who),
-                                true,
-                            );
-                            st.deliver_one(
-                                session_id,
-                                who,
-                                Frame::new("stream", "signal", json!({ "signal": "mailbox" })),
-                            );
-                        }
-                        None => st.deliver(
-                            session_id,
-                            Frame::new(
-                                "stream",
-                                "signal",
-                                json!({ "signal": "mailbox", "text": text }),
-                            ),
-                            None,
-                            true,
-                        ),
-                    }
+                    deliver_mailbox_signal(&mut st, session_id, &text, viewer.as_deref());
                     Some((acp_id, text))
                 }
             }

@@ -4,4 +4,4 @@ mod render;
 mod table;
 
 pub use render::render;
-pub use table::{languages, resolve, text};
+pub use table::{resolve, text};

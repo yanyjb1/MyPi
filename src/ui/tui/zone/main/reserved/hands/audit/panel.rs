@@ -375,41 +375,12 @@ fn paint_line(
     all: &[(usize, usize, usize, String)],
     syntax: &Syntax,
 ) -> Vec<(String, Option<Color>)> {
-    let mut line_spans: Vec<(usize, usize, Color)> = all
+    let line_spans: Vec<(usize, usize, Color)> = all
         .iter()
         .filter(|(ln, _, _, _)| *ln == line_no)
         .filter_map(|(_, from, to, ink)| Some((*from, *to, syntax.color(ink)?)))
         .collect();
-    if line_spans.is_empty() {
-        return vec![(text.to_string(), None)];
-    }
-    line_spans.sort_by_key(|&(from, _, _)| from);
-
-    // Map UTF-16 unit index -> UTF-8 byte offset.
-    let mut map = Vec::with_capacity(text.len() + 1);
-    for (byte_at, ch) in text.char_indices() {
-        for _ in 0..ch.len_utf16() {
-            map.push(byte_at);
-        }
-    }
-    map.push(text.len());
-    let to_byte = |u: usize| map.get(u).or_else(|| map.last()).copied().unwrap_or(0);
-
-    let mut out: Vec<(String, Option<Color>)> = Vec::new();
-    let mut at = 0usize;
-    let end_of_line = text.len();
-    for (from, to, color) in line_spans {
-        let start = to_byte(from).min(end_of_line).max(at);
-        let end = to_byte(to).min(end_of_line);
-        if end <= start {
-            continue;
-        }
-        push_seg(&mut out, &text[at..start], None);
-        push_seg(&mut out, &text[start..end], Some(color));
-        at = end;
-    }
-    push_seg(&mut out, &text[at..], None);
-    out
+    crate::ui::tui::zone::main::history::spans::paint_line_ranges(text, &line_spans)
 }
 
 fn push_seg(out: &mut Vec<(String, Option<Color>)>, piece: &str, color: Option<Color>) {

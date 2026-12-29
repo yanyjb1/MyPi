@@ -1,17 +1,16 @@
 // ACP client bridge server: spawns the external ACP agent and serves MyPi's local IPC protocol.
 
-use std::io::{BufReader, BufWriter};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 
 use anyhow::{Context, Result};
 
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::{self, Endpoint, Kind};
-use crate::ipc::line::{self, Lines};
 use crate::ipc::stream;
-use crate::ipc::transport::{self, Listener, Stream};
+use crate::ipc::transport;
 use crate::server::config::Config;
 
 use super::translate::AcpBridge;
@@ -51,14 +50,14 @@ pub fn start(command: &str, cwd: &Path, cfg: Config, kind: Kind) -> Result<AcpSe
     let ep = ephemeral_endpoint(kind);
     let listener = transport::bind(&ep)
         .with_context(|| format!("cannot bind ACP bridge endpoint {ep:?}"))?;
-    set_private(&ep);
+    transport::set_private(&ep);
 
     let stopping = Arc::new(AtomicBool::new(false));
-    let accept_bridge = Arc::clone(&bridge);
+    let accept_bridge = Arc::new(BridgeHandler(Arc::clone(&bridge)));
     let accept_stop = Arc::clone(&stopping);
     std::thread::Builder::new()
         .name("acp-ipc-accept".to_string())
-        .spawn(move || accept_loop(listener, accept_bridge, accept_stop))
+        .spawn(move || stream::serve_loop("acp-ipc", listener, accept_bridge, accept_stop))
         .context("cannot start ACP IPC accept loop")?;
 
     Ok(AcpServer {
@@ -84,75 +83,26 @@ fn ephemeral_endpoint(kind: Kind) -> Endpoint {
     }
 }
 
-fn accept_loop(listener: Listener, bridge: Arc<AcpBridge>, stopping: Arc<AtomicBool>) {
-    let mut next = 0u64;
-    loop {
-        if stopping.load(Ordering::Acquire) {
-            return;
-        }
-        let Ok(stream) = listener.accept() else {
-            return;
-        };
-        if stopping.load(Ordering::Acquire) {
-            return;
-        }
-        next += 1;
-        let b = Arc::clone(&bridge);
-        let _ = std::thread::Builder::new()
-            .name(format!("acp-ipc-conn-{next}"))
-            .spawn(move || handle_conn(stream, b, next));
-    }
-}
+struct BridgeHandler(Arc<AcpBridge>);
 
-fn handle_conn(stream: Stream, bridge: Arc<AcpBridge>, id: u64) {
-    let (conn_id, queue) = bridge.connect();
-    let _guard = DisconnectGuard {
-        bridge: &bridge,
-        conn_id,
-    };
-    let out = BufWriter::new(stream.clone());
-    if std::thread::Builder::new()
-        .name(format!("acp-ipc-write-{id}"))
-        .spawn(move || stream::write(out, queue))
-        .is_err()
-    {
-        return;
+impl stream::Handler for BridgeHandler {
+    type Conn = u64;
+
+    fn connect(&self) -> (u64, Receiver<Arc<Frame>>) {
+        self.0.connect()
     }
 
-    let mut lines = Lines::new(BufReader::new(stream));
-    loop {
-        let Ok(Some(raw)) = lines.next_line() else {
-            break;
-        };
-        let Ok(frame) = line::decode::<Frame>(raw) else {
-            break;
-        };
-        if let Some(reply) = bridge.receive(conn_id, frame)
-            && let Some(tx) = bridge.conn_sender(conn_id)
-            && tx.send(Arc::new(reply)).is_err()
-        {
-            break;
-        }
+    fn receive(&self, conn: &u64, frame: Frame) -> Option<Frame> {
+        self.0.receive(*conn, frame)
     }
-}
 
-struct DisconnectGuard<'a> {
-    bridge: &'a AcpBridge,
-    conn_id: u64,
-}
-
-impl Drop for DisconnectGuard<'_> {
-    fn drop(&mut self) {
-        self.bridge.disconnect(self.conn_id);
+    fn send(&self, conn: &u64, frame: Arc<Frame>) -> bool {
+        self.0
+            .conn_sender(*conn)
+            .is_some_and(|tx| tx.send(frame).is_ok())
     }
-}
 
-fn set_private(endpoint: &Endpoint) {
-    #[cfg(unix)]
-    if let Endpoint::Unix { path } = endpoint {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    fn disconnect(&self, conn: &u64) {
+        self.0.disconnect(*conn);
     }
-    #[cfg(windows)]
-    let _ = endpoint;
 }

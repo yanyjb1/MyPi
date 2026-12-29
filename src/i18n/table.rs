@@ -28,11 +28,6 @@ pub fn resolve(lang: &str) -> &'static str {
         .unwrap_or(DEFAULT_LANGUAGE)
 }
 
-// The language codes compiled into this binary.
-pub fn languages() -> impl Iterator<Item = &'static str> {
-    LANGUAGES.iter().map(|(code, _)| *code)
-}
-
 fn tables() -> &'static HashMap<&'static str, HashMap<String, String>> {
     TABLES.get_or_init(|| {
         LANGUAGES

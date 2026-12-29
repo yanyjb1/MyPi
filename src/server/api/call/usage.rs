@@ -134,8 +134,6 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     let mut completion = 0i64;
     let mut cached = 0i64;
     let mut written = 0i64;
-    let mut cny = 0.0;
-    let mut usd = 0.0;
     for tally in groups.values() {
         prompt += tally.prompt;
         completion += tally.completion;
@@ -143,56 +141,10 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         written += tally.written;
     }
     let total = prompt + completion;
-    let mut rows: Vec<Value> = Vec::with_capacity(groups.len());
-    for (address, tally) in &groups {
-        let (provider, model) = address.split_once(':').unwrap_or(("", address));
-        let quote = cfg
-            .model_by_id(address)
-            .map(|resolved| quote(&resolved, tally, fx));
-        if let Some(quote) = &quote {
-            cny += quote.cny;
-            usd += quote.usd;
-        }
-        rows.push(row_json(
-            address,
-            provider,
-            model,
-            tally,
-            share(tally.prompt + tally.completion, total),
-            quote.as_ref().map(price_json),
-        ));
-    }
-    by_share(&mut rows);
+    let (rows, cny, usd, _) = price_groups(cfg, &groups, total, fx);
 
-    // The subagents' pool: tokens summed straight, money only where a price entry exists.
-    let mut sub_cny = 0.0;
-    let mut sub_usd = 0.0;
-    let mut sub_priced = false;
-    let mut sub_tokens = 0i64;
-    for tally in sub.values() {
-        sub_tokens += tally.prompt + tally.completion;
-    }
-    let mut sub_rows: Vec<Value> = Vec::with_capacity(sub.len());
-    for (address, tally) in &sub {
-        let (provider, model) = address.split_once(':').unwrap_or(("", address));
-        let quote = cfg
-            .model_by_id(address)
-            .map(|resolved| quote(&resolved, tally, fx));
-        if let Some(quote) = &quote {
-            sub_priced = true;
-            sub_cny += quote.cny;
-            sub_usd += quote.usd;
-        }
-        sub_rows.push(row_json(
-            address,
-            provider,
-            model,
-            tally,
-            share(tally.prompt + tally.completion, sub_tokens),
-            quote.as_ref().map(price_json),
-        ));
-    }
-    by_share(&mut sub_rows);
+    let sub_tokens: i64 = sub.values().map(|t| t.prompt + t.completion).sum();
+    let (sub_rows, sub_cny, sub_usd, sub_priced) = price_groups(cfg, &sub, sub_tokens, fx);
 
     let (context, estimated) = estimate::context(&turns, &stamps, baseline);
     drop(extra_turns);
@@ -219,6 +171,38 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         },
         "subagent_groups": sub_rows,
     }))
+}
+
+// Price one group map and sort its rows by descending token share.
+fn price_groups(
+    cfg: &crate::server::config::Config,
+    groups: &BTreeMap<String, Tally>,
+    total_tokens: i64,
+    fx: f64,
+) -> (Vec<Value>, f64, f64, bool) {
+    let mut rows = Vec::with_capacity(groups.len());
+    let (mut cny, mut usd, mut priced) = (0.0, 0.0, false);
+    for (address, tally) in groups {
+        let (provider, model) = address.split_once(':').unwrap_or(("", address));
+        let quote = cfg
+            .model_by_id(address)
+            .map(|resolved| quote(&resolved, tally, fx));
+        if let Some(quote) = &quote {
+            priced = true;
+            cny += quote.cny;
+            usd += quote.usd;
+        }
+        rows.push(row_json(
+            address,
+            provider,
+            model,
+            tally,
+            share(tally.prompt + tally.completion, total_tokens),
+            quote.as_ref().map(price_json),
+        ));
+    }
+    by_share(&mut rows);
+    (rows, cny, usd, priced)
 }
 
 // `(provider, model)` of a round row, when it asked at all.

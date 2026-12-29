@@ -7,12 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use super::host;
-use super::local;
 use super::read::Request;
 use super::respond;
 use super::route;
 use super::rpc;
+use super::serve;
 use crate::platform::ws::{self, Message};
 use crate::ui::bridge::adapter::events;
 use crate::ui::bridge::adapter::manifest::Adapter;
@@ -115,33 +114,7 @@ fn handle_text(
         let reply = start_watch(&frame, adapter, hub, tab, ws_writer, watcher);
         return send_json(ws_writer, with_id(reply, id.as_ref())).is_ok();
     }
-    if frame.kind == "host" {
-        let res = match host::apply(hub, &frame) {
-            Ok(answer) => answer,
-            Err((_, answer)) => answer,
-        };
-        return send_json(ws_writer, with_id(res, id.as_ref())).is_ok();
-    }
-    if frame.kind == "local" {
-        let res = local::answer(&frame).unwrap_or_else(|| {
-            respond::error(
-                "bad_request",
-                "the door answers two local frames: `list` and `title`",
-            )
-        });
-        return send_json(ws_writer, with_id(res, id.as_ref())).is_ok();
-    }
-    let held = match rpc::session_of(&frame) {
-        Some(s) => hub.get(tab, s),
-        None => hub.bare(),
-    };
-    let ans = match held {
-        Ok(h) => match rpc::ask(&h, frame) {
-            Ok(ans_frame) => rpc::answer(&ans_frame),
-            Err(e) => respond::error("upstream_silent", &e),
-        },
-        Err(e) => respond::error("upstream_closed", &e),
-    };
+    let (_, ans) = serve::dispatch_frame(hub, tab, frame);
     send_json(ws_writer, with_id(ans, id.as_ref())).is_ok()
 }
 

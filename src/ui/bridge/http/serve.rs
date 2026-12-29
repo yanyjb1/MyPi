@@ -145,30 +145,6 @@ fn handle_request(
             return Ok(false);
         }
     };
-    if frame.kind == "host" {
-        match host::apply(hub, &frame) {
-            Ok(answer) => respond::respond_json(stream, "200 OK", &answer, keep_alive)?,
-            Err((status, answer)) => {
-                respond::respond_json(stream, &status_line(status), &answer, keep_alive)?
-            }
-        }
-        return Ok(false);
-    }
-    if frame.kind == "local" {
-        match local::answer(&frame) {
-            Some(answer) => {
-                respond::respond_json(stream, "200 OK", &answer, keep_alive)?;
-            }
-            None => {
-                let answer = respond::error(
-                    "bad_request",
-                    "the door answers local frames: `list`, `title` and `git`",
-                );
-                respond::respond_json(stream, "400 Bad Request", &answer, keep_alive)?;
-            }
-        }
-        return Ok(false);
-    }
     if rpc::is_watch(&frame) {
         follow(stream, adapter, hub, &request.tab(), &frame)?;
         return Ok(true);
@@ -181,28 +157,42 @@ fn handle_request(
         respond::respond_json(stream, "400 Bad Request", &answer, keep_alive)?;
         return Ok(false);
     }
-    ask(stream, hub, &request.tab(), frame, keep_alive)?;
+    let (status, answer) = dispatch_frame(hub, &request.tab(), frame);
+    respond::respond_json(stream, &status_line(status), &answer, keep_alive)?;
     Ok(false)
 }
 
-fn ask(stream: &mut TcpStream, hub: &Hub, tab: &str, frame: Frame, keep_alive: bool) -> std::io::Result<()> {
+// Dispatch one non-watch bridge frame (`host`, `local`, or upstream IPC) and return `(http_status, json_body)`.
+pub(super) fn dispatch_frame(hub: &Hub, tab: &str, frame: Frame) -> (u16, serde_json::Value) {
+    if frame.kind == "host" {
+        return match host::apply(hub, &frame) {
+            Ok(answer) => (200, answer),
+            Err((status, answer)) => (status, answer),
+        };
+    }
+    if frame.kind == "local" {
+        return match local::answer(&frame) {
+            Some(answer) => (200, answer),
+            None => (
+                400,
+                respond::error(
+                    "bad_request",
+                    "the door answers local frames: `list`, `title` and `git`",
+                ),
+            ),
+        };
+    }
     let held = match rpc::session_of(&frame) {
         Some(session) => hub.get(tab, session),
         None => hub.bare(),
     };
     let held = match held {
         Ok(held) => held,
-        Err(e) => {
-            let answer = respond::error("upstream_closed", &e);
-            return respond::respond_json(stream, "502 Bad Gateway", &answer, keep_alive);
-        }
+        Err(e) => return (502, respond::error("upstream_closed", &e)),
     };
     match rpc::ask(&held, frame) {
-        Ok(answer) => respond::respond_json(stream, "200 OK", &rpc::answer(&answer), keep_alive),
-        Err(e) => {
-            let answer = respond::error("upstream_silent", &e);
-            respond::respond_json(stream, "504 Gateway Timeout", &answer, keep_alive)
-        }
+        Ok(answer) => (200, rpc::answer(&answer)),
+        Err(e) => (504, respond::error("upstream_silent", &e)),
     }
 }
 
@@ -256,6 +246,7 @@ fn follow(
 
 fn status_line(status: u16) -> String {
     match status {
+        200 => "200 OK",
         400 => "400 Bad Request",
         403 => "403 Forbidden",
         404 => "404 Not Found",

@@ -227,15 +227,30 @@ impl AcpBridge {
                 }
                 Ok(None)
             }
-            "submit" => self.subscribe_submit(conn_id, ask).map(Some),
-            "compact" => self.subscribe_compact(conn_id, ask).map(Some),
+            "submit" => {
+                let session_id = req_i64(ask, "session")?;
+                let text = req_str(ask, "text")?.to_string();
+                self.subscribe_turn(conn_id, session_id, text.clone(), text, false)
+                    .map(Some)
+            }
+            "compact" => {
+                let session_id = req_i64(ask, "session")?;
+                let prompt_text = format_compact_prompt(ask);
+                self.subscribe_turn(conn_id, session_id, String::new(), prompt_text, true)
+                    .map(Some)
+            }
             other => Err(format!("unsupported ACP subscribe `{other}`")),
         }
     }
 
-    fn subscribe_submit(self: &Arc<Self>, conn_id: u64, ask: &Value) -> Result<Value, String> {
-        let session_id = req_i64(ask, "session")?;
-        let text = req_str(ask, "text")?.to_string();
+    fn subscribe_turn(
+        self: &Arc<Self>,
+        conn_id: u64,
+        session_id: i64,
+        user_text: String,
+        prompt_text: String,
+        compact: bool,
+    ) -> Result<Value, String> {
         let (acp_id, turn_id) = {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(entry) = st.conns.get_mut(&conn_id) {
@@ -259,64 +274,19 @@ impl AcpBridge {
                     .sessions
                     .get_mut(&session_id)
                     .ok_or_else(|| format!("unknown session {session_id}"))?;
-                sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
-                sess.acp_id.clone()
-            };
-            st.deliver(
-                session_id,
-                Frame::new(
-                    "stream",
-                    "signal",
-                    json!({ "signal": "user", "text": text }),
-                ),
-                Some(&viewer),
-                true,
-            );
-            (acp_id, turn_id)
-        };
-
-        self.spawn_prompt_loop(session_id, acp_id, text)?;
-        Ok(json!({ "turn": turn_id }))
-    }
-
-    fn subscribe_compact(self: &Arc<Self>, conn_id: u64, ask: &Value) -> Result<Value, String> {
-        let session_id = req_i64(ask, "session")?;
-        let prompt_text = format_compact_prompt(ask);
-        let (acp_id, turn_id) = {
-            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(entry) = st.conns.get_mut(&conn_id) {
-                entry.session = Some(session_id);
-            }
-            let viewer = st
-                .conns
-                .get(&conn_id)
-                .and_then(|e| e.viewer.clone())
-                .unwrap_or_default();
-            let busy = st
-                .sessions
-                .get(&session_id)
-                .is_some_and(|s| s.active.is_some());
-            if busy {
-                return Err("session is busy".to_string());
-            }
-            let turn_id = st.alloc_turn_id();
-            let acp_id = {
-                let sess = st
-                    .sessions
-                    .get_mut(&session_id)
-                    .ok_or_else(|| format!("unknown session {session_id}"))?;
-                let mut turn = ActiveTurn::new(turn_id, String::new(), false);
-                turn.compact = true;
+                let mut turn = ActiveTurn::new(turn_id, user_text.clone(), false);
+                turn.compact = compact;
                 sess.active = Some(turn);
                 sess.acp_id.clone()
             };
+            let signal = if compact {
+                json!({ "signal": "compact", "turn": turn_id })
+            } else {
+                json!({ "signal": "user", "text": user_text })
+            };
             st.deliver(
                 session_id,
-                Frame::new(
-                    "stream",
-                    "signal",
-                    json!({ "signal": "compact", "turn": turn_id }),
-                ),
+                Frame::new("stream", "signal", signal),
                 Some(&viewer),
                 true,
             );
@@ -558,41 +528,33 @@ pub(super) fn parse_ranges(val: &Value) -> Result<Vec<[i64; 2]>, String> {
     Ok(out)
 }
 
-fn take_mailbox_for_next_turn(st: &mut BridgeState, session_id: i64) -> Option<String> {
-    let (text, viewer) = st.sessions.get_mut(&session_id)?.mailbox.take()?;
-    let turn_id = st.alloc_turn_id();
-    if let Some(sess) = st.sessions.get_mut(&session_id) {
-        sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
-    }
-    match viewer.as_deref() {
+pub(super) fn deliver_mailbox_signal(
+    st: &mut BridgeState,
+    session_id: i64,
+    text: &str,
+    viewer: Option<&str>,
+) {
+    let with_text = Frame::new("stream", "signal", json!({ "signal": "mailbox", "text": text }));
+    match viewer {
         Some(who) => {
-            st.deliver(
-                session_id,
-                Frame::new(
-                    "stream",
-                    "signal",
-                    json!({ "signal": "mailbox", "text": text }),
-                ),
-                Some(who),
-                true,
-            );
+            st.deliver(session_id, with_text, Some(who), true);
             st.deliver_one(
                 session_id,
                 who,
                 Frame::new("stream", "signal", json!({ "signal": "mailbox" })),
             );
         }
-        None => st.deliver(
-            session_id,
-            Frame::new(
-                "stream",
-                "signal",
-                json!({ "signal": "mailbox", "text": text }),
-            ),
-            None,
-            true,
-        ),
+        None => st.deliver(session_id, with_text, None, true),
     }
+}
+
+fn take_mailbox_for_next_turn(st: &mut BridgeState, session_id: i64) -> Option<String> {
+    let (text, viewer) = st.sessions.get_mut(&session_id)?.mailbox.take()?;
+    let turn_id = st.alloc_turn_id();
+    if let Some(sess) = st.sessions.get_mut(&session_id) {
+        sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
+    }
+    deliver_mailbox_signal(st, session_id, &text, viewer.as_deref());
     Some(text)
 }
 

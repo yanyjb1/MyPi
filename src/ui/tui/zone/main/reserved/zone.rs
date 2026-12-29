@@ -340,7 +340,8 @@ impl ReservedZone {
                             .collect()
                     })
                     .unwrap_or_default();
-                let spans = parse_spans(content.get("spans"));
+                let spans =
+                    crate::ui::tui::zone::main::history::spans::parse_raw_spans(content.get("spans"));
                 self.hire(Hire::Audit(AuditAsk {
                     id: id.to_string(),
                     tool,
@@ -428,26 +429,6 @@ impl ReservedZone {
     pub(in crate::ui::tui::zone::main) fn bind(&mut self, shared: Shared) {
         self.shared = shared;
     }
-}
-
-fn parse_spans(raw: Option<&Value>) -> Vec<(usize, usize, usize, String)> {
-    let items = raw.and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
-    let mut out = Vec::new();
-    for item in items.into_iter().flatten() {
-        let Some([line, from, to, ink]) = item.as_array().map(Vec::as_slice) else {
-            continue;
-        };
-        let (Some(line), Some(from), Some(to), Some(ink)) = (
-            line.as_u64().and_then(|n| usize::try_from(n).ok()),
-            from.as_u64().and_then(|n| usize::try_from(n).ok()),
-            to.as_u64().and_then(|n| usize::try_from(n).ok()),
-            ink.as_str(),
-        ) else {
-            continue;
-        };
-        out.push((line, from, to, ink.to_string()));
-    }
-    out
 }
 
 impl Pane for ReservedZone {

@@ -25,6 +25,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(selected) = cli.bench {
         return mypi::bench::run(selected, cli.rate);
     }
+    mypi::platform::mem::tune();
     let db = match &cli.db {
         Some(p) => resolve_db_path(p)?,
         None => storage::default_path(),
@@ -125,7 +126,6 @@ fn log_panics(dir: PathBuf) {
 
 // `mypi --server`: the server alone.
 fn run_server(db: &Path) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
     if let Ok(cwd) = std::env::current_dir() {
         log_panics(cwd);
     }
@@ -142,56 +142,40 @@ fn run_server(db: &Path) -> anyhow::Result<()> {
     served
 }
 
-// `mypi bridge [--lan]`: the HTTP door for every front end that is not this terminal. The list of
-// adapters is the global one and nothing else: a bridge with no list serves nobody, so it refuses
-// to start rather than guess.
+// `mypi bridge [--lan]`: the HTTP door for every front end that is not this terminal.
 fn run_bridge(cfg: &Config, cli: &Cli, file: &Path, db: &Path) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
-    let root = cfg
-        .paths()
-        .global_root()
-        .context("no global config directory to read adapters.yml from")?
-        .to_path_buf();
+    let root = cfg.paths().global_root().map(Path::to_path_buf);
+    let endpoint = ensure_server(file, db)?;
+    serve_bridge(root, endpoint, cli.lan)
+}
+
+fn serve_bridge(root: Option<PathBuf>, endpoint: Endpoint, lan: bool) -> anyhow::Result<()> {
+    let root = root.context("no global config directory to read adapters.yml from")?;
     let manifest =
         bridge::Manifest::load(&root.join(bridge::FILE)).context("the bridge cannot start")?;
     let webui = bridge::Webui::open(&root);
-    let endpoint = ensure_server(file, db)?;
     bridge::run(bridge::Options {
         endpoint,
         manifest,
         webui,
-        lan: cli.lan,
+        lan,
     })
 }
 
 // `mypi acp [--db <path>]`: serve MyPi as a standard ACP v1 stdio agent over the local IPC server.
 fn run_acp_server(file: &Path, db: &Path) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
     let endpoint = ensure_server(file, db)?;
     mypi::acp::server::run(endpoint)
 }
 
 // `mypi acp "<cmd>" [--bridge [--lan]]`: drive an external ACP agent through MyPi's TUI or WebUI.
 fn run_acp_client(command: &str, cfg: Config, cli: &Cli) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let kind = ipc_kind(&cfg)?;
-    let root = cfg
-        .paths()
-        .global_root()
-        .map(Path::to_path_buf);
+    let root = cfg.paths().global_root().map(Path::to_path_buf);
     let acp_server = mypi::acp::client::start(command, &cwd, cfg, kind)?;
     if cli.bridge {
-        let root = root.context("no global config directory to read adapters.yml from")?;
-        let manifest =
-            bridge::Manifest::load(&root.join(bridge::FILE)).context("the bridge cannot start")?;
-        let webui = bridge::Webui::open(&root);
-        let res = bridge::run(bridge::Options {
-            endpoint: acp_server.endpoint().clone(),
-            manifest,
-            webui,
-            lan: cli.lan,
-        });
+        let res = serve_bridge(root, acp_server.endpoint().clone(), cli.lan);
         drop(acp_server);
         return res;
     }
@@ -203,7 +187,6 @@ fn run_acp_client(command: &str, cfg: Config, cli: &Cli) -> anyhow::Result<()> {
 
 // `mypi conduct <name>.orchestrator.yml [--web] [--resume [dir]] [--db <path>]`: conduct a multi-role experiment over IPC.
 fn run_orchestra(path: &Path, cli: &Cli) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
     let resuming = cli.resume || cli.resume_dir.is_some();
     let out_dir = orchestra::prepare(path, cli.resume_dir.clone(), resuming)?;
     let db = match &cli.db {
@@ -253,7 +236,6 @@ fn init_home(cfg: &Config) {
 
 // The front end on an open connection: read the launch directory, pick the first zone, go.
 fn run(session: mypi::ui::session::Session, cli: &Cli) -> anyhow::Result<()> {
-    mypi::platform::mem::tune();
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let model = cli.model.clone();
     let startup = if let Some(id) = cli.attach {

@@ -1,19 +1,18 @@
 // The server's half of the wire: the database lock, the listener, one reader and one writer per connection. Every frame, including hello and bye, goes to `crate::server::api::Api`.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::{self, Endpoint};
-use crate::ipc::line::{self, Lines};
 use crate::ipc::stream;
-use crate::ipc::transport::{self, Listener, Stream};
+use crate::ipc::transport::{self, Listener};
 use crate::server::api::{Api, Conn};
 
 // A connection is watched for silence this long before the server may stop.
@@ -73,7 +72,7 @@ pub fn bind(api: Arc<Api>, db: &Path, endpoint: Endpoint, claim: Claim) -> Resul
         }
         Err(e) => return Err(e).with_context(|| format!("cannot listen on {endpoint:?}")),
     };
-    set_private(&endpoint);
+    transport::set_private(&endpoint);
     let endpoint_file = Endpoint::file_path(db);
     endpoint::write(&endpoint_file, &endpoint)
         .with_context(|| format!("cannot write {}", endpoint_file.display()))?;
@@ -103,7 +102,7 @@ pub fn serve(bound: Bound) -> Result<()> {
         let stopping = Arc::clone(&stopping);
         std::thread::Builder::new()
             .name("ipc-accept".to_string())
-            .spawn(move || accept_loop(listener, api, stopping))
+            .spawn(move || stream::serve_loop("ipc", listener, api, stopping))
             .context("cannot start the accept loop")?;
     }
 
@@ -128,99 +127,22 @@ pub fn run(api: Api, db: &Path, endpoint: Endpoint, claim: Claim) -> Result<()> 
     serve(bind(Arc::new(api), db, endpoint, claim)?)
 }
 
-fn accept_loop(listener: Listener, api: Arc<Api>, stopping: Arc<AtomicBool>) {
-    let mut next = 0u64;
-    loop {
-        if stopping.load(Ordering::Acquire) {
-            return;
-        }
-        let stream = match listener.accept() {
-            Ok(stream) => stream,
-            Err(e) => {
-                eprintln!("mypi: ipc accept: {e}");
-                return;
-            }
-        };
-        if stopping.load(Ordering::Acquire) {
-            return;
-        }
-        next += 1;
-        let api = Arc::clone(&api);
-        if let Err(e) = std::thread::Builder::new()
-            .name(format!("ipc-conn-{next}"))
-            .spawn(move || handle(stream, api, next))
-        {
-            eprintln!("mypi: cannot start connection {next}: {e}");
-        }
-    }
-}
+impl stream::Handler for Api {
+    type Conn = Conn;
 
-fn handle(stream: Stream, api: Arc<Api>, id: u64) {
-    let (conn, queue) = api.connect();
-    // The entry leaves the table however this thread ends, panic included.
-    let conn = Attached { api: &*api, conn };
-    let out = BufWriter::new(stream.clone());
-    if let Err(e) = std::thread::Builder::new()
-        .name(format!("ipc-write-{id}"))
-        .spawn(move || stream::write(out, queue))
-    {
-        eprintln!("mypi: cannot start connection {id}'s writer: {e}");
-        return;
+    fn connect(&self) -> (Conn, Receiver<Arc<Frame>>) {
+        Api::connect(self)
     }
 
-    let mut lines = Lines::new(BufReader::new(stream));
-    loop {
-        let raw = match lines.next_line() {
-            Ok(Some(raw)) => raw,
-            Ok(None) => break,
-            Err(e) => {
-                eprintln!("mypi: ipc connection {id}: {e}");
-                break;
-            }
-        };
-        let frame: Frame = match line::decode(&raw) {
-            Ok(frame) => frame,
-            Err(e) => {
-                eprintln!("mypi: ipc connection {id}: {e}");
-                break;
-            }
-        };
-        if let Some(answer) = api.receive(&conn, frame)
-            && !conn.send(Arc::new(answer))
-        {
-            break;
-        }
+    fn receive(&self, conn: &Conn, frame: Frame) -> Option<Frame> {
+        Api::receive(self, conn, frame)
     }
-}
 
-// One connection's claim on the api's table, released however the thread ends.
-struct Attached<'a> {
-    api: &'a Api,
-    conn: Conn,
-}
-
-impl std::ops::Deref for Attached<'_> {
-    type Target = Conn;
-
-    fn deref(&self) -> &Conn {
-        &self.conn
+    fn send(&self, conn: &Conn, frame: Arc<Frame>) -> bool {
+        conn.send(frame)
     }
-}
 
-impl Drop for Attached<'_> {
-    fn drop(&mut self) {
-        self.api.disconnect(&self.conn);
+    fn disconnect(&self, conn: &Conn) {
+        Api::disconnect(self, conn);
     }
-}
-
-fn set_private(endpoint: &Endpoint) {
-    #[cfg(unix)]
-    if let Endpoint::Unix { path } = endpoint {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
-            eprintln!("mypi: cannot set 0600 on {}: {e}", path.display());
-        }
-    }
-    #[cfg(windows)]
-    let _ = endpoint;
 }

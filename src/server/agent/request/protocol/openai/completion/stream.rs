@@ -8,13 +8,12 @@ use anyhow::Context as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
 use crate::server::agent::request::message::{AssistantMessage, Usage};
+use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
-use crate::server::agent::request::protocol::{Output, silence};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ApiUsage {
@@ -185,30 +184,5 @@ pub(crate) fn decode(
     })?;
 
     let placed = calls.finish(interrupted, finish.as_deref())?;
-    if !reasoning.is_empty() {
-        out.block(blocks::text(Kind::Reasoning, &reasoning));
-    }
-
-    if placed.is_empty() {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        } else if !interrupted {
-            return Err(silence(finish.as_deref()));
-        }
-    } else {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        }
-        for (i, call) in placed.iter().enumerate() {
-            out.block(blocks::call(call, i == 0));
-        }
-    }
-
-    Ok(AssistantMessage {
-        content,
-        calls: placed,
-        usage,
-        reasoning: (!reasoning.is_empty()).then_some(reasoning),
-        interrupted,
-    })
+    blocks::finish(out, content, reasoning, placed, usage, interrupted, finish.as_deref())
 }

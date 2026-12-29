@@ -93,42 +93,9 @@ impl ServerBridge {
             }
             "thinking" => {
                 let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
-                if !text.is_empty() {
-                    self.emit_update(
-                        &sid_str,
-                        json!({
-                            "sessionUpdate": "agent_thought_chunk",
-                            "content": { "type": "text", "text": text },
-                        }),
-                    );
-                }
+                self.emit_text_chunk(&sid_str, "agent_thought_chunk", text);
             }
-            "tool_start" => {
-                let call_id = payload
-                    .get("call_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("call");
-                let name = payload.get("name").and_then(Value::as_str).unwrap_or("tool");
-                let intent = payload.get("intent").and_then(Value::as_str).unwrap_or("");
-                let title = if intent.is_empty() { name } else { intent };
-                let raw_input = payload
-                    .get("args")
-                    .and_then(Value::as_str)
-                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                    .unwrap_or_else(|| json!({}));
-                self.emit_update(
-                    &sid_str,
-                    json!({
-                        "sessionUpdate": "tool_call",
-                        "toolCallId": call_id,
-                        "title": title,
-                        "kind": tool_kind_for(name),
-                        "status": "in_progress",
-                        "rawInput": raw_input,
-                        "_meta": { "toolName": name },
-                    }),
-                );
-            }
+            "tool_start" => self.emit_tool_call(&sid_str, payload),
             "tool_progress" => {
                 let call_id = payload
                     .get("call_id")
@@ -147,30 +114,7 @@ impl ServerBridge {
                     );
                 }
             }
-            "tool_end" => {
-                let call_id = payload
-                    .get("call_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("call");
-                let ok = is_tool_ok(payload.get("ok"));
-                let result = payload.get("result").and_then(Value::as_str).unwrap_or("");
-                let status = if ok { "completed" } else { "failed" };
-                let mut update = json!({
-                    "sessionUpdate": "tool_call_update",
-                    "toolCallId": call_id,
-                    "status": status,
-                });
-                if !result.is_empty() {
-                    update["content"] = json!([
-                        { "type": "content", "content": { "type": "text", "text": result } }
-                    ]);
-                    update["rawOutput"] = Value::String(result.to_string());
-                }
-                if let Some(memo) = payload.get("memo").filter(|v| !v.is_null()) {
-                    update["_meta"] = json!({ "memo": memo });
-                }
-                self.emit_update(&sid_str, update);
-            }
+            "tool_end" => self.emit_tool_result(&sid_str, payload, true),
             _ => {}
         }
     }
@@ -269,6 +213,66 @@ impl ServerBridge {
                 "decision": decision,
             }),
         );
+    }
+
+    pub(super) fn emit_text_chunk(&self, session_id: &str, update_kind: &str, text: &str) {
+        if !text.is_empty() {
+            self.emit_update(
+                session_id,
+                json!({
+                    "sessionUpdate": update_kind,
+                    "content": { "type": "text", "text": text },
+                }),
+            );
+        }
+    }
+
+    pub(super) fn emit_tool_call(&self, session_id: &str, src: &Value) {
+        let call_id = src.get("call_id").and_then(Value::as_str).unwrap_or("call");
+        let name = src.get("name").and_then(Value::as_str).unwrap_or("tool");
+        let intent = src.get("intent").and_then(Value::as_str).unwrap_or("");
+        let title = if intent.is_empty() { name } else { intent };
+        let raw_input = src
+            .get("args")
+            .and_then(Value::as_str)
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .unwrap_or_else(|| json!({}));
+        self.emit_update(
+            session_id,
+            json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": call_id,
+                "title": title,
+                "kind": tool_kind_for(name),
+                "status": "in_progress",
+                "rawInput": raw_input,
+                "_meta": { "toolName": name },
+            }),
+        );
+    }
+
+    pub(super) fn emit_tool_result(&self, session_id: &str, src: &Value, include_raw: bool) {
+        let call_id = src.get("call_id").and_then(Value::as_str).unwrap_or("call");
+        let ok = is_tool_ok(src.get("ok"));
+        let result = src.get("result").and_then(Value::as_str).unwrap_or("");
+        let status = if ok { "completed" } else { "failed" };
+        let mut update = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": call_id,
+            "status": status,
+        });
+        if !result.is_empty() {
+            update["content"] = json!([
+                { "type": "content", "content": { "type": "text", "text": result } }
+            ]);
+            if include_raw {
+                update["rawOutput"] = Value::String(result.to_string());
+            }
+        }
+        if let Some(memo) = src.get("memo").filter(|v| !v.is_null()) {
+            update["_meta"] = json!({ "memo": memo });
+        }
+        self.emit_update(session_id, update);
     }
 
     pub(super) fn emit_update(&self, session_id: &str, update: Value) {

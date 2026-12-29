@@ -24,16 +24,10 @@ impl Spans {
 
     // The spans under a value's `spans` key (or one nested level under `spans`); one bad entry is skipped.
     pub fn from_value(value: Option<&Value>, syntax: &Syntax) -> Spans {
-        let Some(value) = value else {
-            return Spans::default();
-        };
         let mut spans = Spans::default();
-        let items = value
-            .get("spans")
-            .and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
-        for item in items.into_iter().flatten() {
-            if let Some((line, from, to, ink)) = range_of(item, syntax) {
-                spans.lines.entry(line).or_default().push((from, to, ink));
+        for (line, from, to, ink) in parse_raw_spans(value.and_then(|v| v.get("spans"))) {
+            if let Some(color) = syntax.color(&ink) {
+                spans.lines.entry(line).or_default().push((from, to, color));
             }
         }
         spans
@@ -72,41 +66,65 @@ impl Spans {
         let Some(spans) = self.lines.get(&line) else {
             return vec![Run::plain(text)];
         };
-        let mut spans = spans.clone();
-        spans.sort_by_key(|&(from, _, _)| from);
-        let map = units(text);
-        let end_of_line = text.len();
-        let mut out: Vec<Run> = Vec::new();
-        let mut buf = String::new();
-        let mut ink: Option<Color> = None;
-        let mut at = 0usize;
-        for (from, to, color) in spans {
-            let start = byte(&map, from).min(end_of_line).max(at);
-            let end = byte(&map, to).min(end_of_line);
-            if end <= start {
-                continue;
-            }
-            put(&mut out, &mut buf, &mut ink, None, &text[at..start]);
-            put(&mut out, &mut buf, &mut ink, Some(color), &text[start..end]);
-            at = end;
-        }
-        put(&mut out, &mut buf, &mut ink, None, &text[at..]);
-        flush(&mut out, &mut buf, ink);
-        out
+        paint_line_ranges(text, spans)
+            .into_iter()
+            .map(|(piece, color)| match color {
+                Some(color) => Run::fixed(piece, color),
+                None => Run::plain(piece),
+            })
+            .collect()
     }
 }
 
-// One `[line, from, to, ink]` item, or nothing when any field is off.
-fn range_of(item: &Value, syntax: &Syntax) -> Option<(usize, usize, usize, Color)> {
-    let [line, from, to, ink] = item.as_array()?.as_slice() else {
-        return None;
-    };
-    Some((
-        usize::try_from(line.as_u64()?).ok()?,
-        usize::try_from(from.as_u64()?).ok()?,
-        usize::try_from(to.as_u64()?).ok()?,
-        syntax.color(ink.as_str()?)?,
-    ))
+// Parse raw `[line, from, to, ink]` span arrays from a JSON value (direct or nested under `spans`).
+pub(in crate::ui::tui::zone::main) fn parse_raw_spans(
+    raw: Option<&Value>,
+) -> Vec<(usize, usize, usize, String)> {
+    let items = raw.and_then(|v| v.as_array().or_else(|| v.get("spans")?.as_array()));
+    let mut out = Vec::new();
+    for item in items.into_iter().flatten() {
+        let Some([line, from, to, ink]) = item.as_array().map(Vec::as_slice) else {
+            continue;
+        };
+        let (Some(line), Some(from), Some(to), Some(ink)) = (
+            line.as_u64().and_then(|n| usize::try_from(n).ok()),
+            from.as_u64().and_then(|n| usize::try_from(n).ok()),
+            to.as_u64().and_then(|n| usize::try_from(n).ok()),
+            ink.as_str(),
+        ) else {
+            continue;
+        };
+        out.push((line, from, to, ink.to_string()));
+    }
+    out
+}
+
+// Paint one line using half-open UTF-16 span ranges into merged `(text, color)` segments.
+pub(in crate::ui::tui::zone::main) fn paint_line_ranges(
+    text: &str,
+    ranges: &[(usize, usize, Color)],
+) -> Vec<(String, Option<Color>)> {
+    if ranges.is_empty() {
+        return vec![(text.to_string(), None)];
+    }
+    let mut spans = ranges.to_vec();
+    spans.sort_by_key(|&(from, _, _)| from);
+    let map = units(text);
+    let end_of_line = text.len();
+    let mut out: Vec<(String, Option<Color>)> = Vec::new();
+    let mut at = 0usize;
+    for (from, to, color) in spans {
+        let start = byte(&map, from).min(end_of_line).max(at);
+        let end = byte(&map, to).min(end_of_line);
+        if end <= start {
+            continue;
+        }
+        push_seg(&mut out, &text[at..start], None);
+        push_seg(&mut out, &text[start..end], Some(color));
+        at = end;
+    }
+    push_seg(&mut out, &text[at..], None);
+    out
 }
 
 // Every UTF-16 unit of the line pointed at the byte its char starts at, the end included.
@@ -123,38 +141,18 @@ fn units(text: &str) -> Vec<usize> {
 
 // The byte a UTF-16 unit falls on; past the line is the line's end.
 fn byte(map: &[usize], unit: usize) -> usize {
-    match map.get(unit).or_else(|| map.last()) {
-        Some(at) => *at,
-        None => 0,
-    }
+    map.get(unit).or_else(|| map.last()).copied().unwrap_or(0)
 }
 
-// Add one piece of the line under one ink, merging it into a neighbor of the same ink.
-fn put(
-    out: &mut Vec<Run>,
-    buf: &mut String,
-    ink: &mut Option<Color>,
-    color: Option<Color>,
-    piece: &str,
-) {
+fn push_seg(out: &mut Vec<(String, Option<Color>)>, piece: &str, color: Option<Color>) {
     if piece.is_empty() {
         return;
     }
-    if *ink != color {
-        flush(out, buf, *ink);
-        *ink = color;
-    }
-    buf.push_str(piece);
-}
-
-// Turn the run being gathered into a `Run`, if it holds anything.
-fn flush(out: &mut Vec<Run>, buf: &mut String, ink: Option<Color>) {
-    if buf.is_empty() {
+    if let Some((last_text, last_color)) = out.last_mut()
+        && *last_color == color
+    {
+        last_text.push_str(piece);
         return;
     }
-    let text = std::mem::take(buf);
-    out.push(match ink {
-        Some(color) => Run::fixed(text, color),
-        None => Run::plain(text),
-    });
+    out.push((piece.to_string(), color));
 }

@@ -6,13 +6,11 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
 use crate::server::agent::request::message::{AssistantMessage, Usage, WireCall};
+use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stream;
-use crate::server::agent::request::protocol::{Output, broken_calls, silence};
-use crate::server::agent::request::retry::Failure;
 
 struct CallSlot {
     output_index: u64,
@@ -173,32 +171,9 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
         Ok(true)
     })?;
 
-    let placed = finish_calls(slots, interrupted, finish.as_deref())?;
-    if !reasoning.is_empty() {
-        out.block(blocks::text(Kind::Reasoning, &reasoning));
-    }
-    if placed.is_empty() {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        } else if !interrupted {
-            return Err(silence(finish.as_deref()));
-        }
-    } else {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        }
-        for (i, call) in placed.iter().enumerate() {
-            out.block(blocks::call(call, i == 0));
-        }
-    }
-
-    Ok(AssistantMessage {
-        content,
-        calls: placed,
-        usage,
-        reasoning: (!reasoning.is_empty()).then_some(reasoning),
-        interrupted,
-    })
+    let indexed = slots.into_iter().map(|s| (s.output_index, s.call)).collect();
+    let placed = blocks::finish_calls(indexed, interrupted, finish.as_deref())?;
+    blocks::finish(out, content, reasoning, placed, usage, interrupted, finish.as_deref())
 }
 
 fn slot_mut(slots: &mut Vec<CallSlot>, output_index: u64) -> &mut CallSlot {
@@ -207,26 +182,6 @@ fn slot_mut(slots: &mut Vec<CallSlot>, output_index: u64) -> &mut CallSlot {
     }
     slots.push(CallSlot { output_index, call: WireCall::new(String::new(), String::new(), String::new()) });
     slots.last_mut().expect("just pushed")
-}
-
-fn finish_calls(mut slots: Vec<CallSlot>, interrupted: bool, ending: Option<&str>) -> Result<Vec<WireCall>> {
-    slots.sort_by_key(|s| s.output_index);
-    let mut calls: Vec<WireCall> = slots.into_iter().map(|s| s.call).collect();
-    if interrupted {
-        for call in &mut calls {
-            if !call.complete() {
-                call.function.arguments = "{}".to_string();
-            }
-        }
-        return Ok(calls);
-    }
-    let declared = calls.len();
-    calls.retain(WireCall::complete);
-    let dropped = declared - calls.len();
-    if dropped > 0 {
-        return Err(Failure::BrokenCall { detail: broken_calls(dropped, ending) }.into());
-    }
-    Ok(calls)
 }
 
 fn read_usage(raw: &Value) -> Usage {

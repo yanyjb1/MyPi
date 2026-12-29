@@ -256,6 +256,27 @@ impl Args {
         Ok(out)
     }
 
+    // An array of integers (or decimal strings); empty when absent.
+    pub fn int_list(&self, i: usize) -> Result<Vec<i64>> {
+        let Some(value) = self.maybe(i) else {
+            return Ok(Vec::new());
+        };
+        let array = value
+            .as_array()
+            .ok_or_else(|| self.wrong(i, "an array of integers"))?;
+        let mut out = Vec::with_capacity(array.len());
+        for element in array {
+            let num = match element {
+                Value::Number(n) => n.as_i64(),
+                Value::String(s) => s.trim().parse().ok(),
+                _ => None,
+            }
+            .ok_or_else(|| self.wrong(i, "an array of integers"))?;
+            out.push(num);
+        }
+        Ok(out)
+    }
+
     fn name(&self, i: usize) -> &'static str {
         self.params.get(i).map(|p| p.name).unwrap_or("?")
     }

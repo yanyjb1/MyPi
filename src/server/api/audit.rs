@@ -76,26 +76,24 @@ impl AuditHub {
                 return false;
             };
             let key = (session, p.group.clone());
-            if matches!(
-                decision,
-                "allow_session" | "allow_pattern" | "allow_project"
-            ) && !p.patterns.is_empty()
+            let record_block = match decision {
+                "allow_session" | "allow_pattern" | "allow_project" => Some(false),
+                "deny_session" | "deny_project" => Some(true),
+                _ => None,
+            };
+            if let Some(block) = record_block
+                && !p.patterns.is_empty()
             {
-                if let Some(blocked) = state.blocked.get_mut(&key) {
-                    blocked.retain(|item| !p.patterns.contains(item));
+                let state = &mut *state;
+                let (target, opposite) = if block {
+                    (&mut state.blocked, &mut state.allowed)
+                } else {
+                    (&mut state.allowed, &mut state.blocked)
+                };
+                if let Some(other) = opposite.get_mut(&key) {
+                    other.retain(|item| !p.patterns.contains(item));
                 }
-                let entry = state.allowed.entry(key).or_default();
-                for pat in &p.patterns {
-                    if !entry.contains(pat) {
-                        entry.push(pat.clone());
-                    }
-                }
-            } else if matches!(decision, "deny_session" | "deny_project") && !p.patterns.is_empty()
-            {
-                if let Some(allowed) = state.allowed.get_mut(&key) {
-                    allowed.retain(|item| !p.patterns.contains(item));
-                }
-                let entry = state.blocked.entry(key).or_default();
+                let entry = target.entry(key).or_default();
                 for pat in &p.patterns {
                     if !entry.contains(pat) {
                         entry.push(pat.clone());

@@ -1,6 +1,6 @@
 // The three ops: replace the list, tick item numbers, look at it.
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use super::state::{TodoItem, counts};
 use crate::server::agent::tools::spec::Args;
@@ -72,7 +72,7 @@ impl Call {
             op,
             items: args.str_list(ITEMS)?,
             items_given: args.opt_any(ITEMS).is_some(),
-            ids: numbers(args)?,
+            ids: args.int_list(IDS)?,
             done: args.flag(DONE)?,
         };
         call.validate()?;
@@ -103,27 +103,6 @@ impl Call {
         }
         Ok(())
     }
-}
-
-// The item numbers as given: integers, or their decimal spelling.
-fn numbers(args: &Args) -> Result<Vec<i64>> {
-    let Some(value) = args.opt_any(IDS) else {
-        return Ok(Vec::new());
-    };
-    let array = value
-        .as_array()
-        .ok_or_else(|| anyhow!("`ids` must be an array of item numbers"))?;
-    let mut out = Vec::with_capacity(array.len());
-    for one in array {
-        let id = match one {
-            serde_json::Value::Number(n) => n.as_i64(),
-            serde_json::Value::String(s) => s.trim().parse().ok(),
-            _ => None,
-        }
-        .ok_or_else(|| anyhow!("`ids` takes item numbers"))?;
-        out.push(id);
-    }
-    Ok(out)
 }
 
 // Apply one call; returns the new list. Errors are collected, not fatal: the caller drops the whole batch and every problem comes back in one pass.

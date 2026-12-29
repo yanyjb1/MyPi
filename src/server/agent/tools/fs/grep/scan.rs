@@ -308,82 +308,89 @@ fn path_matches(pattern: &[String], steps: &[&str]) -> bool {
 // Whether one name matches one pattern segment: `*` any run, `?` one character, `[...]` one of a set. ASCII paths run zero-allocation on byte slices.
 fn segment(pattern: &str, name: &str) -> bool {
     if pattern.is_ascii() && name.is_ascii() {
-        return segment_bytes(pattern.as_bytes(), name.as_bytes());
+        return segment_slice(pattern.as_bytes(), name.as_bytes());
     }
     let pattern: Vec<char> = pattern.chars().collect();
     let name: Vec<char> = name.chars().collect();
-    segment_chars(&pattern, &name)
+    segment_slice(&pattern, &name)
 }
 
-fn segment_bytes(pattern: &[u8], name: &[u8]) -> bool {
+trait GlobAtom: Copy + Ord {
+    const STAR: Self;
+    const ANY: Self;
+    const OPEN: Self;
+    const CLOSE: Self;
+    const BANG: Self;
+    const DASH: Self;
+}
+
+impl GlobAtom for u8 {
+    const STAR: Self = b'*';
+    const ANY: Self = b'?';
+    const OPEN: Self = b'[';
+    const CLOSE: Self = b']';
+    const BANG: Self = b'!';
+    const DASH: Self = b'-';
+}
+
+impl GlobAtom for char {
+    const STAR: Self = '*';
+    const ANY: Self = '?';
+    const OPEN: Self = '[';
+    const CLOSE: Self = ']';
+    const BANG: Self = '!';
+    const DASH: Self = '-';
+}
+
+fn segment_slice<T: GlobAtom>(pattern: &[T], name: &[T]) -> bool {
     let mut at = 0;
     let mut step = 0;
+    // The last `*` stands aside as the one backtrack point, so a greedy run costs no recursion.
     let mut star: Option<(usize, usize)> = None;
     while step < name.len() {
-        match pattern.get(at) {
-            Some(b'*') => {
+        let matched = match pattern.get(at).copied() {
+            Some(c) if c == T::STAR => {
                 star = Some((at, step));
                 at += 1;
+                continue;
             }
-            Some(b'?') => {
-                at += 1;
-                step += 1;
-            }
-            Some(b'[') => {
-                let width = class_bytes(&pattern[at..], name[step]);
-                match width {
-                    Some(width) => {
-                        at += width;
-                        step += 1;
-                    }
-                    None => match star {
-                        Some((back, from)) => {
-                            at = back + 1;
-                            step = from + 1;
-                            star = Some((back, from + 1));
-                        }
-                        None => return false,
-                    },
-                }
-            }
-            Some(&literal) if literal == name[step] => {
-                at += 1;
-                step += 1;
-            }
-            _ => match star {
-                Some((back, from)) => {
-                    at = back + 1;
-                    step = from + 1;
-                    star = Some((back, from + 1));
-                }
-                None => return false,
-            },
+            Some(c) if c == T::ANY => Some(1),
+            Some(c) if c == T::OPEN => class_slice(&pattern[at..], name[step]),
+            Some(c) if c == name[step] => Some(1),
+            _ => None,
+        };
+        if let Some(width) = matched {
+            at += width;
+            step += 1;
+        } else if let Some((back, from)) = star {
+            at = back + 1;
+            step = from + 1;
+            star = Some((back, from + 1));
+        } else {
+            return false;
         }
     }
-    while pattern.get(at) == Some(&b'*') {
+    while pattern.get(at) == Some(&T::STAR) {
         at += 1;
     }
     at == pattern.len()
 }
 
-fn class_bytes(pattern: &[u8], target: u8) -> Option<usize> {
+fn class_slice<T: GlobAtom>(pattern: &[T], target: T) -> Option<usize> {
     let mut at = 1;
-    let negated = matches!(pattern.get(at), Some(b'!'));
+    let negated = pattern.get(at) == Some(&T::BANG);
     if negated {
         at += 1;
     }
     let mut matched = false;
     let mut any = false;
     while let Some(&c) = pattern.get(at) {
-        if c == b']' {
-            if !any {
-                return None;
-            }
-            return (matched != negated).then_some(at + 1);
+        if c == T::CLOSE {
+            return (any && matched != negated).then_some(at + 1);
         }
         any = true;
         let high = match (pattern.get(at + 1), pattern.get(at + 2)) {
-            (Some(b'-'), Some(&end)) if end != b']' => {
+            (Some(d), Some(&end)) if *d == T::DASH && end != T::CLOSE => {
                 at += 2;
                 end
             }
@@ -392,103 +399,6 @@ fn class_bytes(pattern: &[u8], target: u8) -> Option<usize> {
         if c <= target && target <= high {
             matched = true;
         }
-        at += 1;
-    }
-    None
-}
-
-fn segment_chars(pattern: &[char], name: &[char]) -> bool {
-    let mut at = 0;
-    let mut step = 0;
-    // The last `*` stands aside as the one backtrack point, so a greedy run costs no recursion.
-    let mut star: Option<(usize, usize)> = None;
-    while step < name.len() {
-        match pattern.get(at) {
-            Some('*') => {
-                star = Some((at, step));
-                at += 1;
-            }
-            Some('?') => {
-                at += 1;
-                step += 1;
-            }
-            Some('[') => {
-                let width = class(&pattern[at..])
-                    .filter(|(set, _)| set.contains(name[step]))
-                    .map(|(_, width)| width);
-                match width {
-                    Some(width) => {
-                        at += width;
-                        step += 1;
-                    }
-                    None => match star {
-                        Some((back, from)) => {
-                            at = back + 1;
-                            step = from + 1;
-                            star = Some((back, from + 1));
-                        }
-                        None => return false,
-                    },
-                }
-            }
-            Some(&literal) if literal == name[step] => {
-                at += 1;
-                step += 1;
-            }
-            _ => match star {
-                Some((back, from)) => {
-                    at = back + 1;
-                    step = from + 1;
-                    star = Some((back, from + 1));
-                }
-                None => return false,
-            },
-        }
-    }
-    while pattern.get(at) == Some(&'*') {
-        at += 1;
-    }
-    at == pattern.len()
-}
-
-// A bracket class: the character ranges it takes, whether it is negated, and how far it runs in the segment.
-struct Class {
-    ranges: Vec<(char, char)>,
-    negated: bool,
-}
-
-impl Class {
-    fn contains(&self, c: char) -> bool {
-        self.ranges
-            .iter()
-            .any(|(low, high)| *low <= c && c <= *high)
-            != self.negated
-    }
-}
-
-// The class a segment opens with; none when no `]` closes it, and then the `[` is a literal.
-fn class(pattern: &[char]) -> Option<(Class, usize)> {
-    let mut at = 1;
-    let negated = matches!(pattern.get(at), Some('!'));
-    if negated {
-        at += 1;
-    }
-    let mut ranges: Vec<(char, char)> = Vec::new();
-    while let Some(&c) = pattern.get(at) {
-        if c == ']' {
-            if ranges.is_empty() {
-                return None;
-            }
-            return Some((Class { ranges, negated }, at + 1));
-        }
-        let high = match (pattern.get(at + 1), pattern.get(at + 2)) {
-            (Some('-'), Some(&end)) if end != ']' => {
-                at += 2;
-                end
-            }
-            _ => c,
-        };
-        ranges.push((c, high));
         at += 1;
     }
     None

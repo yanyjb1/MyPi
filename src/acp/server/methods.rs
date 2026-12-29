@@ -11,11 +11,9 @@ use crate::acp::schema::v1::{
     ListSessionsResult, LoadSessionParams, ModelInfo, NewSessionParams, NewSessionResult,
     PromptParams, PromptResult, SessionCapabilities, SessionConfigOption, SessionInfo,
     SessionModelState, SetConfigOptionParams, SetConfigOptionResult, SetTitleParams, methods,
-    tool_kind_for,
 };
 
 use super::bridge::ServerBridge;
-use super::events::is_tool_ok;
 use super::state::ActivePrompt;
 
 impl ServerBridge {
@@ -566,92 +564,13 @@ impl ServerBridge {
         let Some(kind) = block.get("kind").and_then(Value::as_str) else {
             return;
         };
+        let content = block.get("content").and_then(Value::as_str).unwrap_or("");
         match kind {
-            "user" => {
-                let text = block.get("content").and_then(Value::as_str).unwrap_or("");
-                if !text.is_empty() {
-                    self.emit_update(
-                        sid_str,
-                        json!({
-                            "sessionUpdate": "user_message_chunk",
-                            "content": { "type": "text", "text": text },
-                        }),
-                    );
-                }
-            }
-            "reasoning" => {
-                let text = block.get("content").and_then(Value::as_str).unwrap_or("");
-                if !text.is_empty() {
-                    self.emit_update(
-                        sid_str,
-                        json!({
-                            "sessionUpdate": "agent_thought_chunk",
-                            "content": { "type": "text", "text": text },
-                        }),
-                    );
-                }
-            }
-            "assistant" => {
-                let text = block.get("content").and_then(Value::as_str).unwrap_or("");
-                if !text.is_empty() {
-                    self.emit_update(
-                        sid_str,
-                        json!({
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": { "type": "text", "text": text },
-                        }),
-                    );
-                }
-            }
-            "tool_request" => {
-                let call_id = block
-                    .get("call_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("call");
-                let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
-                let intent = block.get("intent").and_then(Value::as_str).unwrap_or("");
-                let title = if intent.is_empty() { name } else { intent };
-                let raw_input = block
-                    .get("args")
-                    .and_then(Value::as_str)
-                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                    .unwrap_or_else(|| json!({}));
-                self.emit_update(
-                    sid_str,
-                    json!({
-                        "sessionUpdate": "tool_call",
-                        "toolCallId": call_id,
-                        "title": title,
-                        "kind": tool_kind_for(name),
-                        "status": "in_progress",
-                        "rawInput": raw_input,
-                        "_meta": { "toolName": name },
-                    }),
-                );
-            }
-            "tool_result" => {
-                let call_id = block
-                    .get("call_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("call");
-                let ok = is_tool_ok(block.get("ok"));
-                let result = block.get("result").and_then(Value::as_str).unwrap_or("");
-                let status = if ok { "completed" } else { "failed" };
-                let mut update = json!({
-                    "sessionUpdate": "tool_call_update",
-                    "toolCallId": call_id,
-                    "status": status,
-                });
-                if !result.is_empty() {
-                    update["content"] = json!([
-                        { "type": "content", "content": { "type": "text", "text": result } }
-                    ]);
-                }
-                if let Some(memo) = block.get("memo").filter(|v| !v.is_null()) {
-                    update["_meta"] = json!({ "memo": memo });
-                }
-                self.emit_update(sid_str, update);
-            }
+            "user" => self.emit_text_chunk(sid_str, "user_message_chunk", content),
+            "reasoning" => self.emit_text_chunk(sid_str, "agent_thought_chunk", content),
+            "assistant" => self.emit_text_chunk(sid_str, "agent_message_chunk", content),
+            "tool_request" => self.emit_tool_call(sid_str, block),
+            "tool_result" => self.emit_tool_result(sid_str, block, false),
             _ => {}
         }
     }

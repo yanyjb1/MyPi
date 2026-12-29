@@ -6,12 +6,11 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::contract::Kind;
 use crate::server::agent::request::live::Stream;
 use crate::server::agent::request::message::{AssistantMessage, Usage, WireCall};
+use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stream;
-use crate::server::agent::request::protocol::{Output, silence};
 
 pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
     let mut content = String::new();
@@ -85,31 +84,7 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
         Ok(true)
     })?;
 
-    if !reasoning.is_empty() {
-        out.block(blocks::text(Kind::Reasoning, &reasoning));
-    }
-    if calls.is_empty() {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        } else if !interrupted {
-            return Err(silence(finish.as_deref()));
-        }
-    } else {
-        if !content.is_empty() {
-            out.block(blocks::assistant(&content));
-        }
-        for (i, call) in calls.iter().enumerate() {
-            out.block(blocks::call(call, i == 0));
-        }
-    }
-
-    Ok(AssistantMessage {
-        content,
-        calls,
-        usage,
-        reasoning: (!reasoning.is_empty()).then_some(reasoning),
-        interrupted,
-    })
+    blocks::finish(out, content, reasoning, calls, usage, interrupted, finish.as_deref())
 }
 
 fn read_usage(raw: &Value) -> Usage {

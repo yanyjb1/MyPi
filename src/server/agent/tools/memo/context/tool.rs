@@ -130,7 +130,7 @@ fn show(env: &Env, args: &Args) -> Result<ToolOutput> {
         args.opt_str(ANCHOR)?.is_none(),
         "`anchor` is only for type=query"
     );
-    let ids = block_ids(args)?;
+    let ids = args.int_list(IDS)?;
     anyhow::ensure!(!ids.is_empty(), "missing argument `ids` for type=show");
 
     let mut rows = Vec::with_capacity(ids.len());
@@ -197,27 +197,6 @@ fn direction_name(direction: Direction) -> &'static str {
         Direction::Before => "before",
         Direction::After => "after",
     }
-}
-
-// Block numbers as given: integers, or their decimal spelling.
-fn block_ids(args: &Args) -> Result<Vec<i64>> {
-    let Some(value) = args.opt_any(IDS) else {
-        return Ok(Vec::new());
-    };
-    let array = value
-        .as_array()
-        .ok_or_else(|| anyhow!("`ids` must be an array of block numbers"))?;
-    let mut ids = Vec::with_capacity(array.len());
-    for one in array {
-        let id = match one {
-            serde_json::Value::Number(n) => n.as_i64(),
-            serde_json::Value::String(s) => s.trim().parse().ok(),
-            _ => None,
-        }
-        .ok_or_else(|| anyhow!("`ids` takes block numbers"))?;
-        ids.push(id);
-    }
-    Ok(ids)
 }
 
 // Compact filename slug for `show` ids: readable for short lists, bounded by a hash for long ones.
