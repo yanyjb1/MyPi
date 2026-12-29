@@ -5,4 +5,4 @@ mod get;
 pub mod server;
 
 pub use client::{Body, Connector, Method, Request, Response, fetch};
-pub(crate) use get::{GetOptions, get};
+pub(crate) use get::{GetOptions, get, send};

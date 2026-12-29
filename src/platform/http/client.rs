@@ -42,13 +42,22 @@ pub struct Request<'a> {
     pub body: Cow<'a, [u8]>,
 }
 
-impl Request<'_> {
+impl<'a> Request<'a> {
     pub fn get(url: impl Into<String>) -> Self {
         Self {
             method: Method::Get,
             url: url.into(),
             headers: Vec::new(),
             body: Cow::Borrowed(&[]),
+        }
+    }
+
+    pub fn post(url: impl Into<String>, body: &'a [u8]) -> Self {
+        Self {
+            method: Method::Post,
+            url: url.into(),
+            headers: Vec::new(),
+            body: Cow::Borrowed(body),
         }
     }
 }

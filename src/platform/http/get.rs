@@ -9,7 +9,7 @@ use anyhow::{Result, bail};
 use crate::platform::stop::Stop;
 use crate::platform::url;
 
-use super::client::{Connector, Request};
+use super::client::{Connector, Method, Request};
 
 pub(crate) struct GetOptions {
     pub headers: Vec<(String, String)>,
@@ -31,16 +31,38 @@ pub(crate) struct Page {
 
 // Perform a GET request following up to `opts.max_hops` redirects, capping the response body.
 pub(crate) fn get(initial_url: &str, opts: &GetOptions, stop: &Arc<Stop>) -> Result<Page> {
+    send(Method::Get, initial_url, &[], opts, stop)
+}
+
+// Perform a GET or POST request following up to `opts.max_hops` redirects, capping the response body.
+pub(crate) fn send(
+    method: Method,
+    initial_url: &str,
+    body: &[u8],
+    opts: &GetOptions,
+    stop: &Arc<Stop>,
+) -> Result<Page> {
     let mut current = initial_url.to_string();
     let mut visited = HashSet::new();
     visited.insert(current.clone());
     let mut hops = 0usize;
+    let mut method = method;
+    let mut payload = body;
 
     loop {
         if stop.is_stopped() {
             bail!("cancelled");
         }
-        let mut req = Request::get(&current);
+        let mut req = match method {
+            Method::Get => Request::get(&current),
+            Method::Post => Request::post(&current, payload),
+            Method::Put => Request {
+                method,
+                url: current.clone(),
+                headers: Vec::new(),
+                body: payload.into(),
+            },
+        };
         req.headers = opts.headers.clone();
         let mut connector = Connector::new();
         let mut response =
@@ -62,6 +84,10 @@ pub(crate) fn get(initial_url: &str, opts: &GetOptions, stop: &Arc<Stop>) -> Res
             }
             if !visited.insert(next.clone()) {
                 bail!("redirect loop detected at {next}");
+            }
+            if response.status == 303 {
+                method = Method::Get;
+                payload = &[];
             }
             current = next;
             hops += 1;
