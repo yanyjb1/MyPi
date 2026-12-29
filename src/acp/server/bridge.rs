@@ -74,7 +74,13 @@ pub fn run(endpoint: Endpoint) -> Result<()> {
             let b = req_slot.wait();
             match b.handle_request(&method, params) {
                 Ok(val) => {
+                    let new_sid = (method == crate::acp::schema::v1::methods::SESSION_NEW)
+                        .then(|| val.get("sessionId").and_then(Value::as_str).map(str::to_string))
+                        .flatten();
                     let _ = b.wire.respond_ok(id, val);
+                    if let Some(sid) = new_sid {
+                        b.emit_available_commands(&sid);
+                    }
                 }
                 Err(err) => {
                     let _ = b.wire.respond_err(id, -32000, &format!("{err:#}"));

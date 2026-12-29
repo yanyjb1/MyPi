@@ -34,6 +34,7 @@ pub struct ActiveTool {
     pub args: String,
     pub intent: String,
     pub output: String,
+    pub memo: Option<String>,
     pub ok: Option<bool>,
     pub started_ms: u128,
 }
@@ -47,6 +48,7 @@ pub struct ActiveTurn {
     pub tools: Vec<ActiveTool>,
     pub tool_index: HashMap<String, usize>,
     pub replaying: bool,
+    pub compact: bool,
 }
 
 impl ActiveTurn {
@@ -59,7 +61,12 @@ impl ActiveTurn {
             tools: Vec::new(),
             tool_index: HashMap::new(),
             replaying,
+            compact: false,
         }
+    }
+
+    pub fn stream_name(&self) -> &'static str {
+        if self.compact { "compact" } else { "submit" }
     }
 }
 
@@ -279,13 +286,13 @@ impl BridgeState {
         }
     }
 
-    // Finalize the active turn on `session`, persist its blocks in memory, and return `(turn_id, ranges)`.
-    pub fn commit_active_turn(&mut self, session_id: i64) -> Option<(i64, Vec<[i64; 2]>)> {
+    // Finalize the active turn on `session`, persist its blocks in memory, and return `(turn_id, ranges, compact)`.
+    pub fn commit_active_turn(&mut self, session_id: i64) -> Option<(i64, Vec<[i64; 2]>, bool)> {
         let active = self.sessions.get_mut(&session_id)?.active.take()?;
         let ts = time::now_stamp();
         let mut ids = Vec::new();
 
-        if !active.user_text.is_empty() {
+        if !active.compact && !active.user_text.is_empty() {
             let bid = self.alloc_block_id();
             ids.push(bid);
             self.sessions.get_mut(&session_id)?.blocks.insert(
@@ -344,6 +351,7 @@ impl BridgeState {
                     "call_id": tool.call_id,
                     "ok": ok_items,
                     "result": tool.output,
+                    "memo": tool.memo,
                     "ts": ts,
                 }),
             );
@@ -373,11 +381,11 @@ impl BridgeState {
             sess.turns.push(TurnRecord {
                 turn_id: active.turn_id,
                 ranges: ranges.clone(),
-                compact: false,
+                compact: active.compact,
             });
         }
         self.buffers.remove(&session_id);
-        Some((active.turn_id, ranges))
+        Some((active.turn_id, ranges, active.compact))
     }
 
     pub fn update_catalog_from_session(

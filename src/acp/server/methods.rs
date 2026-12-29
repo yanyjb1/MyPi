@@ -206,6 +206,7 @@ impl ServerBridge {
         }
         self.watch_session(Some(sid))?;
         self.emit_usage_update(sid);
+        self.emit_available_commands(&sid_str);
         let cwd = (!params.cwd.is_empty()).then_some(params.cwd.as_str());
         let (models, config_options) = self.session_catalog(sid, cwd);
         let res = NewSessionResult {
@@ -308,23 +309,64 @@ impl ServerBridge {
         }
         self.watch_session(Some(sid))?;
 
+        let compact_req = parse_compact_command(&text);
         let (done_tx, done_rx) = mpsc::channel();
-        {
+        let compaction_id = {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if st.active.contains_key(&sid) {
                 bail!("session {sid} is busy");
             }
+            let cid = compact_req.as_ref().map(|_| {
+                st.next_compaction += 1;
+                format!("cmp-{sid}-{}", st.next_compaction)
+            });
             st.active.insert(
                 sid,
                 ActivePrompt {
                     cancelled: false,
+                    compaction_id: cid.clone(),
                     usage: Default::default(),
                     done_tx,
                 },
             );
-        }
+            cid
+        };
 
-        if let Err(err) = self
+        let sid_str = sid.to_string();
+        if let Some((retention, focus)) = compact_req {
+            if let Some(cid) = &compaction_id {
+                self.emit_update(
+                    &sid_str,
+                    json!({
+                        "sessionUpdate": "compaction_update",
+                        "compactionId": cid,
+                        "status": "in_progress",
+                    }),
+                );
+            }
+            let mut ask = json!({ "session": sid, "focus": focus });
+            if let Some(ret) = retention {
+                ask["retention"] = ret;
+            }
+            if let Err(err) = self.ipc.subscribe("compact", ask) {
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .active
+                    .remove(&sid);
+                if let Some(cid) = &compaction_id {
+                    self.emit_update(
+                        &sid_str,
+                        json!({
+                            "sessionUpdate": "compaction_update",
+                            "compactionId": cid,
+                            "status": "failed",
+                        }),
+                    );
+                }
+                return Err(err);
+            }
+        } else if let Err(err) = self
             .ipc
             .subscribe("submit", json!({ "session": sid, "text": text }))
         {
@@ -339,12 +381,43 @@ impl ServerBridge {
         let outcome = done_rx
             .recv()
             .map_err(|_| anyhow!("prompt interrupted before completion"))?;
+        if let Some(cid) = &compaction_id {
+            let status = if outcome.stop_reason == "cancelled" {
+                "cancelled"
+            } else {
+                "completed"
+            };
+            self.emit_update(
+                &sid_str,
+                json!({
+                    "sessionUpdate": "compaction_update",
+                    "compactionId": cid,
+                    "status": status,
+                }),
+            );
+        }
         self.emit_usage_update(sid);
         Ok(serde_json::to_value(PromptResult {
             stop_reason: outcome.stop_reason,
             usage: outcome.usage,
             meta: None,
         })?)
+    }
+
+    pub(super) fn emit_available_commands(&self, sid_str: &str) {
+        self.emit_update(
+            sid_str,
+            json!({
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [
+                    {
+                        "name": "compact",
+                        "description": "Compact conversation history into a summary",
+                        "input": { "hint": "[<blocks>|<chars>k] [focus]" },
+                    }
+                ],
+            }),
+        );
     }
 
     fn emit_usage_update(&self, sid: i64) {
@@ -552,6 +625,7 @@ impl ServerBridge {
                         "kind": tool_kind_for(name),
                         "status": "in_progress",
                         "rawInput": raw_input,
+                        "_meta": { "toolName": name },
                     }),
                 );
             }
@@ -572,6 +646,9 @@ impl ServerBridge {
                     update["content"] = json!([
                         { "type": "content", "content": { "type": "text", "text": result } }
                     ]);
+                }
+                if let Some(memo) = block.get("memo").filter(|v| !v.is_null()) {
+                    update["_meta"] = json!({ "memo": memo });
                 }
                 self.emit_update(sid_str, update);
             }
@@ -611,4 +688,36 @@ fn collect_missing_ranges(structure: Option<&Value>, have: &HashSet<i64>) -> Vec
         }
     }
     missing
+}
+
+// Parse `/compact [<blocks>|<chars>k] [focus]` using the same rules as MyPi's native TUI command.
+fn parse_compact_command(text: &str) -> Option<(Option<Value>, Option<String>)> {
+    let trimmed = text.trim();
+    let rest = if trimmed == "/compact" {
+        ""
+    } else if let Some(after) = trimmed.strip_prefix("/compact")
+        && after.starts_with(char::is_whitespace)
+    {
+        after.trim()
+    } else {
+        return None;
+    };
+    if rest.is_empty() {
+        return Some((None, None));
+    }
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let head = parts.next().unwrap_or("");
+    let tail = parts.next().unwrap_or("").trim();
+    if let Some(n) = head
+        .strip_suffix(['k', 'K'])
+        .and_then(|s| s.parse::<u64>().ok())
+    {
+        let focus = (!tail.is_empty()).then(|| tail.to_string());
+        return Some((Some(json!({ "chars": n.saturating_mul(1000) })), focus));
+    }
+    if let Ok(n) = head.parse::<u64>() {
+        let focus = (!tail.is_empty()).then(|| tail.to_string());
+        return Some((Some(json!({ "blocks": n })), focus));
+    }
+    Some((None, Some(rest.to_string())))
 }

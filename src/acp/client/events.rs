@@ -49,12 +49,12 @@ pub(super) fn apply_session_update(
                 }
             }
         }
-        "agent_message_chunk" => {
+        "agent_message_chunk" | "compaction_summary_chunk" => {
             let text = update.get("content").map(v1::content_text).unwrap_or_default();
             if text.is_empty() {
                 return;
             }
-            let turn_id = {
+            let (turn_id, stream_name) = {
                 let Some(active) = st
                     .sessions
                     .get_mut(&session_id)
@@ -62,15 +62,18 @@ pub(super) fn apply_session_update(
                 else {
                     return;
                 };
+                if kind == "compaction_summary_chunk" {
+                    active.compact = true;
+                }
                 active.text.push_str(&text);
-                active.turn_id
+                (active.turn_id, active.stream_name())
             };
             if !replaying {
                 st.deliver(
                     session_id,
                     Frame::new(
                         "stream",
-                        "submit",
+                        stream_name,
                         json!({
                             "session": session_id,
                             "turn": turn_id,
@@ -84,12 +87,21 @@ pub(super) fn apply_session_update(
                 );
             }
         }
+        "compaction_update" => {
+            if let Some(active) = st
+                .sessions
+                .get_mut(&session_id)
+                .and_then(|s| s.active.as_mut())
+            {
+                active.compact = true;
+            }
+        }
         "agent_thought_chunk" => {
             let text = update.get("content").map(v1::content_text).unwrap_or_default();
             if text.is_empty() {
                 return;
             }
-            let turn_id = {
+            let (turn_id, stream_name) = {
                 let Some(active) = st
                     .sessions
                     .get_mut(&session_id)
@@ -98,14 +110,14 @@ pub(super) fn apply_session_update(
                     return;
                 };
                 active.thinking.push_str(&text);
-                active.turn_id
+                (active.turn_id, active.stream_name())
             };
             if !replaying {
                 st.deliver(
                     session_id,
                     Frame::new(
                         "stream",
-                        "submit",
+                        stream_name,
                         json!({
                             "session": session_id,
                             "turn": turn_id,
@@ -141,6 +153,7 @@ pub(super) fn apply_session_update(
                     args: args.clone(),
                     intent: intent.clone(),
                     output: String::new(),
+                    memo: None,
                     ok: None,
                     started_ms: now_ms(),
                 });
@@ -209,6 +222,7 @@ pub(super) fn apply_session_update(
                             args,
                             intent,
                             output: String::new(),
+                            memo: None,
                             ok: None,
                             started_ms: now_ms(),
                         });
@@ -240,12 +254,20 @@ pub(super) fn apply_session_update(
                     }
                     tool.output.push_str(chunk);
                 }
+                if let Some(memo_val) = update.get("_meta").and_then(|m| m.get("memo")) {
+                    if let Some(s) = memo_val.as_str() {
+                        tool.memo = Some(s.to_string());
+                    } else if !memo_val.is_null() {
+                        tool.memo = serde_json::to_string(memo_val).ok();
+                    }
+                }
                 let finished = match status {
                     Some("completed") => {
                         tool.ok = Some(true);
                         Some((
                             true,
                             tool.output.clone(),
+                            tool.memo.clone(),
                             now_ms().saturating_sub(tool.started_ms) as i64,
                         ))
                     }
@@ -254,6 +276,7 @@ pub(super) fn apply_session_update(
                         Some((
                             false,
                             tool.output.clone(),
+                            tool.memo.clone(),
                             now_ms().saturating_sub(tool.started_ms) as i64,
                         ))
                     }
@@ -283,7 +306,7 @@ pub(super) fn apply_session_update(
                         true,
                     );
                 }
-                if let Some((ok, result, duration_ms)) = finished {
+                if let Some((ok, result, memo, duration_ms)) = finished {
                     let ok_items = if ok {
                         json!([{ "ok": true }])
                     } else {
@@ -301,7 +324,7 @@ pub(super) fn apply_session_update(
                                 "call_id": call_id,
                                 "ok": ok_items,
                                 "result": result,
-                                "memo": Value::Null,
+                                "memo": memo,
                                 "duration_ms": duration_ms,
                                 "truncated": Value::Null,
                             }),
@@ -500,37 +523,47 @@ fn normalize_tool_call(update: &Value, prev: Option<&ActiveTool>) -> (String, St
         .and_then(|loc| loc.get("path"))
         .and_then(Value::as_str);
 
-    let name = match raw_kind {
-        Some("execute") => "shell".to_string(),
-        Some("edit") => "edit".to_string(),
-        Some("search") => {
-            let is_local = loc_path.is_some()
-                || raw_input.and_then(Value::as_object).is_some_and(|m| {
-                    [
-                        "path",
-                        "Path",
-                        "root",
-                        "directory",
-                        "SearchPath",
-                        "SearchDirectory",
-                        "glob",
-                        "pattern",
-                        "Pattern",
-                        "regex",
-                        "include",
-                    ]
-                    .iter()
-                    .any(|k| m.contains_key(*k))
-                });
-            if is_local { "grep" } else { "search" }.to_string()
+    let meta_tool_name = update
+        .get("_meta")
+        .and_then(|m| m.get("toolName"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+
+    let name = if let Some(exact) = meta_tool_name {
+        exact.to_string()
+    } else {
+        match raw_kind {
+            Some("execute") => "shell".to_string(),
+            Some("edit") => "edit".to_string(),
+            Some("search") => {
+                let is_local = loc_path.is_some()
+                    || raw_input.and_then(Value::as_object).is_some_and(|m| {
+                        [
+                            "path",
+                            "Path",
+                            "root",
+                            "directory",
+                            "SearchPath",
+                            "SearchDirectory",
+                            "glob",
+                            "pattern",
+                            "Pattern",
+                            "regex",
+                            "include",
+                        ]
+                        .iter()
+                        .any(|k| m.contains_key(*k))
+                    });
+                if is_local { "grep" } else { "search" }.to_string()
+            }
+            Some("read") => "read".to_string(),
+            Some("fetch") => "browser".to_string(),
+            Some(other) if !other.is_empty() => other.to_string(),
+            _ => prev
+                .map(|p| p.name.clone())
+                .filter(|n| !n.is_empty() && n != "tool")
+                .unwrap_or_else(|| "tool".to_string()),
         }
-        Some("read") => "read".to_string(),
-        Some("fetch") => "browser".to_string(),
-        Some(other) if !other.is_empty() => other.to_string(),
-        _ => prev
-            .map(|p| p.name.clone())
-            .filter(|n| !n.is_empty() && n != "tool")
-            .unwrap_or_else(|| "tool".to_string()),
     };
 
     let diff_item = update

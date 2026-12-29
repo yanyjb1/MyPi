@@ -58,6 +58,7 @@ pub struct PromptOutcome {
 
 pub struct ActivePrompt {
     pub cancelled: bool,
+    pub compaction_id: Option<String>,
     pub usage: TurnUsage,
     pub done_tx: Sender<PromptOutcome>,
 }
@@ -66,6 +67,7 @@ pub struct ActivePrompt {
 pub struct ServerState {
     pub watched: Option<i64>,
     pub active: HashMap<i64, ActivePrompt>,
+    pub next_compaction: u64,
 }
 
 impl ServerState {

@@ -64,13 +64,31 @@ impl ServerBridge {
             "text" => {
                 let text = payload.get("text").and_then(Value::as_str).unwrap_or("");
                 if !text.is_empty() {
-                    self.emit_update(
-                        &sid_str,
-                        json!({
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": { "type": "text", "text": text },
-                        }),
-                    );
+                    let compaction_id = self
+                        .state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .active
+                        .get(&session_id)
+                        .and_then(|a| a.compaction_id.clone());
+                    if let Some(cid) = compaction_id {
+                        self.emit_update(
+                            &sid_str,
+                            json!({
+                                "sessionUpdate": "compaction_summary_chunk",
+                                "compactionId": cid,
+                                "content": { "type": "text", "text": text },
+                            }),
+                        );
+                    } else {
+                        self.emit_update(
+                            &sid_str,
+                            json!({
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": { "type": "text", "text": text },
+                            }),
+                        );
+                    }
                 }
             }
             "thinking" => {
@@ -107,6 +125,7 @@ impl ServerBridge {
                         "kind": tool_kind_for(name),
                         "status": "in_progress",
                         "rawInput": raw_input,
+                        "_meta": { "toolName": name },
                     }),
                 );
             }
@@ -146,6 +165,9 @@ impl ServerBridge {
                         { "type": "content", "content": { "type": "text", "text": result } }
                     ]);
                     update["rawOutput"] = Value::String(result.to_string());
+                }
+                if let Some(memo) = payload.get("memo").filter(|v| !v.is_null()) {
+                    update["_meta"] = json!({ "memo": memo });
                 }
                 self.emit_update(&sid_str, update);
             }

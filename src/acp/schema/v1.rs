@@ -453,9 +453,9 @@ pub fn tool_content_text(items: &[Value]) -> String {
 pub fn tool_kind_for(name: &str) -> &'static str {
     match name {
         "shell" | "kairos" => "execute",
-        "edit" | "write" => "edit",
+        "edit" | "splice" | "write" => "edit",
         "read" => "read",
-        "grep" | "glob" | "search" => "search",
+        "grep" | "search" => "search",
         "browser" => "fetch",
         _ => "other",
     }

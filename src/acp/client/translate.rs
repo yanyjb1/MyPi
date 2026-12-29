@@ -228,6 +228,7 @@ impl AcpBridge {
                 Ok(None)
             }
             "submit" => self.subscribe_submit(conn_id, ask).map(Some),
+            "compact" => self.subscribe_compact(conn_id, ask).map(Some),
             other => Err(format!("unsupported ACP subscribe `{other}`")),
         }
     }
@@ -278,6 +279,54 @@ impl AcpBridge {
         Ok(json!({ "turn": turn_id }))
     }
 
+    fn subscribe_compact(self: &Arc<Self>, conn_id: u64, ask: &Value) -> Result<Value, String> {
+        let session_id = req_i64(ask, "session")?;
+        let prompt_text = format_compact_prompt(ask);
+        let (acp_id, turn_id) = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = st.conns.get_mut(&conn_id) {
+                entry.session = Some(session_id);
+            }
+            let viewer = st
+                .conns
+                .get(&conn_id)
+                .and_then(|e| e.viewer.clone())
+                .unwrap_or_default();
+            let busy = st
+                .sessions
+                .get(&session_id)
+                .is_some_and(|s| s.active.is_some());
+            if busy {
+                return Err("session is busy".to_string());
+            }
+            let turn_id = st.alloc_turn_id();
+            let acp_id = {
+                let sess = st
+                    .sessions
+                    .get_mut(&session_id)
+                    .ok_or_else(|| format!("unknown session {session_id}"))?;
+                let mut turn = ActiveTurn::new(turn_id, String::new(), false);
+                turn.compact = true;
+                sess.active = Some(turn);
+                sess.acp_id.clone()
+            };
+            st.deliver(
+                session_id,
+                Frame::new(
+                    "stream",
+                    "signal",
+                    json!({ "signal": "compact", "turn": turn_id }),
+                ),
+                Some(&viewer),
+                true,
+            );
+            (acp_id, turn_id)
+        };
+
+        self.spawn_prompt_loop(session_id, acp_id, prompt_text)?;
+        Ok(json!({ "turn": turn_id }))
+    }
+
     pub(super) fn spawn_prompt_loop(
         self: &Arc<Self>,
         session_id: i64,
@@ -321,17 +370,18 @@ impl AcpBridge {
                                 );
                             }
                         }
-                        if let Some((tid, ranges)) = st.commit_active_turn(session_id) {
+                        if let Some((tid, ranges, compact)) = st.commit_active_turn(session_id) {
+                            let stream_name = if compact { "compact" } else { "submit" };
                             st.deliver(
                                 session_id,
                                 Frame::new(
                                     "stream",
-                                    "submit",
+                                    stream_name,
                                     json!({
                                         "session": session_id,
                                         "turn": tid,
                                         "ranges": ranges,
-                                        "compact": false,
+                                        "compact": compact,
                                         "closed": true,
                                     }),
                                 ),
@@ -544,4 +594,21 @@ fn take_mailbox_for_next_turn(st: &mut BridgeState, session_id: i64) -> Option<S
         ),
     }
     Some(text)
+}
+
+fn format_compact_prompt(ask: &Value) -> String {
+    let mut out = String::from("/compact");
+    if let Some(ret) = ask.get("retention").and_then(Value::as_object) {
+        if let Some(chars) = ret.get("chars").and_then(Value::as_u64) {
+            let k = chars.div_ceil(1000).max(1);
+            out.push_str(&format!(" {k}k"));
+        } else if let Some(blocks) = ret.get("blocks").and_then(Value::as_u64) {
+            out.push_str(&format!(" {blocks}"));
+        }
+    }
+    if let Some(focus) = opt_str(ask, "focus").map(str::trim).filter(|s| !s.is_empty()) {
+        out.push(' ');
+        out.push_str(focus);
+    }
+    out
 }
