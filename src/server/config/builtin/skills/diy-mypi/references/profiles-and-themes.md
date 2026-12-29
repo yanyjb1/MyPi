@@ -20,8 +20,6 @@ enabled:
   - memo
 ```
 
-- `config.yaml`: profile-scoped overrides (highest precedence layer).
-
 Bridge tip: `mypi --bridge` defaults each adapter's profile to its adapter name when the front end does not specify one (for example `profiles/webui/`, `profiles/telegram/`, `profiles/weixin/`).
 
 ## 2. TUI Syntax Themes (`themes/<name>.json`)

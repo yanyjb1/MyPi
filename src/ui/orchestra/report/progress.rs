@@ -5,6 +5,8 @@ use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::ipc::endpoint::Endpoint;
 
 use super::super::checkpoint::Checkpoint;
@@ -170,27 +172,62 @@ fn format_branch_line(id: &str, state: &BranchState, zh: bool) -> String {
 }
 
 fn redraw_tty(inner: &mut BoardInner, zh: bool) {
-    let lines = build_lines(inner, zh);
+    let (max_cols, max_rows) = term_bounds();
+    let lines = build_lines(inner, zh, max_rows);
     let mut err = std::io::stderr().lock();
     if inner.rendered_lines > 0 {
         let _ = write!(err, "\x1b[{}A", inner.rendered_lines);
     }
     for line in &lines {
-        let _ = write!(err, "\r{line}\x1b[K\n");
+        let clipped = clip_width(line, max_cols);
+        let _ = write!(err, "\r{clipped}\x1b[K\n");
     }
+    // Clear any leftover rows below when the board shrinks, without moving the cursor.
     if inner.rendered_lines > lines.len() {
-        let extra = inner.rendered_lines - lines.len();
-        for _ in 0..extra {
-            let _ = write!(err, "\r\x1b[K\n");
-        }
-        let _ = write!(err, "\x1b[{extra}A");
+        let _ = write!(err, "\x1b[J");
     }
     let _ = err.flush();
     inner.rendered_lines = lines.len();
 }
 
-fn build_lines(inner: &BoardInner, zh: bool) -> Vec<String> {
-    if inner.order.len() <= MAX_FULL_ROWS {
+// Safe single-row width and visible-row budget so lines never wrap or scroll off the top and drift `\x1b[nA`.
+fn term_bounds() -> (Option<usize>, Option<usize>) {
+    match ratatui::crossterm::terminal::size() {
+        Ok((cols, rows)) => (
+            (cols > 1).then(|| usize::from(cols - 1)),
+            (rows > 1).then(|| usize::from(rows - 1)),
+        ),
+        Err(_) => (None, None),
+    }
+}
+
+// Truncate `s` to fit within `max` terminal display columns.
+fn clip_width(s: &str, max: Option<usize>) -> String {
+    let Some(limit) = max else {
+        return s.to_string();
+    };
+    let mut used = 0usize;
+    let mut out = String::new();
+    for ch in s.chars() {
+        if matches!(ch, '\n' | '\r') {
+            continue;
+        }
+        let w = ch.width().unwrap_or(0);
+        if used + w > limit {
+            if limit >= 1 && used + 1 <= limit {
+                out.push('…');
+            }
+            break;
+        }
+        used += w;
+        out.push(ch);
+    }
+    out
+}
+
+fn build_lines(inner: &BoardInner, zh: bool, max_rows: Option<usize>) -> Vec<String> {
+    let full_cap = max_rows.map_or(MAX_FULL_ROWS, |r| MAX_FULL_ROWS.min(r));
+    if inner.order.len() <= full_cap {
         return inner
             .order
             .iter()
@@ -218,8 +255,11 @@ fn build_lines(inner: &BoardInner, zh: bool) -> Vec<String> {
         format!("[orchestra] progress {done}/{total} · active {active} · paused {paused}")
     };
     let mut lines = vec![header];
+    let active_cap = max_rows.map_or(MAX_ACTIVE_ROWS, |r| {
+        MAX_ACTIVE_ROWS.min(r.saturating_sub(1))
+    });
     for id in &inner.order {
-        if lines.len() >= MAX_ACTIVE_ROWS + 1 {
+        if lines.len() >= active_cap + 1 {
             break;
         }
         if let Some(st @ (BranchState::Running { .. } | BranchState::Paused { .. })) =

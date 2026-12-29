@@ -1,13 +1,12 @@
 # Models and Configuration Reference
 
-## 1. Four-Layer Precedence for `config.yaml`
+## 1. Three-Layer Precedence for `config.yaml`
 
 Resolved highest to lowest per key (an invalid key warns and falls back rather than failing startup):
 
-1. Active profile: `profiles/<name>/config.yaml`
-2. Project local: `<cwd>/.mypi/config.yaml` (current directory only; never walks parent directories)
-3. Global config dir: `~/.config/mypi/config.yaml` (Windows: `%APPDATA%\mypi\config.yaml`)
-4. Built-in defaults (`src/server/config/schema.rs`)
+1. Project local: `<cwd>/.mypi/config.yaml` (startup directory only; never walks parent directories)
+2. Global config dir: `~/.config/mypi/config.yaml` (Windows: `%APPDATA%\mypi\config.yaml`)
+3. Built-in defaults (`src/server/config/schema.rs`)
 
 Full sandbox isolation for experiments:
 
