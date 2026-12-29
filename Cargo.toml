@@ -8,8 +8,8 @@ repository = "https://github.com/yanyjb1/MyPi"
 readme = "README.md"
 [features]
 default = ["browser"]
-# 浏览器工具族：两套调试协议客户端、HTML 读取与转换、URL 解析。没有浏览器的机器用 --no-default-features 编。
-browser = ["dep:url"]
+# 浏览器工具族：两套调试协议客户端、HTML 读取与转换。没有浏览器的机器用 --no-default-features 编。
+browser = []
 # TUI 看图页：终端图像协议与图片解码。默认不编，免得所有构建都背上这两个依赖。
 figures_in_tui = ["dep:ratatui-image", "dep:image"]
 
@@ -27,15 +27,12 @@ unicode-width = "0.2.2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 # Markdown → 事件流解析（pull 式迭代器，映射成 ratatui 的 Span/Line）
 pulldown-cmark = "0.13"
-parking_lot = "0.12"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 signal-hook = "0.3"
 # ---- 浏览器工具（feature `browser`）----
 # WebSocket：同步、无 tokio。用于 CDP 客户端与 UI bridge。
 tungstenite = "0.30"
-base64 = "0.22"
 regex = "1"
-url = { version = "2", optional = true }
 quick-xml = "0.42"
 toml = "1"
 include_dir = "0.7.4"

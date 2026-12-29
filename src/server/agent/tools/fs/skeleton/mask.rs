@@ -3,8 +3,6 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use base64::Engine as _;
-
 use super::sniff;
 
 // A payload shorter than this stays whole: a hash, a token and a short blob are still worth reading.
@@ -132,9 +130,7 @@ fn masked(run: &str) -> Option<usize> {
     if run.len() <= LEAST {
         return None;
     }
-    let head = base64::engine::general_purpose::STANDARD_NO_PAD
-        .decode(&run.as_bytes()[..MAGIC])
-        .ok()?;
+    let head = crate::platform::base64::decode(&run[..MAGIC]).ok()?;
     sniff::known(&head)?;
     Some(size_of(run.len()))
 }

@@ -1,6 +1,6 @@
 // The process-wide browser: when it exists, the seat to reach it by, and how it ends.
 
-use parking_lot::Mutex;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::browser::driver::Seat;
@@ -25,7 +25,7 @@ pub(super) static STATE: Mutex<Option<Live>> = Mutex::new(None);
 
 // The seat to talk through, launching the browser if there is none; also reports whether it was just launched.
 pub(crate) fn seat_of(setup: &Setup, initial_url: Option<&str>) -> anyhow::Result<(Seat, bool)> {
-    let mut guard = STATE.lock();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(live) = guard.as_mut()
         && live.browser.alive()
     {
@@ -52,7 +52,7 @@ pub(crate) fn seat_of(setup: &Setup, initial_url: Option<&str>) -> anyhow::Resul
 
 // Close the browser and forget every tab. Idempotent.
 pub fn shutdown() {
-    let dead = STATE.lock().take();
+    let dead = STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(dead);
     crate::browser::driver::bidi::forget();
     tabs::clear();

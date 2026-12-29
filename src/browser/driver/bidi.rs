@@ -1,14 +1,12 @@
 // Firefox's WebDriver BiDi: one session per browser, on one socket, for every tab it holds.
 
 use anyhow::{Context as _, anyhow};
-use parking_lot::Mutex;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::wire::{Knocker, Wire};
 use super::{Clip, Key, Tab, View, World, clusters};
-use crate::browser::url::base64_decode;
 
 const SHORT: Duration = Duration::from_secs(10);
 
@@ -17,7 +15,7 @@ static SESSION: Mutex<Option<(u16, Arc<Mutex<Wire>>)>> = Mutex::new(None);
 
 // The socket a session rides: `/session` itself, or the one the session named when it answered.
 fn open(port: u16) -> anyhow::Result<Arc<Mutex<Wire>>> {
-    let mut held = SESSION.lock();
+    let mut held = SESSION.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, wire)) = held.as_ref()
         && *at == port
     {
@@ -52,6 +50,7 @@ pub(crate) fn tabs(port: u16) -> anyhow::Result<Vec<Tab>> {
     let shared = open(port)?;
     let tree = shared
         .lock()
+        .unwrap_or_else(|e| e.into_inner())
         .call("browsingContext.getTree", json!({}), SHORT)?;
     let contexts = tree.get("contexts").and_then(Value::as_array);
     let mut out = Vec::new();
@@ -75,13 +74,14 @@ pub(crate) fn open_tab(port: u16, url: &str) -> anyhow::Result<Tab> {
     let shared = open(port)?;
     let made = shared
         .lock()
+        .unwrap_or_else(|e| e.into_inner())
         .call("browsingContext.create", json!({"type": "tab"}), SHORT)?;
     let id = made
         .get("context")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("browsingContext.create answered no context"))?
         .to_string();
-    shared.lock().call(
+    shared.lock().unwrap_or_else(|e| e.into_inner()).call(
         "browsingContext.navigate",
         json!({"context": id, "url": url, "wait": "complete"}),
         Duration::from_secs(20),
@@ -98,6 +98,7 @@ pub(crate) fn shut(port: u16, id: &str) {
     };
     let _ = shared
         .lock()
+        .unwrap_or_else(|e| e.into_inner())
         .call("browsingContext.close", json!({"context": id}), SHORT);
 }
 
@@ -119,7 +120,7 @@ impl Bidi {
 
     // Every command points the shared socket at this tab's stop first, so the abort lands on this wait.
     fn with<T>(&self, f: impl FnOnce(&mut Wire) -> anyhow::Result<T>) -> anyhow::Result<T> {
-        let mut wire = self.wire.lock();
+        let mut wire = self.wire.lock().unwrap_or_else(|e| e.into_inner());
         wire.watch(&self.knocker);
         f(&mut wire)
     }
@@ -220,7 +221,7 @@ impl View for Bidi {
             .get("data")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow!("no screenshot data"))?;
-        base64_decode(data)
+        crate::platform::base64::decode(data)
     }
 
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
@@ -306,5 +307,5 @@ impl View for Bidi {
 
 // A session's socket is closed when the browser goes: the next launch opens its own.
 pub(crate) fn forget() {
-    *SESSION.lock() = None;
+    *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

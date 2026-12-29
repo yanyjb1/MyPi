@@ -108,9 +108,7 @@ fn regions<'r>(address: &str, rules: &'r Rules) -> &'r [Part] {
 
 // The host and the path of an address; the query is not part of a rule's match.
 fn split(address: &str) -> Option<(String, String)> {
-    let parsed = ::url::Url::parse(address).ok()?;
-    let host = parsed.host_str()?.to_string();
-    Some((host, parsed.path().to_string()))
+    crate::platform::url::split_host_path(address)
 }
 
 // The DOM never goes into the context: the filtered page is written out and the path is the answer.

@@ -1,5 +1,6 @@
 // platform — the layer that asks the operating system and provides pure encoding: time, directories, environment, log, the shell, the process tree, the HTTP client, query percent-encoding, character references and the HTML tree.
 
+pub mod base64;
 pub mod entities;
 pub mod entropy;
 pub mod env;

@@ -1,9 +1,8 @@
 // The outside of a call: limits on how many run at once, and the dispatch that names the op.
 
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 
 use anyhow::{Result, bail};
-use parking_lot::{Condvar, Mutex};
 
 use super::lifecycle;
 use super::ops;
@@ -18,7 +17,7 @@ struct Permit;
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        *ACTIVE.lock() -= 1;
+        *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
         WAKE.notify_one();
     }
 }
@@ -27,15 +26,15 @@ impl Drop for Permit {
 fn permit(stop: &Arc<Stop>) -> Option<Permit> {
     // Notifying while holding the queue is what makes it race-free: a stop that registers a waiter still reaches it.
     let _hook = stop.on_stop(|| {
-        let _queue = ACTIVE.lock();
+        let _queue = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
         WAKE.notify_all();
     });
-    let mut active = ACTIVE.lock();
+    let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
     while *active >= 2 {
         if stop.is_stopped() {
             return None;
         }
-        WAKE.wait(&mut active);
+        active = WAKE.wait(active).unwrap_or_else(|e| e.into_inner());
     }
     if stop.is_stopped() {
         return None;
@@ -46,7 +45,7 @@ fn permit(stop: &Arc<Stop>) -> Option<Permit> {
 
 // How many operations are in flight; the idle sweep leaves a busy browser alone.
 pub(crate) fn active() -> usize {
-    *ACTIVE.lock()
+    *ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn run(

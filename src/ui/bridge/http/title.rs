@@ -2,10 +2,9 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 
 // How long one page gets, and how much of it is read: a title stands near the top of any document.
@@ -64,11 +63,11 @@ pub fn lookup(payload: &Value) -> Value {
 
 // What one address is known to call itself, read now when it was never read before.
 fn known(url: &str) -> Option<String> {
-    if let Some(said) = SEEN.lock().get(url) {
+    if let Some(said) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).get(url) {
         return said.clone();
     }
     let said = read(url);
-    SEEN.lock().insert(url.to_string(), said.clone());
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(url.to_string(), said.clone());
     said
 }
 

@@ -1,8 +1,7 @@
 // What a session last read, so a second read of the same address answers only what changed.
 
 use std::collections::HashMap;
-
-use parking_lot::Mutex;
+use std::sync::Mutex;
 
 // A session's last read: the address it answered, and the prose it gave.
 struct Record {
@@ -14,7 +13,7 @@ static SEEN: Mutex<Option<HashMap<i64, Record>>> = Mutex::new(None);
 
 // The prose of a first read, or the header and the added lines of a re-read of the same address.
 pub(crate) fn answer(session: i64, address: &str, text: &str) -> String {
-    let mut guard = SEEN.lock();
+    let mut guard = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let records = guard.get_or_insert_with(HashMap::new);
     let out = match records.get(&session) {
         Some(before) if before.address == address => changed(&before.text, text),
@@ -32,7 +31,7 @@ pub(crate) fn answer(session: i64, address: &str, text: &str) -> String {
 
 // A session's record means nothing once the session ends.
 pub(crate) fn forget(session: i64) {
-    if let Some(records) = SEEN.lock().as_mut() {
+    if let Some(records) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         records.remove(&session);
     }
 }

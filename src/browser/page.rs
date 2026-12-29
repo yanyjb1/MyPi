@@ -1,9 +1,8 @@
 // One tab as the domain drives it: navigate, run a script, read the DOM, wait for it to settle.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
 use serde_json::Value;
 
 use super::driver::input::Act;
@@ -61,7 +60,7 @@ impl Page {
     }
 
     pub(crate) fn mark_navigated(&self) {
-        self.act.lock().mark_navigated();
+        self.act.lock().unwrap_or_else(|e| e.into_inner()).mark_navigated();
     }
 
     pub(crate) fn eval(&self, script: &str, world: World) -> anyhow::Result<Value> {
@@ -191,15 +190,15 @@ impl Page {
         if self.knocker.aborted() {
             return Err(halt::Stopped.into());
         }
-        let mut act = self.act.lock();
-        let mut view = self.view.lock();
+        let mut act = self.act.lock().unwrap_or_else(|e| e.into_inner());
+        let mut view = self.view.lock().unwrap_or_else(|e| e.into_inner());
         f(&mut act, view.as_mut())
     }
 
     // One attempt on the live socket, and on a reset a fresh one with the same call repeated.
     fn resilient<T>(&self, f: impl Fn(&mut dyn View) -> anyhow::Result<T>) -> anyhow::Result<T> {
         {
-            let mut view = self.view.lock();
+            let mut view = self.view.lock().unwrap_or_else(|e| e.into_inner());
             match f(view.as_mut()) {
                 Ok(value) => return Ok(value),
                 // A stop is over, and a protocol fault would only repeat itself.
@@ -211,7 +210,7 @@ impl Page {
             return Err(halt::Stopped.into());
         }
         // The fresh socket replaces the dead one, so the next call does not reconnect again.
-        let mut view = self.view.lock();
+        let mut view = self.view.lock().unwrap_or_else(|e| e.into_inner());
         *view = self.seat.view(&self.tab, self.knocker.clone())?;
         f(view.as_mut())
     }

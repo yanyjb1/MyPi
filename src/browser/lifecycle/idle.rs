@@ -1,6 +1,6 @@
 // The idle clock: when the browser has gone unused long enough, close it.
 
-use parking_lot::Mutex;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use super::state::STATE;
@@ -10,17 +10,17 @@ use crate::browser::tabs;
 static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub(crate) fn touch() {
-    *LAST.lock() = Some(Instant::now());
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
 pub(crate) fn sweep() {
     if run::active() > 0 {
         return;
     }
-    let Some(last) = *LAST.lock() else {
+    let Some(last) = *LAST.lock().unwrap_or_else(|e| e.into_inner()) else {
         return;
     };
-    let mut guard = STATE.lock();
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(live) = guard.as_ref() else {
         return;
     };
@@ -28,6 +28,6 @@ pub(crate) fn sweep() {
         return;
     }
     drop(guard.take());
-    *LAST.lock() = None;
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     tabs::clear();
 }

@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::{dir, items};
@@ -256,7 +255,7 @@ fn image(env: &Env, path: &Path) -> Result<Option<ImagePart>> {
         MAX_IMAGE_BYTES / 1024,
     );
     let bytes = std::fs::read(path).context("failed to read image")?;
-    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let data = crate::platform::base64::encode(&bytes);
     Ok(Some(ImagePart {
         format: format.to_string(),
         data,

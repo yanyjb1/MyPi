@@ -221,7 +221,7 @@ impl View for Cdp {
             .get("data")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow!("no screenshot data"))?;
-        crate::browser::url::base64_decode(data)
+        crate::platform::base64::decode(data)
     }
 
     fn move_to(&mut self, x: f64, y: f64) -> anyhow::Result<()> {

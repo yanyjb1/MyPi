@@ -1,11 +1,10 @@
 // The WebSocket under both drivers: one request in flight, ids matched, a stop waking the wait.
 
 use anyhow::{Context as _, anyhow};
-use parking_lot::Mutex;
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
@@ -41,13 +40,13 @@ impl Knocker {
 
     // Each connection parks its inbox here, so a stop reaches the wait holding the wire now.
     fn attach(&self, wake: Inbox) {
-        *self.wake.lock() = Some(wake);
+        *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
     }
 
     // End the call waiting on this wire, and every call that would follow, on any connection.
     pub(crate) fn abort(&self) {
         self.woken.store(true, Ordering::Release);
-        if let Some(wake) = self.wake.lock().clone() {
+        if let Some(wake) = self.wake.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             let _ = wake.send((ABORT, json!(self.mark)));
         }
     }
@@ -141,7 +140,7 @@ impl Wire {
     // several tabs share is pointed at the tab calling now, and the mark tells their stops apart.
     pub(crate) fn watch(&self, knocker: &Arc<Knocker>) {
         knocker.attach(self.feed.clone());
-        *self.plate.lock() = knocker.clone();
+        *self.plate.lock().unwrap_or_else(|e| e.into_inner()) = knocker.clone();
     }
 
     pub(crate) fn call(
@@ -150,7 +149,7 @@ impl Wire {
         params: Value,
         timeout: Duration,
     ) -> anyhow::Result<Value> {
-        let page = self.plate.lock().clone();
+        let page = self.plate.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if page.aborted() {
             return Err(halt::Stopped.into());
         }

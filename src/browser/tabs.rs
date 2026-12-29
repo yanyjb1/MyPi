@@ -1,8 +1,7 @@
 // The tab pool: one work tab per session, one call at a time, closed with its session.
 
-use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 use super::driver::{Seat, Tab};
@@ -89,7 +88,7 @@ struct Active {
 impl Drop for Active {
     fn drop(&mut self) {
         let gone = {
-            let mut guard = POOL.lock();
+            let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
             let mut gone = Vec::new();
             if let Some(pool) = guard.as_mut()
                 && let Some(slot) = pool.slots.get_mut(&self.key)
@@ -123,7 +122,7 @@ struct Lease {
 fn claim(seat: Seat, freshly_launched: bool, initial_url: Option<&str>) -> anyhow::Result<(Tab, bool)> {
     let live = seat.tabs()?;
     let reused = {
-        let mut guard = POOL.lock();
+        let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
         let pool = ensure(&mut guard);
         match pool.launch {
             true => None,
@@ -149,7 +148,7 @@ fn claim(seat: Seat, freshly_launched: bool, initial_url: Option<&str>) -> anyho
 
 // Register a tab and take it under one lock, so a session's end lands either before the tab exists or after this call holds it.
 fn hold(key: i64, generation: u64, seat: Seat, tab: &Tab) -> bool {
-    let mut guard = POOL.lock();
+    let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let Some(pool) = guard.as_mut() else {
         return false;
     };
@@ -179,10 +178,10 @@ fn with_tab<T>(
 ) -> anyhow::Result<T> {
     let key = session;
     let (gate, generation) = {
-        let mut guard = POOL.lock();
+        let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
         ensure(&mut guard).slot(key)
     };
-    let _serial = gate.lock();
+    let _serial = gate.lock().unwrap_or_else(|e| e.into_inner());
     if current(key) != generation {
         return Err(ended(session));
     }
@@ -205,7 +204,7 @@ fn attempt<T>(
     f: &mut impl FnMut(&Page, bool) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     let (seat, freshly_launched) = lifecycle::seat_of(setup, initial_url)?;
-    let known = POOL.lock().as_ref().and_then(|pool| {
+    let known = POOL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|pool| {
         pool.tabs
             .get(&session)
             .filter(|held| held.seat.port == seat.port)
@@ -238,7 +237,7 @@ fn attempt<T>(
 // A tab taken out of the pool and closed; a claim still holding it closes it on its way out.
 fn discard(key: i64) {
     let gone = {
-        let mut guard = POOL.lock();
+        let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
         let Some(pool) = guard.as_mut() else {
             return;
         };
@@ -273,7 +272,7 @@ pub(crate) fn with_work_at<T>(
 
 pub fn close_session(session: i64) {
     let closed: Vec<Held> = {
-        let mut guard = POOL.lock();
+        let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
         let Some(pool) = guard.as_mut() else {
             return;
         };
@@ -287,7 +286,7 @@ pub fn close_session(session: i64) {
 // Whether a call is on this key or queued for it: a reap may not take the tab out from under either.
 fn busy(pool: &Pool, key: i64) -> bool {
     match pool.slots.get(&key) {
-        Some(slot) => slot.active > 0 || slot.gate.try_lock().is_none(),
+        Some(slot) => slot.active > 0 || matches!(slot.gate.try_lock(), Err(TryLockError::WouldBlock)),
         None => false,
     }
 }
@@ -296,7 +295,7 @@ fn busy(pool: &Pool, key: i64) -> bool {
 pub(crate) fn reap() {
     let now = Instant::now();
     let expired: Vec<Held> = {
-        let mut guard = POOL.lock();
+        let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
         let Some(pool) = guard.as_mut() else {
             return;
         };
@@ -323,12 +322,12 @@ pub(crate) fn reap() {
 
 // The key's generation now; a pool that does not exist answers 0, the generation every call starts under.
 fn current(key: i64) -> u64 {
-    POOL.lock().as_ref().map_or(0, |pool| pool.generation(key))
+    POOL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |pool| pool.generation(key))
 }
 
 // Forget every tab: the browser they lived in is gone.
 pub(crate) fn clear() {
-    if let Some(pool) = POOL.lock().as_mut() {
+    if let Some(pool) = POOL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         pool.tabs.clear();
         pool.launch = false;
         for slot in pool.slots.values_mut() {
