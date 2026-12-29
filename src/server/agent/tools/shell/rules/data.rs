@@ -141,7 +141,9 @@ impl Table {
     }
 
     pub(crate) fn atom_rows(&self) -> impl Iterator<Item = &Row> {
-        self.rows.iter().filter(|r| !r.is_line())
+        self.rows
+            .iter()
+            .filter(|r| r.arm.iter().any(|a| !a.is_line()))
     }
 
     // Does any row in this table name this verb? A verb no row names falls through to the engine's unknown policy.

@@ -176,7 +176,14 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
                     i += 1;
                 } else if i < bytes.len() && bytes[i] == b'&' {
                     i += 1;
-                    b.expect_redir = Some(false);
+                    let mut j = i;
+                    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                        j += 1;
+                    }
+                    let fd_dup = bytes
+                        .get(j)
+                        .is_some_and(|b| b.is_ascii_digit() || *b == b'-');
+                    b.expect_redir = Some(!fd_dup);
                     continue;
                 }
                 b.expect_redir = Some(true);

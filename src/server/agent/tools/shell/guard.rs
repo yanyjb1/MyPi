@@ -199,13 +199,16 @@ pub(crate) fn classify(
         hits.push(Action::Warn, "secret-file".to_string(), None);
     }
 
-    for row in table.line_rows() {
-        if row
-            .arm
-            .iter()
-            .any(|a| a.is_line() && line_matches(a, &raw_lower))
-        {
-            hits.row(row, command.to_string(), None);
+    let all_read_only = !atoms.is_empty() && atoms.iter().all(|atom| atom_reads(atom, table));
+    if !all_read_only {
+        for row in table.line_rows() {
+            if row
+                .arm
+                .iter()
+                .any(|a| a.is_line() && line_matches(a, &raw_lower))
+            {
+                hits.row(row, command.to_string(), None);
+            }
         }
     }
 

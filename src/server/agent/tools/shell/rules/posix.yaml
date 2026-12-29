@@ -168,27 +168,40 @@ rule:
     arm:
       - raw:
           - [":(){ :|:&", ":(){:|:&"]
-      - raw:
-          - [perl, python, ruby]
-          - [fork]
-          - [while]
-          - ["&"]
+      - asks:
+          - slot: verb
+            of: [perl, python, python3, python2, py, ruby]
+          - slot: word
+            of: ["*fork*"]
+          - slot: word
+            of: ["*while*"]
   - id: reverse-shell
     tier: block
     arm:
-      - raw:
-          - [/dev/tcp/]
-          - [bash]
-      - raw:
-          - ["nc ", "ncat ", "netcat "]
-          - ["-e "]
-      - raw:
-          - [socket]
-          - ["connect(", create_connection]
-          - ["system(", pty.spawn, /bin/sh, os.exec]
-      - raw:
-          - [tcpclient]
-          - [invoke-expression, iex]
+      - asks:
+          - slot: redirect
+            of: ["/dev/tcp/*", "/dev/udp/*"]
+      - asks:
+          - slot: verb
+            of: [nc, ncat, netcat]
+          - slot: flag
+            of: ["-e", "-c"]
+      - asks:
+          - slot: verb
+            of: [python, python3, python2, py, perl, ruby, php, node, nodejs]
+          - slot: word
+            of: ["*socket*"]
+          - slot: word
+            of: ["*connect(*", "*create_connection*"]
+          - slot: word
+            of: ["*system(*", "*pty.spawn*", "*/bin/sh*", "*os.exec*", "*dup2(*"]
+      - asks:
+          - slot: verb
+            of: [pwsh, powershell, invoke-expression, iex]
+          - slot: word
+            of: ["*tcpclient*"]
+          - slot: word
+            of: ["*invoke-expression*", "*iex*"]
   - id: rm-system-root
     tier: block
     arm:
@@ -507,7 +520,7 @@ rule:
           - slot: verb
             of: [chmod]
           - slot: word
-            of: ["*777*", "*a+rwx*", "*o+w*", "*+s*", "*4755*"]
+            of: ["777", "0777", "2777", "4777", "4755", "*a+rwx*", "*o+w*", "*u+s*", "*g+s*", "+s"]
       - asks:
           - slot: verb
             of: [set-executionpolicy]
