@@ -1,14 +1,13 @@
 // The WebSocket under both drivers: one request in flight, ids matched, a stop waking the wait.
 
+use crate::browser::halt;
+use crate::platform::ws::{self, Message};
 use anyhow::{Context as _, anyhow};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tungstenite::Message;
-
-use crate::browser::halt;
 
 // The two ids no request reaches: one ends the wait, the other says the socket is gone.
 const ABORT: u64 = u64::MAX;
@@ -69,11 +68,9 @@ pub(crate) struct Wire {
 impl Wire {
     // `knocker` belongs to the page: a stop that cut one connection also ends its replacement.
     pub(crate) fn connect(ws_url: &str, knocker: Arc<Knocker>) -> anyhow::Result<Wire> {
-        let (mut socket, _resp) =
-            tungstenite::connect(ws_url).with_context(|| format!("connecting {ws_url}"))?;
-        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
-            stream.set_read_timeout(Some(TICK))?;
-        }
+        let (mut reader, mut writer) =
+            ws::connect(ws_url).with_context(|| format!("connecting {ws_url}"))?;
+        reader.set_read_timeout(Some(TICK))?;
 
         let (in_tx, in_rx) = channel::<(u64, Value)>();
         let (out_tx, out_rx) = channel::<Message>();
@@ -84,29 +81,34 @@ impl Wire {
         let pump = std::thread::Builder::new()
             .name("browser-wire".to_string())
             .spawn(move || {
-                let mut socket = socket;
                 'pump: loop {
                     loop {
                         match out_rx.try_recv() {
                             Ok(message) => {
-                                if socket.send(message).is_err() {
+                                if writer.send(message).is_err() {
                                     break 'pump;
                                 }
                             }
                             // Nothing will be queued again: shut the socket instead of waking on it.
                             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                let _ = socket.close(None);
+                                let _ = writer.close();
                                 break 'pump;
                             }
                             Err(std::sync::mpsc::TryRecvError::Empty) => break,
                         }
                     }
-                    let frame = match socket.read() {
+                    let frame = match reader.read() {
                         Ok(Message::Text(text)) => text,
-                        Ok(Message::Close(_)) => break 'pump,
+                        Ok(Message::Ping(data)) => {
+                            if writer.send(Message::Pong(data)).is_err() {
+                                break 'pump;
+                            }
+                            continue;
+                        }
+                        Ok(Message::Close) => break 'pump,
                         Ok(_) => continue,
                         // The read timeout that lets an idle pump check the outbox is not a close.
-                        Err(tungstenite::Error::Io(e))
+                        Err(e)
                             if e.kind() == std::io::ErrorKind::WouldBlock
                                 || e.kind() == std::io::ErrorKind::TimedOut =>
                         {
@@ -157,7 +159,7 @@ impl Wire {
         let id = self.next_id;
         let message = json!({"id": id, "method": method, "params": params});
         self.outbox
-            .send(Message::text(message.to_string()))
+            .send(Message::Text(message.to_string()))
             .map_err(|_| anyhow!(halt::Reset))?;
 
         let deadline = Instant::now() + timeout;

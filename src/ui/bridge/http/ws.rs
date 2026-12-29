@@ -1,13 +1,11 @@
 // WebSocket door: upgrades an HTTP connection to a full-duplex JSON frame stream.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use tungstenite::Message;
-use tungstenite::protocol::{Role, WebSocket};
 
 use super::host;
 use super::local;
@@ -15,31 +13,13 @@ use super::read::Request;
 use super::respond;
 use super::route;
 use super::rpc;
+use crate::platform::ws::{self, Message};
 use crate::ui::bridge::adapter::events;
 use crate::ui::bridge::adapter::manifest::Adapter;
 use crate::ui::bridge::manager::{Held, Hub};
 use crate::ui::bridge::run::Options;
 
-// Read-only stream wrapper so the blocking reader never writes auto-frames concurrently with the shared writer.
-struct ReadOnlyStream(TcpStream);
-
-impl Read for ReadOnlyStream {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-
-impl Write for ReadOnlyStream {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-type WsWriter = Arc<Mutex<WebSocket<TcpStream>>>;
+type WsWriter = Arc<Mutex<ws::Writer>>;
 
 pub fn serve_ws(
     mut stream: TcpStream,
@@ -66,7 +46,7 @@ pub fn serve_ws(
         let answer = respond::error("bad_request", "missing sec-websocket-key header");
         return respond::respond_json(&mut stream, "400 Bad Request", &answer, false);
     };
-    let accept_key = tungstenite::handshake::derive_accept_key(key.as_bytes());
+    let accept_key = ws::accept_key(key);
     let proto_hdr = match request.head("sec-websocket-protocol") {
         Some(p) => format!(
             "Sec-WebSocket-Protocol: {}\r\n",
@@ -81,14 +61,8 @@ pub fn serve_ws(
     stream.flush()?;
 
     let write_stream = stream.try_clone()?;
-    let mut ws_reader =
-        WebSocket::from_partially_read(ReadOnlyStream(stream), part, Role::Server, None);
-    let ws_writer: WsWriter = Arc::new(Mutex::new(WebSocket::from_partially_read(
-        write_stream,
-        Vec::new(),
-        Role::Server,
-        None,
-    )));
+    let mut ws_reader = ws::Reader::new(stream, part, true);
+    let ws_writer: WsWriter = Arc::new(Mutex::new(ws::Writer::new(write_stream, false)));
     let mut watcher: Option<(u64, Arc<Held>)> = None;
 
     loop {
@@ -103,9 +77,9 @@ pub fn serve_ws(
                     break;
                 }
             }
-            Ok(Message::Close(_)) => {
+            Ok(Message::Close) => {
                 if let Ok(mut w) = ws_writer.lock() {
-                    let _ = w.close(None);
+                    let _ = w.close();
                 }
                 break;
             }
@@ -219,7 +193,7 @@ fn start_watch(
 
 fn send_json(ws_writer: &WsWriter, value: Value) -> Result<(), ()> {
     let text = serde_json::to_string(&value).unwrap_or_default();
-    send_msg(ws_writer, Message::Text(text.into()))
+    send_msg(ws_writer, Message::Text(text))
 }
 
 fn send_msg(ws_writer: &WsWriter, msg: Message) -> Result<(), ()> {

@@ -25,6 +25,11 @@ fn next() -> u64 {
     state.wrapping_mul(0x2545_f491_4f6c_dd1d)
 }
 
+// 32 bits from the process generator, for non-cryptographic frame masks and handshake keys.
+pub(crate) fn u32() -> u32 {
+    next() as u32
+}
+
 // `n` lowercase hex digits: a uuid is 32 of them with its hyphens dropped.
 pub fn hex(n: usize) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";

@@ -15,3 +15,4 @@ pub mod shell;
 pub mod stop;
 pub mod time;
 pub mod url;
+pub mod ws;

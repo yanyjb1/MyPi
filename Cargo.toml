@@ -28,15 +28,12 @@ unicode-width = "0.2.2"
 # SQLite：bundled = 自带 C 源码编译，不依赖系统 libsqlite3
 rusqlite = { version = "0.37", features = ["bundled"] }
 # Markdown → 事件流解析（pull 式迭代器，映射成 ratatui 的 Span/Line）
-pulldown-cmark = "0.13"
+pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 signal-hook = "0.3"
-# ---- 浏览器工具（feature `browser`）----
-# WebSocket：同步、无 tokio。用于 CDP 客户端与 UI bridge。
-tungstenite = "0.30"
-regex = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf-literal", "unicode-case", "unicode-perl"] }
 quick-xml = "0.42"
-toml = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 include_dir = "0.7.4"
 # ---- 看图页 ----
 # 终端图像协议：Kitty / Sixel / iTerm2 / 半块字符；不启用 chafa，免得运行期动态链接 libchafa
