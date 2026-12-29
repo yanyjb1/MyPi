@@ -1,12 +1,13 @@
 // Bidirectional JSON-RPC 2.0 over newline-delimited stdio, shared by ACP client and server.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -15,8 +16,8 @@ pub type RequestHandler = Arc<dyn Fn(Value, String, Value) + Send + Sync>;
 pub type NotificationHandler = Arc<dyn Fn(String, Value) + Send + Sync>;
 
 pub struct Wire {
-    stdin: Mutex<ChildStdin>,
-    child: Mutex<Child>,
+    out: Mutex<Box<dyn Write + Send>>,
+    child: Mutex<Option<Child>>,
     next_id: AtomicI64,
     pending: Arc<Mutex<HashMap<i64, Sender<Result<Value>>>>>,
     stderr_tail: Arc<Mutex<Vec<String>>>,
@@ -54,8 +55,8 @@ impl Wire {
         let stderr_tail: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
 
         let wire = Arc::new(Self {
-            stdin: Mutex::new(stdin),
-            child: Mutex::new(child),
+            out: Mutex::new(Box::new(stdin)),
+            child: Mutex::new(Some(child)),
             next_id: AtomicI64::new(1),
             pending: Arc::clone(&pending),
             stderr_tail: Arc::clone(&stderr_tail),
@@ -75,67 +76,41 @@ impl Wire {
             })
             .context("cannot start acp-stderr thread")?;
 
-        let pending_reader = Arc::clone(&pending);
-        std::thread::Builder::new()
-            .name("acp-stdout".to_string())
-            .spawn(move || {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().map_while(Result::ok) {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
-                        continue;
-                    };
-                    let has_method = msg.get("method").and_then(Value::as_str);
-                    let id = msg.get("id").cloned();
-
-                    match (has_method, id) {
-                        (Some(method), Some(req_id)) => {
-                            let method = method.to_string();
-                            let params = msg.get("params").cloned().unwrap_or(Value::Null);
-                            let handler = Arc::clone(&on_request);
-                            let _ = std::thread::Builder::new()
-                                .name("acp-in-req".to_string())
-                                .spawn(move || handler(req_id, method, params));
-                        }
-                        (Some(method), None) => {
-                            let params = msg.get("params").cloned().unwrap_or(Value::Null);
-                            on_notification(method.to_string(), params);
-                        }
-                        (None, Some(resp_id)) => {
-                            if let Some(num) = resp_id.as_i64()
-                                && let Some(tx) = pending_reader
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .remove(&num)
-                            {
-                                let outcome = if let Some(err) = msg.get("error") {
-                                    let code =
-                                        err.get("code").and_then(Value::as_i64).unwrap_or(-32000);
-                                    let text = err
-                                        .get("message")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("ACP error");
-                                    Err(anyhow!("ACP error ({code}): {text}"))
-                                } else {
-                                    Ok(msg.get("result").cloned().unwrap_or(Value::Null))
-                                };
-                                let _ = tx.send(outcome);
-                            }
-                        }
-                        (None, None) => {}
-                    }
-                }
-                let mut map = pending_reader.lock().unwrap_or_else(|e| e.into_inner());
-                for (_, tx) in map.drain() {
-                    let _ = tx.send(Err(anyhow!("ACP agent process exited")));
-                }
-            })
-            .context("cannot start acp-stdout thread")?;
+        let _ = spawn_reader(
+            "acp-stdout",
+            stdout,
+            pending,
+            on_request,
+            on_notification,
+            "ACP agent process exited",
+        )?;
 
         Ok(wire)
+    }
+
+    // Serve ACP over this process's own stdin/stdout; join the returned handle to wait for EOF.
+    pub fn stdio(
+        on_request: RequestHandler,
+        on_notification: NotificationHandler,
+    ) -> Result<(Arc<Self>, JoinHandle<()>)> {
+        let pending: Arc<Mutex<HashMap<i64, Sender<Result<Value>>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let wire = Arc::new(Self {
+            out: Mutex::new(Box::new(io::stdout())),
+            child: Mutex::new(None),
+            next_id: AtomicI64::new(1),
+            pending: Arc::clone(&pending),
+            stderr_tail: Arc::new(Mutex::new(Vec::new())),
+        });
+        let reader = spawn_reader(
+            "acp-stdin",
+            io::stdin(),
+            pending,
+            on_request,
+            on_notification,
+            "ACP client closed stdio",
+        )?;
+        Ok((wire, reader))
     }
 
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
@@ -161,9 +136,9 @@ impl Wire {
         rx.recv().map_err(|_| {
             let tail = self.stderr_summary();
             if tail.is_empty() {
-                anyhow!("ACP agent closed before replying to `{method}`")
+                anyhow!("ACP peer closed before replying to `{method}`")
             } else {
-                anyhow!("ACP agent closed before replying to `{method}`:\n{tail}")
+                anyhow!("ACP peer closed before replying to `{method}`:\n{tail}")
             }
         })?
     }
@@ -204,7 +179,9 @@ impl Wire {
     }
 
     pub fn shutdown(&self) {
-        if let Ok(mut child) = self.child.lock() {
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(mut child) = guard.take()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -213,9 +190,9 @@ impl Wire {
     fn write_json(&self, value: &Value) -> Result<()> {
         let mut line = serde_json::to_vec(value)?;
         line.push(b'\n');
-        let mut stdin = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
-        stdin.write_all(&line)?;
-        stdin.flush()?;
+        let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        out.write_all(&line)?;
+        out.flush()?;
         Ok(())
     }
 }
@@ -224,6 +201,74 @@ impl Drop for Wire {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn spawn_reader<R: Read + Send + 'static>(
+    name: &str,
+    input: R,
+    pending: Arc<Mutex<HashMap<i64, Sender<Result<Value>>>>>,
+    on_request: RequestHandler,
+    on_notification: NotificationHandler,
+    eof_msg: &'static str,
+) -> Result<JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(name.to_string())
+        .spawn(move || {
+            let reader = BufReader::new(input);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let Ok(msg) = serde_json::from_str::<Value>(trimmed) else {
+                    continue;
+                };
+                let has_method = msg.get("method").and_then(Value::as_str);
+                let id = msg.get("id").cloned();
+
+                match (has_method, id) {
+                    (Some(method), Some(req_id)) => {
+                        let method = method.to_string();
+                        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+                        let handler = Arc::clone(&on_request);
+                        let _ = std::thread::Builder::new()
+                            .name("acp-in-req".to_string())
+                            .spawn(move || handler(req_id, method, params));
+                    }
+                    (Some(method), None) => {
+                        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+                        on_notification(method.to_string(), params);
+                    }
+                    (None, Some(resp_id)) => {
+                        if let Some(num) = resp_id.as_i64()
+                            && let Some(tx) = pending
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .remove(&num)
+                        {
+                            let outcome = if let Some(err) = msg.get("error") {
+                                let code =
+                                    err.get("code").and_then(Value::as_i64).unwrap_or(-32000);
+                                let text = err
+                                    .get("message")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("ACP error");
+                                Err(anyhow!("ACP error ({code}): {text}"))
+                            } else {
+                                Ok(msg.get("result").cloned().unwrap_or(Value::Null))
+                            };
+                            let _ = tx.send(outcome);
+                        }
+                    }
+                    (None, None) => {}
+                }
+            }
+            let mut map = pending.lock().unwrap_or_else(|e| e.into_inner());
+            for (_, tx) in map.drain() {
+                let _ = tx.send(Err(anyhow!("{eof_msg}")));
+            }
+        })
+        .with_context(|| format!("cannot start {name} thread"))
 }
 
 // Split a shell-style command string into argv tokens supporting single/double quotes.

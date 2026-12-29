@@ -63,7 +63,7 @@ mod architecture {
                 "server::api",
             ],
         ),
-        // ACP protocol layer: shared schema/wire leaves, plus client bridge translating ACP <-> MyPi IPC.
+        // ACP protocol layer: shared schema/wire leaves, client bridge (ACP <-> MyPi IPC), and stdio server.
         ("acp::schema", &[]),
         ("acp::wire", &["platform"]),
         (
@@ -78,6 +78,17 @@ mod architecture {
                 "ipc::transport",
                 "platform",
                 "server::config",
+            ],
+        ),
+        (
+            "acp::server",
+            &[
+                "acp::schema",
+                "acp::wire",
+                "ipc::client",
+                "ipc::contract",
+                "ipc::endpoint",
+                "platform",
             ],
         ),
         // The backend, bottom to top.

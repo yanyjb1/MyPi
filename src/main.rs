@@ -39,8 +39,11 @@ fn main() -> anyhow::Result<()> {
     if let Some(path) = &cli.conduct {
         return run_orchestra(path, &cli);
     }
-    if let Some(acp_cmd) = &cli.acp {
-        return run_acp_client(acp_cmd, cfg, &cli);
+    if let Some(acp_target) = &cli.acp {
+        return match acp_target {
+            Some(acp_cmd) => run_acp_client(acp_cmd, cfg, &cli),
+            None => run_acp_server(&Endpoint::file_path(&db), &db),
+        };
     }
     let file = Endpoint::file_path(&db);
     if cli.bridge {
@@ -161,7 +164,14 @@ fn run_bridge(cfg: &Config, cli: &Cli, file: &Path, db: &Path) -> anyhow::Result
     })
 }
 
-// `mypi --acp "<cmd>" [--bridge [--lan]]`: drive an external ACP agent through MyPi's TUI or WebUI.
+// `mypi acp [--db <path>]`: serve MyPi as a standard ACP v1 stdio agent over the local IPC server.
+fn run_acp_server(file: &Path, db: &Path) -> anyhow::Result<()> {
+    mypi::platform::mem::tune();
+    let endpoint = ensure_server(file, db)?;
+    mypi::acp::server::run(endpoint)
+}
+
+// `mypi acp "<cmd>" [--bridge [--lan]]`: drive an external ACP agent through MyPi's TUI or WebUI.
 fn run_acp_client(command: &str, cfg: Config, cli: &Cli) -> anyhow::Result<()> {
     mypi::platform::mem::tune();
     let cwd = std::env::current_dir().context("cannot read the current directory")?;

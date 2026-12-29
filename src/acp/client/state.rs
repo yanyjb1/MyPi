@@ -71,6 +71,8 @@ pub struct SessionUsage {
     pub cache_write_tokens: i64,
     pub context_used: Option<u64>,
     pub context_size: Option<u64>,
+    pub usd: f64,
+    pub cny: f64,
 }
 
 pub struct PendingPermission {
@@ -95,6 +97,7 @@ pub struct AcpSession {
     pub todo: Vec<Value>,
     pub usage: SessionUsage,
     pub active: Option<ActiveTurn>,
+    pub mailbox: Option<(String, Option<String>)>,
     pub loaded: bool,
 }
 
@@ -251,6 +254,23 @@ impl BridgeState {
                 continue;
             }
             if entry.tx.send(Arc::clone(&frame)).is_err() {
+                dead.push(id);
+            }
+        }
+        for id in dead {
+            self.conns.remove(&id);
+        }
+    }
+
+    // Deliver a live frame to one specific viewer watching `session`, never buffered.
+    pub fn deliver_one(&mut self, session: i64, viewer: &str, frame: Frame) {
+        let frame = Arc::new(frame);
+        let mut dead = Vec::new();
+        for (&id, entry) in &self.conns {
+            if entry.session == Some(session)
+                && entry.viewer.as_deref() == Some(viewer)
+                && entry.tx.send(Arc::clone(&frame)).is_err()
+            {
                 dead.push(id);
             }
         }

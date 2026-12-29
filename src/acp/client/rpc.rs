@@ -33,7 +33,11 @@ impl AcpBridge {
         }
     }
 
-    pub(super) fn handle_post(&self, frame: &Frame) -> Result<Value, String> {
+    pub(super) fn handle_post(
+        self: &std::sync::Arc<Self>,
+        conn_id: u64,
+        frame: &Frame,
+    ) -> Result<Value, String> {
         let ask = &frame.payload;
         match frame.name.as_str() {
             "init" => self.post_init(ask),
@@ -41,7 +45,8 @@ impl AcpBridge {
             "interrupt" => self.post_interrupt(req_i64(ask, "session")?),
             "audit" => self.post_audit(ask),
             "delete" => self.post_delete(req_i64(ask, "session")?),
-            "default_model" | "memo" | "mailbox" => Ok(json!({})),
+            "mailbox" => self.post_mailbox(conn_id, ask),
+            "default_model" | "memo" => Ok(json!({})),
             other => Err(format!("unsupported ACP post `{other}`")),
         }
     }
@@ -59,12 +64,18 @@ impl AcpBridge {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let found = st.available_models.iter().find(|m| m.model_id == model_id);
             let name = found.map(|m| m.name.as_str()).unwrap_or(model_id);
+            let context_window = st
+                .sessions
+                .values()
+                .find(|s| s.model_id == model_id && s.usage.context_size.is_some())
+                .and_then(|s| s.usage.context_size)
+                .unwrap_or(200000);
             let entry = json!({
                 "provider": ACP_PROVIDER,
                 "address": format!("{ACP_PROVIDER}:{model_id}"),
                 "id": model_id,
                 "name": name,
-                "contextWindow": 200000,
+                "contextWindow": context_window,
                 "maxOutputTokens": 65536,
                 "vision": true,
                 "reasoningEfforts": st.default_efforts,
@@ -154,6 +165,7 @@ impl AcpBridge {
                                 todo: Vec::new(),
                                 usage: Default::default(),
                                 active: None,
+                                mailbox: None,
                                 loaded: false,
                             },
                         );
@@ -290,6 +302,20 @@ impl AcpBridge {
         } else {
             0.0
         };
+        let fx = self
+            .cfg
+            .get_json("config.ui.tui.fx.usdCny")
+            .ok()
+            .and_then(|v| v.as_f64())
+            .filter(|&r| r > 0.0)
+            .unwrap_or(6.0);
+        let (usd, cny) = if u.usd > 0.0 && u.cny == 0.0 {
+            (u.usd, u.usd * fx)
+        } else if u.cny > 0.0 && u.usd == 0.0 {
+            (u.cny / fx, u.cny)
+        } else {
+            (u.usd, u.cny)
+        };
         Ok(json!({
             "prompt_tokens": u.prompt_tokens,
             "completion_tokens": u.completion_tokens,
@@ -297,8 +323,8 @@ impl AcpBridge {
             "cache_write_tokens": u.cache_write_tokens,
             "total_tokens": total,
             "cache_hit_rate": hit_rate,
-            "cny": 0.0,
-            "usd": 0.0,
+            "cny": cny,
+            "usd": usd,
             "context": u.context_used,
             "estimated": false,
             "baseline_prompt": Value::Null,
@@ -374,6 +400,7 @@ impl AcpBridge {
                 todo: Vec::new(),
                 usage: Default::default(),
                 active: None,
+                mailbox: None,
                 loaded: true,
             };
             sess.sync_from_config_options();
@@ -621,6 +648,81 @@ impl AcpBridge {
             let _ = self
                 .wire
                 .call(methods::SESSION_CLOSE, json!({ "sessionId": acp_id }));
+        }
+        Ok(json!({}))
+    }
+
+    fn post_mailbox(self: &std::sync::Arc<Self>, conn_id: u64, ask: &Value) -> Result<Value, String> {
+        let session_id = req_i64(ask, "session")?;
+        let text = opt_str(ask, "text").unwrap_or("").to_string();
+        let immediate = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let viewer = st.conns.get(&conn_id).and_then(|e| e.viewer.clone());
+            if let Some(entry) = st.conns.get_mut(&conn_id) {
+                entry.session = Some(session_id);
+            }
+            if text.trim().is_empty() {
+                if let Some(sess) = st.sessions.get_mut(&session_id) {
+                    sess.mailbox = None;
+                }
+                None
+            } else {
+                let busy = st
+                    .sessions
+                    .get(&session_id)
+                    .ok_or_else(|| format!("unknown session {session_id}"))?
+                    .active
+                    .is_some();
+                if busy {
+                    if let Some(sess) = st.sessions.get_mut(&session_id) {
+                        sess.mailbox = Some((text, viewer));
+                    }
+                    None
+                } else {
+                    let turn_id = st.alloc_turn_id();
+                    let acp_id = {
+                        let sess = st
+                            .sessions
+                            .get_mut(&session_id)
+                            .ok_or_else(|| format!("unknown session {session_id}"))?;
+                        sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
+                        sess.acp_id.clone()
+                    };
+                    match viewer.as_deref() {
+                        Some(who) => {
+                            st.deliver(
+                                session_id,
+                                Frame::new(
+                                    "stream",
+                                    "signal",
+                                    json!({ "signal": "mailbox", "text": text }),
+                                ),
+                                Some(who),
+                                true,
+                            );
+                            st.deliver_one(
+                                session_id,
+                                who,
+                                Frame::new("stream", "signal", json!({ "signal": "mailbox" })),
+                            );
+                        }
+                        None => st.deliver(
+                            session_id,
+                            Frame::new(
+                                "stream",
+                                "signal",
+                                json!({ "signal": "mailbox", "text": text }),
+                            ),
+                            None,
+                            true,
+                        ),
+                    }
+                    Some((acp_id, text))
+                }
+            }
+        };
+        if let Some((acp_id, prompt_text)) = immediate {
+            self.spawn_prompt_loop(session_id, acp_id, prompt_text)?;
         }
         Ok(json!({}))
     }

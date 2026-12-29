@@ -24,8 +24,8 @@ pub struct Cli {
     pub bridge: bool,
     // Let that door be reached from the local network (--lan).
     pub lan: bool,
-    // Connect TUI or WebUI to an external ACP agent command (`--acp "<cmd>"`).
-    pub acp: Option<String>,
+    // ACP mode: `Some(None)` serves ACP over stdio; `Some(Some(cmd))` drives an external ACP agent command.
+    pub acp: Option<Option<String>>,
     // Run the benchmark suite: None = not requested, Some(None) = both halves, Some(Some(name)) = one half.
     pub bench: Option<Option<String>>,
     // Load multiplier for `--bench` (default 1); scales both TUI milestones and orchestra roles/concurrency.
@@ -41,6 +41,8 @@ Usage:
   mypi attach <id>                          attach the front end to a stored session
   mypi conduct <file> [--web] [--resume [dir]]
                                             conduct an experiment (<name>.orchestrator.yml / .orch.yml)
+  mypi acp [cmd]                            with no cmd: serve MyPi as an ACP v1 stdio agent;
+                                            with cmd: drive an external ACP agent with MyPi's UI
   mypi --server                             run the server alone (it exits when the last
                                             front end is gone)
   mypi --bridge [--lan]                     run the HTTP door for other front ends: the
@@ -54,7 +56,6 @@ Options:
   --db <path>         Use a separate SQLite database (default for `conduct`: runs/<name>/history.db)
   --web               With `conduct`: serve a local web UI for watching and human turns
   --lan               With `--bridge`: listen to the local network, not just this machine
-  --acp <cmd>         Drive an external ACP agent command with MyPi's TUI or `--bridge` WebUI
   --bench [tui|orch]  Run the performance benchmark: both halves by default, or just one
   --rate <n>          With `--bench`: integer load multiplier (default 1 = the baseline run)
   --licenses          Print the bundled third-party licenses and exit
@@ -105,11 +106,12 @@ impl Cli {
                     }
                 }
                 "--lan" => cli.lan = true,
-                "--acp" => {
-                    let v = it.next().ok_or_else(|| {
-                        anyhow::anyhow!("--acp needs a command: --acp \"agy acp\"")
-                    })?;
-                    cli.acp = Some(v);
+                "acp" => {
+                    if it.peek().is_some_and(|next| !next.starts_with('-')) {
+                        cli.acp = Some(Some(it.next().unwrap()));
+                    } else {
+                        cli.acp = Some(None);
+                    }
                 }
                 "--bridge" => cli.bridge = true,
                 "--web" => cli.web = true,

@@ -66,11 +66,11 @@ impl AcpBridge {
                 },
                 terminal: true,
             },
-            client_info: Implementation {
+            client_info: Some(Implementation {
                 name: "mypi".to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 title: Some("MyPi".to_string()),
-            },
+            }),
         };
         let raw_init = wire
             .call(methods::INITIALIZE, serde_json::to_value(init_params)?)
@@ -165,7 +165,7 @@ impl AcpBridge {
                 Ok(val) => Frame::reply_to(&frame, val),
                 Err(msg) => Frame::error_to(&frame, Text::upstream(msg)),
             }),
-            "post" => Some(match self.handle_post(&frame) {
+            "post" => Some(match self.handle_post(conn_id, &frame) {
                 Ok(val) => Frame::reply_to(&frame, val),
                 Err(msg) => Frame::error_to(&frame, Text::upstream(msg)),
             }),
@@ -274,63 +274,81 @@ impl AcpBridge {
             (acp_id, turn_id)
         };
 
+        self.spawn_prompt_loop(session_id, acp_id, text)?;
+        Ok(json!({ "turn": turn_id }))
+    }
+
+    pub(super) fn spawn_prompt_loop(
+        self: &Arc<Self>,
+        session_id: i64,
+        acp_id: String,
+        prompt_text: String,
+    ) -> Result<(), String> {
         let me = Arc::clone(self);
-        let prompt_text = text.clone();
         std::thread::Builder::new()
             .name(format!("acp-prompt-{session_id}"))
             .spawn(move || {
-                let params = PromptParams {
-                    session_id: acp_id,
-                    prompt: vec![json!({ "type": "text", "text": prompt_text })],
-                };
-                let res = me
-                    .wire
-                    .call(methods::SESSION_PROMPT, serde_json::to_value(params).unwrap());
-                let mut st = me.state.lock().unwrap_or_else(|e| e.into_inner());
-                match res {
-                    Ok(raw) => {
-                        if let Ok(pr) = serde_json::from_value::<PromptResult>(raw) {
-                            record_prompt_usage(&mut st, session_id, &pr);
+                let mut current_text = prompt_text;
+                loop {
+                    let params = PromptParams {
+                        session_id: acp_id.clone(),
+                        prompt: vec![json!({ "type": "text", "text": current_text })],
+                    };
+                    let res = me
+                        .wire
+                        .call(methods::SESSION_PROMPT, serde_json::to_value(params).unwrap());
+                    let next_text = {
+                        let mut st = me.state.lock().unwrap_or_else(|e| e.into_inner());
+                        match res {
+                            Ok(raw) => {
+                                if let Ok(pr) = serde_json::from_value::<PromptResult>(raw) {
+                                    record_prompt_usage(&mut st, session_id, &pr);
+                                }
+                            }
+                            Err(err) => {
+                                st.deliver(
+                                    session_id,
+                                    Frame::new(
+                                        "stream",
+                                        "notice",
+                                        json!({
+                                            "session": session_id,
+                                            "text": Text::upstream(format!("{err:#}")),
+                                        }),
+                                    ),
+                                    None,
+                                    true,
+                                );
+                            }
                         }
+                        if let Some((tid, ranges)) = st.commit_active_turn(session_id) {
+                            st.deliver(
+                                session_id,
+                                Frame::new(
+                                    "stream",
+                                    "submit",
+                                    json!({
+                                        "session": session_id,
+                                        "turn": tid,
+                                        "ranges": ranges,
+                                        "compact": false,
+                                        "closed": true,
+                                    }),
+                                ),
+                                None,
+                                false,
+                            );
+                        }
+                        take_mailbox_for_next_turn(&mut st, session_id)
+                    };
+                    match next_text {
+                        Some(text) => current_text = text,
+                        None => break,
                     }
-                    Err(err) => {
-                        st.deliver(
-                            session_id,
-                            Frame::new(
-                                "stream",
-                                "notice",
-                                json!({
-                                    "session": session_id,
-                                    "text": Text::upstream(format!("{err:#}")),
-                                }),
-                            ),
-                            None,
-                            true,
-                        );
-                    }
-                }
-                if let Some((tid, ranges)) = st.commit_active_turn(session_id) {
-                    st.deliver(
-                        session_id,
-                        Frame::new(
-                            "stream",
-                            "submit",
-                            json!({
-                                "session": session_id,
-                                "turn": tid,
-                                "ranges": ranges,
-                                "compact": false,
-                                "closed": true,
-                            }),
-                        ),
-                        None,
-                        false,
-                    );
                 }
             })
             .map_err(|e| format!("cannot start prompt thread: {e}"))?;
-
-        Ok(json!({ "turn": turn_id }))
+        Ok(())
     }
 
     fn on_agent_request(&self, id: Value, method: String, params: Value) {
@@ -488,4 +506,42 @@ pub(super) fn parse_ranges(val: &Value) -> Result<Vec<[i64; 2]>, String> {
         out.push([lo, hi]);
     }
     Ok(out)
+}
+
+fn take_mailbox_for_next_turn(st: &mut BridgeState, session_id: i64) -> Option<String> {
+    let (text, viewer) = st.sessions.get_mut(&session_id)?.mailbox.take()?;
+    let turn_id = st.alloc_turn_id();
+    if let Some(sess) = st.sessions.get_mut(&session_id) {
+        sess.active = Some(ActiveTurn::new(turn_id, text.clone(), false));
+    }
+    match viewer.as_deref() {
+        Some(who) => {
+            st.deliver(
+                session_id,
+                Frame::new(
+                    "stream",
+                    "signal",
+                    json!({ "signal": "mailbox", "text": text }),
+                ),
+                Some(who),
+                true,
+            );
+            st.deliver_one(
+                session_id,
+                who,
+                Frame::new("stream", "signal", json!({ "signal": "mailbox" })),
+            );
+        }
+        None => st.deliver(
+            session_id,
+            Frame::new(
+                "stream",
+                "signal",
+                json!({ "signal": "mailbox", "text": text }),
+            ),
+            None,
+            true,
+        ),
+    }
+    Some(text)
 }

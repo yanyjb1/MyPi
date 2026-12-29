@@ -360,6 +360,14 @@ pub(super) fn apply_session_update(
                 if let Some(size) = update.get("size").and_then(Value::as_u64) {
                     sess.usage.context_size = Some(size);
                 }
+                if let Some(cost) = update.get("cost")
+                    && let Some(amount) = cost.get("amount").and_then(Value::as_f64)
+                {
+                    match cost.get("currency").and_then(Value::as_str) {
+                        Some("CNY") => sess.usage.cny = amount,
+                        _ => sess.usage.usd = amount,
+                    }
+                }
             }
         }
         "session_info_update" => {
@@ -424,21 +432,31 @@ pub(super) fn record_prompt_usage(st: &mut BridgeState, session_id: i64, pr: &Pr
             .and_then(|a| a.get("turnUsage"))
     });
     if let Some(u) = src {
-        sess.usage.prompt_tokens += u
+        let inp = u
             .get("inputTokens")
             .or_else(|| u.get("promptTokens"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
-        sess.usage.completion_tokens += u
+        let out = u
             .get("outputTokens")
             .or_else(|| u.get("completionTokens"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
+        sess.usage.prompt_tokens += inp;
+        sess.usage.completion_tokens += out;
         sess.usage.cached_tokens += u
             .get("cachedReadTokens")
             .or_else(|| u.get("cachedTokens"))
             .and_then(Value::as_i64)
             .unwrap_or(0);
+        sess.usage.cache_write_tokens += u
+            .get("cachedWriteTokens")
+            .or_else(|| u.get("cacheWriteTokens"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        if sess.usage.context_used.is_none() && (inp > 0 || out > 0) {
+            sess.usage.context_used = Some((inp + out) as u64);
+        }
     }
 }
 
@@ -488,9 +506,21 @@ fn normalize_tool_call(update: &Value, prev: Option<&ActiveTool>) -> (String, St
         Some("search") => {
             let is_local = loc_path.is_some()
                 || raw_input.and_then(Value::as_object).is_some_and(|m| {
-                    ["path", "Path", "directory", "SearchPath", "SearchDirectory", "glob"]
-                        .iter()
-                        .any(|k| m.contains_key(*k))
+                    [
+                        "path",
+                        "Path",
+                        "root",
+                        "directory",
+                        "SearchPath",
+                        "SearchDirectory",
+                        "glob",
+                        "pattern",
+                        "Pattern",
+                        "regex",
+                        "include",
+                    ]
+                    .iter()
+                    .any(|k| m.contains_key(*k))
                 });
             if is_local { "grep" } else { "search" }.to_string()
         }
