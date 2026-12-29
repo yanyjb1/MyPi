@@ -20,7 +20,13 @@ pub(crate) fn inline(args: &Args<'_>, result: Option<ToolOutcome<'_>>) -> Option
     let named = |key: &str| args.text(key).filter(|text| !text.trim().is_empty());
     match op.as_str() {
         "read" => {
-            values.push(named("target").map_or_else(|| "page".to_string(), |u| short_url(&u)));
+            values.push(match named("target") {
+                Some(t) if t.trim().eq_ignore_ascii_case("operable") => {
+                    "operable controls".to_string()
+                }
+                Some(u) => short_url(&u),
+                None => "page".to_string(),
+            });
             if args.text("value").is_some_and(|v| {
                 let v = v.trim();
                 v.eq_ignore_ascii_case("dom") || v.eq_ignore_ascii_case("raw")
@@ -76,7 +82,18 @@ pub(crate) struct Browser;
 
 impl ToolRenderer for Browser {
     fn label(&self, b: &ToolBlock<'_>) -> Option<String> {
-        (b.args.op() == "eval").then(|| "Browser Eval".to_string())
+        if b.args.op() != "eval" {
+            return None;
+        }
+        let main = b
+            .args
+            .text("target")
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("main"));
+        Some(if main {
+            "Browser Eval (main)".to_string()
+        } else {
+            "Browser Eval".to_string()
+        })
     }
 
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {

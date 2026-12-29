@@ -42,9 +42,6 @@ impl ToolRenderer for Draft {
         if let Some(failed) = failed_section(&o) {
             return failed;
         }
-        match op.as_str() {
-            "read" => Section::one(file::read_body(o, b.syntax)),
-            _ => Section::one(body(o.text, Body::Out)),
-        }
+        Section::one(body(o.text, Body::Out))
     }
 }

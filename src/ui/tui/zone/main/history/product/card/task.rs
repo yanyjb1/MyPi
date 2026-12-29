@@ -8,8 +8,40 @@ use super::tree;
 use super::{Args, State, ToolOutcome, error_under, head, item_error, loose, relativize};
 use crate::ui::tui::theme::fixed;
 
-// The whole exchange: one line per child, each with its cwd and variables.
+// The whole exchange: either the model roster (`list: true`), or one line per child with its cwd and variables.
 pub(crate) fn block(args: &Args<'_>, result: Option<ToolOutcome<'_>>, cwd: &str) -> Vec<Row> {
+    if args.flag("list") == Some(true) {
+        let mut runs = head(State::of(result), "task");
+        runs.push(Run::fixed(": list", fixed::MUTED));
+        let mut out = vec![Row::line(runs)];
+        let errors = error_under(result);
+        if !errors.is_empty() {
+            out.extend(errors);
+            return out;
+        }
+        if let Some(outcome) = result {
+            let lines: Vec<&str> = outcome
+                .text
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            let total = lines.len();
+            for (index, line) in lines.into_iter().enumerate() {
+                let last = index + 1 == total;
+                let runs = match line.split_once(" — ") {
+                    Some((address, name)) => vec![
+                        Run::plain(address),
+                        tree::value(" — "),
+                        Run::fixed(name, fixed::MUTED),
+                    ],
+                    None => vec![Run::plain(line)],
+                };
+                out.push(tree::entry(last, runs));
+            }
+        }
+        return out;
+    }
     let tasks = args.items("tasks");
     if tasks.is_empty() {
         let mut out = vec![Row::line(head(State::of(result), "task"))];

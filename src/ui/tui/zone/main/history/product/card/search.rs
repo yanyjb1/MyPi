@@ -47,11 +47,11 @@ impl ToolRenderer for Search {
     }
 }
 
-// One branch per hit: the title, then the page it opens.
-fn branches(hits: Vec<(String, String)>) -> Vec<Row> {
+// One branch per hit: the title, then its link or image metadata lines.
+fn branches(hits: Vec<(String, Vec<(&'static str, String)>)>) -> Vec<Row> {
     let last = hits.len().saturating_sub(1);
     let mut rows = Vec::new();
-    for (at, (title, url)) in hits.iter().enumerate() {
+    for (at, (title, details)) in hits.iter().enumerate() {
         let (head, note) = match title.split_once('|') {
             Some((head, note)) => (head.trim_end(), Some(note.trim())),
             None => (title.trim(), None),
@@ -61,31 +61,54 @@ fn branches(hits: Vec<(String, String)>) -> Vec<Row> {
             runs.push(Run::fixed(format!(" | {note}"), fixed::MUTED));
         }
         rows.push(tree::entry(at == last, runs));
-        if !url.is_empty() {
-            rows.push(tree::child(
-                at == last,
-                vec![Run::fixed(url, fixed::TOOL_PATH)],
-            ));
+        for (label, value) in details {
+            let mut line = Vec::new();
+            let ink = if *label == "source: " {
+                fixed::DIM
+            } else {
+                fixed::TOOL_PATH
+            };
+            if !label.is_empty() {
+                line.push(Run::fixed(*label, fixed::DIM));
+            }
+            line.push(Run::fixed(value, ink));
+            rows.push(tree::child(at == last, line));
         }
     }
     rows
 }
 
-// A hit's title and URL, in the text a search prints.
-fn hits(text: &str) -> Vec<(String, String)> {
+// A hit's title and link lines, in the text a text or image search prints.
+fn hits(text: &str) -> Vec<(String, Vec<(&'static str, String)>)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     for (at, line) in lines.iter().enumerate() {
         let Some(title) = numbered(line) else {
             continue;
         };
-        let url = lines[at + 1..]
+        let body: Vec<&str> = lines[at + 1..]
             .iter()
             .take_while(|next| numbered(next).is_none())
             .map(|next| next.trim())
-            .find(|next| next.starts_with("http"))
-            .unwrap_or_default();
-        out.push((title, url.to_string()));
+            .collect();
+        let mut details = Vec::new();
+        for (prefix, label) in [
+            ("image: ", "image: "),
+            ("page: ", "page: "),
+            ("source: ", "source: "),
+        ] {
+            if let Some(rest) = body.iter().find_map(|next| next.strip_prefix(prefix))
+                && !rest.is_empty()
+            {
+                details.push((label, rest.to_string()));
+            }
+        }
+        if details.is_empty()
+            && let Some(url) = body.iter().find(|next| next.starts_with("http"))
+        {
+            details.push(("", (*url).to_string()));
+        }
+        out.push((title, details));
     }
     out
 }

@@ -155,6 +155,7 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         "mcp" => mcp::inline(&args, outcome),
         "final" => draft::inline(&args, outcome),
         "browser" => browser::inline(&args, outcome),
+        "fetch" => Some(fetch_line(&args, outcome)),
         "skill" => Some(skill_line(&args, outcome)),
         _ => None,
     };
@@ -190,6 +191,33 @@ pub fn node(block: &Block, paired: Option<&Block>, opts: &Opts, width: usize) ->
         }
     };
     done(rows, block)
+}
+
+// One-line form for `fetch`: the URL fetched, an optional truncation marker, plus any error underneath.
+fn fetch_line(args: &Args<'_>, result: Option<ToolOutcome<'_>>) -> Vec<Row> {
+    let state = super::State::of(result);
+    let mut runs = super::head(state, "Fetch");
+    if let Some(url) = args.text("url").filter(|u| !u.trim().is_empty()) {
+        let ink = if state == super::State::Err {
+            fixed::ERR
+        } else {
+            fixed::TOOL_PATH
+        };
+        runs.push(Run::fixed(format!(": {}", one_line(&url)), ink));
+    }
+    if result.is_some_and(|o| fetch_truncated(o.text)) {
+        runs.push(Run::fixed(" (truncated)", fixed::DIM));
+    }
+    let mut out = vec![Row::line(runs)];
+    out.extend(super::error_under(result));
+    out
+}
+
+fn fetch_truncated(text: &str) -> bool {
+    text.lines().any(|line| {
+        (line.starts_with("note: ") && line.ends_with(" and was truncated"))
+            || line.starts_with("... (truncated; use `read` on ")
+    })
 }
 
 // One-line form for `skill`: the skill name, plus any error underneath.

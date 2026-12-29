@@ -54,13 +54,6 @@ impl Spans {
         out
     }
 
-    pub fn for_path<'a>(table: &'a [(String, Spans)], path: &str) -> Option<&'a Spans> {
-        table
-            .iter()
-            .find(|(held, _)| held.ends_with(path) || path.ends_with(held.as_str()))
-            .map(|(_, spans)| spans)
-    }
-
     // One line's runs: the spanned ranges painted, everything else plain.
     pub fn paint(&self, text: &str, line: usize) -> Vec<Run> {
         let Some(spans) = self.lines.get(&line) else {

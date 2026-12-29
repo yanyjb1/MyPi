@@ -55,7 +55,10 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
     }
     let before = replay::current(env.defaults.source.as_ref(), env.session)?;
     if call.op.is_read_only() {
-        return Ok(ToolOutput::text(ops::rendered(&before)));
+        return Ok(ToolOutput::with_memo(
+            ops::rendered(&before),
+            serde_json::json!({ "items": before }),
+        ));
     }
 
     let (after, errors) = ops::apply(&before, &call);

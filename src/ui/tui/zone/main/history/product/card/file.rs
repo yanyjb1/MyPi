@@ -11,7 +11,6 @@ use super::{
     Args, State, ToolBlock, ToolOutcome, ToolRenderer, error_under, head, one_line, path_of,
     relativize,
 };
-use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
 
 pub(crate) struct FileTools;
@@ -129,37 +128,6 @@ fn read_range(item: &Value) -> Option<String> {
     })
 }
 
-pub(crate) fn read_body(o: ToolOutcome<'_>, syntax: &Syntax) -> Vec<Row> {
-    let table = Spans::by_path(o.details, syntax);
-    let mut current: Option<&Spans> = None;
-    let mut out: Vec<Row> = Vec::new();
-    let mut numbered: Vec<(usize, String)> = Vec::new();
-    for line in o.text.lines() {
-        if let Some(path) = line.strip_prefix("==> ") {
-            flush_numbered(&mut numbered, current, &mut out);
-            current = Spans::for_path(&table, path.trim());
-            out.push(Row::line(vec![Run::fixed(
-                format!("==> {path}"),
-                fixed::TOOL_PATH,
-            )]));
-            continue;
-        }
-        let parsed = line
-            .trim_start()
-            .split_once('\t')
-            .and_then(|(n, text)| n.parse::<usize>().ok().map(|n| (n, text.to_string())));
-        match parsed {
-            Some((n, text)) => numbered.push((n, text)),
-            None => {
-                flush_numbered(&mut numbered, current, &mut out);
-                out.push(Row::line(vec![Run::fixed(line, fixed::MUTED)]));
-            }
-        }
-    }
-    flush_numbered(&mut numbered, current, &mut out);
-    out
-}
-
 // One numbered line: the number and its bar, the indentation's glyphs, then the text in its own colors.
 fn numbered_row(n: usize, width: usize, text: &str, spans: Option<&Spans>) -> Row {
     let mut runs = vec![Run::fixed(format!("{n:>width$}│"), fixed::DIM)];
@@ -176,21 +144,6 @@ fn numbered_row(n: usize, width: usize, text: &str, spans: Option<&Spans>) -> Ro
         None => runs.push(Run::plain(expand_tabs(&text[lead..]))),
     }
     Row::line(runs)
-}
-
-fn flush_numbered(numbered: &mut Vec<(usize, String)>, spans: Option<&Spans>, out: &mut Vec<Row>) {
-    if numbered.is_empty() {
-        return;
-    }
-    let width = numbered
-        .iter()
-        .map(|(n, _)| n.to_string().len())
-        .max()
-        .unwrap_or(1)
-        .max(GUTTER_MIN);
-    for (n, text) in numbered.drain(..) {
-        out.push(numbered_row(n, width, &text, spans));
-    }
 }
 
 pub(crate) fn write_preview(b: &ToolBlock<'_>) -> Vec<Row> {
