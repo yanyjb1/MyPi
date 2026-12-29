@@ -134,6 +134,10 @@ impl<'a> Record<'a> {
                     && !self.is_root(t)
                     && cwd::escapes_zone(t, &self.dir, self.zone)
             }),
+            Predicate::RedirectOutOfZone => self
+                .redirects
+                .iter()
+                .any(|r| !self.table.null_sink(r) && cwd::escapes_zone(r, &self.dir, self.zone)),
             Predicate::RmRecursive => self.rm_recursive(),
             Predicate::MvOutOfZone => {
                 let targets = self.path_args();

@@ -181,6 +181,7 @@ impl<'de> Deserialize<'de> for ShapeCheck {
 pub(crate) enum Predicate {
     SystemRoot,
     OutOfZone,
+    RedirectOutOfZone,
     RmRecursive,
     MvOutOfZone,
     BulkDelete,

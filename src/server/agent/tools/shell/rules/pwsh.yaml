@@ -119,14 +119,19 @@ spec:
       - "--output"
       - "-u"
       - "--user"
-  docker:
-    sub: true
-  podman:
-    sub: true
-  kubectl:
-    sub: true
-  cargo:
-    sub: true
+  docker: { sub: true }
+  podman: { sub: true }
+  kubectl: { sub: true }
+  cargo: { sub: true }
+  npm: { sub: true }
+  pnpm: { sub: true }
+  yarn: { sub: true }
+  uv: { sub: true }
+  poetry: { sub: true }
+  twine: { sub: true }
+  gem: { sub: true }
+  gh: { sub: true }
+  reg: { sub: true }
   start-process:
     value: ["-verb", "-name", "-argumentlist", "-filepath"]
 rule:
@@ -292,6 +297,10 @@ rule:
     pattern: redirect-write
     arm:
       - shape: [redirect_real]
+  - id: redirect-out-of-zone
+    tier: warn
+    arm:
+      - predicate: redirect_out_of_zone
   - id: inline-script
     tier: allow
     arm:
@@ -531,10 +540,19 @@ rule:
               - restart-service
               - register-scheduledtask
               - unregister-scheduledtask
+              - set-scheduledtask
+              - schtasks
+              - netsh
+              - new-netfirewallrule
+              - set-netfirewallrule
+              - remove-netfirewallrule
               - launchctl
               - rc-service
               - systemctl
               - service
+      - asks:
+          - { slot: verb, of: [reg] }
+          - { slot: sub, of: [add, delete, import, restore] }
       - asks:
           - slot: verb
             of: [crontab]
@@ -597,6 +615,23 @@ rule:
             of: [cargo]
           - slot: sub
             of: [install, uninstall]
+  - id: package-publish
+    tier: warn
+    pattern: "{head} {sub} *"
+    arm:
+      - asks:
+          - { slot: verb, of: [cargo, npm, pnpm, yarn, uv, poetry] }
+          - { slot: sub, of: [publish] }
+      - asks:
+          - { slot: verb, of: [twine] }
+          - { slot: sub, of: [upload] }
+      - asks:
+          - { slot: verb, of: [docker, podman, gem] }
+          - { slot: sub, of: [push] }
+      - asks:
+          - { slot: verb, of: [gh] }
+          - { slot: sub, of: [release] }
+          - { slot: arg, of: [create, upload] }
   - id: credential-access
     tier: warn
     arm:
