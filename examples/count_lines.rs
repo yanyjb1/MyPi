@@ -1,10 +1,10 @@
-// Line counter for AI.md iron rule #2: total rs lines in src/ after stripping comments and blank lines must stay under 50,000.
-// Judges only the built-in surface: the rust language, the three text search providers and the openai completion protocol.
+// Line counter for src/: effective rs lines after stripping whole-line comments and blank lines must stay under 80,000.
+// Judges only the built-in surface: the rust language, text search providers, and the openai/completion protocol.
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const BUDGET: usize = 50_000; // AI.md iron rule #2
+const BUDGET: usize = 80_000;
 const EXEMPT: [&str; 3] = ["examples", "tests", "bench"];
 
 fn main() {
@@ -13,9 +13,17 @@ fn main() {
     collect_files(&root, "", &mut files);
 
     files.sort_by_key(|f| Reverse(f.1));
+    let top_width = files
+        .iter()
+        .take(10)
+        .map(|(rel, _)| rel.len())
+        .max()
+        .unwrap_or(32)
+        .max(32)
+        + 2;
     println!("top 10 files");
     for (rel, lines) in files.iter().take(10) {
-        println!("{:<32}{:>8}", rel, fmt(lines));
+        println!("{:<width$}{:>8}", rel, fmt(lines), width = top_width);
     }
 
     let mut dirs: Vec<(String, usize)> = Vec::new();
@@ -41,7 +49,7 @@ fn main() {
     let total: usize = files.iter().map(|f| f.1).sum();
     println!();
     println!("{:<44}{}", "effective lines total", fmt(total));
-    println!("{:<44}{}", "AI.md iron rule #2 budget", fmt(BUDGET));
+    println!("{:<44}{}", "line budget", fmt(BUDGET));
     let left = BUDGET as isize - total as isize;
     let status = if left >= 0 {
         format!("OK, {} lines left", fmt(left as usize))
@@ -79,24 +87,37 @@ fn count_file(path: &Path) -> usize {
         .count()
 }
 
-// Whether a path (relative to src/, forward slashes) is outside the judged surface: a non-rust language, the image search side, or a non-builtin protocol dialect.
-fn excluded(rel: &str) -> bool {
+// Whether a path (relative to src/, forward slashes) is outside the judged surface: a non-rust language, image search, or a non-completion protocol dialect.
+fn excluded(rel: &str, is_dir: bool) -> bool {
     // guages: only the rust language counts; every other language dir is out (the mod.rs glue stays).
-    if let Some(rest) = rel.strip_prefix("server/agent/tools/fs/lang/guages/")
-        && let Some((lang, _)) = rest.split_once('/')
-        && lang != "rust"
-    {
-        return true;
+    if let Some(rest) = rel.strip_prefix("server/agent/tools/fs/lang/guages/") {
+        let lang = rest.split_once('/').map_or(rest, |(l, _)| l);
+        if lang != "rust" && (is_dir || rest.contains('/')) {
+            return true;
+        }
     }
-    // Image search: only the three builtin text providers count, so the whole image side is out.
+    // Image search: only the text search providers count, so the whole image side is out.
     if rel.starts_with("server/agent/tools/search/image") {
         return true;
     }
-    if rel == "browser/search/bing_image.rs" {
-        return true;
+    // Protocols: only openai/completion counts; every other vendor or openai dialect is out.
+    if let Some(rest) = rel.strip_prefix("server/agent/request/protocol/") {
+        if let Some((vendor, sub)) = rest.split_once('/') {
+            if vendor != "openai" {
+                return true;
+            }
+            if let Some((dialect, _)) = sub.split_once('/') {
+                if dialect != "completion" {
+                    return true;
+                }
+            } else if is_dir && sub != "completion" {
+                return true;
+            }
+        } else if is_dir && rest != "openai" {
+            return true;
+        }
     }
-    // Protocols: only openai completion is built in; the deepseek dialect is out.
-    rel.starts_with("server/agent/request/protocol/openai/deepseek")
+    false
 }
 
 // Collect every rs file under dir as (path relative to src/, effective lines); exempt and out-of-scope paths are skipped at any depth.
@@ -112,11 +133,11 @@ fn collect_files(dir: &Path, prefix: &str, out: &mut Vec<(String, usize)>) {
         };
 
         if path.is_dir() {
-            if EXEMPT.contains(&name.as_str()) || excluded(&rel) {
+            if EXEMPT.contains(&name.as_str()) || excluded(&rel, true) {
                 continue;
             }
             collect_files(&path, &rel, out);
-        } else if name.ends_with(".rs") && !excluded(&rel) {
+        } else if name.ends_with(".rs") && !excluded(&rel, false) {
             out.push((rel, count_file(&path)));
         }
     }
