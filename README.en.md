@@ -195,7 +195,7 @@ Additional out-of-the-box tooling:
 - External adapters: `adapters/` ships zero-heavy-dependency Python examples (Telegram, WeChat, Supervisor CLI, Quark Drive CLI) managed via `adapters.yml`.
 - History import: `scripts/import_deepseek.py` imports branched conversations exported from DeepSeek Web losslessly into MyPi's SQLite store.
 
-For full customization references, four-layer config precedence, and source-level extension rules, see [DIY.md](DIY.md) and [MAP.md](MAP.md).
+For full customization references, four-layer config precedence, and source-level extension rules, see [DIY.md](DIY.en.md) and [MAP.md](MAP.md).
 
 ## Benchmarks
 
