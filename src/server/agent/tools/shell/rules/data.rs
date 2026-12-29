@@ -9,8 +9,8 @@ use super::super::atoms::Dialect;
 use super::super::policy::Action;
 use super::super::primitives::glob;
 
-const POSIX: &str = include_str!("posix.toml");
-const PWSH: &str = include_str!("pwsh.toml");
+const POSIX: &str = include_str!("posix.yaml");
+const PWSH: &str = include_str!("pwsh.yaml");
 
 static POSIX_TABLE: OnceLock<Table> = OnceLock::new();
 static PWSH_TABLE: OnceLock<Table> = OnceLock::new();
@@ -216,7 +216,7 @@ const SHAPES: &[&str] = &[
 ];
 
 fn parse(text: &str) -> Table {
-    let file: File = toml::from_str(text).expect("the compiled-in shell rules parse");
+    let file: File = serde_yaml::from_str(text).expect("the compiled-in shell rules parse");
     let table = Table {
         engine: file.engine,
         spec: file.spec,

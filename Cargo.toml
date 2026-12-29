@@ -33,7 +33,6 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm"]
 signal-hook = "0.3"
 regex = { version = "1", default-features = false, features = ["std", "perf-literal", "unicode-case", "unicode-perl"] }
 quick-xml = "0.42"
-toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 include_dir = "0.7.4"
 # ---- 看图页 ----
 # 终端图像协议：Kitty / Sixel / iTerm2 / 半块字符；不启用 chafa，免得运行期动态链接 libchafa

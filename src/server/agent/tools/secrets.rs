@@ -1,4 +1,4 @@
-// The protected-name table: files no agent tool may read, change, or surface. One compiled `secrets.toml`, parsed once.
+// The protected-name table: files no agent tool may read, change, or surface. One compiled `secrets.yaml`, parsed once.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 // The compiled-in table; its names, suffixes and exemptions are the whole of what a protected file is.
-const TABLE: &str = include_str!("secrets.toml");
+const TABLE: &str = include_str!("secrets.yaml");
 
 // How strongly a shell token naming a protected file is judged: fixed high-confidence names block outright, ambiguous suffixes ask first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ struct Rules {
 }
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
-    let file: Rules = toml::from_str(TABLE).expect("the compiled-in protected names parse");
+    let file: Rules = serde_yaml::from_str(TABLE).expect("the compiled-in protected names parse");
     Rules {
         names: file
             .names
