@@ -25,7 +25,7 @@ MYPI_CONFIG_DIR=/tmp/mypi-exp XDG_DATA_HOME=/tmp/mypi-exp-data mypi
 
 在 `~/.config/mypi/profiles/` 或项目 `<project>/.mypi/profiles/` 下新建文件夹即可注册一个 Profile（支持多层子目录，例如 `profiles/team/review/` 会注册为 `team.review`）。会话开场前在 TUI 里用 `/profile <name>` 切换。
 
-一个 Profile 目录里可以按需放 4 个文件：
+一个 Profile 目录里可以按需放 3 个文件：
 
 - `system.md`：覆盖系统提示词。
 - `compact.md`：覆盖上下文压缩提示词（支持 `{{focus}}` 占位符）。
@@ -41,7 +41,6 @@ enabled:
   - memo
 ```
 
-- `config.yaml`：仅在该 Profile 生效的配置覆盖，例如开启严格审计或切换默认模型。
 
 小技巧：通过 `mypi --bridge` 创建会话时，桥接层会自动把 `profile` 设为适配器名（如果前端没显式指定）。所以你可以给 `webui`、`telegram`、`weixin` 各自准备一份 `profiles/<adapter>/system.md`，让不同终端里的助手拥有完全不同的语气与工具集。
 
@@ -123,10 +122,6 @@ config:
     pruneOnRewind: false
     platform:
       timezone: UTC+8
-      stamp:
-        enabled: true
-        prefix: "Last Time You Replied: {last}\n"
-        suffix: "\nSent From {now}"
   ui:
     lang: zh
     tui:
@@ -158,7 +153,6 @@ config:
 - `adapters/telegram/`：纯 Python 标准库 Telegram 机器人，支持图片/文档下载到本地工作区、单用户配对与 `host/attach` 保活。
 - `adapters/weixin/`：纯 Python 标准库微信机器人，支持扫码登录与加密媒体收发。
 - `adapters/supervisor/`：纯 Python 标准库多代理监工 CLI（`list`/`ask`/`wait`/`read`/`interrupt`），可让一个 AI 代理直接驱动另一个 MyPi 会话。
-- `adapters/quark/`：夸克网盘 CLI 封装，输出标准 JSON 供代理调用。
 
 在 `~/.config/mypi/adapters.yml` 中注册你的适配器后，`mypi --bridge` 还能自动托管它的启动与退出生命周期：
 
