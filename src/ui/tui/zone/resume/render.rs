@@ -1,11 +1,10 @@
 // Rendering for the session picker: the page chassis, filled with one block per session.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use ratatui::text::{Line, Span};
 use serde_json::json;
 
 use super::zone::{ResumeZone, Row, Scope};
+use crate::platform::time;
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::{bytes as byte_size, short};
 use crate::ui::tui::theme::fixed;
@@ -208,73 +207,20 @@ fn window(z: &ResumeZone, budget: usize) -> (usize, usize) {
 }
 
 fn age_text(stamp: &str, lang: Lang) -> String {
-    let Some(then) = stamp_epoch(stamp) else {
+    let Some(local) = time::parse_stamp(stamp) else {
         return stamp.to_string();
     };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(then);
+    let then = local - local_offset();
+    let now = time::unix_now();
     human_age(now.saturating_sub(then).max(0) as u64, lang)
-}
-
-// `started_at` is local wall time (`YYYY-MM-DD HH:MM:SS`); the local offset is subtracted so it compares with the epoch clock.
-fn stamp_epoch(stamp: &str) -> Option<i64> {
-    let (date, time) = stamp.split_once(' ')?;
-    let mut date = date.split('-');
-    let y = date.next()?.parse::<i64>().ok()?;
-    let m = date.next()?.parse::<i64>().ok()?;
-    let d = date.next()?.parse::<i64>().ok()?;
-    let mut time = time.split(':');
-    let hh = time.next()?.parse::<i64>().ok()?;
-    let mm = time.next()?.parse::<i64>().ok()?;
-    let ss = time.next()?.parse::<i64>().ok()?;
-    Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss - local_offset())
-}
-
-// Howard Hinnant's civil-date algorithm: days since 1970-01-01.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-// `UTC+8` / `GMT-5` / `UTC+8:30` → seconds east of UTC; anything else is UTC.
-fn parse_offset(name: &str) -> i64 {
-    let name = name.trim();
-    let Some(rest) = name
-        .strip_prefix("UTC")
-        .or_else(|| name.strip_prefix("GMT"))
-    else {
-        return 0;
-    };
-    let Some((sign, digits)) = rest.split_at_checked(1) else {
-        return 0;
-    };
-    let mult = match sign {
-        "+" => 1,
-        "-" => -1,
-        _ => return 0,
-    };
-    let (h, m) = digits.split_once(':').unwrap_or((digits, "0"));
-    let (Ok(h), Ok(m)) = (h.parse::<i64>(), m.parse::<i64>()) else {
-        return 0;
-    };
-    if h > 24 || m >= 60 {
-        return 0;
-    }
-    mult * (h * 3600 + m * 60)
 }
 
 // The offset the server answered; UTC until that answer lands.
 static OFFSET: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub(super) fn set_local_offset(name: &str) {
-    OFFSET.store(parse_offset(name), std::sync::atomic::Ordering::Relaxed);
+    let secs = i64::from(time::fixed_offset(name).unwrap_or(0));
+    OFFSET.store(secs, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn local_offset() -> i64 {

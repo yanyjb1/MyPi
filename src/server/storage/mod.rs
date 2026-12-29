@@ -20,5 +20,5 @@ pub use schema::SCHEMA_VERSION;
 pub use shape::{
     Block, BlockKind, Landed, NewBlock, Ref, RequestMeta, Row, Structure, Submit, Table,
 };
-pub use tree::{TurnUsage, UsageStamp};
+pub use tree::{TurnUsage, UsageStamp, contains_range_id, merge_ranges};
 pub use writer::Writer;

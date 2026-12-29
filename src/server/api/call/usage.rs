@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
 use crate::server::config::ResolvedModel;
-use crate::server::storage::{Reader, TurnUsage, UsageStamp};
+use crate::server::storage::{Reader, TurnUsage, UsageStamp, contains_range_id, merge_ranges};
 
 use super::estimate;
 
@@ -226,29 +226,6 @@ fn pair_of(turn: &TurnUsage) -> Option<(&str, &str)> {
     Some((turn.provider.as_deref()?, turn.model.as_deref()?))
 }
 
-// Merge overlapping or adjacent closed intervals into sorted disjoint ranges.
-fn merge_ranges(mut ranges: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
-    ranges.retain(|[lo, hi]| hi >= lo);
-    ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
-    let mut out: Vec<[i64; 2]> = Vec::with_capacity(ranges.len());
-    for [lo, hi] in ranges {
-        if let Some(last) = out.last_mut()
-            && lo <= last[1].saturating_add(1)
-        {
-            last[1] = last[1].max(hi);
-        } else {
-            out.push([lo, hi]);
-        }
-    }
-    out
-}
-
-// Whether a sorted disjoint interval list contains `id`.
-fn contains_id(ranges: &[[i64; 2]], id: i64) -> bool {
-    let idx = ranges.partition_point(|[lo, _]| *lo <= id);
-    idx > 0 && id <= ranges[idx - 1][1]
-}
-
 // Slice of sorted stamps falling within `[lo, hi]`.
 fn stamps_in(stamps: &[UsageStamp], [lo, hi]: [i64; 2]) -> &[UsageStamp] {
     let start = stamps.partition_point(|s| s.id < lo);
@@ -264,7 +241,7 @@ fn collect_subagents(reader: &Reader, tree_ranges: &[[i64; 2]]) -> Result<BTreeM
     let children: Vec<i64> = reader
         .anchored_sessions()?
         .into_iter()
-        .filter_map(|(id, anchor)| contains_id(tree_ranges, anchor).then_some(id))
+        .filter_map(|(id, anchor)| contains_range_id(tree_ranges, anchor).then_some(id))
         .collect();
     if children.is_empty() {
         return Ok(BTreeMap::new());

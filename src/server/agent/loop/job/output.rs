@@ -122,10 +122,7 @@ impl OutputFile {
             return Ok(());
         }
         let clean = crate::ansi::strip_ansi(text);
-        let mut take = clean.len().min(self.max - self.bytes);
-        while !clean.is_char_boundary(take) {
-            take -= 1;
-        }
+        let take = clean.floor_char_boundary(self.max - self.bytes);
         if take < clean.len() {
             self.truncated = true;
         }

@@ -268,31 +268,7 @@ fn collect_inline_pwsh(words: &[String], subs: &mut Vec<String>) {
 
 // Decode a PowerShell `-EncodedCommand` payload (standard Base64 over UTF-16LE bytes).
 fn decode_utf16le_base64(input: &str) -> Option<String> {
-    let mut raw: Vec<u8> = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buf = 0u32;
-    let mut bits = 0u8;
-    for b in input.bytes() {
-        if b.is_ascii_whitespace() {
-            continue;
-        }
-        if b == b'=' {
-            break;
-        }
-        let val = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        buf = (buf << 6) | u32::from(val);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            raw.push(((buf >> bits) & 0xff) as u8);
-        }
-    }
+    let raw = crate::platform::base64::decode(input).ok()?;
     let (pairs, rem) = raw.as_chunks::<2>();
     if pairs.is_empty() || !rem.is_empty() {
         return None;

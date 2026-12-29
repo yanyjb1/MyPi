@@ -137,7 +137,7 @@ fn run(env: &mut Env, args: &Args, _progress: &mut dyn FnMut(ToolProgress)) -> R
 
     let site = site_name(&page.url);
     let path = save_file(&site, ext, body.as_bytes())?;
-    let cut = floor_char_boundary(&body, PREVIEW_LIMIT);
+    let cut = body.floor_char_boundary(PREVIEW_LIMIT);
     let preview = &body[..cut];
     Ok(ToolOutput::text(format!(
         "{header}saved ({} bytes): {}\n\n{preview}\n\n... (truncated; use `read` on {} for the rest)",
@@ -306,15 +306,4 @@ fn save_file(stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
         return Ok(path);
     }
     Err(anyhow!("no free name left in {}", dir.display()))
-}
-
-fn floor_char_boundary(s: &str, max: usize) -> usize {
-    if max >= s.len() {
-        return s.len();
-    }
-    let mut at = max;
-    while at > 0 && !s.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
 }

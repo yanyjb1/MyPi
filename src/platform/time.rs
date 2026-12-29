@@ -67,7 +67,7 @@ fn system_zone() -> Option<Zone> {
 }
 
 // `UTC+8` / `GMT-5` / `UTC+8:30` → the seconds to add to UTC for local time.
-fn fixed_offset(name: &str) -> Option<i32> {
+pub(crate) fn fixed_offset(name: &str) -> Option<i32> {
     let name = name.trim();
     let rest = name
         .strip_prefix("UTC")
@@ -216,7 +216,12 @@ pub fn stamp_at(at: std::time::SystemTime) -> String {
         .unwrap_or(0);
     stamp_from_unix(unix + local_zone().offset_at(unix) as i64)
 }
-// `YYYY-MM-DD HH:MM:SS` for a Unix timestamp **already shifted into local time**: the civil-date arithmetic never touches the clock.
+// `YYYY-MM-DD HH:MM:SS` for one Unix timestamp in the process's zone.
+pub(crate) fn stamp_unix(unix: i64) -> String {
+    stamp_from_unix(unix + local_zone().offset_at(unix) as i64)
+}
+
+// `YYYY-MM-DD HH:MM:SS` for a Unix timestamp already shifted into local time.
 fn stamp_from_unix(local: i64) -> String {
     let days = local.div_euclid(86_400);
     let secs = local.rem_euclid(86_400);
@@ -243,8 +248,8 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-// Local `YYYY-MM-DD HH:MM:SS` → seconds (treated as UTC; the inverse of [`stamp_from_unix`]). `None` when unreadable.
-fn parse_stamp(stamp: &str) -> Option<i64> {
+// Local `YYYY-MM-DD HH:MM:SS` → seconds (treated as UTC; the inverse of `stamp_from_unix`). `None` when unreadable.
+pub(crate) fn parse_stamp(stamp: &str) -> Option<i64> {
     let b = stamp.as_bytes();
     if b.len() < 19 {
         return None;

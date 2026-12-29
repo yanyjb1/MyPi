@@ -14,7 +14,7 @@ use crate::server::agent::tools::contract::view::{
 };
 use crate::server::agent::tools::mcp::bridge::McpBridge;
 use crate::server::storage::query::{Cond, Order, Query, Sheet, Val};
-use crate::server::storage::{ReadPool, Reader};
+use crate::server::storage::{ReadPool, Reader, merge_ranges};
 
 // One database pool, plus the handles the loop builds as sessions come alive.
 pub struct Db {
@@ -277,23 +277,6 @@ fn query_calls(
         query = query.limit(limit);
     }
     records(reader, reader.query(&query)?, &ranges)
-}
-
-// Collapse overlapping or adjacent intervals into sorted disjoint ranges.
-fn merge_ranges(mut ranges: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
-    ranges.retain(|[lo, hi]| hi >= lo);
-    ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
-    let mut out: Vec<[i64; 2]> = Vec::with_capacity(ranges.len());
-    for [lo, hi] in ranges {
-        if let Some(last) = out.last_mut()
-            && lo <= last[1].saturating_add(1)
-        {
-            last[1] = last[1].max(hi);
-        } else {
-            out.push([lo, hi]);
-        }
-    }
-    out
 }
 
 // Keep only the part of every range inside `bounds`.

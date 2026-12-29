@@ -75,12 +75,6 @@ impl Reader {
         Ok(out)
     }
 
-    // Read every branch sharing the same root as `session` as a flat array of linear structures.
-    pub fn tree_branches(&self, session: i64) -> Result<Vec<Value>> {
-        let (_, _, branches) = self.tree_init(session, 0)?;
-        Ok(branches)
-    }
-
     // Read the active session's structure, its newest `latest` blocks, and every sibling branch in one pass.
     pub fn tree_init(
         &self,
@@ -266,84 +260,60 @@ impl Reader {
         ranges: Option<&[[i64; 2]]>,
         name: Option<&str>,
     ) -> Result<Vec<(i64, String, String, String)>> {
-        match (ranges, name) {
-            (None, None) => {
-                let mut stmt = self.conn().prepare_cached(
-                    "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL ORDER BY id",
-                )?;
-                let rows =
-                    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        let map_row = |r: &rusqlite::Row<'_>| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<i64>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        };
+        let rows: Vec<_> = match ranges {
+            None => {
+                let sql = if name.is_some() {
+                    "SELECT id, anchor, name, content, ts FROM memos WHERE anchor IS NULL AND name = ?1 ORDER BY id"
+                } else {
+                    "SELECT id, anchor, name, content, ts FROM memos WHERE anchor IS NULL ORDER BY id"
+                };
+                let mut stmt = self.conn().prepare_cached(sql)?;
+                if let Some(name) = name {
+                    stmt.query_map([name], map_row)?
+                        .collect::<rusqlite::Result<_>>()?
+                } else {
+                    stmt.query_map([], map_row)?
+                        .collect::<rusqlite::Result<_>>()?
+                }
             }
-            (None, Some(name)) => {
-                let mut stmt = self.conn().prepare_cached(
-                    "SELECT id, name, content, ts FROM memos WHERE anchor IS NULL AND name = ?1 ORDER BY id",
-                )?;
-                let rows =
-                    stmt.query_map([name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-            }
-            (Some(ranges), None) => {
+            Some(ranges) => {
                 if ranges.is_empty() {
                     return Ok(Vec::new());
                 }
-                let min_id = ranges[0][0];
-                let max_id = ranges[ranges.len() - 1][1];
-                let mut stmt = self.conn().prepare_cached(
-                    "SELECT id, anchor, name, content, ts
-                       FROM memos
-                      WHERE anchor BETWEEN ?1 AND ?2
-                      ORDER BY id",
-                )?;
-                let rows = stmt.query_map([min_id, max_id], |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                    ))
-                })?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let (id, anchor, name, content, ts) = row?;
-                    if contains_range_id(ranges, anchor) {
-                        out.push((id, name, content, ts));
-                    }
+                let (min_id, max_id) = (ranges[0][0], ranges[ranges.len() - 1][1]);
+                let sql = if name.is_some() {
+                    "SELECT id, anchor, name, content, ts FROM memos WHERE anchor BETWEEN ?1 AND ?2 AND name = ?3 ORDER BY id"
+                } else {
+                    "SELECT id, anchor, name, content, ts FROM memos WHERE anchor BETWEEN ?1 AND ?2 ORDER BY id"
+                };
+                let mut stmt = self.conn().prepare_cached(sql)?;
+                if let Some(name) = name {
+                    stmt.query_map(rusqlite::params![min_id, max_id, name], map_row)?
+                        .collect::<rusqlite::Result<_>>()?
+                } else {
+                    stmt.query_map([min_id, max_id], map_row)?
+                        .collect::<rusqlite::Result<_>>()?
                 }
-                Ok(out)
             }
-            (Some(ranges), Some(name)) => {
-                if ranges.is_empty() {
-                    return Ok(Vec::new());
-                }
-                let min_id = ranges[0][0];
-                let max_id = ranges[ranges.len() - 1][1];
-                let mut stmt = self.conn().prepare_cached(
-                    "SELECT id, anchor, name, content, ts
-                       FROM memos
-                      WHERE anchor BETWEEN ?1 AND ?2 AND name = ?3
-                      ORDER BY id",
-                )?;
-                let rows = stmt.query_map(rusqlite::params![min_id, max_id, name], |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                    ))
-                })?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let (id, anchor, name, content, ts) = row?;
-                    if contains_range_id(ranges, anchor) {
-                        out.push((id, name, content, ts));
-                    }
-                }
-                Ok(out)
-            }
-        }
+        };
+        Ok(rows
+            .into_iter()
+            .filter(|(_, anchor, ..)| match (ranges, anchor) {
+                (Some(r), Some(a)) => contains_range_id(r, *a),
+                (None, None) => true,
+                _ => false,
+            })
+            .map(|(id, _, name, content, ts)| (id, name, content, ts))
+            .collect())
     }
 
     // List every subagent session id paired with its anchor block id.
@@ -408,7 +378,25 @@ impl Reader {
     }
 }
 
-fn contains_range_id(ranges: &[[i64; 2]], id: i64) -> bool {
+// Collapse overlapping or adjacent closed intervals into sorted disjoint ranges.
+pub fn merge_ranges(mut ranges: Vec<[i64; 2]>) -> Vec<[i64; 2]> {
+    ranges.retain(|[lo, hi]| hi >= lo);
+    ranges.sort_unstable_by_key(|[lo, hi]| (*lo, *hi));
+    let mut out: Vec<[i64; 2]> = Vec::with_capacity(ranges.len());
+    for [lo, hi] in ranges {
+        if let Some(last) = out.last_mut()
+            && lo <= last[1].saturating_add(1)
+        {
+            last[1] = last[1].max(hi);
+        } else {
+            out.push([lo, hi]);
+        }
+    }
+    out
+}
+
+// Whether a sorted disjoint interval list contains `id`.
+pub fn contains_range_id(ranges: &[[i64; 2]], id: i64) -> bool {
     let idx = ranges.partition_point(|[lo, _]| *lo <= id);
     idx > 0 && id <= ranges[idx - 1][1]
 }

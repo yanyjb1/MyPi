@@ -120,25 +120,7 @@ fn same_site(host: &str, site: &str) -> bool {
 
 // The text a base64url payload stands for, when it is UTF-8 that starts an address.
 fn base64url(payload: &str) -> Option<String> {
-    let mut acc: u32 = 0;
-    let mut bits = 0u32;
-    let mut out = Vec::with_capacity(payload.len() * 3 / 4);
-    for byte in payload.trim_end_matches('=').bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => (byte - b'A') as u32,
-            b'a'..=b'z' => (byte - b'a') as u32 + 26,
-            b'0'..=b'9' => (byte - b'0') as u32 + 52,
-            b'-' | b'+' => 62,
-            b'_' | b'/' => 63,
-            _ => return None,
-        };
-        acc = (acc << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
+    let out = crate::platform::base64::decode(payload).ok()?;
     let text = String::from_utf8(out).ok()?;
     text.starts_with("http").then_some(text)
 }

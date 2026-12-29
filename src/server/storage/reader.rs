@@ -89,15 +89,6 @@ impl Reader {
         )
     }
 
-    // One turn row.
-    pub fn turn(&self, turn_id: i64) -> Result<Option<Value>> {
-        self.one(
-            &format!("SELECT {TURN_COLS} {TURN_FROM} WHERE t.turn_id = ?1"),
-            [turn_id],
-            |r| Ok(turn_json(turn_from_row(r)?)),
-        )
-    }
-
     // Every block id the session's list references, as closed intervals in list order.
     pub fn ranges(&self, session: i64) -> Result<Vec<[i64; 2]>> {
         let mut stmt = self.conn().prepare_cached(&format!(
@@ -190,34 +181,6 @@ impl Reader {
         Ok(out)
     }
 
-    // One block.
-    pub fn block(&self, id: i64) -> Result<Option<Value>> {
-        self.one(
-            &format!("SELECT {BLOCK_COLS} FROM blocks WHERE block_id = ?1"),
-            [id],
-            |r| Ok(block_json(block_from_row(r)?)),
-        )
-    }
-
-    // The artifact an oversized tool output spilled into.
-    pub fn artifact(&self, block_id: i64) -> Result<Option<Value>> {
-        self.one(
-            "SELECT name, total_lines, content, hash, reference
-               FROM artifacts WHERE block_id = ?1",
-            [block_id],
-            |r| {
-                Ok(json!({
-                    "block_id": block_id,
-                    "name": r.get::<_, String>(0)?,
-                    "total_lines": r.get::<_, i64>(1)?,
-                    "content": r.get::<_, String>(2)?,
-                    "hash": r.get::<_, String>(3)?,
-                    "reference": r.get::<_, String>(4)?,
-                }))
-            },
-        )
-    }
-
     // Every artifact row a reference spelling matches. Equal text may have several block rows; they carry the same reference and content.
     pub fn artifacts_by_ref(&self, reference: &str) -> Result<Vec<Value>> {
         self.rows(
@@ -232,40 +195,6 @@ impl Reader {
                     "content": r.get::<_, String>(3)?,
                     "hash": r.get::<_, String>(4)?,
                     "reference": r.get::<_, String>(5)?,
-                }))
-            },
-        )
-    }
-
-    // Every memo version, oldest first; `anchor` is null for the global scope.
-    pub fn memos(&self) -> Result<Vec<Value>> {
-        self.rows(
-            "SELECT id, anchor, name, content, ts FROM memos ORDER BY id",
-            rusqlite::params![],
-            |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?,
-                    "anchor": r.get::<_, Option<i64>>(1)?,
-                    "name": r.get::<_, String>(2)?,
-                    "content": r.get::<_, String>(3)?,
-                    "ts": r.get::<_, String>(4)?,
-                }))
-            },
-        )
-    }
-
-    // Every alias, oldest first.
-    pub fn aliases(&self) -> Result<Vec<Value>> {
-        self.rows(
-            "SELECT id, anchor, name, command, ts FROM aliases ORDER BY id",
-            rusqlite::params![],
-            |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?,
-                    "anchor": r.get::<_, i64>(1)?,
-                    "name": r.get::<_, String>(2)?,
-                    "command": r.get::<_, String>(3)?,
-                    "ts": r.get::<_, String>(4)?,
                 }))
             },
         )
@@ -312,11 +241,6 @@ impl Reader {
                     let marks = vec!["?"; values.len()].join(", ");
                     parts.push(format!("{column} IN ({marks})"));
                     params.extend(values.iter().map(bind));
-                }
-                Cond::Contains(column, text) => {
-                    let column = column_of(plan, column)?;
-                    parts.push(format!("{column} LIKE '%' || ? || '%'"));
-                    params.push(Sql::Text(text.clone()));
                 }
                 Cond::Within(column, ranges) => {
                     let column = column_of(plan, column)?;

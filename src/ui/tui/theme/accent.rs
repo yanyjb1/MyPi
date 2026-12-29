@@ -54,14 +54,10 @@ impl Accent {
         }
     }
 
-    /// Read one back from the frame that carries it.
+    // Read one back from the frame that carries it.
     pub fn parse(spec: &str) -> Option<Accent> {
         let hex = spec.strip_prefix('#')?;
-        if hex.len() != 6 {
-            return None;
-        }
-        let byte = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok();
-        Some(Accent::of(Color::Rgb(byte(0)?, byte(2)?, byte(4)?)))
+        Some(Accent::of(super::syntax::hex_color(hex)?))
     }
 
     pub fn color(self) -> Color {

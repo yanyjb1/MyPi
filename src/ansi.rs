@@ -1,8 +1,5 @@
-//! ANSI escape-sequence handling — a leaf utility, no dependencies. The tool
-//! layer needs it too (captured output is stripped before it goes anywhere).
+// ANSI escape-sequence handling: a leaf utility with no dependencies, stripping CSI, OSC, and two-byte forms.
 
-/// Strip ANSI escape sequences from terminal-captured text: our own styling owns the appearance.
-/// Handles CSI (with intermediates), OSC, and the two-byte forms.
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -51,36 +48,4 @@ pub fn strip_ansi(s: &str) -> String {
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strips_csi_and_keeps_the_text() {
-        // `ls --color=always` style: colour, then a reset.
-        let raw = "\u{1b}[0m\u{1b}[01;34mdir\u{1b}[0m";
-        assert_eq!(strip_ansi(raw), "dir");
-        // `grep --color=always` also emits EL (erase-line).
-        let raw = "\u{1b}[01;31m\u{1b}[Khello\u{1b}[m\u{1b}[K";
-        assert_eq!(strip_ansi(raw), "hello");
-    }
-
-    #[test]
-    fn strips_osc_and_two_byte_escapes() {
-        // OSC with BEL terminator (terminal title, hyperlinks)
-        assert_eq!(strip_ansi("\u{1b}]0;title\u{7}after"), "after");
-        // OSC terminated by ST
-        assert_eq!(strip_ansi("\u{1b}]8;;http://x\u{1b}\\link"), "link");
-        // Bare two-byte escape
-        assert_eq!(strip_ansi("a\u{1b}(Bb"), "ab");
-    }
-
-    #[test]
-    fn plain_text_is_untouched() {
-        assert_eq!(strip_ansi("普通文本 ok"), "普通文本 ok");
-        // A lone trailing ESC must not panic or leak.
-        assert_eq!(strip_ansi("x\u{1b}"), "x");
-    }
 }

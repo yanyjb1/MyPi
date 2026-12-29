@@ -83,9 +83,9 @@ fn resolve(head: &str, base: &str) -> PathBuf {
         };
     }
     if let Some(rest) = head.strip_prefix('~')
-        && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        && let Some(home) = crate::platform::env::home()
     {
-        return Path::new(&home).join(rest.trim_start_matches(['/', '\\']));
+        return home.join(rest.trim_start_matches(['/', '\\']));
     }
     let named = Path::new(head);
     if named.is_absolute() || base.is_empty() {

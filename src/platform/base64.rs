@@ -27,15 +27,15 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
     out
 }
 
-// Standard base64 decoding; ignores ASCII whitespace and accepts padded or unpadded input.
+// Base64 decoding (standard and URL-safe); ignores ASCII whitespace and accepts padded or unpadded input.
 pub(crate) fn decode(s: &str) -> Result<Vec<u8>> {
     fn val(c: u8) -> Option<u32> {
         match c {
             b'A'..=b'Z' => Some((c - b'A') as u32),
             b'a'..=b'z' => Some((c - b'a') as u32 + 26),
             b'0'..=b'9' => Some((c - b'0') as u32 + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
             _ => None,
         }
     }

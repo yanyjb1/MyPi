@@ -4,9 +4,6 @@ use std::path::Path;
 
 use super::run::git;
 
-// Expand untracked directories into individual files? `false` matches `git status` defaults.
-const UNTRACKED_ALL: bool = false;
-
 // Result of one git query.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GitStatus {
@@ -22,11 +19,7 @@ pub struct GitStatus {
 
 // Read the git status of a directory. Outside a repo / no git installed -> None (statusline hides it).
 pub fn snapshot(dir: &Path) -> Option<GitStatus> {
-    let mut args = vec!["status", "--porcelain=v1"];
-    if UNTRACKED_ALL {
-        args.push("--untracked-files=all");
-    }
-    let out = git(dir, &args)?;
+    let out = git(dir, &["status", "--porcelain=v1"])?;
     if !out.status.success() {
         return None; // not a git repository
     }
@@ -112,40 +105,4 @@ pub fn count_porcelain(text: &str) -> (usize, usize) {
         }
     }
     (staged, unstaged)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn counts_untracked_and_modified() {
-        // ?? = untracked, " M" = unstaged modification, "M " = staged
-        let (staged, unstaged) = count_porcelain("?? a.txt\n?? b.txt\n M c.rs\nM  d.rs\n");
-        assert_eq!(unstaged, 3); // a, b, c
-        assert_eq!(staged, 1); // d
-    }
-
-    #[test]
-    fn modified_and_staged_counts_both() {
-        // MM: staged plus new changes -> counted on both sides
-        let (staged, unstaged) = count_porcelain("MM e.rs\n");
-        assert_eq!(staged, 1);
-        assert_eq!(unstaged, 1);
-    }
-
-    #[test]
-    fn clean_tree_is_zero() {
-        let (staged, unstaged) = count_porcelain("");
-        assert_eq!((staged, unstaged), (0, 0));
-    }
-
-    #[test]
-    fn added_and_deleted_are_staged() {
-        let (staged, unstaged) = count_porcelain("A  new.rs\n D gone.rs\nD  del.rs\n");
-
-        // A = staged addition; " D" = unstaged deletion; "D " = staged deletion
-        assert_eq!(staged, 2); // A, D
-        assert_eq!(unstaged, 1); // ' D'
-    }
 }

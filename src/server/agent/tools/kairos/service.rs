@@ -227,7 +227,7 @@ fn status(status: &Status) -> ToolOutput {
         "duration": status.duration,
         "bytes": status.bytes,
         "truncated": status.truncated,
-        "next": status.next.map(stamp),
+        "next": status.next.map(crate::platform::time::stamp_unix),
         "remaining": status.remaining,
         "skipped": status.skipped,
         "label": &status.label,
@@ -238,9 +238,4 @@ fn status(status: &Status) -> ToolOutput {
 fn memo(value: Value) -> ToolOutput {
     let text = serde_json::to_string_pretty(&value).unwrap_or_default();
     ToolOutput::with_memo(text, value)
-}
-
-fn stamp(unix: i64) -> String {
-    let (y, m, d, h, min, s) = crate::platform::time::local_parts(unix);
-    format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}")
 }

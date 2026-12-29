@@ -1,14 +1,11 @@
-//! A generic read plan: a sheet, some columns, a conjunction of conditions. The reader turns it
-//! into SQL; callers bind names and values and never write SQL.
+// A generic read plan: a sheet, some columns, a conjunction of conditions; callers bind names and values and never write SQL.
 
-/// One table that may be read this way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
     Blocks,
     Memos,
     Aliases,
     Sessions,
-    Turns,
     Cwds,
 }
 
@@ -19,7 +16,6 @@ impl Sheet {
             Sheet::Memos => "memos",
             Sheet::Aliases => "aliases",
             Sheet::Sessions => "sessions",
-            Sheet::Turns => "turns",
             Sheet::Cwds => "cwd_history",
         }
     }
@@ -76,11 +72,6 @@ impl Sheet {
                 ("meta", "meta"),
                 ("parent", "parent"),
             ],
-            Sheet::Turns => &[
-                ("turn_id", "turn_id"),
-                ("ranges", "blocks"),
-                ("stop_reason", "stop_reason"),
-            ],
             Sheet::Cwds => &[
                 ("session_id", "session_id"),
                 ("turn_id", "turn_id"),
@@ -110,9 +101,6 @@ pub enum Val {
 pub enum Cond {
     Eq(&'static str, Val),
     In(&'static str, Vec<Val>),
-    /// `LIKE '%text%'`.
-    Contains(&'static str, String),
-    /// Membership in any of the intervals.
     Within(&'static str, Vec<[i64; 2]>),
     Null(&'static str),
 }

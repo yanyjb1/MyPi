@@ -335,7 +335,7 @@ impl JobService {
     fn schedule_receipt(&self, id: Id, at: i64) -> Result<port::Receipt> {
         self.ensure()?;
         scheduler::ring(&self.bell);
-        let at = stamp(at);
+        let at = time::stamp_unix(at);
         Ok(port::Receipt {
             id: id.to_string(),
             text: format!("{id} created for {at}"),
@@ -380,9 +380,4 @@ fn rounds_of(reader: &ReadPool, session: Option<i64>) -> i64 {
 // One id as the model wrote it.
 fn parse_id(text: &str) -> Result<Id> {
     Id::parse(text).ok_or_else(|| anyhow::anyhow!("`id` must look like `k1`, `s1`, or `s1.1`"))
-}
-
-fn stamp(unix: i64) -> String {
-    let (y, m, d, h, min, s) = time::local_parts(unix);
-    format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}")
 }

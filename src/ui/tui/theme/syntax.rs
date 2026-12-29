@@ -87,7 +87,7 @@ fn paint(raw: &Value, vars: Option<&Value>, depth: u8) -> Option<Color> {
         .and_then(|next| paint(next, vars, depth + 1))
 }
 
-fn hex_color(hex: &str) -> Option<Color> {
+pub(super) fn hex_color(hex: &str) -> Option<Color> {
     if hex.len() != 6 {
         return None;
     }
