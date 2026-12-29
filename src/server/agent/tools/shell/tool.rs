@@ -1,10 +1,8 @@
 // The `shell` tool: raw text through the gate, then one shell line.
 
-use std::path::Path;
-
 use anyhow::Result;
 
-use super::{admit, atoms::Dialect, guard, runner};
+use super::{admit, atoms::Dialect, runner};
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;
 use crate::server::agent::tools::contract::view::CallRecord;
@@ -38,7 +36,7 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
     let admitted = admit::admit(env, "shell", raw)?;
     // A line that only reads leaves every page this batch has read standing.
     let dialect = Dialect::of(&env.defaults.shell.backend);
-    if !guard::reads_only(&admitted.cmd, dialect) {
+    if !admitted.reads_only {
         env.run.lang.clear();
     }
 
@@ -59,7 +57,7 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
     };
     // A stop is the front door's to report; a deadline has no one else to speak for it.
     let mut out = ToolOutput::text(text);
-    if let Some(coords) = code_memo(Path::new("command.sh"), &command) {
+    if let Some(coords) = code_memo(dialect.pseudo_path(), &command) {
         out.memo = serde_json::from_str(&coords).ok();
     }
     Ok(match exit.killed && !exit.canceled {

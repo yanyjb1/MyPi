@@ -1,8 +1,29 @@
 // The effective working directory a command line runs in, and how a path target resolves against it and crosses the licensed zones.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 use super::atoms::Dialect;
+
+static TEMP_ROOTS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+
+fn temp_roots() -> &'static (PathBuf, PathBuf) {
+    TEMP_ROOTS.get_or_init(|| {
+        let tmp = crate::platform::env::temp_dir();
+        let canon = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        (tmp, canon)
+    })
+}
+
+fn is_home_ref(lower: &str) -> bool {
+    matches!(
+        lower,
+        "~" | "$home" | "${home}" | "$env:userprofile" | "%userprofile%"
+    ) || lower.starts_with("~/")
+        || lower.starts_with("~\\")
+        || lower.starts_with("$home/")
+        || lower.starts_with("${home}/")
+}
 
 // The directory a command acts in: a known path, or one a static reader cannot pin down.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,13 +68,8 @@ pub(crate) fn advance(verb: &str, args: &[&str], dialect: Dialect, current: &Cwd
 // A literal directory argument made absolute against the effective directory, or tainted when it cannot be.
 fn resolve_dir(target: &str, current: &Cwd) -> Cwd {
     let t = target.to_ascii_lowercase();
-    if matches!(
-        t.as_str(),
-        "~" | "-" | "$home" | "${home}" | "$env:userprofile" | "%userprofile%"
-    ) || t.starts_with("~/")
-        || t.starts_with("~\\")
-        || t.starts_with("$home/")
-        || t.starts_with("${home}/")
+    if t == "-"
+        || is_home_ref(&t)
         || target.contains('$')
         || target.contains('`')
         || target.contains('(')
@@ -71,15 +87,7 @@ fn resolve_dir(target: &str, current: &Cwd) -> Cwd {
 // Whether a target path escapes both licensed zones (the session workspace and the system temp dir).
 // A relative target is resolved against the effective directory first; a tainted directory flags it out.
 pub(crate) fn escapes_zone(target: &str, cwd: &Cwd, zone: &Path) -> bool {
-    let t = target.to_ascii_lowercase();
-    if matches!(
-        t.as_str(),
-        "~" | "$home" | "${home}" | "$env:userprofile" | "%userprofile%"
-    ) || t.starts_with("~/")
-        || t.starts_with("~\\")
-        || t.starts_with("$home/")
-        || t.starts_with("${home}/")
-    {
+    if is_home_ref(&target.to_ascii_lowercase()) {
         return true;
     }
     let abs = match cwd {
@@ -88,10 +96,9 @@ pub(crate) fn escapes_zone(target: &str, cwd: &Cwd, zone: &Path) -> bool {
         Cwd::Tainted => return true,
     };
     let resolved = abs.canonicalize().unwrap_or(abs);
-    let tmp = crate::platform::env::temp_dir();
-    let tmp_canon = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
-    let in_tmp = resolved.starts_with(&tmp) || resolved.starts_with(&tmp_canon);
-    let is_tmp_root = resolved == tmp || resolved == tmp_canon;
+    let (tmp, tmp_canon) = temp_roots();
+    let in_tmp = resolved.starts_with(tmp) || resolved.starts_with(tmp_canon);
+    let is_tmp_root = resolved == *tmp || resolved == *tmp_canon;
     !(resolved.starts_with(zone) || (in_tmp && !is_tmp_root))
 }
 

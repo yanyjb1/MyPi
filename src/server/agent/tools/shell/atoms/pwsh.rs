@@ -1,6 +1,8 @@
 // PowerShell atomic command splitter: quotes, here-strings, `#` / `<#...#>` comments, backtick escapes and `$(...)`.
 
-use super::types::{Atom, AtomBuilder, MAX_DEPTH, extract_subs, take_balanced_paren};
+use super::super::primitives::verb_key;
+use super::super::rules::{table, verb_index};
+use super::types::{Atom, AtomBuilder, Dialect, MAX_DEPTH, extract_subs, take_balanced_paren};
 
 // Leading PowerShell control keywords that introduce a clause rather than a command verb.
 const LEAD_KEYWORDS: &[&str] = &[
@@ -219,14 +221,12 @@ fn strip_leads(words: &mut Vec<String>) {
 }
 
 fn collect_inline_pwsh(words: &[String], subs: &mut Vec<String>) {
-    let Some(first) = words.first() else {
+    let Some(i) = verb_index(words, table(Dialect::Pwsh)) else {
         return;
     };
-    let base = first.rsplit(['/', '\\']).next().unwrap_or(first);
-    let lower = base.to_ascii_lowercase();
-    let verb = lower.strip_suffix(".exe").unwrap_or(&lower);
-    if matches!(verb, "iex" | "invoke-expression") {
-        let rest = words[1..]
+    let verb = verb_key(&words[i]);
+    if matches!(verb.as_str(), "iex" | "invoke-expression") {
+        let rest = words[i + 1..]
             .iter()
             .filter(|w| !w.eq_ignore_ascii_case("-command"))
             .cloned()
@@ -237,8 +237,8 @@ fn collect_inline_pwsh(words: &[String], subs: &mut Vec<String>) {
         }
         return;
     }
-    if matches!(verb, "pwsh" | "powershell") {
-        let mut j = 1usize;
+    if matches!(verb.as_str(), "pwsh" | "powershell") {
+        let mut j = i + 1;
         while j < words.len() {
             let flag = words[j].to_ascii_lowercase();
             if matches!(flag.as_str(), "-c" | "-cmd" | "-command") {

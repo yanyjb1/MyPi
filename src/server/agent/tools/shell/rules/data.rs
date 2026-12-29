@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de};
 
 use super::super::atoms::Dialect;
 use super::super::policy::Action;
@@ -95,9 +95,9 @@ pub(crate) struct Arm {
     #[serde(default)]
     pub asks: Vec<Ask>,
     #[serde(default)]
-    pub shape: Vec<String>,
+    pub shape: Vec<ShapeCheck>,
     #[serde(default)]
-    pub predicate: Option<String>,
+    pub predicate: Option<Predicate>,
     #[serde(default)]
     pub raw: Vec<Vec<String>>,
 }
@@ -106,11 +106,84 @@ pub(crate) struct Arm {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Ask {
-    pub slot: String,
+    pub slot: Slot,
     #[serde(default)]
     pub mode: Mode,
     #[serde(default)]
     pub of: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Slot {
+    Wrap,
+    Verb,
+    Sub,
+    Arg,
+    Flag,
+    Value,
+    Pair,
+    Dash,
+    Redirect,
+    Word,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    PipedIn,
+    Heredoc,
+    HasArgs,
+    FromDownload,
+    Shell,
+    RedirectReal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ShapeCheck {
+    pub kind: Shape,
+    pub negated: bool,
+}
+
+impl<'de> Deserialize<'de> for ShapeCheck {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        let (negated, name) = match raw.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, raw.as_str()),
+        };
+        let kind = match name {
+            "piped_in" => Shape::PipedIn,
+            "heredoc" => Shape::Heredoc,
+            "has_args" => Shape::HasArgs,
+            "from_download" => Shape::FromDownload,
+            "shell" => Shape::Shell,
+            "redirect_real" => Shape::RedirectReal,
+            other => {
+                return Err(de::Error::unknown_variant(
+                    other,
+                    &[
+                        "piped_in",
+                        "heredoc",
+                        "has_args",
+                        "from_download",
+                        "shell",
+                        "redirect_real",
+                    ],
+                ));
+            }
+        };
+        Ok(Self { kind, negated })
+    }
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Predicate {
+    SystemRoot,
+    OutOfZone,
+    RmRecursive,
+    MvOutOfZone,
+    BulkDelete,
 }
 
 #[derive(Debug, Deserialize, Default, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +225,7 @@ impl Table {
             r.arm.iter().any(|a| {
                 a.asks
                     .iter()
-                    .any(|q| q.slot == "verb" && q.of.iter().any(|g| glob(g, verb, true)))
+                    .any(|q| q.slot == Slot::Verb && q.of.iter().any(|g| glob(g, verb, true)))
             })
         })
     }
@@ -205,50 +278,12 @@ struct File {
     rule: Vec<Row>,
 }
 
-const SLOTS: &[&str] = &[
-    "wrap", "verb", "sub", "arg", "flag", "value", "pair", "dash", "redirect", "word",
-];
-const SHAPES: &[&str] = &[
-    "piped_in",
-    "heredoc",
-    "has_args",
-    "from_download",
-    "shell",
-    "redirect_real",
-];
-
 fn parse(text: &str) -> Table {
     let file: File = serde_yaml::from_str(text).expect("the compiled-in shell rules parse");
-    let table = Table {
+    Table {
         engine: file.engine,
         spec: file.spec,
         rows: file.rule,
-    };
-    validate(&table);
-    table
-}
-
-// A misspelt slot or shape fails the first classification instead of quietly never matching.
-fn validate(table: &Table) {
-    for row in &table.rows {
-        for arm in &row.arm {
-            for ask in &arm.asks {
-                assert!(
-                    SLOTS.contains(&ask.slot.as_str()),
-                    "unknown slot {} in {}",
-                    ask.slot,
-                    row.id
-                );
-            }
-            for shape in &arm.shape {
-                let name = shape.strip_prefix('!').unwrap_or(shape);
-                assert!(
-                    SHAPES.contains(&name),
-                    "unknown shape {shape} in {}",
-                    row.id
-                );
-            }
-        }
     }
 }
 

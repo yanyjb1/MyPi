@@ -26,6 +26,13 @@ pub enum Verdict {
     Block(Vec<RuleHit>),
 }
 
+// Classification result for one command line: its verdict and whether it is strictly read-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Inspection {
+    pub verdict: Verdict,
+    pub reads_only: bool,
+}
+
 // Deduplicate rule ids while preserving first-seen order.
 pub(crate) fn dedup_ids(hits: &[RuleHit]) -> String {
     let mut out: Vec<&str> = Vec::new();
@@ -38,7 +45,7 @@ pub(crate) fn dedup_ids(hits: &[RuleHit]) -> String {
 }
 
 // Shared entry point for `admit` and `alias`: canonicalizes zone, resolves policy, and classifies `command`.
-pub(crate) fn inspect(env: &Env, command: &str) -> Verdict {
+pub(crate) fn inspect(env: &Env, command: &str) -> Inspection {
     let cwd = env.workspace.cwd();
     let zone = cwd
         .canonicalize()
@@ -54,13 +61,6 @@ pub(crate) fn inspect(env: &Env, command: &str) -> Verdict {
     classify(command, &zone, dialect, &policy)
 }
 
-// Whether a whole command line only reads: every verb is a reader and no redirect names a real file.
-pub(crate) fn reads_only(command: &str, dialect: Dialect) -> bool {
-    let table = table(dialect);
-    let atoms = parse(command, dialect);
-    !atoms.is_empty() && atoms.iter().all(|atom| atom_reads(atom, table))
-}
-
 fn atom_reads(atom: &Atom, table: &'static Table) -> bool {
     if atom.redirects.iter().any(|r| !table.null_sink(r)) {
         return false;
@@ -69,7 +69,18 @@ fn atom_reads(atom: &Atom, table: &'static Table) -> bool {
         // A lone redirection or a bare wrapper runs nothing this table can vouch for.
         return false;
     };
-    table.reads_only(&super::primitives::verb_key(&atom.words[vpos]))
+    if !table.reads_only(&super::primitives::verb_key(&atom.words[vpos])) {
+        return false;
+    }
+    // A reader verb carrying delete or exec actions (e.g. `find . -delete`, `fd -x rm`) is not read-only.
+    let engine = &table.engine;
+    !atom.words[vpos + 1..].iter().any(|w| {
+        engine
+            .delete_flags
+            .iter()
+            .chain(engine.exec_flags.iter())
+            .any(|f| f.eq_ignore_ascii_case(w))
+    })
 }
 
 struct Collector<'a> {
@@ -173,7 +184,7 @@ pub(crate) fn classify(
     zone: &Path,
     dialect: Dialect,
     policy: &AuditPolicy,
-) -> Verdict {
+) -> Inspection {
     let table = table(dialect);
     let raw_lower = command.to_ascii_lowercase();
     let atoms = parse(command, dialect);
@@ -183,10 +194,13 @@ pub(crate) fn classify(
         for word in atom.words.iter().chain(atom.redirects.iter()) {
             match crate::server::agent::tools::secrets::classify_word(word) {
                 Some(crate::server::agent::tools::secrets::Level::Block) => {
-                    return Verdict::Block(vec![RuleHit {
-                        rule_id: "secret-file".to_string(),
-                        pattern: None,
-                    }]);
+                    return Inspection {
+                        verdict: Verdict::Block(vec![RuleHit {
+                            rule_id: "secret-file".to_string(),
+                            pattern: None,
+                        }]),
+                        reads_only: false,
+                    };
                 }
                 Some(crate::server::agent::tools::secrets::Level::Warn) => {
                     secret_warn = true;
@@ -233,5 +247,10 @@ pub(crate) fn classify(
                 .any(|d| d.eq_ignore_ascii_case(&site.verb));
     }
 
-    hits.finish()
+    let verdict = hits.finish();
+    let reads_only = matches!(verdict, Verdict::Allow) && all_read_only;
+    Inspection {
+        verdict,
+        reads_only,
+    }
 }

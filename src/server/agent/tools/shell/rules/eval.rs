@@ -5,7 +5,7 @@ use std::path::Path;
 use super::super::atoms::{Atom, Dialect};
 use super::super::cwd::{self, Cwd};
 use super::super::primitives::{self, glob};
-use super::data::{Arm, Ask, Mode, Spec, Table};
+use super::data::{Arm, Ask, Mode, Predicate, Shape, Slot, Spec, Table};
 
 // One atom taken apart into the columns a rule may ask about.
 pub(crate) struct Record<'a> {
@@ -85,71 +85,64 @@ impl<'a> Record<'a> {
     pub(crate) fn matches(&self, arm: &Arm) -> bool {
         let ci = self.ci();
         arm.asks.iter().all(|ask| self.ask(ask, ci))
-            && arm.shape.iter().all(|s| {
-                let negated = s.starts_with('!');
-                let name = s.strip_prefix('!').unwrap_or(s);
-                self.shape(name) != negated
-            })
-            && arm.predicate.as_deref().is_none_or(|p| self.predicate(p))
+            && arm.shape.iter().all(|s| self.shape(s.kind) != s.negated)
+            && arm.predicate.is_none_or(|p| self.predicate(p))
     }
 
     // One column question: pick the column, then ask whether any, none, or the last member matches.
     fn ask(&self, ask: &Ask, ci: bool) -> bool {
         let hit = |text: &str| ask.of.iter().any(|g| glob(g, text, ci));
         let empty: &[&str] = &[];
-        match ask.slot.as_str() {
-            "verb" => holds(&[self.verb.as_str()], ask, &hit),
-            "sub" => match self.sub {
+        match ask.slot {
+            Slot::Verb => holds(&[self.verb.as_str()], ask, &hit),
+            Slot::Sub => match self.sub {
                 Some(s) => holds(&[s], ask, &hit),
                 None => holds(empty, ask, &hit),
             },
-            "wrap" => holds(&self.wraps, ask, &hit),
-            "arg" => holds(&self.positional, ask, &hit),
-            "flag" => holds(&self.flags, ask, &hit),
-            "value" => holds(&self.values, ask, &hit),
-            "pair" => holds(&self.pairs, ask, &hit),
-            "dash" => holds(&self.dash, ask, &hit),
-            "redirect" => holds(&self.redirects, ask, &hit),
-            "word" => holds(&self.tail, ask, &hit),
-            _ => false,
+            Slot::Wrap => holds(&self.wraps, ask, &hit),
+            Slot::Arg => holds(&self.positional, ask, &hit),
+            Slot::Flag => holds(&self.flags, ask, &hit),
+            Slot::Value => holds(&self.values, ask, &hit),
+            Slot::Pair => holds(&self.pairs, ask, &hit),
+            Slot::Dash => holds(&self.dash, ask, &hit),
+            Slot::Redirect => holds(&self.redirects, ask, &hit),
+            Slot::Word => holds(&self.tail, ask, &hit),
         }
     }
 
     // One named shape fact about the atom.
-    fn shape(&self, name: &str) -> bool {
-        match name {
-            "piped_in" => self.atom.piped_in,
-            "heredoc" => self.atom.has_heredoc,
-            "has_args" => !self.tail.is_empty(),
-            "from_download" => self.from_download && self.atom.piped_in,
-            "shell" => self.table.is_shell(&self.verb),
-            "redirect_real" => self.redirects.iter().any(|r| !self.table.null_sink(r)),
-            _ => false,
+    fn shape(&self, kind: Shape) -> bool {
+        match kind {
+            Shape::PipedIn => self.atom.piped_in,
+            Shape::Heredoc => self.atom.has_heredoc,
+            Shape::HasArgs => !self.tail.is_empty(),
+            Shape::FromDownload => self.from_download && self.atom.piped_in,
+            Shape::Shell => self.table.is_shell(&self.verb),
+            Shape::RedirectReal => self.redirects.iter().any(|r| !self.table.null_sink(r)),
         }
     }
 
     // One named predicate: the judgements that need real paths rather than the command's wording.
-    fn predicate(&self, name: &str) -> bool {
-        match name {
-            "system_root" => self
+    fn predicate(&self, pred: Predicate) -> bool {
+        match pred {
+            Predicate::SystemRoot => self
                 .tail
                 .iter()
                 .any(|t| !t.starts_with('-') && self.is_root(t)),
-            "out_of_zone" => self.tail.iter().any(|t| {
+            Predicate::OutOfZone => self.tail.iter().any(|t| {
                 !t.starts_with('-')
                     && !self.is_root(t)
                     && cwd::escapes_zone(t, &self.dir, self.zone)
             }),
-            "rm_recursive" => self.rm_recursive(),
-            "mv_out_of_zone" => {
+            Predicate::RmRecursive => self.rm_recursive(),
+            Predicate::MvOutOfZone => {
                 let targets = self.path_args();
                 targets.len() >= 2
                     && targets
                         .iter()
                         .any(|t| cwd::escapes_zone(t, &self.dir, self.zone))
             }
-            "bulk_delete" => self.bulk_delete(),
-            _ => false,
+            Predicate::BulkDelete => self.bulk_delete(),
         }
     }
 

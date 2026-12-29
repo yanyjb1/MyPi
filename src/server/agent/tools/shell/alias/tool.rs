@@ -193,7 +193,7 @@ fn vet(env: &Env, command: &str) -> Result<Option<String>> {
     if !env.defaults.shell.backend.guarded() {
         return Ok(None);
     }
-    match guard::inspect(env, command) {
+    match guard::inspect(env, command).verdict {
         guard::Verdict::Allow => Ok(None),
         guard::Verdict::Warn(hits) => Ok(Some(guard::dedup_ids(&hits))),
         guard::Verdict::Block(hits) => Err(anyhow!("alias blocked: {}", guard::dedup_ids(&hits))),

@@ -1,7 +1,5 @@
 // The one way raw command text becomes a spawnable line: aliases, stored texts, then the guard.
 
-use std::path::Path;
-
 use anyhow::{Result, bail};
 
 use super::atoms::Dialect;
@@ -13,10 +11,11 @@ use crate::server::agent::tools::contract::env::{Aliases, Env};
 use crate::server::agent::tools::contract::view::Export;
 use crate::server::agent::tools::fs::lang::code_memo;
 
-// A command that passed the gate, plus the rule ids the guard warned about.
+// A command that passed the gate, plus the rule ids the guard warned about and whether it only reads.
 pub(crate) struct Admitted {
     pub cmd: String,
     pub warn: Option<String>,
+    pub reads_only: bool,
 }
 
 // Alias expansion, `#<ref>` rewriting, then the guard on the final text.
@@ -25,11 +24,16 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
     let cmd = expand_alias(raw, &env.aliases);
     let cmd = rewrite_refs(&cmd, env.defaults.export.as_ref(), shell)?;
     if !shell.guarded() {
-        return Ok(Admitted { cmd, warn: None });
+        return Ok(Admitted {
+            cmd,
+            warn: None,
+            reads_only: false,
+        });
     }
     let cwd = env.workspace.cwd();
     let dialect = Dialect::of(shell);
-    match guard::inspect(env, &cmd) {
+    let inspection = guard::inspect(env, &cmd);
+    match inspection.verdict {
         guard::Verdict::Block(hits) => {
             let ids = guard::dedup_ids(&hits);
             bail!("denied: {ids}")
@@ -39,6 +43,7 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
                 return Ok(Admitted {
                     cmd,
                     warn: Some(guard::dedup_ids(&hits)),
+                    reads_only: false,
                 });
             }
             let Some(auditor) = env.defaults.auditor.as_ref() else {
@@ -54,11 +59,7 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
                     patterns.push(p.clone());
                 }
             }
-            let pseudo = match dialect {
-                Dialect::Pwsh => Path::new("command.ps1"),
-                Dialect::Posix => Path::new("command.sh"),
-            };
-            let spans = code_memo(pseudo, &cmd);
+            let spans = code_memo(dialect.pseudo_path(), &cmd);
             let req = AuditRequest {
                 session: env.session,
                 tool: source,
@@ -70,14 +71,22 @@ pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
                 stop: &env.stop,
             };
             match auditor.audit(req)? {
-                AuditDecision::Allow => Ok(Admitted { cmd, warn: None }),
+                AuditDecision::Allow => Ok(Admitted {
+                    cmd,
+                    warn: None,
+                    reads_only: false,
+                }),
                 AuditDecision::Deny(Some(reason)) if !reason.trim().is_empty() => {
                     bail!("denied by user ({ids}): {}", reason.trim())
                 }
                 AuditDecision::Deny(_) => bail!("denied by user ({ids})"),
             }
         }
-        guard::Verdict::Allow => Ok(Admitted { cmd, warn: None }),
+        guard::Verdict::Allow => Ok(Admitted {
+            cmd,
+            warn: None,
+            reads_only: inspection.reads_only,
+        }),
     }
 }
 

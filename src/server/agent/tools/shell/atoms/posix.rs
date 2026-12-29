@@ -1,7 +1,9 @@
 // POSIX shell atomic command splitter: quotes, escapes, comments, heredocs and recursive command substitutions.
 
+use super::super::primitives::verb_key;
+use super::super::rules::{table, verb_index};
 use super::types::{
-    Atom, AtomBuilder, MAX_DEPTH, extract_subs, take_backtick, take_balanced_paren,
+    Atom, AtomBuilder, Dialect, MAX_DEPTH, extract_subs, take_backtick, take_balanced_paren,
 };
 
 // Leading shell keywords that introduce a new command in statement position.
@@ -260,55 +262,46 @@ pub(super) fn parse(src: &str, depth: u8, out: &mut Vec<Atom>) {
     }
 }
 
-// Extract nested command text passed to `sh/bash/zsh/dash -c "..."` or `eval ...`.
+// Extract nested command text passed to `sh/bash/zsh/dash -c "..."` or `eval ...`, skipping any declared wrapper prefixes.
 fn collect_inline_shell(words: &[String], subs: &mut Vec<String>) {
-    let mut i = 0usize;
-    while i < words.len() {
-        let base = words[i].rsplit('/').next().unwrap_or(&words[i]);
-        if matches!(
-            base,
-            "sudo" | "doas" | "pkexec" | "env" | "nohup" | "command" | "exec" | "time" | "nice"
-        ) || (words[i].contains('=') && !words[i].starts_with('-'))
-        {
-            i += 1;
-            continue;
-        }
-        if base == "eval" {
-            let rest = words[i + 1..]
-                .iter()
-                .skip_while(|w| w.as_str() == "--")
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !rest.trim().is_empty() {
-                subs.push(rest);
-            }
-            return;
-        }
-        if matches!(base, "sh" | "bash" | "zsh" | "dash") {
-            let mut j = i + 1;
-            while j < words.len() {
-                let arg = words[j].as_str();
-                if arg == "--" {
-                    break;
-                }
-                if arg == "-c"
-                    || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'))
-                {
-                    if let Some(script) = words.get(j + 1)
-                        && !script.trim().is_empty()
-                    {
-                        subs.push(script.clone());
-                    }
-                    return;
-                }
-                if !arg.starts_with('-') {
-                    break;
-                }
-                j += 1;
-            }
+    let Some(i) = verb_index(words, table(Dialect::Posix)) else {
+        return;
+    };
+    let base = verb_key(&words[i]);
+    if base == "eval" {
+        let rest = words[i + 1..]
+            .iter()
+            .skip_while(|w| w.as_str() == "--")
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !rest.trim().is_empty() {
+            subs.push(rest);
         }
         return;
+    }
+    if matches!(base.as_str(), "sh" | "bash" | "zsh" | "dash") {
+        let mut j = i + 1;
+        while j < words.len() {
+            let arg = words[j].as_str();
+            if arg == "--" {
+                break;
+            }
+            if arg == "-c"
+                || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'))
+            {
+                if let Some(script) = words.get(j + 1)
+                    && !script.trim().is_empty()
+                {
+                    subs.push(script.clone());
+                }
+                return;
+            }
+            if !arg.starts_with('-') {
+                break;
+            }
+            j += 1;
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 // Shared atomic command types and balanced delimiter helpers used by the POSIX and PowerShell splitters.
 
+use std::path::Path;
+
 use crate::platform::shell::{Kind, Shell};
 
 use super::{posix, pwsh};
@@ -21,6 +23,13 @@ impl Dialect {
 
     pub(crate) fn case_insensitive(self) -> bool {
         matches!(self, Dialect::Pwsh)
+    }
+
+    pub(crate) fn pseudo_path(self) -> &'static Path {
+        match self {
+            Dialect::Pwsh => Path::new("command.ps1"),
+            Dialect::Posix => Path::new("command.sh"),
+        }
     }
 }
 
