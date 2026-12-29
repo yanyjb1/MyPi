@@ -47,6 +47,22 @@ pub fn hex(n: usize) -> String {
     out
 }
 
+// Standard hyphenated lowercase UUID v4 (`8-4-4-4-12`).
+pub fn uuidv4() -> String {
+    let a = next();
+    let b = next();
+    let hi = (a & 0xffff_ffff_ffff_0fff) | 0x0000_0000_0000_4000;
+    let lo = (b & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        hi >> 32,
+        (hi >> 16) & 0xffff,
+        hi & 0xffff,
+        lo >> 48,
+        lo & 0xffff_ffff_ffff,
+    )
+}
+
 // `n` decimal digits, leading zeros kept so the length is fixed.
 pub fn digits(n: usize) -> String {
     let mut out = String::with_capacity(n);

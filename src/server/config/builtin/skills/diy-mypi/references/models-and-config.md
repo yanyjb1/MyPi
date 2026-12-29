@@ -51,7 +51,7 @@ Key notes:
 
 - `protocol`: `openai-completion` (sends `max_completion_tokens`) or `openai-deepseek` (sends `max_tokens`).
 - `apiKey`: plain text or `${ENV_VAR}` expansion; set `authHeader: false` when a local gateway needs no auth header.
-- `custom_headers`: applied in order; empty string `""` removes a built-in header (`User-Agent`, `Accept`, etc.); placeholders `{{uuid_<scale>}}` and `{{random<N>_<scale>}}` support `session`, `compact`, `request`, `onetime`.
+- `custom_headers`: applied in order; empty string `""` removes a built-in header (`User-Agent`, `Accept`, etc.); placeholders `{{uuid_<scale>}}`, `{{uuid4_<scale>}}`, `{{random<N>_<scale>}}`, `{{hex<N>_<scale>}}`, `{{timestamp_<scale>}}`, and `{{timestamp_ms_<scale>}}` support `session`, `compact`, `request`, `onetime`.
 - `subagent: true`: allows `task` tool to dispatch this model to subagents.
 - `reasoningEfforts`: enables `/effort <rung>` in TUI and effort pills in WebUI.
 

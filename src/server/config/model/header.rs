@@ -1,5 +1,7 @@
 // A provider's own request headers: the fixed text and reserved words one line's value carries.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_yaml::Value as Yaml;
 
 use super::super::notice::{ConfigNotice, warn, warn_args};
@@ -50,12 +52,24 @@ pub enum Part {
     // A uuid-shaped token: 32 lowercase hex digits.
     Uuid(Scale),
 
+    // A standard hyphenated lowercase UUID v4.
+    UuidV4(Scale),
+
     // A fixed length of decimal digits.
     Random(Scale, usize),
+
+    // A fixed length of lowercase hex digits.
+    Hex(Scale, usize),
+
+    // Unix epoch seconds.
+    Timestamp(Scale),
+
+    // Unix epoch milliseconds.
+    TimestampMs(Scale),
 }
 
-// The longest digit run a `random` word may ask for.
-const RANDOM_MAX: usize = 64;
+// The longest run a `random` or `hex` word may ask for.
+const WIDTH_MAX: usize = 64;
 
 impl Part {
     // The scale and cache key this part lives on, so two headers writing the same word share one value; fixed text lives nowhere.
@@ -63,9 +77,13 @@ impl Part {
         match self {
             Self::Literal(_) => None,
             Self::Uuid(scale) => Some((*scale, format!("uuid:{}", scale.as_str()))),
+            Self::UuidV4(scale) => Some((*scale, format!("uuid4:{}", scale.as_str()))),
             Self::Random(scale, digits) => {
                 Some((*scale, format!("random{digits}:{}", scale.as_str())))
             }
+            Self::Hex(scale, digits) => Some((*scale, format!("hex{digits}:{}", scale.as_str()))),
+            Self::Timestamp(scale) => Some((*scale, format!("timestamp:{}", scale.as_str()))),
+            Self::TimestampMs(scale) => Some((*scale, format!("timestamp_ms:{}", scale.as_str()))),
         }
     }
 
@@ -74,7 +92,19 @@ impl Part {
         match self {
             Self::Literal(text) => text.clone(),
             Self::Uuid(_) => crate::platform::entropy::hex(32),
+            Self::UuidV4(_) => crate::platform::entropy::uuidv4(),
             Self::Random(_, digits) => crate::platform::entropy::digits(*digits),
+            Self::Hex(_, digits) => crate::platform::entropy::hex(*digits),
+            Self::Timestamp(_) => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_secs())
+                .unwrap_or(0)
+                .to_string(),
+            Self::TimestampMs(_) => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_millis())
+                .unwrap_or(0)
+                .to_string(),
         }
     }
 }
@@ -86,20 +116,44 @@ pub struct Header {
     pub value: Vec<Part>,
 }
 
+// Parse `<digits>_<scale>` for fixed-width random/hex words.
+fn sized(
+    rest: &str,
+    err: &'static str,
+    build: impl FnOnce(Scale, usize) -> Part,
+) -> Option<Result<Part, Option<&'static str>>> {
+    let taken = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (count, tail) = rest.split_at(taken);
+    let scale = tail.strip_prefix('_').and_then(Scale::parse)?;
+    Some(match count.parse::<usize>() {
+        Ok(digits) if (1..=WIDTH_MAX).contains(&digits) => Ok(build(scale, digits)),
+        _ => Err(Some(err)),
+    })
+}
+
 // One name as a reserved word: `Ok` a word, `Err(None)` not a word, `Err(Some(problem))` a word whose number is out of range.
 fn word(name: &str) -> Result<Part, Option<&'static str>> {
     if let Some(scale) = name.strip_prefix("uuid_").and_then(Scale::parse) {
         return Ok(Part::Uuid(scale));
     }
-    if let Some(rest) = name.strip_prefix("random") {
-        let taken = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let (count, tail) = rest.split_at(taken);
-        if let Some(scale) = tail.strip_prefix('_').and_then(Scale::parse) {
-            return match count.parse::<usize>() {
-                Ok(digits) if (1..=RANDOM_MAX).contains(&digits) => Ok(Part::Random(scale, digits)),
-                _ => Err(Some("config_header_random_digits")),
-            };
-        }
+    if let Some(scale) = name.strip_prefix("uuid4_").and_then(Scale::parse) {
+        return Ok(Part::UuidV4(scale));
+    }
+    if let Some(scale) = name.strip_prefix("timestamp_ms_").and_then(Scale::parse) {
+        return Ok(Part::TimestampMs(scale));
+    }
+    if let Some(scale) = name.strip_prefix("timestamp_").and_then(Scale::parse) {
+        return Ok(Part::Timestamp(scale));
+    }
+    if let Some(rest) = name.strip_prefix("random")
+        && let Some(parsed) = sized(rest, "config_header_random_digits", Part::Random)
+    {
+        return parsed;
+    }
+    if let Some(rest) = name.strip_prefix("hex")
+        && let Some(parsed) = sized(rest, "config_header_hex_digits", Part::Hex)
+    {
+        return parsed;
     }
     Err(None)
 }
