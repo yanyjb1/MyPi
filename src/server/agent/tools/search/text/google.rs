@@ -1,12 +1,14 @@
 // Google's results page, read over plain HTTP: the headings the first response carries, when it is not a gate.
 
+use std::sync::Arc;
+
 use anyhow::{Result, anyhow};
 
-use super::super::ctx::Ctx;
 use super::super::http;
 use super::hit::TextHit;
 use super::web;
 use crate::platform::html::{self as tree, Dom};
+use crate::platform::stop::Stop;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "HTTP:google";
@@ -28,12 +30,12 @@ impl super::dispatch::Source for Google {
         NAME
     }
 
-    fn search(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<TextHit>> {
+    fn search(&self, query: &str, limit: usize, stop: &Arc<Stop>) -> Result<Vec<TextHit>> {
         let url = format!(
             "{SEARCH}?q={}&num={limit}&hl=en&gl=us&pws=0",
             encode_query(query)
         );
-        let html = http::page(&url, "en-US,en;q=0.9", ctx.stop())?;
+        let html = http::page(&url, "en-US,en;q=0.9", stop)?;
         let hits = parse(&html, limit);
         // An empty page is only believed when it holds no gate: a result that mentions a captcha is still a result.
         if hits.is_empty() && web::gated(&html) {

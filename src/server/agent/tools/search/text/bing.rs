@@ -1,12 +1,14 @@
 // Bing's results page, read over plain HTTP: the cards the first response already carries.
 
+use std::sync::Arc;
+
 use anyhow::{Result, anyhow};
 
-use super::super::ctx::Ctx;
 use super::super::http;
 use super::hit::TextHit;
 use super::web;
 use crate::platform::html as tree;
+use crate::platform::stop::Stop;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "HTTP:bing";
@@ -26,9 +28,9 @@ impl super::dispatch::Source for Bing {
         NAME
     }
 
-    fn search(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<TextHit>> {
+    fn search(&self, query: &str, limit: usize, stop: &Arc<Stop>) -> Result<Vec<TextHit>> {
         let url = format!("{SEARCH}?q={}&count={}", encode_query(query), limit + SPARE);
-        let html = http::page(&url, "en-US,en;q=0.9", ctx.stop())?;
+        let html = http::page(&url, "en-US,en;q=0.9", stop)?;
         let hits = parse(&html, limit);
         // An empty page is only believed when it holds no gate: a result that mentions one is still a result.
         if hits.is_empty() && web::gated(&html) {

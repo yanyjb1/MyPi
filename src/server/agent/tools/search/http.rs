@@ -1,15 +1,13 @@
-// The one HTTP walk a source makes: a GET on the shared client, read whole, handed out as text or JSON.
+// Search's thin wrapper over `platform::http::send`: presets headers, timeouts, and a 1-hop redirect limit.
 
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 
-use crate::platform::http::{Connector, Request};
+use crate::platform::http::{self, GetOptions, Method};
 use crate::platform::stop::Stop;
-use crate::platform::url;
 
 // A descriptive agent, so a public API sees who is asking rather than a blank client.
 const AGENT: &str = "mypi-search/0.1 (a personal terminal agent; one query per call)";
@@ -21,10 +19,12 @@ const CONNECT: Duration = Duration::from_secs(20);
 const READ: Duration = Duration::from_secs(60);
 // A redirect is followed once: an engine's own move to a gate page is answered, not chased.
 const HOPS: usize = 1;
+// Guardrail against unexpectedly huge search responses.
+const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 // A GET read to the end as text; `stop` cuts a read already blocked on the socket.
 pub(crate) fn get(url: &str, stop: &Arc<Stop>) -> Result<String> {
-    walk(url, &api_headers(), stop, HOPS)
+    run(Method::Get, url, &[], api_headers(), stop)
 }
 
 pub(crate) fn get_json(url: &str, stop: &Arc<Stop>) -> Result<Value> {
@@ -34,7 +34,33 @@ pub(crate) fn get_json(url: &str, stop: &Arc<Stop>) -> Result<Value> {
 
 // A GET of a result page, read as the browser the engines expect; `lang` is the language they are asked for.
 pub(crate) fn page(url: &str, lang: &str, stop: &Arc<Stop>) -> Result<String> {
-    walk(url, &page_headers(lang), stop, HOPS)
+    run(Method::Get, url, &[], page_headers(lang), stop)
+}
+
+// A JSON POST read to the end as text; extra headers override defaults only where needed.
+pub(crate) fn post_json(
+    url: &str,
+    body: &str,
+    extra: &[(&str, &str)],
+    stop: &Arc<Stop>,
+) -> Result<String> {
+    let mut headers = api_headers();
+    headers.push(("Content-Type".to_string(), "application/json".to_string()));
+    for &(name, value) in extra {
+        headers.retain(|(existing, _)| !existing.eq_ignore_ascii_case(name));
+        headers.push((name.to_string(), value.to_string()));
+    }
+    run(Method::Post, url, body.as_bytes(), headers, stop)
+}
+
+// A form-encoded POST of a search page, read with browser headers.
+pub(crate) fn post_form(url: &str, body: &str, lang: &str, stop: &Arc<Stop>) -> Result<String> {
+    let mut headers = page_headers(lang);
+    headers.push((
+        "Content-Type".to_string(),
+        "application/x-www-form-urlencoded".to_string(),
+    ));
+    run(Method::Post, url, body.as_bytes(), headers, stop)
 }
 
 fn api_headers() -> Vec<(String, String)> {
@@ -58,29 +84,21 @@ fn page_headers(lang: &str) -> Vec<(String, String)> {
     ]
 }
 
-fn walk(url: &str, headers: &[(String, String)], stop: &Arc<Stop>, hops: usize) -> Result<String> {
-    let mut req = Request::get(url);
-    req.headers = headers.to_vec();
-    let mut connector = Connector::new();
-    let mut response = connector.exchange(&req, Some(stop), false, Some(CONNECT))?;
-    if matches!(response.status, 301 | 302 | 303 | 307 | 308)
-        && let Some(location) = response.header("location")
-    {
-        if hops == 0 {
-            bail!("{url} redirects again, to {location}");
-        }
-        // A gate that moves the caller elsewhere is followed once, so the answer is the page arrived at.
-        let target = url::resolve(url, location);
-        return walk(&target, headers, stop, hops - 1);
-    }
-    if response.status == 429 {
-        bail!("rate limited (HTTP 429) from {url}");
-    }
-    if !(200..300).contains(&response.status) {
-        bail!("HTTP {} from {url}", response.status);
-    }
-    response.body.set_read_timeout(READ);
-    let mut raw = Vec::new();
-    response.body.read_to_end(&mut raw)?;
-    Ok(String::from_utf8_lossy(&raw).into_owned())
+fn run(
+    method: Method,
+    url: &str,
+    body: &[u8],
+    headers: Vec<(String, String)>,
+    stop: &Arc<Stop>,
+) -> Result<String> {
+    let opts = GetOptions {
+        headers,
+        max_hops: HOPS,
+        max_bytes: MAX_BYTES,
+        max_binary_bytes: 0,
+        connect_timeout: CONNECT,
+        read_timeout: READ,
+    };
+    let page = http::send(method, url, body, &opts, stop)?;
+    Ok(String::from_utf8_lossy(&page.body).into_owned())
 }

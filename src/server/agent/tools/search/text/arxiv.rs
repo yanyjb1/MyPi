@@ -1,13 +1,15 @@
 // arXiv preprints: the Atom feed one query answers, one entry per paper.
 
+use std::sync::Arc;
+
 use anyhow::{Result, anyhow};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::super::ctx::Ctx;
 use super::super::http;
 use super::hit::TextHit;
 use crate::platform::entities::decode;
+use crate::platform::stop::Stop;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "HTTP:arxiv";
@@ -23,13 +25,13 @@ impl super::dispatch::Source for Arxiv {
         NAME
     }
 
-    fn search(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<TextHit>> {
+    fn search(&self, query: &str, limit: usize, stop: &Arc<Stop>) -> Result<Vec<TextHit>> {
         let want = limit.min(BATCH);
         let url = format!(
             "{SEARCH}?search_query={}&start=0&max_results={want}&sortBy=relevance",
             terms(query)
         );
-        let xml = http::get(&url, ctx.stop())?;
+        let xml = http::get(&url, stop)?;
         parse(&xml)
     }
 }

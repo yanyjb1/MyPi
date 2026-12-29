@@ -14,9 +14,8 @@ Two shapes of name:
 
 ## Text sources over plain HTTP
 
-- `HTTP:google`: Google's result page read raw, `limit` links. Fast and browserless, and the one most likely to answer a verification page instead of results; the error says so plainly.
-- `HTTP:bing`: Bing's result page read raw, `limit` links. The most reliable of the three: the first response already carries every card.
-- `HTTP:baidu`: Baidu's result page read raw. Answers a verification page from many hosts; name it only when a browser is unavailable.
+- `HTTP:public`: general web search. Queries `bing`, `google`, `duckduckgo`, `exa`, `keenable`, and `baidu` in parallel, deduplicates URLs, ranks by cross-engine consensus, and tags each hit with the source(s) that returned it. Individual engine failures (rate limits, captchas, timeouts) are skipped silently.
+- `HTTP:hackernews`: Hacker News stories via Algolia's public keyless API. Reach for it for engineering discussions.
 - `HTTP:pubmed`: biomedical literature, `limit` citations. Two calls per query: the identifier list, then a citation for each. Reach for it when the query names a disease, a drug, a gene, or an author.
 - `HTTP:arxiv`: preprints in physics, mathematics, computer science, quantitative biology, `limit` entries. Reach for it for a method or a theorem rather than clinical evidence.
 
@@ -36,7 +35,8 @@ Two shapes of name:
 
 ## Picking one
 
-1. A picture: an `IMAGE:` name, by subject.
-2. A paper: `HTTP:pubmed` for medicine and biology, `HTTP:arxiv` for preprints.
-3. A page on the open web: an `HTTP:` engine for one quick batch; to browse a search engine's own result page, open it with the `browser` tool.
-4. One call, one source. A question that wants several is several calls.
+1. A page on the open web: use `HTTP:public` first so every general-web source runs in parallel with deduplication and source tags, instead of trying engines one by one.
+2. Engineering discussions: `HTTP:hackernews`.
+3. A paper: `HTTP:pubmed` for medicine and biology, `HTTP:arxiv` for preprints.
+4. A picture: an `IMAGE:` name, by subject.
+5. One call, one source; to browse a result page directly, open it with the `browser` tool.

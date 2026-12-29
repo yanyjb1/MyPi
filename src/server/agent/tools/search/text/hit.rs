@@ -12,6 +12,8 @@ pub(super) struct TextHit {
     pub title: String,
     pub url: String,
     pub snippet: String,
+    // Populated by aggregated searches to show which sources returned this URL.
+    pub via: Vec<&'static str>,
 }
 
 impl TextHit {
@@ -20,6 +22,7 @@ impl TextHit {
             title: clean::plain(title, TITLE_MAX),
             url: url.into(),
             snippet: clean::plain(snippet, SNIPPET_MAX),
+            via: Vec::new(),
         }
     }
 }

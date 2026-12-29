@@ -1,10 +1,12 @@
 // PubMed records: the identifier list one query answers, then the citation each one carries.
 
+use std::sync::Arc;
+
 use anyhow::{Result, anyhow};
 
-use super::super::ctx::Ctx;
 use super::super::http;
 use super::hit::TextHit;
+use crate::platform::stop::Stop;
 use crate::platform::url::encode_query;
 
 pub(super) const NAME: &str = "HTTP:pubmed";
@@ -22,13 +24,13 @@ impl super::dispatch::Source for PubMed {
         NAME
     }
 
-    fn search(&self, query: &str, limit: usize, ctx: &Ctx) -> Result<Vec<TextHit>> {
+    fn search(&self, query: &str, limit: usize, stop: &Arc<Stop>) -> Result<Vec<TextHit>> {
         let want = limit.min(BATCH);
         let url = format!(
             "{SEARCH}?db=pubmed&term={}&retmode=json&retmax={want}&sort=relevance",
             encode_query(query)
         );
-        let json = http::get_json(&url, ctx.stop())?;
+        let json = http::get_json(&url, stop)?;
         let ids: Vec<String> = json
             .pointer("/esearchresult/idlist")
             .and_then(|v| v.as_array())
@@ -43,7 +45,7 @@ impl super::dispatch::Source for PubMed {
             return Ok(Vec::new());
         }
         let url = format!("{SUMMARY}?db=pubmed&retmode=json&id={}", ids.join(","));
-        let citing = http::get_json(&url, ctx.stop())?;
+        let citing = http::get_json(&url, stop)?;
         let Some(result) = citing.get("result") else {
             return Err(anyhow!("pubmed summary carried no result"));
         };

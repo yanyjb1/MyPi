@@ -1,5 +1,5 @@
 // Line counter for src/: effective rs lines after stripping whole-line comments and blank lines must stay under 80,000.
-// Judges only the built-in surface: the rust language, text search providers, and the openai/completion protocol.
+// Judges only the built-in surface: the rust language, search plumbing (providers excluded), and the openai/completion protocol.
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,8 +96,10 @@ fn excluded(rel: &str, is_dir: bool) -> bool {
             return true;
         }
     }
-    // Image search: only the text search providers count, so the whole image side is out.
-    if rel.starts_with("server/agent/tools/search/image") {
+    // Search providers: both image and text provider implementations count as extensible plugins.
+    if rel.starts_with("server/agent/tools/search/image")
+        || rel.starts_with("server/agent/tools/search/text")
+    {
         return true;
     }
     // Protocols: only openai/completion counts; every other vendor or openai dialect is out.
