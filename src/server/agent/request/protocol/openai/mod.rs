@@ -1,4 +1,5 @@
-//! The OpenAI family: one provider, two wire dialects.
+// The OpenAI family: one provider, independent wire dialects.
 
 pub mod completion;
 pub mod deepseek;
+pub mod response;

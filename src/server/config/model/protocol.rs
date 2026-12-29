@@ -6,6 +6,9 @@ use std::fmt;
 pub enum ProtocolId {
     Completion,
     Deepseek,
+    OpenaiResponse,
+    AnthropicMessages,
+    GoogleGemini,
 }
 
 impl ProtocolId {
@@ -14,6 +17,9 @@ impl ProtocolId {
         Ok(match raw {
             "openai-completion" => Self::Completion,
             "openai-deepseek" => Self::Deepseek,
+            "openai-response" => Self::OpenaiResponse,
+            "anthropic-messages" => Self::AnthropicMessages,
+            "google-gemini" => Self::GoogleGemini,
             other => return Err(ProtocolError(other.to_string())),
         })
     }
@@ -22,6 +28,9 @@ impl ProtocolId {
         match self {
             Self::Completion => "openai-completion",
             Self::Deepseek => "openai-deepseek",
+            Self::OpenaiResponse => "openai-response",
+            Self::AnthropicMessages => "anthropic-messages",
+            Self::GoogleGemini => "google-gemini",
         }
     }
 }

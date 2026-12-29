@@ -11,14 +11,20 @@ use crate::server::config::{Effort, ProtocolId, Sampling};
 use super::super::contract::Block;
 use super::super::live::Stream;
 use super::super::message::{AssistantMessage, WireMessage};
+use super::anthropic::messages::Messages as AnthropicMessages;
+use super::google::gemini::Gemini as GoogleGemini;
 use super::openai::completion::Completion;
 use super::openai::deepseek::Deepseek;
+use super::openai::response::Response as OpenaiResponse;
 
 // One protocol for one provider id.
 pub(crate) fn build(id: ProtocolId) -> Box<dyn Protocol> {
     match id {
         ProtocolId::Completion => Box::new(Completion::new()),
         ProtocolId::Deepseek => Box::new(Deepseek::new()),
+        ProtocolId::OpenaiResponse => Box::new(OpenaiResponse::new()),
+        ProtocolId::AnthropicMessages => Box::new(AnthropicMessages::new()),
+        ProtocolId::GoogleGemini => Box::new(GoogleGemini::new()),
     }
 }
 

@@ -13,7 +13,7 @@ providers:                          # the only top-level key; anything else is w
 
   local:                            # provider name: the left half of `local:<model id>`
     baseUrl: http://127.0.0.1:1/v1   # required; must start with http:// or https://
-    protocol: openai-completion   # required; openai-completion (max_completion_tokens) or openai-deepseek (max_tokens)
+    protocol: openai-completion   # required; openai-completion, openai-deepseek, openai-response, anthropic-messages, or google-gemini
     apiKey: ""                      # required by the parser; empty sends `Authorization: Bearer ` unless authHeader is false
     authHeader: false               # default true; false sends no Authorization line at all
     models:                         # required; one entry per model this provider serves
