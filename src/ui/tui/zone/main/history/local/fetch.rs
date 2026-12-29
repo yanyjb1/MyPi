@@ -47,23 +47,22 @@ impl HistoryZone {
                 }
             }
         }
-        ranges.retain(|range| !self.asking.contains(range) && !self.seq.has_range(*range));
-        if !ranges.is_empty() {
-            self.asking.extend(ranges.iter().copied());
-            self.ask("blocks", serde_json::json!({"ranges": ranges}));
-        }
+        self.request_ranges(ranges);
     }
 
     // Ask for one round's blocks, unless they are here or already asked for.
     pub(crate) fn ask_turn(&mut self, turn: i64) {
-        let Some(round) = self.structure.round(turn) else {
-            return;
-        };
-        for range in round.ranges.clone() {
-            if !self.asking.contains(&range) && !self.seq.has_range(range) {
-                self.asking.insert(range);
-                self.ask("blocks", serde_json::json!({"ranges": [range]}));
-            }
+        if let Some(round) = self.structure.round(turn) {
+            self.request_ranges(round.ranges.clone());
+        }
+    }
+
+    // Send one deduplicated `blocks` request for any ranges not yet present or in flight.
+    fn request_ranges(&mut self, mut ranges: Vec<[i64; 2]>) {
+        ranges.retain(|range| !self.asking.contains(range) && !self.seq.has_range(*range));
+        if !ranges.is_empty() {
+            self.asking.extend(ranges.iter().copied());
+            self.ask("blocks", serde_json::json!({"ranges": ranges}));
         }
     }
 
@@ -91,10 +90,16 @@ impl HistoryZone {
         else {
             return;
         };
+        let mut ranges = Vec::new();
         for index in [at.wrapping_sub(1), at, at + 1] {
-            if let Some(near) = rounds.get(index) {
-                self.ask_turn(*near);
+            if let Some(round) = rounds.get(index).and_then(|id| self.structure.round(*id)) {
+                for range in &round.ranges {
+                    if !ranges.contains(range) {
+                        ranges.push(*range);
+                    }
+                }
             }
         }
+        self.request_ranges(ranges);
     }
 }

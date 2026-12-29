@@ -203,32 +203,48 @@ impl Draw<'_> {
 
     // One screen: paint the rows and trim the run around the viewport.
     pub fn render(&mut self, height: usize, accent: Accent) -> Vec<Line<'static>> {
-        let top = match *self.start {
+        let (mut lines, top): (Vec<Line<'static>>, usize) = match *self.start {
             Start::Latest => {
                 self.fill_tail(height);
-                self.run.len().saturating_sub(height)
+                let top = self.run.len().saturating_sub(height);
+                let lines = self
+                    .run
+                    .rows(top, height)
+                    .into_iter()
+                    .map(|row| row.paint(accent))
+                    .collect();
+                (lines, top)
             }
-            Start::Pin(at) if at >= self.run.pin_len() => {
+            Start::Pin(at) if self.run.pin_len().saturating_sub(at) <= height => {
                 *self.start = Start::Latest;
                 return self.render(height, accent);
             }
-            Start::Pin(at) => self.run.body_len() + at,
+            Start::Pin(at) => {
+                let top = self.run.body_len() + at;
+                let lines = self
+                    .run
+                    .rows(top, height)
+                    .into_iter()
+                    .map(|row| row.paint(accent))
+                    .collect();
+                (lines, top)
+            }
             Start::At(id, row) => {
-                let (rows, _) = self.fixed(id, row, height);
+                let Some((id, row)) = self.clamp_at(id, row) else {
+                    *self.start = Start::Latest;
+                    return self.render(height, accent);
+                };
+                *self.start = Start::At(id, row);
+                let (rows, at_end) = self.fixed(id, row, height);
+                if at_end && rows.len() < height {
+                    *self.start = Start::Latest;
+                    return self.render(height, accent);
+                }
                 let top = self.run.index_of(id, row).unwrap_or(0);
-                self.run.trim(top, top + height);
-                let mut lines: Vec<Line<'static>> =
-                    rows.iter().map(|row| row.paint(accent)).collect();
-                lines.resize_with(height, Line::default);
-                return lines;
+                let lines = rows.iter().map(|row| row.paint(accent)).collect();
+                (lines, top)
             }
         };
-        let mut lines: Vec<Line<'static>> = self
-            .run
-            .rows(top, height)
-            .into_iter()
-            .map(|row| row.paint(accent))
-            .collect();
         self.run.trim(top, top + height);
         lines.resize_with(height, Line::default);
         lines
@@ -241,48 +257,72 @@ impl Draw<'_> {
         };
         let mut reached_end = false;
         for _ in 0..count.max(1) {
-            if !older && matches!(at, Start::At(id, row) if self.fixed(id, row, height).1) {
+            if !older && self.at_bottom(at, height) {
                 reached_end = true;
                 break;
             }
-            let moved = match at {
-                Start::Pin(0) if older => self.pin_up(),
-                Start::Pin(row) if older => Some(Start::Pin(row - 1)),
-                Start::Pin(row) if row + 1 < self.run.pin_len() => Some(Start::Pin(row + 1)),
-                Start::Pin(_) => {
-                    reached_end = true;
-                    None
-                }
-                Start::At(id, row) => match self.step(id, row, older) {
-                    Some((next, at)) => Some(Start::At(next, at)),
-                    None if !older && self.run.pin_len() > 0 => Some(Start::Pin(0)),
-                    None => None,
-                },
-                Start::Latest => self
-                    .seq
-                    .newest()
-                    .map(|num| Start::At(SegId { num, piece: 0 }, 0)),
-            };
-            match moved {
+            match self.step_start(at, older) {
                 Some(next) => at = next,
-                None if !older => {
-                    reached_end = true;
+                None => {
+                    reached_end = !older;
                     break;
                 }
-                None => break,
             }
         }
-        *self.start = if reached_end
-            || (!older
-                && match at {
-                    Start::Latest => true,
-                    Start::Pin(row) => self.run.pin_len().saturating_sub(row) <= height,
-                    Start::At(id, row) => self.fixed(id, row, height).1,
-                }) {
+        *self.start = if reached_end || (!older && self.at_bottom(at, height)) {
             Start::Latest
         } else {
             at
         };
+    }
+
+    // Advance a viewport start by one row in `older` (up) or newer (down) direction.
+    fn step_start(&mut self, at: Start, older: bool) -> Option<Start> {
+        match at {
+            Start::Pin(0) if older => self.pin_up(),
+            Start::Pin(row) if older => Some(Start::Pin(row - 1)),
+            Start::Pin(row) if row + 1 < self.run.pin_len() => Some(Start::Pin(row + 1)),
+            Start::Pin(_) => None,
+            Start::At(id, row) => match self.step(id, row, older) {
+                Some((next, at)) => Some(Start::At(next, at)),
+                None if !older && self.run.pin_len() > 0 => Some(Start::Pin(0)),
+                None => None,
+            },
+            Start::Latest => self
+                .seq
+                .newest()
+                .map(|num| Start::At(SegId { num, piece: 0 }, 0)),
+        }
+    }
+
+    // Whether starting at `at` already reaches the end of the transcript within `height` rows.
+    fn at_bottom(&mut self, at: Start, height: usize) -> bool {
+        match at {
+            Start::Latest => true,
+            Start::Pin(row) => self.run.pin_len().saturating_sub(row) <= height,
+            Start::At(id, row) => {
+                let mut left = height;
+                let mut cursor = Some(id);
+                let mut skip = row;
+                while let Some(seg) = cursor {
+                    let avail = match self.settle(seg) {
+                        Probe::Hit(len) => len.saturating_sub(skip),
+                        Probe::Empty => 0,
+                        Probe::Missing => 1,
+                    };
+                    if avail > left {
+                        return false;
+                    }
+                    left -= avail;
+                    cursor = self.step_seg(seg, true);
+                    skip = 0;
+                    if left == 0 {
+                        return cursor.is_none() && self.run.pin_len() == 0;
+                    }
+                }
+                self.run.pin_len() <= left
+            }
+        }
     }
 
     // Where a focus would put the window, and what it still needs before landing.
@@ -325,7 +365,42 @@ impl Draw<'_> {
                 }
                 self.run.at(index).map(|(id, row)| Start::At(id, row))
             }
+            Start::At(id, row) => Some(match self.clamp_at(id, row) {
+                Some((id, row)) => Start::At(id, row),
+                None => Start::Latest,
+            }),
             other => Some(other),
+        }
+    }
+
+    // Clamp a fixed start to a valid segment and row after reflow or collapse.
+    fn clamp_at(&mut self, id: SegId, row: usize) -> Option<(SegId, usize)> {
+        match self.settle(id) {
+            Probe::Hit(len) if len > 0 => Some((id, row.min(len - 1))),
+            Probe::Missing => Some((id, 0)),
+            Probe::Hit(_) | Probe::Empty => {
+                let count = self.count(id.num);
+                let next = (count > 0)
+                    .then(|| SegId {
+                        num: id.num,
+                        piece: id.piece.min(count - 1),
+                    })
+                    .or_else(|| self.step_seg(id, true));
+                self.first_laid(next, true)
+                    .map(|(seg, len)| {
+                        let at = if seg.num == id.num {
+                            len.saturating_sub(1)
+                        } else {
+                            0
+                        };
+                        (seg, at)
+                    })
+                    .or_else(|| {
+                        let prev = self.step_seg(id, false);
+                        self.first_laid(prev, false)
+                            .map(|(seg, len)| (seg, len.saturating_sub(1)))
+                    })
+            }
         }
     }
 
