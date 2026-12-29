@@ -67,7 +67,9 @@ fn known(url: &str) -> Option<String> {
         return said.clone();
     }
     let said = read(url);
-    SEEN.lock().unwrap_or_else(|e| e.into_inner()).insert(url.to_string(), said.clone());
+    SEEN.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(url.to_string(), said.clone());
     said
 }
 

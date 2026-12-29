@@ -184,5 +184,13 @@ pub(crate) fn decode(
     })?;
 
     let placed = calls.finish(interrupted, finish.as_deref())?;
-    blocks::finish(out, content, reasoning, placed, usage, interrupted, finish.as_deref())
+    blocks::finish(
+        out,
+        content,
+        reasoning,
+        placed,
+        usage,
+        interrupted,
+        finish.as_deref(),
+    )
 }

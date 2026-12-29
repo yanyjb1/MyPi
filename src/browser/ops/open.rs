@@ -20,13 +20,18 @@ pub(crate) fn run(
         Some(address) => url::normalize(address)?,
         None => "about:blank".to_string(),
     };
-    tabs::with_work_at(setup, session, Some(&target), |page: &Page, already_navigated| {
-        let _hook = page.end_on_stop(stop);
-        if already_navigated {
-            page.mark_navigated();
-        } else if let Err(e) = page.navigate(&target) {
-            return Err(anyhow::anyhow!("opening {target} failed: {e}"));
-        }
-        Ok(format!("opened: {target}"))
-    })
+    tabs::with_work_at(
+        setup,
+        session,
+        Some(&target),
+        |page: &Page, already_navigated| {
+            let _hook = page.end_on_stop(stop);
+            if already_navigated {
+                page.mark_navigated();
+            } else if let Err(e) = page.navigate(&target) {
+                return Err(anyhow::anyhow!("opening {target} failed: {e}"));
+            }
+            Ok(format!("opened: {target}"))
+        },
+    )
 }

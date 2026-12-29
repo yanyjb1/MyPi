@@ -147,7 +147,13 @@ fn parse_sampling(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNo
         notices.push(warn(base, file, "config_sampling_not_mapping", "absent"));
         return Sampling::default();
     };
-    unknown_keys(map, fields::SAMPLING, &format!("{base}.sampling"), file, notices);
+    unknown_keys(
+        map,
+        fields::SAMPLING,
+        &format!("{base}.sampling"),
+        file,
+        notices,
+    );
     let mut sampling = Sampling::default();
     for (field, slot) in [
         ("temperature", &mut sampling.temperature),

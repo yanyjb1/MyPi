@@ -18,9 +18,9 @@ fn start_params(ctx: &BranchCtx<'_>) -> BTreeMap<String, serde_json::Value> {
     params
         .entry("seed".to_string())
         .or_insert_with(|| serde_json::json!(ctx.branch.seed));
-    params.entry("max_rounds".to_string()).or_insert_with(|| {
-        serde_json::json!(ctx.branch.spec.max_rounds)
-    });
+    params
+        .entry("max_rounds".to_string())
+        .or_insert_with(|| serde_json::json!(ctx.branch.spec.max_rounds));
     params
 }
 

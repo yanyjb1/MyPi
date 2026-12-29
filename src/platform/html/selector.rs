@@ -98,13 +98,7 @@ fn find_first_rec(dom: &Dom, node: usize, scope: usize, sel: &SelectorList) -> O
     None
 }
 
-fn find_all_rec(
-    dom: &Dom,
-    node: usize,
-    scope: usize,
-    sel: &SelectorList,
-    out: &mut Vec<usize>,
-) {
+fn find_all_rec(dom: &Dom, node: usize, scope: usize, sel: &SelectorList, out: &mut Vec<usize>) {
     for &child in dom.children(node) {
         if sel.matches(dom, child, Some(scope)) {
             out.push(child);
@@ -179,9 +173,7 @@ impl Compound {
         if self.parts.is_empty() {
             return false;
         }
-        self.parts
-            .iter()
-            .all(|part| part.matches(dom, node, scope))
+        self.parts.iter().all(|part| part.matches(dom, node, scope))
     }
 }
 

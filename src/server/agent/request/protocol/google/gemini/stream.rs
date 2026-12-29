@@ -12,7 +12,11 @@ use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stream;
 
-pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+pub(crate) fn decode(
+    mut reader: Box<dyn BufRead>,
+    out: &mut dyn Output,
+    cancel: &Stop,
+) -> Result<AssistantMessage> {
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut finish: Option<String> = None;
@@ -21,10 +25,14 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
     let mut call_seq: u64 = 0;
 
     let interrupted = stream::data(reader.as_mut(), cancel, |payload| {
-        let chunk: Value = serde_json::from_str(payload).with_context(|| format!("malformed stream chunk: {payload}"))?;
+        let chunk: Value = serde_json::from_str(payload)
+            .with_context(|| format!("malformed stream chunk: {payload}"))?;
 
         if let Some(err) = chunk.get("error") {
-            let msg = err.get("message").and_then(Value::as_str).unwrap_or("stream error");
+            let msg = err
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("stream error");
             bail!("google-gemini error: {msg}");
         }
 
@@ -32,7 +40,11 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
             usage = read_usage(u);
         }
 
-        if let Some(reason) = chunk.get("promptFeedback").and_then(|p| p.get("blockReason")).and_then(Value::as_str) {
+        if let Some(reason) = chunk
+            .get("promptFeedback")
+            .and_then(|p| p.get("blockReason"))
+            .and_then(Value::as_str)
+        {
             finish = Some(format!("BLOCKED:{reason}"));
         }
 
@@ -40,12 +52,19 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
             return Ok(true);
         };
 
-        if let Some(parts) = candidate.get("content").and_then(|c| c.get("parts")).and_then(Value::as_array) {
+        if let Some(parts) = candidate
+            .get("content")
+            .and_then(|c| c.get("parts"))
+            .and_then(Value::as_array)
+        {
             for part in parts {
                 if let Some(text) = part.get("text").and_then(Value::as_str)
                     && !text.is_empty()
                 {
-                    let is_thought = part.get("thought").and_then(Value::as_bool).unwrap_or(false);
+                    let is_thought = part
+                        .get("thought")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     if is_thought {
                         reasoning.push_str(text);
                         out.stream(Stream::thinking(text.to_string()));
@@ -56,8 +75,15 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                 }
 
                 if let Some(fc) = part.get("functionCall") {
-                    let name = fc.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-                    let provided = fc.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
+                    let name = fc
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let provided = fc
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty());
                     let duplicate = provided.is_some_and(|id| calls.iter().any(|c| c.id == id));
                     let id = match provided {
                         Some(id) if !duplicate => id.to_string(),
@@ -67,7 +93,9 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                         }
                     };
                     let args = match fc.get("args") {
-                        Some(v) if v.is_object() => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
+                        Some(v) if v.is_object() => {
+                            serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string())
+                        }
                         _ => "{}".to_string(),
                     };
                     out.stream(Stream::arguments(id.clone(), name.clone(), args.clone()));
@@ -84,7 +112,15 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
         Ok(true)
     })?;
 
-    blocks::finish(out, content, reasoning, calls, usage, interrupted, finish.as_deref())
+    blocks::finish(
+        out,
+        content,
+        reasoning,
+        calls,
+        usage,
+        interrupted,
+        finish.as_deref(),
+    )
 }
 
 fn read_usage(raw: &Value) -> Usage {

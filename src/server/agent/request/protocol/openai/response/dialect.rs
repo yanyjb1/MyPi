@@ -8,8 +8,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::message::{AssistantMessage, ImagePart, OutboundCall, WireMessage};
-use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest, WireRequest};
+use crate::server::agent::request::message::{
+    AssistantMessage, ImagePart, OutboundCall, WireMessage,
+};
+use crate::server::agent::request::protocol::{
+    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+};
 use crate::server::config::Effort;
 
 use super::stream;
@@ -36,7 +40,10 @@ impl Protocol for Response {
         let body = write_body(req)?;
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
         if endpoint.auth_header {
-            headers.push(("Authorization".to_string(), format!("Bearer {}", endpoint.api_key)));
+            headers.push((
+                "Authorization".to_string(),
+                format!("Bearer {}", endpoint.api_key),
+            ));
         }
         Ok(WireRequest {
             url: format!("{}/responses", endpoint.base_url.trim_end_matches('/')),
@@ -45,7 +52,12 @@ impl Protocol for Response {
         })
     }
 
-    fn decode(&self, reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+    fn decode(
+        &self,
+        reader: Box<dyn BufRead>,
+        out: &mut dyn Output,
+        cancel: &Stop,
+    ) -> Result<AssistantMessage> {
         stream::decode(reader, out, cancel)
     }
 }
@@ -66,7 +78,10 @@ impl Serialize for Body<'_> {
         let req = self.req;
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("input", &InputItems(&req.messages))?;
-        map.serialize_entry("max_output_tokens", &req.max_output_tokens.max(MIN_OUTPUT_TOKENS))?;
+        map.serialize_entry(
+            "max_output_tokens",
+            &req.max_output_tokens.max(MIN_OUTPUT_TOKENS),
+        )?;
         map.serialize_entry("model", req.model)?;
         if req.effort != Effort::Auto {
             map.serialize_entry("reasoning", &ReasoningConfig(req.effort))?;
@@ -151,9 +166,15 @@ impl Serialize for InputItems<'_> {
                     seq.serialize_element(&SystemItem { content })?;
                 }
                 WireMessage::User { content } => {
-                    seq.serialize_element(&UserItem { content: content.as_ref() })?;
+                    seq.serialize_element(&UserItem {
+                        content: content.as_ref(),
+                    })?;
                 }
-                WireMessage::Assistant { content, tool_calls, .. } => {
+                WireMessage::Assistant {
+                    content,
+                    tool_calls,
+                    ..
+                } => {
                     if let Some(text) = content.filter(|t| !t.is_empty()) {
                         seq.serialize_element(&AssistantTextItem { text })?;
                     }
@@ -161,8 +182,16 @@ impl Serialize for InputItems<'_> {
                         seq.serialize_element(&FunctionCallItem(call))?;
                     }
                 }
-                WireMessage::Tool { tool_call_id, content, images } => {
-                    seq.serialize_element(&FunctionOutputItem { call_id: tool_call_id.as_ref(), content, images })?;
+                WireMessage::Tool {
+                    tool_call_id,
+                    content,
+                    images,
+                } => {
+                    seq.serialize_element(&FunctionOutputItem {
+                        call_id: tool_call_id.as_ref(),
+                        content,
+                        images,
+                    })?;
                 }
             }
         }
@@ -291,7 +320,13 @@ impl Serialize for FunctionOutputItem<'_> {
         if self.images.is_empty() {
             map.serialize_entry("output", self.content)?;
         } else {
-            map.serialize_entry("output", &ToolOutputParts { text: self.content, images: self.images })?;
+            map.serialize_entry(
+                "output",
+                &ToolOutputParts {
+                    text: self.content,
+                    images: self.images,
+                },
+            )?;
         }
         map.serialize_entry("type", "function_call_output")?;
         map.end()

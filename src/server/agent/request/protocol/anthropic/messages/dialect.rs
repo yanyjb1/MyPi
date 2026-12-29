@@ -8,8 +8,12 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::message::{AssistantMessage, ImagePart, OutboundCall, WireMessage};
-use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest, WireRequest};
+use crate::server::agent::request::message::{
+    AssistantMessage, ImagePart, OutboundCall, WireMessage,
+};
+use crate::server::agent::request::protocol::{
+    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+};
 use crate::server::config::Effort;
 
 use super::stream;
@@ -35,7 +39,10 @@ impl Protocol for Messages {
         let body = write_body(req)?;
         let mut headers = vec![
             ("Content-Type".to_string(), "application/json".to_string()),
-            ("anthropic-version".to_string(), ANTHROPIC_VERSION.to_string()),
+            (
+                "anthropic-version".to_string(),
+                ANTHROPIC_VERSION.to_string(),
+            ),
         ];
         if endpoint.auth_header {
             headers.push(("x-api-key".to_string(), endpoint.api_key.clone()));
@@ -47,7 +54,12 @@ impl Protocol for Messages {
         })
     }
 
-    fn decode(&self, reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+    fn decode(
+        &self,
+        reader: Box<dyn BufRead>,
+        out: &mut dyn Output,
+        cancel: &Stop,
+    ) -> Result<AssistantMessage> {
         stream::decode(reader, out, cancel)
     }
 }
@@ -66,10 +78,25 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
             WireMessage::User { content } => {
                 push_user_block(&mut turns, UserBlock::Text(content.as_ref()));
             }
-            WireMessage::Tool { tool_call_id, content, images } => {
-                push_user_block(&mut turns, UserBlock::ToolResult { id: tool_call_id.as_ref(), content, images });
+            WireMessage::Tool {
+                tool_call_id,
+                content,
+                images,
+            } => {
+                push_user_block(
+                    &mut turns,
+                    UserBlock::ToolResult {
+                        id: tool_call_id.as_ref(),
+                        content,
+                        images,
+                    },
+                );
             }
-            WireMessage::Assistant { content, tool_calls, .. } => {
+            WireMessage::Assistant {
+                content,
+                tool_calls,
+                ..
+            } => {
                 let mut blocks: Vec<AssistantBlock<'_>> = Vec::new();
                 if let Some(text) = content.filter(|t| !t.is_empty()) {
                     blocks.push(AssistantBlock::Text(text));
@@ -89,9 +116,20 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
         }
     }
 
-    let system = if system_parts.is_empty() { None } else { Some(system_parts.join("\n\n")) };
+    let system = if system_parts.is_empty() {
+        None
+    } else {
+        Some(system_parts.join("\n\n"))
+    };
     let mut out = Vec::with_capacity(req.estimated_body_bytes());
-    serde_json::to_writer(&mut out, &Body { req, system: system.as_deref(), turns: &turns })?;
+    serde_json::to_writer(
+        &mut out,
+        &Body {
+            req,
+            system: system.as_deref(),
+            turns: &turns,
+        },
+    )?;
     Ok(out)
 }
 
@@ -110,7 +148,11 @@ enum Turn<'a> {
 
 enum UserBlock<'a> {
     Text(&'a str),
-    ToolResult { id: &'a str, content: &'a str, images: &'a [ImagePart] },
+    ToolResult {
+        id: &'a str,
+        content: &'a str,
+        images: &'a [ImagePart],
+    },
 }
 
 enum AssistantBlock<'a> {
@@ -160,7 +202,11 @@ struct ThinkingConfig(Effort);
 impl Serialize for ThinkingConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
-        let kind = if self.0 == Effort::None { "disabled" } else { "adaptive" };
+        let kind = if self.0 == Effort::None {
+            "disabled"
+        } else {
+            "adaptive"
+        };
         let mut map = serializer.serialize_map(Some(1))?;
         map.serialize_entry("type", kind)?;
         map.end()
@@ -200,7 +246,11 @@ struct AnthropicTool<'a>(&'a Value);
 impl Serialize for AnthropicTool<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
-        let source = self.0.get("function").and_then(Value::as_object).or_else(|| self.0.as_object());
+        let source = self
+            .0
+            .get("function")
+            .and_then(Value::as_object)
+            .or_else(|| self.0.as_object());
         let Some(obj) = source else {
             return self.0.serialize(serializer);
         };
@@ -211,7 +261,10 @@ impl Serialize for AnthropicTool<'_> {
         if let Some(schema) = obj.get("input_schema").or_else(|| obj.get("parameters")) {
             map.serialize_entry("input_schema", schema)?;
         } else {
-            let empty = Value::Object(Map::from_iter([("type".to_string(), Value::String("object".to_string()))]));
+            let empty = Value::Object(Map::from_iter([(
+                "type".to_string(),
+                Value::String("object".to_string()),
+            )]));
             map.serialize_entry("input_schema", &empty)?;
         }
         if let Some(name) = obj.get("name") {
@@ -283,12 +336,22 @@ impl Serialize for UserBlockEntry<'_> {
                 map.serialize_entry("type", "text")?;
                 map.end()
             }
-            UserBlock::ToolResult { id, content, images } => {
+            UserBlock::ToolResult {
+                id,
+                content,
+                images,
+            } => {
                 let mut map = serializer.serialize_map(Some(3))?;
                 if images.is_empty() {
                     map.serialize_entry("content", content)?;
                 } else {
-                    map.serialize_entry("content", &ToolResultParts { text: content, images })?;
+                    map.serialize_entry(
+                        "content",
+                        &ToolResultParts {
+                            text: content,
+                            images,
+                        },
+                    )?;
                 }
                 map.serialize_entry("tool_use_id", id)?;
                 map.serialize_entry("type", "tool_result")?;
@@ -382,7 +445,10 @@ impl Serialize for AssistantBlockEntry<'_> {
                 map.end()
             }
             AssistantBlock::ToolUse(call) => {
-                let input = serde_json::from_str::<Value>(call.arguments).ok().filter(Value::is_object).unwrap_or_else(|| Value::Object(Map::new()));
+                let input = serde_json::from_str::<Value>(call.arguments)
+                    .ok()
+                    .filter(Value::is_object)
+                    .unwrap_or_else(|| Value::Object(Map::new()));
                 let mut map = serializer.serialize_map(Some(4))?;
                 map.serialize_entry("id", call.id.as_ref())?;
                 map.serialize_entry("input", &input)?;

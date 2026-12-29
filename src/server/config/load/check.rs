@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use serde_yaml::Mapping;
 
+use super::super::aliases;
 use super::super::model::ModelsConfig;
 use super::super::notice::{ConfigNotice, warn};
 use super::super::registry::{self, Value};
@@ -11,7 +12,6 @@ use super::super::schema::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_API_DEFAULT_MODEL,
     KEY_CONFIG_SERVER_REQUEST_STREAMING, STREAMING,
 };
-use super::super::aliases;
 use super::types::Effective;
 
 pub(super) fn walk_unknown(
@@ -45,7 +45,10 @@ pub(super) fn walk_unknown(
 // Checks the merge cannot answer one key at a time: alias syntax, the streaming mode, the default
 // model. A bad or duplicated alias is dropped from the list, never fatal.
 pub(super) fn check(values: &mut Effective, models: &ModelsConfig) {
-    let listed = match values.values.get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full()) {
+    let listed = match values
+        .values
+        .get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full())
+    {
         Some(Value::List(entries)) => Some(entries.clone()),
         _ => None,
     };
@@ -74,9 +77,10 @@ pub(super) fn check(values: &mut Effective, models: &ModelsConfig) {
                 )),
             }
         }
-        values
-            .values
-            .insert(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full(), Value::List(kept));
+        values.values.insert(
+            KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES.full(),
+            Value::List(kept),
+        );
     }
     if let Some(Value::Text(mode)) = values
         .values

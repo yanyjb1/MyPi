@@ -179,7 +179,11 @@ fn looks_html(mime: &str, body: &str) -> bool {
         return false;
     }
     let head = body.trim_start();
-    let probe: String = head.chars().take(15).collect::<String>().to_ascii_lowercase();
+    let probe: String = head
+        .chars()
+        .take(15)
+        .collect::<String>()
+        .to_ascii_lowercase();
     probe.starts_with("<!doctype html") || probe.starts_with("<html")
 }
 

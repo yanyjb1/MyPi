@@ -242,11 +242,7 @@ fn is_clean_event(ev: &Value) -> bool {
             match data.get("type").and_then(Value::as_str) {
                 Some("retry_error") => true,
                 Some(
-                    "action"
-                    | "relation"
-                    | "unmatched"
-                    | "missing_required"
-                    | "wake_skipped"
+                    "action" | "relation" | "unmatched" | "missing_required" | "wake_skipped"
                     | "say_skipped",
                 ) => false,
                 _ => data.get("text").and_then(Value::as_str).is_some(),
@@ -517,13 +513,48 @@ fn handle_conn(stream: TcpStream, viewer: &WebViewer) -> Result<()> {
 
     let mut out = stream;
     match (method, path) {
-        ("GET", "/") => write_res(&mut out, "200 OK", "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
-        ("GET", "/reset.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", RESET_CSS.as_bytes()),
-        ("GET", "/tokens.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", TOKENS_CSS.as_bytes()),
-        ("GET", "/style.css") => write_res(&mut out, "200 OK", "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
-        ("GET", "/i18n.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", I18N_JS.as_bytes()),
-        ("GET", "/render.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", RENDER_JS.as_bytes()),
-        ("GET", "/app.js") => write_res(&mut out, "200 OK", "application/javascript; charset=utf-8", APP_JS.as_bytes()),
+        ("GET", "/") => write_res(
+            &mut out,
+            "200 OK",
+            "text/html; charset=utf-8",
+            INDEX_HTML.as_bytes(),
+        ),
+        ("GET", "/reset.css") => write_res(
+            &mut out,
+            "200 OK",
+            "text/css; charset=utf-8",
+            RESET_CSS.as_bytes(),
+        ),
+        ("GET", "/tokens.css") => write_res(
+            &mut out,
+            "200 OK",
+            "text/css; charset=utf-8",
+            TOKENS_CSS.as_bytes(),
+        ),
+        ("GET", "/style.css") => write_res(
+            &mut out,
+            "200 OK",
+            "text/css; charset=utf-8",
+            STYLE_CSS.as_bytes(),
+        ),
+        ("GET", "/i18n.js") => write_res(
+            &mut out,
+            "200 OK",
+            "application/javascript; charset=utf-8",
+            I18N_JS.as_bytes(),
+        ),
+        ("GET", "/render.js") => write_res(
+            &mut out,
+            "200 OK",
+            "application/javascript; charset=utf-8",
+            RENDER_JS.as_bytes(),
+        ),
+        ("GET", "/app.js") => write_res(
+            &mut out,
+            "200 OK",
+            "application/javascript; charset=utf-8",
+            APP_JS.as_bytes(),
+        ),
         ("GET", "/api/meta") => {
             let pending = viewer.input.lock().unwrap().pending.clone();
             let payload = json!({ "meta": viewer.meta, "pending": pending });

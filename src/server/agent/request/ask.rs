@@ -39,8 +39,8 @@ pub struct Options {
 }
 
 impl Options {
-// The cap one address runs with; the model table declares one per address, so a missing one is a
-// session naming a model that file no longer carries.
+    // The cap one address runs with; the model table declares one per address, so a missing one is a
+    // session naming a model that file no longer carries.
     fn cap(&self, transport: &super::contract::Transport) -> Result<u32> {
         let address = format!("{}:{}", transport.provider, transport.model);
         self.output_caps

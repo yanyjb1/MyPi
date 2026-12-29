@@ -75,7 +75,11 @@ pub fn run(endpoint: Endpoint) -> Result<()> {
             match b.handle_request(&method, params) {
                 Ok(val) => {
                     let new_sid = (method == crate::acp::schema::v1::methods::SESSION_NEW)
-                        .then(|| val.get("sessionId").and_then(Value::as_str).map(str::to_string))
+                        .then(|| {
+                            val.get("sessionId")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
                         .flatten();
                     let _ = b.wire.respond_ok(id, val);
                     if let Some(sid) = new_sid {

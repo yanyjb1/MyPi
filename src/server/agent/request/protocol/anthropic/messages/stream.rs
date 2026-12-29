@@ -39,10 +39,17 @@ impl RawUsage {
         if let Some(v) = raw.get("cache_read_input_tokens").and_then(Value::as_u64) {
             self.cache_read = v;
         }
-        if let Some(v) = raw.get("cache_creation_input_tokens").and_then(Value::as_u64) {
+        if let Some(v) = raw
+            .get("cache_creation_input_tokens")
+            .and_then(Value::as_u64)
+        {
             self.cache_write = v;
         }
-        if let Some(v) = raw.get("output_tokens_details").and_then(|d| d.get("thinking_tokens")).and_then(Value::as_u64) {
+        if let Some(v) = raw
+            .get("output_tokens_details")
+            .and_then(|d| d.get("thinking_tokens"))
+            .and_then(Value::as_u64)
+        {
             self.reasoning = v;
         }
     }
@@ -59,7 +66,11 @@ impl RawUsage {
     }
 }
 
-pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+pub(crate) fn decode(
+    mut reader: Box<dyn BufRead>,
+    out: &mut dyn Output,
+    cancel: &Stop,
+) -> Result<AssistantMessage> {
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut finish: Option<String> = None;
@@ -67,7 +78,8 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
     let mut slots: Vec<ToolSlot> = Vec::new();
 
     let interrupted = stream::data(reader.as_mut(), cancel, |payload| {
-        let event: Value = serde_json::from_str(payload).with_context(|| format!("malformed stream event: {payload}"))?;
+        let event: Value = serde_json::from_str(payload)
+            .with_context(|| format!("malformed stream event: {payload}"))?;
         let Some(kind) = event.get("type").and_then(Value::as_str) else {
             return Ok(true);
         };
@@ -101,8 +113,16 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                         }
                     }
                     Some("tool_use") => {
-                        let id = block.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                        let name = block.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                        let id = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        let name = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
                         let initial_input = block
                             .get("input")
                             .filter(|v| v.as_object().is_some_and(|o| !o.is_empty()))
@@ -146,7 +166,11 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                         {
                             slot.saw_delta = true;
                             slot.call.function.arguments.push_str(piece);
-                            out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), piece.to_string()));
+                            out.stream(Stream::arguments(
+                                slot.call.id.clone(),
+                                slot.call.function.name.clone(),
+                                piece.to_string(),
+                            ));
                         }
                     }
                     _ => {}
@@ -157,13 +181,24 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                 if let Some(slot) = slots.iter_mut().find(|s| s.index == index)
                     && !slot.saw_delta
                 {
-                    let args = slot.initial_input.take().unwrap_or_else(|| "{}".to_string());
+                    let args = slot
+                        .initial_input
+                        .take()
+                        .unwrap_or_else(|| "{}".to_string());
                     slot.call.function.arguments = args.clone();
-                    out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), args));
+                    out.stream(Stream::arguments(
+                        slot.call.id.clone(),
+                        slot.call.function.name.clone(),
+                        args,
+                    ));
                 }
             }
             "message_delta" => {
-                if let Some(reason) = event.get("delta").and_then(|d| d.get("stop_reason")).and_then(Value::as_str) {
+                if let Some(reason) = event
+                    .get("delta")
+                    .and_then(|d| d.get("stop_reason"))
+                    .and_then(Value::as_str)
+                {
                     finish = Some(reason.to_string());
                 }
                 if let Some(u) = event.get("usage") {
@@ -173,8 +208,14 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
             "message_stop" => return Ok(false),
             "error" => {
                 let err = event.get("error");
-                let kind = err.and_then(|e| e.get("type")).and_then(Value::as_str).unwrap_or("error");
-                let msg = err.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("stream error");
+                let kind = err
+                    .and_then(|e| e.get("type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("error");
+                let msg = err
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("stream error");
                 bail!("anthropic-messages error ({kind}): {msg}");
             }
             _ => {}
@@ -184,5 +225,13 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
 
     let indexed = slots.into_iter().map(|s| (s.index, s.call)).collect();
     let placed = blocks::finish_calls(indexed, interrupted, finish.as_deref())?;
-    blocks::finish(out, content, reasoning, placed, raw_usage.into_usage(), interrupted, finish.as_deref())
+    blocks::finish(
+        out,
+        content,
+        reasoning,
+        placed,
+        raw_usage.into_usage(),
+        interrupted,
+        finish.as_deref(),
+    )
 }

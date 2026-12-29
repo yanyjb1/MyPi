@@ -182,11 +182,21 @@ impl Loader {
             return None;
         }
         let now = stamp(path);
-        if let Some(held) = self.cache.held.write().unwrap_or_else(|e| e.into_inner()).text(path, now) {
+        if let Some(held) = self
+            .cache
+            .held
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .text(path, now)
+        {
             return held;
         }
         let text = text(path).map(Arc::new);
-        self.cache.held.write().unwrap_or_else(|e| e.into_inner()).put(path, now, text.clone());
+        self.cache
+            .held
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .put(path, now, text.clone());
         text
     }
 
@@ -196,7 +206,12 @@ impl Loader {
             return Arc::from(Vec::new());
         }
         let now = written_at(dir);
-        if let Some((held, listed)) = self.cache.dirs.read().unwrap_or_else(|e| e.into_inner()).get(dir)
+        if let Some((held, listed)) = self
+            .cache
+            .dirs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(dir)
             && *held == now
         {
             return Arc::clone(listed);
@@ -204,14 +219,22 @@ impl Loader {
         let listed: Arc<[Entry]> = Arc::from(entries(dir));
         self.cache
             .dirs
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
         listed
     }
 
     // The files under `root` by stem, walked once for this batch.
     pub(crate) fn named(&self, root: &Path) -> Arc<Names> {
-        if let Some(held) = self.cache.names.read().unwrap_or_else(|e| e.into_inner()).get(root).cloned() {
+        if let Some(held) = self
+            .cache
+            .names
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(root)
+            .cloned()
+        {
             return held;
         }
         let mut by_stem: HashMap<String, Vec<PathBuf>> = HashMap::new();
@@ -219,7 +242,8 @@ impl Loader {
         let built = Arc::new(Names { by_stem });
         self.cache
             .names
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(root.to_path_buf(), Arc::clone(&built));
         built
     }
@@ -244,7 +268,12 @@ impl Loader {
             return Arc::from(Vec::new());
         }
         let now = written_at(dir);
-        if let Some((held, listed)) = self.cache.all.read().unwrap_or_else(|e| e.into_inner()).get(dir)
+        if let Some((held, listed)) = self
+            .cache
+            .all
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(dir)
             && *held == now
         {
             return Arc::clone(listed);
@@ -252,7 +281,8 @@ impl Loader {
         let listed: Arc<[Entry]> = Arc::from(entries_all(dir));
         self.cache
             .all
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
         listed
     }
@@ -262,13 +292,21 @@ impl Loader {
         if self.stopped() {
             return Arc::from(Vec::new());
         }
-        if let Some(held) = self.cache.files.read().unwrap_or_else(|e| e.into_inner()).get(dir).cloned() {
+        if let Some(held) = self
+            .cache
+            .files
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(dir)
+            .cloned()
+        {
             return held;
         }
         let found: Arc<[PathBuf]> = Arc::from(registry::files(dir, self));
         self.cache
             .files
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(dir.to_path_buf(), Arc::clone(&found));
         found
     }
@@ -278,14 +316,21 @@ impl Loader {
         if self.stopped() {
             return None;
         }
-        if let Some(held) = self.cache.kinds.read().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if let Some(held) = self
+            .cache
+            .kinds
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+        {
             return Some(held.clone());
         }
         let found = scan_entry(path);
         if let Some(entry) = &found {
             self.cache
                 .kinds
-                .write().unwrap_or_else(|e| e.into_inner())
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
                 .insert(path.to_path_buf(), entry.clone());
         }
         found
@@ -303,29 +348,57 @@ impl Loader {
 
     // One file's line table, built once from the very text it is asked about; a different text at the same path is a different table.
     pub(crate) fn table(&self, path: &Path, text: &Arc<String>) -> Arc<Table> {
-        if let Some(held) = self.cache.held.write().unwrap_or_else(|e| e.into_inner()).table(path, text) {
+        if let Some(held) = self
+            .cache
+            .held
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .table(path, text)
+        {
             return held;
         }
         let built = Arc::new(registry::table(path, text));
-        self.cache.held.write().unwrap_or_else(|e| e.into_inner()).hold(path, text, Arc::clone(&built));
+        self.cache
+            .held
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold(path, text, Arc::clone(&built));
         built
     }
 
     // A path this batch put on disk: what was read of it before the write no longer speaks for it, nor does anything a walk of the tree above it answered. The stamps catch a write from outside the tools; this catches the one a stamp can miss, a file of the same size rewritten inside the same tick.
     pub(crate) fn forget(&self, path: &Path) {
-        self.cache.held.write().unwrap_or_else(|e| e.into_inner()).forget(path);
-        self.cache.kinds.write().unwrap_or_else(|e| e.into_inner()).remove(path);
+        self.cache
+            .held
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .forget(path);
+        self.cache
+            .kinds
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(path);
         if let Some(dir) = path.parent() {
-            self.cache.dirs.write().unwrap_or_else(|e| e.into_inner()).remove(dir);
-            self.cache.all.write().unwrap_or_else(|e| e.into_inner()).remove(dir);
+            self.cache
+                .dirs
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(dir);
+            self.cache
+                .all
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(dir);
         }
         self.cache
             .files
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|dir, _| !path.starts_with(dir));
         self.cache
             .names
-            .write().unwrap_or_else(|e| e.into_inner())
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|root, _| !path.starts_with(root));
     }
 

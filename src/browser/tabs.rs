@@ -119,7 +119,11 @@ struct Lease {
 
 // One new tab: the browser's own launch tab the first time, a fresh target after, never one another session holds.
 // Returns `(tab, already_navigated)` so callers skip a redundant navigation when the tab opened directly at `initial_url`.
-fn claim(seat: Seat, freshly_launched: bool, initial_url: Option<&str>) -> anyhow::Result<(Tab, bool)> {
+fn claim(
+    seat: Seat,
+    freshly_launched: bool,
+    initial_url: Option<&str>,
+) -> anyhow::Result<(Tab, bool)> {
     let live = seat.tabs()?;
     let reused = {
         let mut guard = POOL.lock().unwrap_or_else(|e| e.into_inner());
@@ -204,12 +208,16 @@ fn attempt<T>(
     f: &mut impl FnMut(&Page, bool) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     let (seat, freshly_launched) = lifecycle::seat_of(setup, initial_url)?;
-    let known = POOL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|pool| {
-        pool.tabs
-            .get(&session)
-            .filter(|held| held.seat.port == seat.port)
-            .map(|held| held.tab.clone())
-    });
+    let known = POOL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|pool| {
+            pool.tabs
+                .get(&session)
+                .filter(|held| held.seat.port == seat.port)
+                .map(|held| held.tab.clone())
+        });
     let (tab, already_navigated) = match known {
         Some(tab) if seat.tabs()?.iter().any(|live| live.id == tab.id) => (tab, false),
         _ => claim(seat, freshly_launched, initial_url)?,
@@ -286,7 +294,9 @@ pub fn close_session(session: i64) {
 // Whether a call is on this key or queued for it: a reap may not take the tab out from under either.
 fn busy(pool: &Pool, key: i64) -> bool {
     match pool.slots.get(&key) {
-        Some(slot) => slot.active > 0 || matches!(slot.gate.try_lock(), Err(TryLockError::WouldBlock)),
+        Some(slot) => {
+            slot.active > 0 || matches!(slot.gate.try_lock(), Err(TryLockError::WouldBlock))
+        }
         None => false,
     }
 }
@@ -322,7 +332,10 @@ pub(crate) fn reap() {
 
 // The key's generation now; a pool that does not exist answers 0, the generation every call starts under.
 fn current(key: i64) -> u64 {
-    POOL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |pool| pool.generation(key))
+    POOL.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map_or(0, |pool| pool.generation(key))
 }
 
 // Forget every tab: the browser they lived in is gone.

@@ -48,10 +48,11 @@ fn open(port: u16) -> anyhow::Result<Arc<Mutex<Wire>>> {
 
 pub(crate) fn tabs(port: u16) -> anyhow::Result<Vec<Tab>> {
     let shared = open(port)?;
-    let tree = shared
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .call("browsingContext.getTree", json!({}), SHORT)?;
+    let tree = shared.lock().unwrap_or_else(|e| e.into_inner()).call(
+        "browsingContext.getTree",
+        json!({}),
+        SHORT,
+    )?;
     let contexts = tree.get("contexts").and_then(Value::as_array);
     let mut out = Vec::new();
     for context in contexts.into_iter().flatten() {
@@ -72,10 +73,11 @@ pub(crate) fn tabs(port: u16) -> anyhow::Result<Vec<Tab>> {
 
 pub(crate) fn open_tab(port: u16, url: &str) -> anyhow::Result<Tab> {
     let shared = open(port)?;
-    let made = shared
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .call("browsingContext.create", json!({"type": "tab"}), SHORT)?;
+    let made = shared.lock().unwrap_or_else(|e| e.into_inner()).call(
+        "browsingContext.create",
+        json!({"type": "tab"}),
+        SHORT,
+    )?;
     let id = made
         .get("context")
         .and_then(Value::as_str)
@@ -96,10 +98,11 @@ pub(crate) fn shut(port: u16, id: &str) {
     let Ok(shared) = open(port) else {
         return;
     };
-    let _ = shared
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .call("browsingContext.close", json!({"context": id}), SHORT);
+    let _ = shared.lock().unwrap_or_else(|e| e.into_inner()).call(
+        "browsingContext.close",
+        json!({"context": id}),
+        SHORT,
+    );
 }
 
 // One Firefox tab: the socket the browser's session holds, and the context its commands name.

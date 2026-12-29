@@ -74,9 +74,7 @@ pub(crate) fn resolve(base: &str, reference: &str) -> String {
         return format!("{scheme}://{after}");
     }
     let base_no_frag = rest.split('#').next().unwrap_or(rest);
-    let (base_no_query, _) = base_no_frag
-        .split_once('?')
-        .unwrap_or((base_no_frag, ""));
+    let (base_no_query, _) = base_no_frag.split_once('?').unwrap_or((base_no_frag, ""));
     let (authority, base_path) = match base_no_query.find('/') {
         Some(at) => (&base_no_query[..at], &base_no_query[at..]),
         None => (base_no_query, "/"),

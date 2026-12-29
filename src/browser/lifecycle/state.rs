@@ -3,10 +3,10 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::browser::BrowserOptions;
 use crate::browser::driver::Seat;
 use crate::browser::process;
 use crate::browser::tabs;
-use crate::browser::BrowserOptions;
 
 use super::{idle, timer};
 

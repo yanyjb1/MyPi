@@ -60,7 +60,10 @@ impl Page {
     }
 
     pub(crate) fn mark_navigated(&self) {
-        self.act.lock().unwrap_or_else(|e| e.into_inner()).mark_navigated();
+        self.act
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mark_navigated();
     }
 
     pub(crate) fn eval(&self, script: &str, world: World) -> anyhow::Result<Value> {

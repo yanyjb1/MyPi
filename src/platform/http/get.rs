@@ -50,7 +50,10 @@ pub(crate) fn get(initial_url: &str, opts: &GetOptions, stop: &Arc<Stop>) -> Res
             && let Some(location) = response.header("location")
         {
             if hops >= opts.max_hops {
-                bail!("too many redirects (>{}) starting from {initial_url}", opts.max_hops);
+                bail!(
+                    "too many redirects (>{}) starting from {initial_url}",
+                    opts.max_hops
+                );
             }
             let next = url::resolve(&current, location);
             let lower = next.to_ascii_lowercase();
@@ -74,8 +77,11 @@ pub(crate) fn get(initial_url: &str, opts: &GetOptions, stop: &Arc<Stop>) -> Res
 
         let mime = normalize_mime(response.content_type().unwrap_or_default());
         let disposition = response.header("content-disposition");
-        let is_attachment = disposition
-            .is_some_and(|d| d.trim_start().to_ascii_lowercase().starts_with("attachment"));
+        let is_attachment = disposition.is_some_and(|d| {
+            d.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("attachment")
+        });
         let filename = disposition.and_then(parse_disposition_filename);
         let is_file = is_attachment || is_binary_mime(&mime);
 

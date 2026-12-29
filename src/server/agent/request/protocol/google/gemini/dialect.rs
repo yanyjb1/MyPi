@@ -9,13 +9,26 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::message::{AssistantMessage, ImagePart, OutboundCall, WireMessage};
-use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest, WireRequest};
+use crate::server::agent::request::message::{
+    AssistantMessage, ImagePart, OutboundCall, WireMessage,
+};
+use crate::server::agent::request::protocol::{
+    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+};
 use crate::server::config::Effort;
 
 use super::stream;
 
-const STRIPPED_SCHEMA_KEYS: &[&str] = &["$schema", "$id", "$anchor", "$dynamicAnchor", "$vocabulary", "$comment", "$defs", "definitions"];
+const STRIPPED_SCHEMA_KEYS: &[&str] = &[
+    "$schema",
+    "$id",
+    "$anchor",
+    "$dynamicAnchor",
+    "$vocabulary",
+    "$comment",
+    "$defs",
+    "definitions",
+];
 
 pub struct Gemini;
 
@@ -38,15 +51,29 @@ impl Protocol for Gemini {
         if endpoint.auth_header {
             headers.push(("x-goog-api-key".to_string(), endpoint.api_key.clone()));
         }
-        let action = if req.stream { "streamGenerateContent?alt=sse" } else { "generateContent" };
+        let action = if req.stream {
+            "streamGenerateContent?alt=sse"
+        } else {
+            "generateContent"
+        };
         Ok(WireRequest {
-            url: format!("{}/models/{}:{}", endpoint.base_url.trim_end_matches('/'), req.model, action),
+            url: format!(
+                "{}/models/{}:{}",
+                endpoint.base_url.trim_end_matches('/'),
+                req.model,
+                action
+            ),
             headers,
             body: Arc::new(body),
         })
     }
 
-    fn decode(&self, reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+    fn decode(
+        &self,
+        reader: Box<dyn BufRead>,
+        out: &mut dyn Output,
+        cancel: &Stop,
+    ) -> Result<AssistantMessage> {
         stream::decode(reader, out, cancel)
     }
 }
@@ -74,7 +101,11 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
             WireMessage::User { content } => {
                 push_part(&mut contents, "user", Part::Text(content.as_ref()));
             }
-            WireMessage::Assistant { content, tool_calls, .. } => {
+            WireMessage::Assistant {
+                content,
+                tool_calls,
+                ..
+            } => {
                 if let Some(text) = content.filter(|t| !t.is_empty()) {
                     push_part(&mut contents, "model", Part::Text(text));
                 }
@@ -82,10 +113,18 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
                     push_part(&mut contents, "model", Part::FunctionCall(call));
                 }
             }
-            WireMessage::Tool { tool_call_id, content, images } => {
+            WireMessage::Tool {
+                tool_call_id,
+                content,
+                images,
+            } => {
                 let id = tool_call_id.as_ref();
                 let name = call_names.get(id).copied().unwrap_or(id);
-                push_part(&mut contents, "user", Part::FunctionResponse { id, name, content });
+                push_part(
+                    &mut contents,
+                    "user",
+                    Part::FunctionResponse { id, name, content },
+                );
                 for image in *images {
                     push_part(&mut contents, "user", Part::InlineImage(image));
                 }
@@ -93,9 +132,20 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
         }
     }
 
-    let system = if system_parts.is_empty() { None } else { Some(system_parts.join("\n\n")) };
+    let system = if system_parts.is_empty() {
+        None
+    } else {
+        Some(system_parts.join("\n\n"))
+    };
     let mut out = Vec::with_capacity(req.estimated_body_bytes());
-    serde_json::to_writer(&mut out, &Body { req, system: system.as_deref(), contents: &contents })?;
+    serde_json::to_writer(
+        &mut out,
+        &Body {
+            req,
+            system: system.as_deref(),
+            contents: &contents,
+        },
+    )?;
     Ok(out)
 }
 
@@ -106,7 +156,10 @@ fn push_part<'a>(contents: &mut Vec<Content<'a>>, role: &'static str, part: Part
         last.parts.push(part);
         return;
     }
-    contents.push(Content { role, parts: vec![part] });
+    contents.push(Content {
+        role,
+        parts: vec![part],
+    });
 }
 
 struct Content<'a> {
@@ -117,7 +170,11 @@ struct Content<'a> {
 enum Part<'a> {
     Text(&'a str),
     FunctionCall(&'a OutboundCall<'a>),
-    FunctionResponse { id: &'a str, name: &'a str, content: &'a str },
+    FunctionResponse {
+        id: &'a str,
+        name: &'a str,
+        content: &'a str,
+    },
     InlineImage(&'a ImagePart),
 }
 
@@ -267,7 +324,11 @@ struct FunctionDeclaration<'a>(&'a Value);
 impl Serialize for FunctionDeclaration<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
-        let source = self.0.get("function").and_then(Value::as_object).or_else(|| self.0.as_object());
+        let source = self
+            .0
+            .get("function")
+            .and_then(Value::as_object)
+            .or_else(|| self.0.as_object());
         let Some(obj) = source else {
             return self.0.serialize(serializer);
         };
@@ -296,7 +357,8 @@ fn sanitize_schema(value: &Value) -> Value {
                     continue;
                 }
                 if k == "const" {
-                    out.entry("enum".to_string()).or_insert_with(|| Value::Array(vec![v.clone()]));
+                    out.entry("enum".to_string())
+                        .or_insert_with(|| Value::Array(vec![v.clone()]));
                     continue;
                 }
                 out.insert(k.clone(), sanitize_schema(v));
@@ -363,7 +425,10 @@ impl Serialize for PartEntry<'_> {
             }
             Part::FunctionResponse { id, name, content } => {
                 let mut map = serializer.serialize_map(Some(1))?;
-                map.serialize_entry("functionResponse", &FunctionResponseBody { id, name, content })?;
+                map.serialize_entry(
+                    "functionResponse",
+                    &FunctionResponseBody { id, name, content },
+                )?;
                 map.end()
             }
             Part::InlineImage(image) => {
@@ -380,7 +445,10 @@ struct FunctionCallBody<'a>(&'a OutboundCall<'a>);
 impl Serialize for FunctionCallBody<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
-        let args = serde_json::from_str::<Value>(self.0.arguments).ok().filter(Value::is_object).unwrap_or_else(|| Value::Object(Map::new()));
+        let args = serde_json::from_str::<Value>(self.0.arguments)
+            .ok()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| Value::Object(Map::new()));
         let mut map = serializer.serialize_map(Some(3))?;
         map.serialize_entry("args", &args)?;
         map.serialize_entry("id", self.0.id.as_ref())?;

@@ -4,9 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use crate::acp::schema::v1::{
-    self, PermissionOption, PromptResult, SessionConfigOption,
-};
+use crate::acp::schema::v1::{self, PermissionOption, PromptResult, SessionConfigOption};
 use crate::ipc::contract::{Frame, Text};
 
 use super::state::{ActiveTool, ActiveTurn, BridgeState};
@@ -25,7 +23,10 @@ pub(super) fn apply_session_update(
 
     match kind {
         "user_message_chunk" => {
-            let chunk = update.get("content").map(v1::content_text).unwrap_or_default();
+            let chunk = update
+                .get("content")
+                .map(v1::content_text)
+                .unwrap_or_default();
             if replaying {
                 let has_output = st
                     .sessions
@@ -50,7 +51,10 @@ pub(super) fn apply_session_update(
             }
         }
         "agent_message_chunk" | "compaction_summary_chunk" => {
-            let text = update.get("content").map(v1::content_text).unwrap_or_default();
+            let text = update
+                .get("content")
+                .map(v1::content_text)
+                .unwrap_or_default();
             if text.is_empty() {
                 return;
             }
@@ -97,7 +101,10 @@ pub(super) fn apply_session_update(
             }
         }
         "agent_thought_chunk" => {
-            let text = update.get("content").map(v1::content_text).unwrap_or_default();
+            let text = update
+                .get("content")
+                .map(v1::content_text)
+                .unwrap_or_default();
             if text.is_empty() {
                 return;
             }

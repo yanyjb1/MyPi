@@ -48,8 +48,8 @@ impl Drop for AcpServer {
 pub fn start(command: &str, cwd: &Path, cfg: Config, kind: Kind) -> Result<AcpServer> {
     let bridge = AcpBridge::spawn(command, cwd, cfg)?;
     let ep = ephemeral_endpoint(kind);
-    let listener = transport::bind(&ep)
-        .with_context(|| format!("cannot bind ACP bridge endpoint {ep:?}"))?;
+    let listener =
+        transport::bind(&ep).with_context(|| format!("cannot bind ACP bridge endpoint {ep:?}"))?;
     transport::set_private(&ep);
 
     let stopping = Arc::new(AtomicBool::new(false));

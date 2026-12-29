@@ -421,15 +421,16 @@ fn is_number(tok: &str) -> bool {
         None => (body, None),
     };
     if let Some(e) = exp {
-        let e = e.strip_prefix('+').or_else(|| e.strip_prefix('-')).unwrap_or(e);
+        let e = e
+            .strip_prefix('+')
+            .or_else(|| e.strip_prefix('-'))
+            .unwrap_or(e);
         if !valid_digits(e, |b| b.is_ascii_digit()) {
             return false;
         }
     }
     match mantissa.split_once('.') {
-        Some((int, frac)) => {
-            valid_dec_int(int) && valid_digits(frac, |b| b.is_ascii_digit())
-        }
+        Some((int, frac)) => valid_dec_int(int) && valid_digits(frac, |b| b.is_ascii_digit()),
         None => valid_dec_int(mantissa),
     }
 }

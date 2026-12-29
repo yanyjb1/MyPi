@@ -87,20 +87,20 @@ impl Config {
             return Some(serde_json::Value::String(crate::platform::time::display()));
         }
         if key == KEY_CONFIG_SERVER_PLATFORM_HOME.full() {
-            return Some(crate::platform::env::tilde_home().map_or(
-                serde_json::Value::Null,
-                |home| serde_json::Value::String(home.to_string_lossy().into_owned()),
-            ));
+            return Some(
+                crate::platform::env::tilde_home().map_or(serde_json::Value::Null, |home| {
+                    serde_json::Value::String(home.to_string_lossy().into_owned())
+                }),
+            );
         }
         if key == KEY_CONFIG_UI_TUI_THEME_SYNTAX.full() {
             return Some(serde_json::Value::String(self.palette()));
         }
         if key == KEY_CONFIG_SERVER_API_DEFAULT_MODEL.full() {
             return Some(match self.default_model() {
-                Some(model) => serde_json::Value::String(format!(
-                    "{}:{}",
-                    model.provider_name, model.entry.id
-                )),
+                Some(model) => {
+                    serde_json::Value::String(format!("{}:{}", model.provider_name, model.entry.id))
+                }
                 None => serde_json::Value::Null,
             });
         }
@@ -117,7 +117,9 @@ impl Config {
             .global_root()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        themes::locate(&root, &named.to_string_lossy()).to_string_lossy().into_owned()
+        themes::locate(&root, &named.to_string_lossy())
+            .to_string_lossy()
+            .into_owned()
     }
 }
 

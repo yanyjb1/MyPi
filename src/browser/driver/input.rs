@@ -151,8 +151,16 @@ impl Act {
                     World::Isolated,
                     ACTION_TIMEOUT,
                 )?;
-                let width = size.get(0).and_then(Value::as_f64).unwrap_or(1000.0).max(1.0);
-                let height = size.get(1).and_then(Value::as_f64).unwrap_or(700.0).max(1.0);
+                let width = size
+                    .get(0)
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1000.0)
+                    .max(1.0);
+                let height = size
+                    .get(1)
+                    .and_then(Value::as_f64)
+                    .unwrap_or(700.0)
+                    .max(1.0);
                 let pos = (
                     width * (0.25 + draw() * 0.5),
                     height * (0.25 + draw() * 0.5),
@@ -220,7 +228,9 @@ impl Act {
 
     // The cursor walks along an ease-out curve with distance-scaled steps and ends with a brief hover.
     fn approach(&mut self, x: f64, y: f64, view: &mut dyn View) -> anyhow::Result<()> {
-        let (from_x, from_y) = self.at.unwrap_or((100.0 + draw() * 300.0, 100.0 + draw() * 250.0));
+        let (from_x, from_y) = self
+            .at
+            .unwrap_or((100.0 + draw() * 300.0, 100.0 + draw() * 250.0));
         let dist = ((x - from_x).powi(2) + (y - from_y).powi(2)).sqrt();
         let steps = ((dist / 32.0).round() as usize).clamp(8, 30) + (draw() * 3.0) as usize;
         let bow = (draw() - 0.5) * 0.12;

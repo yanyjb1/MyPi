@@ -35,7 +35,10 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                     if rows.is_empty() {
                         bail!("role `{name}` CSV `{csv}` has no data rows");
                     }
-                    if header.iter().all(|h| matches!(h.as_str(), "label" | "model")) {
+                    if header
+                        .iter()
+                        .all(|h| matches!(h.as_str(), "label" | "model"))
+                    {
                         bail!("role `{name}` CSV `{csv}` has no vars columns");
                     }
                     rows.into_iter()

@@ -516,15 +516,17 @@ impl ServerBridge {
                 name: "Model".to_string(),
                 category: Some("model".to_string()),
                 kind: "select".to_string(),
-                current_value: (!current_model.is_empty()).then(|| Value::String(current_model.clone())),
+                current_value: (!current_model.is_empty())
+                    .then(|| Value::String(current_model.clone())),
                 options: model_opts,
             });
         }
 
         if !current_model.is_empty()
-            && let Ok(cfg) = self
-                .ipc
-                .call("config", json!({ "key": format!("models.model.{current_model}") }))
+            && let Ok(cfg) = self.ipc.call(
+                "config",
+                json!({ "key": format!("models.model.{current_model}") }),
+            )
             && let Some(efforts) = cfg
                 .get("value")
                 .and_then(|v| v.get("reasoningEfforts"))

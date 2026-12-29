@@ -90,14 +90,25 @@ mod imp {
 
         let mut best: Option<Candidate> = None;
         if let Some(png) = encode_png(base) {
-            let cand = Candidate { format: "png", bytes: png, size: (tw, th) };
+            let cand = Candidate {
+                format: "png",
+                bytes: png,
+                size: (tw, th),
+            };
             update_best(&mut best, cand);
         }
         if !translucent && let Some(jpeg) = encode_jpeg(base, QUALITY_STEPS[0], false) {
-            let cand = Candidate { format: "jpeg", bytes: jpeg, size: (tw, th) };
+            let cand = Candidate {
+                format: "jpeg",
+                bytes: jpeg,
+                size: (tw, th),
+            };
             update_best(&mut best, cand);
         }
-        if (tw, th) == (ow, oh) && best.as_ref().is_none_or(|b| bytes.len() < b.bytes.len()) && bytes.len() <= TARGET_BYTES {
+        if (tw, th) == (ow, oh)
+            && best.as_ref().is_none_or(|b| bytes.len() < b.bytes.len())
+            && bytes.len() <= TARGET_BYTES
+        {
             return Prepared {
                 format: format.to_string(),
                 bytes,
@@ -110,10 +121,18 @@ mod imp {
         }
 
         // Still over budget: step down JPEG quality (flattening transparent pixels onto white if PNG could not fit).
-        let qualities = if translucent { QUALITY_STEPS } else { &QUALITY_STEPS[1..] };
+        let qualities = if translucent {
+            QUALITY_STEPS
+        } else {
+            &QUALITY_STEPS[1..]
+        };
         for &q in qualities {
             if let Some(jpeg) = encode_jpeg(base, q, translucent) {
-                let cand = Candidate { format: "jpeg", bytes: jpeg, size: (tw, th) };
+                let cand = Candidate {
+                    format: "jpeg",
+                    bytes: jpeg,
+                    size: (tw, th),
+                };
                 let fits = cand.bytes.len() <= TARGET_BYTES;
                 update_best(&mut best, cand);
                 if fits {
@@ -132,7 +151,11 @@ mod imp {
             let smaller = img.resize_exact(sw, sh, FilterType::Lanczos3);
             for &q in QUALITY_STEPS {
                 if let Some(jpeg) = encode_jpeg(&smaller, q, translucent) {
-                    let cand = Candidate { format: "jpeg", bytes: jpeg, size: (sw, sh) };
+                    let cand = Candidate {
+                        format: "jpeg",
+                        bytes: jpeg,
+                        size: (sw, sh),
+                    };
                     let fits = cand.bytes.len() <= TARGET_BYTES;
                     update_best(&mut best, cand);
                     if fits {
@@ -163,7 +186,10 @@ mod imp {
     }
 
     fn update_best(best: &mut Option<Candidate>, cand: Candidate) {
-        if best.as_ref().is_none_or(|cur| cand.bytes.len() < cur.bytes.len()) {
+        if best
+            .as_ref()
+            .is_none_or(|cur| cand.bytes.len() < cur.bytes.len())
+        {
             *best = Some(cand);
         }
     }
@@ -194,12 +220,17 @@ mod imp {
 
     fn encode_png(img: &DynamicImage) -> Option<Vec<u8>> {
         let mut buf = Vec::new();
-        img.write_to(&mut Cursor::new(&mut buf), ImageFormat::Png).ok()?;
+        img.write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
+            .ok()?;
         Some(buf)
     }
 
     fn encode_jpeg(img: &DynamicImage, quality: u8, flatten_white: bool) -> Option<Vec<u8>> {
-        let rgb = if flatten_white { flatten_on_white(img) } else { img.to_rgb8() };
+        let rgb = if flatten_white {
+            flatten_on_white(img)
+        } else {
+            img.to_rgb8()
+        };
         let mut buf = Vec::new();
         let mut encoder = JpegEncoder::new_with_quality(&mut buf, quality);
         encoder.encode_image(&rgb).ok()?;

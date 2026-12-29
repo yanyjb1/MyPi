@@ -265,7 +265,10 @@ pub(crate) fn print_interrupt_summary(
             }
         );
         if zh {
-            let _ = write!(err, "[orchestra] 当前进度：已完成 {done_count}/{total} 分支");
+            let _ = write!(
+                err,
+                "[orchestra] 当前进度：已完成 {done_count}/{total} 分支"
+            );
             if !active_notes.is_empty() {
                 let _ = write!(err, " · 进行中：{}", active_notes.join(", "));
             }
@@ -274,7 +277,10 @@ pub(crate) fn print_interrupt_summary(
             }
             let _ = writeln!(err);
         } else {
-            let _ = write!(err, "[orchestra] progress: {done_count}/{total} branches done");
+            let _ = write!(
+                err,
+                "[orchestra] progress: {done_count}/{total} branches done"
+            );
             if !active_notes.is_empty() {
                 let _ = write!(err, " · in progress: {}", active_notes.join(", "));
             }

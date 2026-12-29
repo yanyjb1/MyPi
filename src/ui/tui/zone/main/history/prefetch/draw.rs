@@ -241,9 +241,7 @@ impl Draw<'_> {
         };
         let mut reached_end = false;
         for _ in 0..count.max(1) {
-            if !older
-                && matches!(at, Start::At(id, row) if self.fixed(id, row, height).1)
-            {
+            if !older && matches!(at, Start::At(id, row) if self.fixed(id, row, height).1) {
                 reached_end = true;
                 break;
             }
@@ -280,8 +278,7 @@ impl Draw<'_> {
                     Start::Latest => true,
                     Start::Pin(row) => self.run.pin_len().saturating_sub(row) <= height,
                     Start::At(id, row) => self.fixed(id, row, height).1,
-                })
-        {
+                }) {
             Start::Latest
         } else {
             at

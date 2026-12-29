@@ -193,7 +193,12 @@ impl Host {
 
     pub fn terminal_kill(&self, params: TerminalIdParams) -> Result<Value> {
         let term = self.get_terminal(&params.terminal_id)?;
-        if let Some(ch) = term.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some(ch) = term
+            .child
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
             let _ = ch.kill();
         }
         Ok(json!({}))

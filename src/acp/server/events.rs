@@ -184,8 +184,8 @@ impl ServerBridge {
     }
 
     fn forward_audit(&self, session_id: i64, audit_id: String, tool: String, detail: String) {
-        let raw_input = serde_json::from_str::<Value>(&detail)
-            .unwrap_or_else(|_| Value::String(detail));
+        let raw_input =
+            serde_json::from_str::<Value>(&detail).unwrap_or_else(|_| Value::String(detail));
         let params = json!({
             "sessionId": session_id.to_string(),
             "toolCall": {

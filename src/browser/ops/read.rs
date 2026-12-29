@@ -28,57 +28,60 @@ pub(crate) fn run(
         Some(raw) => Some(url::normalize(raw)?),
         None => None,
     };
-    tabs::with_work_at(setup, session, target.as_deref(), |page: &Page, already_navigated| {
-        let _hook = page.end_on_stop(stop);
-        let settled = match target.as_deref() {
-            Some(target) => {
-                if already_navigated {
-                    page.mark_navigated();
-                } else {
-                    let same = page
-                        .address()
-                        .ok()
-                        .is_some_and(|cur| same_url(&cur, target));
-                    if !same
-                        && let Err(e) = page.navigate(target)
-                    {
-                        return match halt::is_stopped(&e) {
-                            true => Ok(empty()),
-                            false => Err(e),
-                        };
+    tabs::with_work_at(
+        setup,
+        session,
+        target.as_deref(),
+        |page: &Page, already_navigated| {
+            let _hook = page.end_on_stop(stop);
+            let settled = match target.as_deref() {
+                Some(target) => {
+                    if already_navigated {
+                        page.mark_navigated();
+                    } else {
+                        let same = page
+                            .address()
+                            .ok()
+                            .is_some_and(|cur| same_url(&cur, target));
+                        if !same && let Err(e) = page.navigate(target) {
+                            return match halt::is_stopped(&e) {
+                                true => Ok(empty()),
+                                false => Err(e),
+                            };
+                        }
                     }
+                    page.wait(RENDER_WAIT, stop)?
                 }
-                page.wait(RENDER_WAIT, stop)?
+                None => Settled::Settled,
+            };
+            let address = match target.as_deref() {
+                Some(target) => target.to_string(),
+                None => page.address()?,
+            };
+            let opening = stamp(settled);
+            let site = url::site(&address);
+            let raw = page.eval(&expression(regions(&address, rules)), World::Isolated)?;
+            let answer = raw
+                .as_str()
+                .ok_or_else(|| anyhow!("the page scan answered no text"))?;
+            let found = scan(answer)?;
+            if args.operable {
+                return Ok(found.operable());
             }
-            None => Settled::Settled,
-        };
-        let address = match target.as_deref() {
-            Some(target) => target.to_string(),
-            None => page.address()?,
-        };
-        let opening = stamp(settled);
-        let site = url::site(&address);
-        let raw = page.eval(&expression(regions(&address, rules)), World::Isolated)?;
-        let answer = raw
-            .as_str()
-            .ok_or_else(|| anyhow!("the page scan answered no text"))?;
-        let found = scan(answer)?;
-        if args.operable {
-            return Ok(found.operable());
-        }
-        if found.text == 0 {
-            // A read that found nothing still carries the stamp: a page read on a timeout must not look like one that settled empty.
-            return Ok(format!("{opening}{}", empty()));
-        }
-        if args.raw {
-            return saved(&site, &found.html, &opening);
-        }
-        let prose = html_to_markdown(&found.html, &address);
-        let mut text = opening;
-        text.push_str(&seen::answer(session, &address, &prose));
-        text.push_str(&found.section(&site)?);
-        Ok(text)
-    })
+            if found.text == 0 {
+                // A read that found nothing still carries the stamp: a page read on a timeout must not look like one that settled empty.
+                return Ok(format!("{opening}{}", empty()));
+            }
+            if args.raw {
+                return saved(&site, &found.html, &opening);
+            }
+            let prose = html_to_markdown(&found.html, &address);
+            let mut text = opening;
+            text.push_str(&seen::answer(session, &address, &prose));
+            text.push_str(&found.section(&site)?);
+            Ok(text)
+        },
+    )
 }
 
 // What the answer says about how much of the page was there when it was read: a model that knows the read timed out can decide whether to read again.

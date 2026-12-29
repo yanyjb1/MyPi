@@ -654,7 +654,11 @@ impl AcpBridge {
         Ok(json!({}))
     }
 
-    fn post_mailbox(self: &std::sync::Arc<Self>, conn_id: u64, ask: &Value) -> Result<Value, String> {
+    fn post_mailbox(
+        self: &std::sync::Arc<Self>,
+        conn_id: u64,
+        ask: &Value,
+    ) -> Result<Value, String> {
         let session_id = req_i64(ask, "session")?;
         let text = opt_str(ask, "text").unwrap_or("").to_string();
         let immediate = {

@@ -31,7 +31,12 @@ pub(crate) fn read_ui_lang(endpoint: &Endpoint) -> String {
 }
 
 // Read the whole experiment's bill (each role session tree sums its own forks) and print it once.
-pub(crate) fn print_bill(endpoint: &Endpoint, out_dir: &Path, exp: &Experiment, lang: &str) -> Result<()> {
+pub(crate) fn print_bill(
+    endpoint: &Endpoint,
+    out_dir: &Path,
+    exp: &Experiment,
+    lang: &str,
+) -> Result<()> {
     let mut roots = BTreeSet::new();
     for branch in &exp.branches {
         if let Some(cp) = Checkpoint::load(&out_dir.join(&branch.branch_id))? {

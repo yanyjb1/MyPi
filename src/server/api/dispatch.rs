@@ -106,7 +106,9 @@ impl Api {
             } else {
                 Streaming::Buffered
             },
-            retain_tail: cfg.get(KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL).max(0) as usize,
+            retain_tail: cfg
+                .get(KEY_CONFIG_SERVER_REQUEST_COMPACT_RETAIN_TAIL)
+                .max(0) as usize,
         };
         let ask = Arc::new(Request::new(options)?);
         let global_audit = cfg.paths().global_root().map(|r| r.join("audit.json"));

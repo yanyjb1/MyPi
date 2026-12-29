@@ -34,7 +34,11 @@ impl Config {
         }
         let shell = crate::platform::shell::Shell::detect()?;
         let target = self.layer_target("server.agent.tools", "shell");
-        write::write_key(&target, &["config", "server", "agent", "tools", "shell"], shell.name())?;
+        write::write_key(
+            &target,
+            &["config", "server", "agent", "tools", "shell"],
+            shell.name(),
+        )?;
         self.record("server.agent.tools", "shell", shell.name());
         Ok(shell)
     }
@@ -64,7 +68,11 @@ impl Config {
 
     // One profile, as the project at `cwd` has it: the folder is looked for in that project's
     // `.mypi`, then in the global root.
-    pub fn resolve_profile(&self, name: Option<&str>, cwd: &Path) -> anyhow::Result<ResolvedProfile> {
+    pub fn resolve_profile(
+        &self,
+        name: Option<&str>,
+        cwd: &Path,
+    ) -> anyhow::Result<ResolvedProfile> {
         let paths = ConfigPaths::for_cwd(cwd);
         let name = name.unwrap_or(profile::DEFAULT_PROFILE);
         let compact = self
@@ -174,11 +182,7 @@ impl Config {
 
     // One config key, read as the profile resolution of `cwd` sees it: that directory's own file
     // above the global one.
-    fn profile_value(
-        &self,
-        paths: &ConfigPaths,
-        key: TypedKey<Option<String>>,
-    ) -> Option<String> {
+    fn profile_value(&self, paths: &ConfigPaths, key: TypedKey<Option<String>>) -> Option<String> {
         let mut notices = Vec::new();
         let layers = super::types::Layers::read(paths, &mut notices);
         self.record_notices(notices);

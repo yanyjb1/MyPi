@@ -77,7 +77,8 @@ impl AcpBridge {
             .context("ACP initialize handshake failed")?;
         let init: InitializeResult =
             serde_json::from_value(raw_init).context("invalid ACP initialize result")?;
-        let version = ProtocolVersion::from_u64(init.protocol_version).unwrap_or(ProtocolVersion::V1);
+        let version =
+            ProtocolVersion::from_u64(init.protocol_version).unwrap_or(ProtocolVersion::V1);
 
         {
             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -313,9 +314,10 @@ impl AcpBridge {
                         session_id: acp_id.clone(),
                         prompt: vec![json!({ "type": "text", "text": current_text })],
                     };
-                    let res = me
-                        .wire
-                        .call(methods::SESSION_PROMPT, serde_json::to_value(params).unwrap());
+                    let res = me.wire.call(
+                        methods::SESSION_PROMPT,
+                        serde_json::to_value(params).unwrap(),
+                    );
                     let next_text = {
                         let mut st = me.state.lock().unwrap_or_else(|e| e.into_inner());
                         match res {
@@ -397,9 +399,9 @@ impl AcpBridge {
             methods::SESSION_REQUEST_PERMISSION => self.handle_permission_request(params),
             methods::ELICITATION_CREATE => Ok(json!({ "action": "decline" })),
             _ => {
-                let _ = self
-                    .wire
-                    .respond_err(id, -32601, &format!("method `{method}` not supported"));
+                let _ =
+                    self.wire
+                        .respond_err(id, -32601, &format!("method `{method}` not supported"));
                 return;
             }
         };
@@ -465,7 +467,8 @@ impl AcpBridge {
                 true,
             );
         }
-        rx.recv().map_err(|_| anyhow!("permission prompt cancelled"))
+        rx.recv()
+            .map_err(|_| anyhow!("permission prompt cancelled"))
     }
 
     fn on_agent_notification(&self, method: String, params: Value) {
@@ -534,7 +537,11 @@ pub(super) fn deliver_mailbox_signal(
     text: &str,
     viewer: Option<&str>,
 ) {
-    let with_text = Frame::new("stream", "signal", json!({ "signal": "mailbox", "text": text }));
+    let with_text = Frame::new(
+        "stream",
+        "signal",
+        json!({ "signal": "mailbox", "text": text }),
+    );
     match viewer {
         Some(who) => {
             st.deliver(session_id, with_text, Some(who), true);
@@ -568,7 +575,10 @@ fn format_compact_prompt(ask: &Value) -> String {
             out.push_str(&format!(" {blocks}"));
         }
     }
-    if let Some(focus) = opt_str(ask, "focus").map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(focus) = opt_str(ask, "focus")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         out.push(' ');
         out.push_str(focus);
     }

@@ -17,7 +17,11 @@ struct CallSlot {
     call: WireCall,
 }
 
-pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel: &Stop) -> Result<AssistantMessage> {
+pub(crate) fn decode(
+    mut reader: Box<dyn BufRead>,
+    out: &mut dyn Output,
+    cancel: &Stop,
+) -> Result<AssistantMessage> {
     let mut content = String::new();
     let mut reasoning = String::new();
     let mut finish: Option<String> = None;
@@ -25,19 +29,27 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
     let mut slots: Vec<CallSlot> = Vec::new();
 
     let interrupted = stream::data(reader.as_mut(), cancel, |payload| {
-        let event: Value = serde_json::from_str(payload).with_context(|| format!("malformed stream event: {payload}"))?;
+        let event: Value = serde_json::from_str(payload)
+            .with_context(|| format!("malformed stream event: {payload}"))?;
         let Some(kind) = event.get("type").and_then(Value::as_str) else {
             return Ok(true);
         };
 
         match kind {
             "response.output_item.added" => {
-                let output_index = event.get("output_index").and_then(Value::as_u64).unwrap_or(0);
+                let output_index = event
+                    .get("output_index")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 let Some(item) = event.get("item") else {
                     return Ok(true);
                 };
                 if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                    let call_id = item.get("call_id").and_then(Value::as_str).or_else(|| item.get("id").and_then(Value::as_str)).unwrap_or("");
+                    let call_id = item
+                        .get("call_id")
+                        .and_then(Value::as_str)
+                        .or_else(|| item.get("id").and_then(Value::as_str))
+                        .unwrap_or("");
                     let name = item.get("name").and_then(Value::as_str).unwrap_or("");
                     let initial_args = item.get("arguments").and_then(Value::as_str).unwrap_or("");
                     let slot = slot_mut(&mut slots, output_index);
@@ -49,7 +61,11 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                     }
                     if !initial_args.is_empty() {
                         slot.call.function.arguments.push_str(initial_args);
-                        out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), initial_args.to_string()));
+                        out.stream(Stream::arguments(
+                            slot.call.id.clone(),
+                            slot.call.function.name.clone(),
+                            initial_args.to_string(),
+                        ));
                     }
                 }
             }
@@ -76,36 +92,56 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                 }
             }
             "response.function_call_arguments.delta" => {
-                let output_index = event.get("output_index").and_then(Value::as_u64).unwrap_or(0);
+                let output_index = event
+                    .get("output_index")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 if let Some(piece) = event.get("delta").and_then(Value::as_str)
                     && !piece.is_empty()
                 {
                     let slot = slot_mut(&mut slots, output_index);
                     slot.call.function.arguments.push_str(piece);
-                    out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), piece.to_string()));
+                    out.stream(Stream::arguments(
+                        slot.call.id.clone(),
+                        slot.call.function.name.clone(),
+                        piece.to_string(),
+                    ));
                 }
             }
             "response.function_call_arguments.done" => {
-                let output_index = event.get("output_index").and_then(Value::as_u64).unwrap_or(0);
+                let output_index = event
+                    .get("output_index")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 if let Some(full) = event.get("arguments").and_then(Value::as_str)
                     && !full.is_empty()
                 {
                     let slot = slot_mut(&mut slots, output_index);
                     if slot.call.function.arguments.is_empty() {
-                        out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), full.to_string()));
+                        out.stream(Stream::arguments(
+                            slot.call.id.clone(),
+                            slot.call.function.name.clone(),
+                            full.to_string(),
+                        ));
                     }
                     slot.call.function.arguments = full.to_string();
                 }
             }
             "response.output_item.done" => {
-                let output_index = event.get("output_index").and_then(Value::as_u64).unwrap_or(0);
+                let output_index = event
+                    .get("output_index")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 let Some(item) = event.get("item") else {
                     return Ok(true);
                 };
                 match item.get("type").and_then(Value::as_str) {
                     Some("function_call") => {
                         let slot = slot_mut(&mut slots, output_index);
-                        if let Some(id) = item.get("call_id").and_then(Value::as_str).or_else(|| item.get("id").and_then(Value::as_str))
+                        if let Some(id) = item
+                            .get("call_id")
+                            .and_then(Value::as_str)
+                            .or_else(|| item.get("id").and_then(Value::as_str))
                             && !id.is_empty()
                         {
                             slot.call.id = id.to_string();
@@ -119,7 +155,11 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                             && !args.is_empty()
                         {
                             if slot.call.function.arguments.is_empty() {
-                                out.stream(Stream::arguments(slot.call.id.clone(), slot.call.function.name.clone(), args.to_string()));
+                                out.stream(Stream::arguments(
+                                    slot.call.id.clone(),
+                                    slot.call.function.name.clone(),
+                                    args.to_string(),
+                                ));
                             }
                             slot.call.function.arguments = args.to_string();
                         }
@@ -129,7 +169,10 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                             && let Some(parts) = item.get("content").and_then(Value::as_array)
                         {
                             for part in parts {
-                                let text = part.get("text").and_then(Value::as_str).or_else(|| part.get("refusal").and_then(Value::as_str));
+                                let text = part
+                                    .get("text")
+                                    .and_then(Value::as_str)
+                                    .or_else(|| part.get("refusal").and_then(Value::as_str));
                                 if let Some(text) = text
                                     && !text.is_empty()
                                 {
@@ -147,8 +190,14 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
                     if let Some(u) = resp.get("usage").filter(|v| !v.is_null()) {
                         usage = read_usage(u);
                     }
-                    let status = resp.get("status").and_then(Value::as_str).unwrap_or("completed");
-                    let reason = resp.get("incomplete_details").and_then(|d| d.get("reason")).and_then(Value::as_str);
+                    let status = resp
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("completed");
+                    let reason = resp
+                        .get("incomplete_details")
+                        .and_then(|d| d.get("reason"))
+                        .and_then(Value::as_str);
                     finish = Some(match reason {
                         Some(r) => format!("{status}.{r}"),
                         None => status.to_string(),
@@ -157,13 +206,25 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
             }
             "response.failed" => {
                 let err = event.get("response").and_then(|r| r.get("error"));
-                let code = err.and_then(|e| e.get("code")).and_then(Value::as_str).unwrap_or("unknown");
-                let msg = err.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("response failed");
+                let code = err
+                    .and_then(|e| e.get("code"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                let msg = err
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("response failed");
                 bail!("openai-response failed ({code}): {msg}");
             }
             "error" => {
-                let code = event.get("code").and_then(Value::as_str).unwrap_or("unknown");
-                let msg = event.get("message").and_then(Value::as_str).unwrap_or("stream error");
+                let code = event
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown");
+                let msg = event
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("stream error");
                 bail!("openai-response error ({code}): {msg}");
             }
             _ => {}
@@ -171,16 +232,30 @@ pub(crate) fn decode(mut reader: Box<dyn BufRead>, out: &mut dyn Output, cancel:
         Ok(true)
     })?;
 
-    let indexed = slots.into_iter().map(|s| (s.output_index, s.call)).collect();
+    let indexed = slots
+        .into_iter()
+        .map(|s| (s.output_index, s.call))
+        .collect();
     let placed = blocks::finish_calls(indexed, interrupted, finish.as_deref())?;
-    blocks::finish(out, content, reasoning, placed, usage, interrupted, finish.as_deref())
+    blocks::finish(
+        out,
+        content,
+        reasoning,
+        placed,
+        usage,
+        interrupted,
+        finish.as_deref(),
+    )
 }
 
 fn slot_mut(slots: &mut Vec<CallSlot>, output_index: u64) -> &mut CallSlot {
     if let Some(pos) = slots.iter().position(|s| s.output_index == output_index) {
         return &mut slots[pos];
     }
-    slots.push(CallSlot { output_index, call: WireCall::new(String::new(), String::new(), String::new()) });
+    slots.push(CallSlot {
+        output_index,
+        call: WireCall::new(String::new(), String::new(), String::new()),
+    });
     slots.last_mut().expect("just pushed")
 }
 
@@ -191,8 +266,17 @@ fn read_usage(raw: &Value) -> Usage {
     Usage {
         prompt: number("input_tokens"),
         completion: number("output_tokens"),
-        cached: input_details.and_then(|d| d.get("cached_tokens")).and_then(Value::as_u64).unwrap_or(0),
-        cache_write: input_details.and_then(|d| d.get("cache_write_tokens")).and_then(Value::as_u64).unwrap_or(0),
-        reasoning: output_details.and_then(|d| d.get("reasoning_tokens")).and_then(Value::as_u64).unwrap_or(0),
+        cached: input_details
+            .and_then(|d| d.get("cached_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        cache_write: input_details
+            .and_then(|d| d.get("cache_write_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        reasoning: output_details
+            .and_then(|d| d.get("reasoning_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
     }
 }

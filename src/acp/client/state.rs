@@ -420,9 +420,7 @@ impl BridgeState {
                 }
             }
         }
-        if !from_config
-            && let Some(ms) = models
-        {
+        if !from_config && let Some(ms) = models {
             if !ms.available_models.is_empty() {
                 self.available_models = ms.available_models.clone();
             }

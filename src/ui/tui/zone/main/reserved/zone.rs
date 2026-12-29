@@ -340,8 +340,9 @@ impl ReservedZone {
                             .collect()
                     })
                     .unwrap_or_default();
-                let spans =
-                    crate::ui::tui::zone::main::history::spans::parse_raw_spans(content.get("spans"));
+                let spans = crate::ui::tui::zone::main::history::spans::parse_raw_spans(
+                    content.get("spans"),
+                );
                 self.hire(Hire::Audit(AuditAsk {
                     id: id.to_string(),
                     tool,

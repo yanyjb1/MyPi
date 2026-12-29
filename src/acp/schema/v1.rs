@@ -205,11 +205,15 @@ impl SessionConfigOption {
         for item in &self.options {
             if let Some(group) = item.get("options").and_then(Value::as_array) {
                 for nested in group {
-                    if let Ok(opt) = serde_json::from_value::<SessionConfigSelectOption>(nested.clone()) {
+                    if let Ok(opt) =
+                        serde_json::from_value::<SessionConfigSelectOption>(nested.clone())
+                    {
                         out.push(opt);
                     }
                 }
-            } else if let Ok(opt) = serde_json::from_value::<SessionConfigSelectOption>(item.clone()) {
+            } else if let Ok(opt) =
+                serde_json::from_value::<SessionConfigSelectOption>(item.clone())
+            {
                 out.push(opt);
             }
         }
