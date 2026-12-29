@@ -4,14 +4,13 @@ MyPi 的设计目标之一就是“好拆好改”：绝大多数定制都不需
 
 ---
 
-## 1. 四层配置覆盖与环境隔离
+## 1. 三层配置覆盖与环境隔离
 
 `config.yaml` 的解析按以下优先级从高到低逐键覆盖（某个键写错只会发出告警并回退到下一层，不会炸掉整个配置）：
 
-1. 当前会话 Profile 下的 `profiles/<name>/config.yaml`
-2. 当前启动目录的 `<project>/.mypi/config.yaml`（只认当前目录，不向上级目录乱翻）
-3. 全局目录 `~/.config/mypi/config.yaml`（Windows 为 `%APPDATA%\mypi\config.yaml`）
-4. 内置默认值（定义在 `src/server/config/schema.rs`）
+1. 当前启动目录的 `<project>/.mypi/config.yaml`（只认当前目录，不向上级目录乱翻）
+2. 全局目录 `~/.config/mypi/config.yaml`（Windows 为 `%APPDATA%\mypi\config.yaml`）
+3. 内置默认值（定义在 `src/server/config/schema.rs`）
 
 完全隔离一套独立实验环境（例如测试新模型或压测，不碰日常配置与历史库）：
 
@@ -59,7 +58,7 @@ providers:
     authHeader: true
     retry_statuses: [400, 403, 502, 503]
     custom_headers:
-      - X-Session-Id: "{{uuid_session}}"
+      - X-Session-Id: "{{uuid4_session}}"
       - X-Compact-Epoch: "{{uuid_compact}}"
       - X-Req-Trace: "mypi-{{random8_request}}"
       - User-Agent: ""
@@ -79,9 +78,80 @@ providers:
           cacheWrite: 3.75
 ```
 
-- `custom_headers`：按顺序生效；值为空字符串 `""` 会删掉内置请求头（如 `User-Agent` / `Accept`）；内置保留词 `uuid_<scale>` 和 `random<N>_<scale>` 支持 4 种刷新周期：`session`（整个会话固定）、`compact`（每次压缩后刷新）、`request`（每次 HTTP 请求刷新）、`onetime`（单次求值）。
+- `custom_headers`：按顺序生效；值为空字符串 `""` 会删掉同名的内置头或协议头（如 `User-Agent` / `Accept`）。支持 6 种保留词，既可以裸写（如 `uuid4_session`），也可以放进 `{{...}}` 插值：
+  - `uuid_<scale>`：32 位小写十六进制（无横杠）
+  - `uuid4_<scale>`：标准 36 位带横杠的小写 UUID v4
+  - `random<N>_<scale>`：1 到 64 位十进制数字
+  - `hex<N>_<scale>`：1 到 64 位小写十六进制
+  - `timestamp_<scale>`：Unix 秒时间戳
+  - `timestamp_ms_<scale>`：Unix 毫秒时间戳
+- 4 档刷新周期 `<scale>`：
+  - `session`：整个会话固定，切换模型时重置
+  - `compact`：单次上下文窗口内固定，每次压缩后重置
+  - `request`：一轮对话内固定，本轮重试间保持不变
+  - `onetime`：每次 HTTP 请求尝试都重新生成
 - `subagent: true`：标记该模型可被 `task` 工具分配给子代理使用。
 - `reasoningEfforts`：声明后即可在 TUI 用 `/effort <rung>` 或 WebUI 胶囊实时切换思考强度。
+
+### 3.1 常见网关的 `custom_headers` 写法
+
+直接复制到对应 provider 下按需增删即可：
+
+OpenRouter（应用归因，便于在后台按应用查看用量）：
+
+```yaml
+custom_headers:
+  - HTTP-Referer: "https://github.com/your-org/your-app"
+  - X-Title: "mypi"
+```
+
+OpenCode Go / Zen（会话缓存亲和）：
+
+```yaml
+custom_headers:
+  - x-opencode-session: "{{uuid4_session}}"
+  - User-Agent: "mypi"
+```
+
+Anthropic / Claude Code 兼容代理（会话归因 + 每次尝试独立请求 ID）：
+
+```yaml
+custom_headers:
+  - X-Claude-Code-Session-Id: "{{uuid4_session}}"
+  - x-client-request-id: "{{uuid4_onetime}}"
+```
+
+OpenAI / Codex 兼容代理（会话亲和 + 每次尝试独立请求 ID）：
+
+```yaml
+custom_headers:
+  - session-id: "{{uuid4_session}}"
+  - x-client-request-id: "{{uuid4_onetime}}"
+```
+
+通用聚合网关（Bifrost、LiteLLM、LLMGateway 等）：
+
+```yaml
+custom_headers:
+  - x-session-id: "{{uuid4_session}}"
+  - x-request-id: "{{uuid4_onetime}}"
+```
+
+链路追踪与时间戳（W3C `traceparent` + 防重放毫秒时间戳）：
+
+```yaml
+custom_headers:
+  - traceparent: "00-{{uuid_request}}-{{hex16_onetime}}-01"
+  - X-Request-Timestamp: "{{timestamp_ms_onetime}}"
+```
+
+覆盖或去掉默认请求头（默认会带 `User-Agent: mypi/<version>` 和 `Accept: application/json`）：
+
+```yaml
+custom_headers:
+  - User-Agent: ""
+  - Accept: ""
+```
 
 ---
 
@@ -120,6 +190,9 @@ config:
 config:
   server:
     pruneOnRewind: false
+    agent:
+      loop:
+        autoPrepare: true
     platform:
       timezone: UTC+8
   ui:
@@ -127,13 +200,11 @@ config:
     tui:
       fx:
         currency: CNY
-        usdCny: 7.2
+        usdCny: 6.0
       zone:
         tree:
           cherishYourWords: true
         main:
-          input:
-            autoPrepare: true
           history:
             focusLine: 3
             scrollHeight: 5
@@ -142,13 +213,13 @@ config:
 ```
 
 - `cherishYourWords: true`：把 `/tree` 里的 `Enter` 和 `Shift+Enter` 对调，避免手滑按回车直接触发回退。
-- `pruneOnRewind: false`：把回退从原地裁剪切换为分叉出新分支，配合 `/tree` 和 WebUI 的 `< x / y >` 自由穿梭。
+- `pruneOnRewind: false`（默认即为 `false`）：把回退从原地裁剪切换为分叉出新分支，配合 `/tree` 和 WebUI 的 `< x / y >` 自由穿梭。
 
 ---
 
 ## 6. 100 行写出你自己的前端 Adapter
 
-`mypi --bridge` 对外提供统一的 HTTP/SSE/WebSocket 协议（完整协议文档见 `src/ui/bridge/API.md`）。任何能发 HTTP POST 的语言都能极速接入，仓库内 `adapters/` 目录自带 4 个零重型依赖的实战样板：
+`mypi --bridge` 对外提供统一的 HTTP/SSE/WebSocket 协议（完整协议文档见 `src/ui/bridge/API.md`）。任何能发 HTTP POST 的语言都能极速接入，仓库内 `adapters/` 目录自带 3 个零重型依赖的实战样板：
 
 - `adapters/telegram/`：纯 Python 标准库 Telegram 机器人，支持图片/文档下载到本地工作区、单用户配对与 `host/attach` 保活。
 - `adapters/weixin/`：纯 Python 标准库微信机器人，支持扫码登录与加密媒体收发。
@@ -177,7 +248,7 @@ adapters:
 
 ### 7.1 浏览器站点规则（`web-rules.json` + `web-rulesets/`）
 
-MyPi 内置了 29 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果你常让代理读某个内部文档站或特定博客，只需加一条正则匹配规则，把正文区域挑出来、扔掉侧边栏与广告：
+MyPi 内置了 32 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果你常让代理读某个内部文档站或特定博客，只需加一条正则匹配规则，把正文区域挑出来、扔掉侧边栏与广告：
 
 ```json
 {
@@ -203,7 +274,7 @@ MyPi 内置了 29 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果�
 
 如果你准备直接改 Rust 源码，只需记住三条项目纪律：
 
-1. 遵守 `src/lib.rs` 中 `mod architecture` 的单向分层表，新增模块先在 `ALLOWED` 里声明合法依赖，跑 `cargo test` 即可自动验证。
+1. 遵守 `tests/architecture.rs` 的单向分层表，新增模块先在 `ALLOWED` 里声明合法依赖，跑 `cargo test` 即可自动验证。
 2. 扩展新编程语言支持时，在 `src/server/agent/tools/fs/lang/guages/` 下按正交能力槽位（大纲、高亮、干跑解析、格式化、静态检查、定向单测、模块图谱）增量实现，不强求一次补全所有槽位。
 3. 保持单文件简洁（不超过 800 行，尽量在 500 行以内），`mod.rs` 只做模块声明与导出，注释统一使用单行英文 `//`。
 
@@ -255,9 +326,8 @@ MyPi 内置了 29 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果�
   - Compaction 压缩时，保留尾巴（`retainTail`）通过 `borrowed` 轮次借回旧块，且只把被替换区间送给模型总结，尽量保住前缀 Prompt Cache 命中率；若总结反而比原文更长则自动放弃，绝不越压越长。
   - 协议保持扁平：`call/init` 继续返回当前分支的线性结构，同时附带同根全部分支的扁平数组，TUI 的 `/tree` 视图和 WebUI 的 `< x / y >` 切换器各自在前端按需组装，不污染线性渲染主路径。
 - 相关配置：
-  - `config.server.pruneOnRewind`（默认 `true`，设为 `false` 开启分支回退）
+  - `config.server.pruneOnRewind`（默认 `false`，开启分支回退；设为 `true` 则原地裁剪）
   - `config.server.request.compact.retainTail` / `instructionFile`
-  - `config.server.storage.batchTools`（默认 `10`）
 
 ### 9.5 100% 原生零框架 WebUI 与单端口多端桥接
 
@@ -267,10 +337,9 @@ MyPi 内置了 29 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果�
   - 桥接层（`mypi --bridge`）在单个端口同时服务静态 WebUI、HTTP/SSE 与 WebSocket，按 `adapters.yml` 为每个外部前端定制能力裁剪（是否下发思考、工具调用、按字数分片、禁用危险操作）并提供 `host/attach` 保活，让 Telegram、微信和自动化监工脚本在无人盯屏时也能保住会话运行态与 Prompt Cache。
 - 相关配置：`~/.config/mypi/adapters.yml`、`~/.config/mypi/webui/keymaps.json`、`~/.config/mypi/webui/styles/02-tokens.css`。
 
-### 9.6 有头浏览器与 29 套站点提纯规则集
+### 9.6 有头浏览器与 32 套站点提纯规则集
 
-- 为什么这样设计：无头浏览器极易触发反爬校验且丢登录态，而原始网页 HTML 塞满导航栏与广告，直接喂给模型会白白烧掉大量上下文。MyPi 的浏览器工具默认有头运行、复用持久配置目录，遇到人机验证直接抬起窗口交由真人处理；同时内置 29 套覆盖中外新闻、知网、北大法宝、公众号等站点的正则提纯规则，把正文干净压成 Markdown 再交给模型。
+- 为什么这样设计：无头浏览器极易触发反爬校验且丢登录态，而原始网页 HTML 塞满导航栏与广告，直接喂给模型会白白烧掉大量上下文。MyPi 的浏览器工具默认有头运行、复用持久配置目录，遇到人机验证直接抬起窗口交由真人处理；同时内置 32 套覆盖中外新闻、知网、北大法宝、公众号等站点的正则提纯规则，把正文干净压成 Markdown 再交给模型。
 - 相关配置：
   - `config.server.agent.tools.browser.{bin, profileDir, idleSecs, extraArgs}`
-  - `config.web.bringToFront`（默认 `true`）
   - `~/.config/mypi/web-rules.json` 与 `web-rulesets/*.json`
