@@ -6,6 +6,7 @@ pub mod entropy;
 pub mod env;
 pub(crate) mod html;
 pub mod http;
+pub mod image;
 pub mod log;
 pub mod mem;
 pub mod os;

@@ -35,8 +35,12 @@ const MAX_BYTES_SOURCE: usize = 256 * 1024;
 const MAX_LINES: usize = 200;
 const MAX_BYTES: usize = 64 * 1024;
 
-// An image's byte cap: a bigger file fails with the cap named.
+// An image's outbound byte cap after optional compression.
 const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+#[cfg(feature = "image")]
+const MAX_RAW_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+#[cfg(not(feature = "image"))]
+const MAX_RAW_IMAGE_BYTES: u64 = MAX_IMAGE_BYTES;
 
 // A file past this size is refused rather than streamed: one line of it could still fill memory.
 const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
@@ -71,7 +75,7 @@ pub(crate) const TOOL: Tool = Tool {
     fields: "Each entry opens with `==> <path>`.\n\
              - `:!skeleton`: structural outline with 1-based line numbers (supported source/config/Markdown files).\n\
              - `:!item`: set `start` to a block header from `:!skeleton` or `grep` to read every matching block whole with line numbers.\n\
-             - Window mode: 800 lines / 256 KiB for source/config (key lines numbered, module exports/deps/callers appended once per module); 200 lines / 64 KiB for Markdown/plain text; images <= 4 MiB when vision is enabled.\n\
+             - Window mode: 800 lines / 256 KiB for source/config (key lines numbered, module exports/deps/callers appended once per module); 200 lines / 64 KiB for Markdown/plain text; images are auto-compressed within 1568px / 800 KiB when vision is enabled.\n\
              - Directory mode: lists immediate children plus one level into the source tree (collapses 10+ file folders).",
     params: PARAMS,
     run,
@@ -238,7 +242,7 @@ fn titled(raw: &str, text: &str) -> String {
     format!("{}{text}", header(raw))
 }
 
-fn image(env: &Env, path: &Path) -> Result<Option<ImagePart>> {
+fn image(env: &Env, path: &Path) -> Result<Option<(ImagePart, Option<String>)>> {
     let Some(format) = sniff::detect(path)? else {
         return Ok(None);
     };
@@ -249,17 +253,28 @@ fn image(env: &Env, path: &Path) -> Result<Option<ImagePart>> {
     );
     let meta = std::fs::metadata(path).context("failed to read image")?;
     anyhow::ensure!(
-        meta.len() <= MAX_IMAGE_BYTES,
+        meta.len() <= MAX_RAW_IMAGE_BYTES,
         "the image is {} KiB; the cap is {} KiB",
         meta.len().div_ceil(1024),
+        MAX_RAW_IMAGE_BYTES / 1024,
+    );
+    let raw = std::fs::read(path).context("failed to read image")?;
+    let prepared = crate::platform::image::prepare(raw, format);
+    anyhow::ensure!(
+        prepared.bytes.len() as u64 <= MAX_IMAGE_BYTES,
+        "the image is {} KiB after compression; the cap is {} KiB",
+        prepared.bytes.len().div_ceil(1024),
         MAX_IMAGE_BYTES / 1024,
     );
-    let bytes = std::fs::read(path).context("failed to read image")?;
-    let data = crate::platform::base64::encode(&bytes);
-    Ok(Some(ImagePart {
-        format: format.to_string(),
-        data,
-    }))
+    let note = prepared.note();
+    let data = crate::platform::base64::encode(&prepared.bytes);
+    Ok(Some((
+        ImagePart {
+            format: prepared.format,
+            data,
+        },
+        note,
+    )))
 }
 
 fn window(item: &Item, cap: usize) -> Result<usize> {
@@ -297,8 +312,12 @@ fn block(
         return Ok((titled(&format!("{raw}  {counts}"), &body), Vec::new()));
     }
 
-    if let Some(image) = image(env, path)? {
-        return Ok((String::new(), vec![image]));
+    if let Some((image, note)) = image(env, path)? {
+        let text = match note {
+            Some(note) => titled(raw, &format!("{note}\n")),
+            None => String::new(),
+        };
+        return Ok((text, vec![image]));
     }
 
     let splice = env.allows(SPLICE.name);

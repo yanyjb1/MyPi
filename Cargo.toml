@@ -7,11 +7,13 @@ description = "A lightweight, low-memory, multi-client Rust coding agent with na
 repository = "https://github.com/yanyjb1/MyPi"
 readme = "README.md"
 [features]
-default = ["browser"]
+default = ["browser", "image"]
 # 浏览器工具族：两套调试协议客户端、HTML 读取与转换。没有浏览器的机器用 --no-default-features 编。
 browser = []
-# TUI 看图页：终端图像协议与图片解码。默认不编，免得所有构建都背上这两个依赖。
-figures_in_tui = ["dep:ratatui-image", "dep:image"]
+# 图片自动缩放与压缩：将 read 工具读入的大图压到 800 KiB 以内再发给模型。
+image = ["dep:image"]
+# TUI 看图页：终端图像协议与图片解码。默认不编，免得所有构建都背上 ratatui-image。
+figures_in_tui = ["dep:ratatui-image", "image"]
 
 [dependencies]
 # 手写 HTTP/1.1 客户端所用的 TLS：纯 Rust，不依赖系统 OpenSSL
