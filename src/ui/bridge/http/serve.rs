@@ -10,15 +10,18 @@ use crate::ipc::contract::Frame;
 
 use super::host;
 use super::local;
-use super::read::{self, Request};
 use super::respond;
 use super::route;
 use super::rpc;
 use super::ws;
+use crate::platform::http::server::{self, ServerRequest};
 use crate::ui::bridge::adapter::events;
 use crate::ui::bridge::adapter::manifest::Adapter;
 use crate::ui::bridge::manager::Hub;
 use crate::ui::bridge::run::Options;
+
+// A body larger than this is not a question anybody asks of a local bridge.
+const MAX_BODY: usize = 8 * 1024 * 1024;
 
 // Closes a tab's last socket when this connection ends, whatever path the request leaves by, so the tab's connections go with it.
 pub(super) struct TabClose<'a> {
@@ -36,7 +39,7 @@ pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result
     let peer = stream.peer_addr()?;
     let mut reader = BufReader::new(stream);
 
-    let first = match read::read_from(&mut reader) {
+    let first = match server::read_request(&mut reader, MAX_BODY) {
         Ok(request) => request,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::UnexpectedEof {
@@ -47,7 +50,7 @@ pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result
         }
     };
 
-    let tab = first.tab();
+    let tab = first.query_param("tab").unwrap_or_default().to_string();
     hub.open_socket(&tab);
     let _close = TabClose { hub, tab };
 
@@ -69,7 +72,7 @@ pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result
         reader
             .get_ref()
             .set_read_timeout(Some(Duration::from_secs(15)))?;
-        request = match read::read_from(&mut reader) {
+        request = match server::read_request(&mut reader, MAX_BODY) {
             Ok(req) => req,
             Err(_) => break,
         };
@@ -82,7 +85,7 @@ pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result
 fn handle_request(
     stream: &mut TcpStream,
     peer: std::net::SocketAddr,
-    request: &Request,
+    request: &ServerRequest,
     options: &Options,
     hub: &Hub,
     keep_alive: bool,
@@ -145,8 +148,9 @@ fn handle_request(
             return Ok(false);
         }
     };
+    let tab = request.query_param("tab").unwrap_or_default();
     if rpc::is_watch(&frame) {
-        follow(stream, adapter, hub, &request.tab(), &frame)?;
+        follow(stream, adapter, hub, tab, &frame)?;
         return Ok(true);
     }
     if frame.kind == "subscribe" && frame.name == "watch" {
@@ -157,7 +161,7 @@ fn handle_request(
         respond::respond_json(stream, "400 Bad Request", &answer, keep_alive)?;
         return Ok(false);
     }
-    let (status, answer) = dispatch_frame(hub, &request.tab(), frame);
+    let (status, answer) = dispatch_frame(hub, tab, frame);
     respond::respond_json(stream, &status_line(status), &answer, keep_alive)?;
     Ok(false)
 }

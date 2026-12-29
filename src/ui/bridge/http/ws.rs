@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use super::read::Request;
 use super::respond;
 use super::route;
 use super::rpc;
 use super::serve;
+use crate::platform::http::server::ServerRequest;
 use crate::platform::ws::{self, Message};
 use crate::ui::bridge::adapter::events;
 use crate::ui::bridge::adapter::manifest::Adapter;
@@ -23,12 +23,12 @@ type WsWriter = Arc<Mutex<ws::Writer>>;
 pub fn serve_ws(
     mut stream: TcpStream,
     peer: SocketAddr,
-    request: &Request,
+    request: &ServerRequest,
     part: Vec<u8>,
     options: &Options,
     hub: &Hub,
 ) -> std::io::Result<()> {
-    let tab = request.tab();
+    let tab = request.query_param("tab").unwrap_or_default().to_string();
 
     let Some(adapter) = find_adapter(request, options) else {
         let answer = respond::error(
@@ -191,21 +191,16 @@ fn cleanup_watcher(watcher: &mut Option<(u64, Arc<Held>)>) {
     }
 }
 
-fn find_adapter<'a>(request: &Request, options: &'a Options) -> Option<&'a Adapter> {
+fn find_adapter<'a>(request: &ServerRequest, options: &'a Options) -> Option<&'a Adapter> {
     if let Some(named) = request.head(route::HEADER)
         && let Some(adapter) = options.manifest.adapter(named)
     {
         return Some(adapter);
     }
-    if let Some(query) = &request.query {
-        for part in query.split('&') {
-            if let Some((k, v)) = part.split_once('=')
-                && k == "adapter"
-                && let Some(adapter) = options.manifest.adapter(v)
-            {
-                return Some(adapter);
-            }
-        }
+    if let Some(named) = request.query_param("adapter")
+        && let Some(adapter) = options.manifest.adapter(named)
+    {
+        return Some(adapter);
     }
     if let Some(subproto) = request.head("sec-websocket-protocol") {
         for proto in subproto.split(',') {

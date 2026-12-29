@@ -1,11 +1,11 @@
-// The words of HTTP: one answer written whole, one stream held open, and the door's error shape.
+// Bridge HTTP response wrappers and the door's standard error shape.
 
-use std::io::Write;
 use std::net::TcpStream;
 
 use serde_json::Value;
 
 use crate::ipc::contract::Frame;
+use crate::platform::http::server;
 
 // One whole answer: sent with connection keep-alive or close depending on client request.
 pub fn respond(
@@ -15,14 +15,7 @@ pub fn respond(
     body: &[u8],
     keep_alive: bool,
 ) -> std::io::Result<()> {
-    let conn = if keep_alive { "keep-alive" } else { "close" };
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: {conn}\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
-    stream.flush()
+    server::write_response(stream, status, ctype, body, keep_alive, "no-cache")
 }
 
 pub fn respond_json(
@@ -31,28 +24,17 @@ pub fn respond_json(
     value: &Value,
     keep_alive: bool,
 ) -> std::io::Result<()> {
-    let body = serde_json::to_vec(value).unwrap_or_default();
-    respond(
-        stream,
-        status,
-        "application/json; charset=utf-8",
-        &body,
-        keep_alive,
-    )
+    server::write_json(stream, status, value, keep_alive, "no-cache")
 }
 
-// The answer that never ends on its own: the length is the connection's own end, so none is said.
+// Start a Server-Sent Events stream for bridge subscriptions.
 pub fn begin_stream(stream: &mut TcpStream) -> std::io::Result<()> {
-    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-                Cache-Control: no-store\r\nConnection: close\r\n\r\n";
-    stream.write_all(head.as_bytes())?;
-    stream.flush()
+    server::begin_sse(stream, false)
 }
 
 pub fn event(stream: &mut TcpStream, frame: &Frame) -> std::io::Result<()> {
     let line = serde_json::to_string(frame).unwrap_or_default();
-    stream.write_all(format!("data: {line}\n\n").as_bytes())?;
-    stream.flush()
+    server::write_sse_data(stream, &line)
 }
 
 // The one error shape the door itself speaks.

@@ -2,7 +2,7 @@
   const i18n = window.OrchI18n;
   const { t } = i18n;
   const { escapeHtml, isDisplayLog, buildEventNode, buildProbeCard } = window.OrchRender;
-  const PALETTE = ["#e60012", "#00b4d8", "#ffd100", "#2ec4b6", "#ff6b35", "#9b5de5", "#f15bb5", "#8ac926"];
+  const PALETTE = ["#c95b67", "#4ea1bd", "#cfa552", "#4aa89c", "#d47c55", "#9478c9", "#c96f9d", "#7fa858"];
   const EVENT_PAGE_SIZE = 80;
   const PROBE_PAGE_SIZE = 50;
 

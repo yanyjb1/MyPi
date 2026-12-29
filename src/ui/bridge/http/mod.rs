@@ -2,7 +2,6 @@
 
 pub(super) mod host;
 pub(super) mod local;
-pub(super) mod read;
 pub(super) mod respond;
 pub(super) mod route;
 pub(super) mod rpc;
