@@ -68,39 +68,7 @@ fn add(env: &mut Env, args: &Args) -> Result<ToolOutput> {
         args.str_list(NAMES)?.is_empty(),
         "`names` is only for type=del"
     );
-
-    let mut lines = String::new();
-    let mut effects = Vec::new();
-    let mut outcomes: Vec<ItemOk> = Vec::new();
-    let mut failed = 0usize;
-    for item in &items {
-        match add_one(env, item) {
-            Ok((line, effect)) => {
-                lines.push_str(&line);
-                lines.push('\n');
-                effects.push(effect);
-                outcomes.push(ItemOk::ok());
-            }
-            Err(e) => {
-                if items.len() == 1 {
-                    return Err(e);
-                }
-                failed += 1;
-                lines.push_str(&format!("[{}] {e:#}\n", item.label()));
-                outcomes.push(ItemOk::failed(format!("{e:#}")));
-            }
-        }
-    }
-
-    let mut produced = ToolOutput::text(lines.trim_end().to_string());
-    produced.items = outcomes;
-    for effect in effects {
-        produced = produced.effect(effect);
-    }
-    if failed > 0 {
-        produced = produced.failure(format!("{failed} of {} aliases not added", items.len()));
-    }
-    Ok(produced)
+    run_batch(&items, "added", Item::label, |item| add_one(env, item))
 }
 
 fn add_one(env: &mut Env, item: &Item) -> Result<(String, Effect)> {
@@ -138,13 +106,26 @@ fn del(env: &mut Env, args: &Args) -> Result<ToolOutput> {
         args.objects(ALIASES)?.is_empty(),
         "`aliases` is only for type=add"
     );
+    run_batch(
+        &names,
+        "deleted",
+        |raw| raw.clone(),
+        |raw| del_one(env, raw),
+    )
+}
 
+fn run_batch<T>(
+    items: &[T],
+    verb: &str,
+    label: impl Fn(&T) -> String,
+    mut apply: impl FnMut(&T) -> Result<(String, Effect)>,
+) -> Result<ToolOutput> {
     let mut lines = String::new();
     let mut effects = Vec::new();
     let mut outcomes: Vec<ItemOk> = Vec::new();
     let mut failed = 0usize;
-    for raw in &names {
-        match del_one(env, raw) {
+    for item in items {
+        match apply(item) {
             Ok((line, effect)) => {
                 lines.push_str(&line);
                 lines.push('\n');
@@ -152,11 +133,11 @@ fn del(env: &mut Env, args: &Args) -> Result<ToolOutput> {
                 outcomes.push(ItemOk::ok());
             }
             Err(e) => {
-                if names.len() == 1 {
+                if items.len() == 1 {
                     return Err(e);
                 }
                 failed += 1;
-                lines.push_str(&format!("[{raw}] {e:#}\n"));
+                lines.push_str(&format!("[{}] {e:#}\n", label(item)));
                 outcomes.push(ItemOk::failed(format!("{e:#}")));
             }
         }
@@ -168,7 +149,7 @@ fn del(env: &mut Env, args: &Args) -> Result<ToolOutput> {
         produced = produced.effect(effect);
     }
     if failed > 0 {
-        produced = produced.failure(format!("{failed} of {} aliases not deleted", names.len()));
+        produced = produced.failure(format!("{failed} of {} aliases not {verb}", items.len()));
     }
     Ok(produced)
 }

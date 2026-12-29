@@ -11,6 +11,7 @@ use super::layout::{COL_STEP, RowGeom};
 use super::source::Row;
 use super::zone::TreeZone;
 use crate::ui::tui::lang::Lang;
+use crate::ui::tui::text::clip;
 use crate::ui::tui::theme::{Accent, fixed};
 use crate::ui::tui::zone::TermSize;
 use crate::ui::tui::zone::page::{
@@ -21,7 +22,6 @@ const BAR: char = '│';
 const TEE: char = '├';
 const CORNER: char = '└';
 const DASH: char = '─';
-const ELLIPSIS: char = '…';
 
 pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
     let Some(size) = z.size else {
@@ -295,9 +295,9 @@ fn paint_row(
             } else {
                 spans.push(Span::raw(" ".repeat(role_cols)));
             }
-            spans.push(fg(fit(raw_line, body_cols - role_cols), fixed::BODY));
+            spans.push(fg(clip(raw_line, body_cols - role_cols), fixed::BODY));
         } else {
-            spans.push(fg(fit(raw_line, body_cols), fixed::BODY));
+            spans.push(fg(clip(raw_line, body_cols), fixed::BODY));
         }
         out.push(Line::from(spans));
     }
@@ -319,9 +319,9 @@ fn paint(row: &Row, cols: usize, lang: Lang, accent: &Accent) -> Line<'static> {
     if !role.is_empty() && role_cols + 1 < body_cols {
         spans.push(bold(role, color));
         spans.push(Span::raw(": "));
-        spans.push(fg(fit(rest, body_cols - role_cols), fixed::BODY));
+        spans.push(fg(clip(rest, body_cols - role_cols), fixed::BODY));
     } else {
-        spans.push(bold(fit(&row.text, body_cols), color));
+        spans.push(bold(clip(&row.text, body_cols), color));
     }
     Line::from(spans)
 }
@@ -330,14 +330,4 @@ fn paint(row: &Row, cols: usize, lang: Lang, accent: &Accent) -> Line<'static> {
 pub(super) fn haystack(row: &Row, lang: Lang) -> String {
     let (role, rest) = split_role(&row.text);
     format!("{} {rest}", role_label(role, lang)).to_lowercase()
-}
-
-// Truncates to `max` displayed columns, appending the ellipsis when cut.
-fn fit(s: &str, max: usize) -> String {
-    if s.width() <= max {
-        return s.to_string();
-    }
-    let (mut cut, _) = crate::ui::tui::text::take_width(s, max.saturating_sub(1));
-    cut.push(ELLIPSIS);
-    cut
 }

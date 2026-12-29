@@ -15,13 +15,28 @@ use super::paths::ConfigPaths;
 /// The file's name inside the config directory.
 const FILE: &str = "web-rules.json";
 
-/// One page pattern, and the parts of that page which are its prose.
-#[derive(Debug, Deserialize)]
+// One page pattern, and the parts of that page which are its prose.
+#[derive(Debug)]
 pub struct Rule {
-    /// Matched against `host + path`; the first rule that matches is the one used. A regex.
+    // Precompiled regex matched against `host + path`; an invalid pattern matches nothing.
+    regex: Option<regex::Regex>,
+    keep: Vec<Part>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRule {
     #[serde(rename = "match")]
     matcher: String,
     keep: Vec<Part>,
+}
+
+impl From<RawRule> for Rule {
+    fn from(raw: RawRule) -> Self {
+        Self {
+            regex: regex::Regex::new(&raw.matcher).ok(),
+            keep: raw.keep,
+        }
+    }
 }
 
 /// One kept region: a selector, what to ignore in it, and what to read as plain text.
@@ -37,31 +52,31 @@ pub struct Part {
     plaintify: Vec<String>,
 }
 
-/// One entry of the manifest: a rule written in place, or a path to a file of them.
+// One entry of the manifest: a rule written in place, or a path to a file of them.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 enum Entry {
-    /// Relative to the manifest's own directory, forward slashes only.
+    // Relative to the manifest's own directory, forward slashes only.
     Ref(String),
-    Rule(Rule),
+    Rule(RawRule),
 }
 
-/// A file a manifest names: one array of rules, and no entries of its own.
+// A file a manifest names: one array of rules, and no entries of its own.
 #[derive(Debug, Deserialize)]
 #[serde(transparent)]
-struct Set(Vec<Rule>);
+struct Set(Vec<RawRule>);
 
 /// The rules in force: the manifest with every set it names flattened in place.
 #[derive(Debug)]
 pub struct Rules(Vec<Rule>);
 
 impl Rules {
-    /// The regions to keep for this page, in order, or nothing when no rule matches.
+    // The regions to keep for this page, in order, or nothing when no rule matches.
     pub fn regions(&self, host: &str, path: &str) -> &[Part] {
         let subject = format!("{host}{path}");
         self.0
             .iter()
-            .find(|rule| matches(&rule.matcher, &subject))
+            .find(|rule| rule.regex.as_ref().is_some_and(|re| re.is_match(&subject)))
             .map_or(&[], |rule| rule.keep.as_slice())
     }
 }
@@ -78,11 +93,6 @@ impl Part {
     pub fn plaintify(&self) -> &[String] {
         &self.plaintify
     }
-}
-
-/// A pattern that cannot be read matches nothing: a broken rule must not take the page with it.
-fn matches(pattern: &str, subject: &str) -> bool {
-    regex::Regex::new(pattern).is_ok_and(|re| re.is_match(subject))
 }
 
 /// The rules in force. A machine without the file runs the built-in set (the tree writes it out at
@@ -146,9 +156,9 @@ fn flatten(
     let mut failed = Vec::new();
     for entry in entries {
         match entry {
-            Entry::Rule(rule) => out.push(rule),
+            Entry::Rule(rule) => out.push(rule.into()),
             Entry::Ref(name) => match load_set(&name) {
-                Ok(set) => out.extend(set.0),
+                Ok(set) => out.extend(set.0.into_iter().map(Rule::from)),
                 Err(problem) => failed.push((name, problem)),
             },
         }

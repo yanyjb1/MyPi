@@ -20,45 +20,40 @@ fn code_of(text: &str) -> outline::Code {
     outline::strip(text, outline::token)
 }
 
+fn parse_mod_decl(line: &str) -> Option<(&str, &str)> {
+    let raw = strip_attrs(line.trim_start());
+    let after_vis = strip_vis(raw);
+    let vis = if after_vis.len() < raw.len() {
+        raw[..raw.len() - after_vis.len()].trim()
+    } else {
+        "private"
+    };
+    let rest = after_vis.strip_prefix("mod ")?.trim_end();
+    if !rest.ends_with(';') || rest.contains('{') {
+        return None;
+    }
+    let name = rest.trim_end_matches(';').trim();
+    (!name.is_empty() && !name.contains(' ')).then_some((name, vis))
+}
+
 // Does this text declare an external module (`mod x;`)?
 pub(super) fn declares_modules(text: &str) -> bool {
     let code = code_of(text);
     let (lines, _) = code.lines();
-    lines.into_iter().any(|line| {
-        let line = strip_vis(strip_attrs(line.trim_start()));
-        line.strip_prefix("mod ").is_some_and(|rest| {
-            let rest = rest.trim_end();
-            rest.ends_with(';') && !rest.contains('{')
-        })
-    })
+    lines.into_iter().any(|line| parse_mod_decl(line).is_some())
 }
 
 // `pub mod x;` lines: 0-based line, module name, and visibility text.
 pub(super) fn declarations(text: &str) -> Vec<(usize, (String, String))> {
-    let mut out = Vec::new();
     let code = code_of(text);
     let (lines, _) = code.lines();
-    for (at, line) in lines.enumerate() {
-        let raw = strip_attrs(line.trim_start());
-        let after_vis = strip_vis(raw);
-        let vis = if after_vis.len() < raw.len() {
-            raw[..raw.len() - after_vis.len()].trim().to_string()
-        } else {
-            "private".to_string()
-        };
-        let Some(rest) = after_vis.strip_prefix("mod ") else {
-            continue;
-        };
-        let rest = rest.trim_end();
-        if !rest.ends_with(';') || rest.contains('{') {
-            continue;
-        }
-        let name = rest.trim_end_matches(';').trim();
-        if !name.is_empty() && !name.contains(' ') {
-            out.push((at, (name.to_string(), vis)));
-        }
-    }
-    out
+    lines
+        .enumerate()
+        .filter_map(|(at, line)| {
+            let (name, vis) = parse_mod_decl(line)?;
+            Some((at, (name.to_string(), vis.to_string())))
+        })
+        .collect()
 }
 
 // A file's `pub` items, signature only.

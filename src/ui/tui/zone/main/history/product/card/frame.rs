@@ -14,7 +14,7 @@ use super::super::segment;
 use super::fold;
 use super::tool::{Section, ToolBlock, ToolOutcome};
 use super::{Args, alias, browser, draft, file, kairos, mcp, task, todo};
-use crate::ui::tui::text::{bytes, display_width, glyphs as g, take_width};
+use crate::ui::tui::text::{bytes, glyphs as g};
 use crate::ui::tui::theme::fixed;
 
 // One card's edge, fill and width: what every row of it is painted onto.
@@ -377,14 +377,7 @@ pub(crate) fn short_url(url: &str) -> String {
     truncate(&one_line(rest), 60)
 }
 
-pub(crate) fn truncate(text: &str, max: usize) -> String {
-    let (cut, w) = take_width(text, max);
-    if w < display_width(text) {
-        format!("{cut}…")
-    } else {
-        text.to_string()
-    }
-}
+pub(crate) use crate::ui::tui::text::clip as truncate;
 
 pub(crate) use crate::ui::tui::text::relative as relativize;
 

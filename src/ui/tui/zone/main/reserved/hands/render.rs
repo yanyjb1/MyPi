@@ -3,6 +3,7 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
+pub(super) use crate::ui::tui::text::clip;
 use crate::ui::tui::text::{display_width, take_width};
 use crate::ui::tui::theme::{Accent, fixed};
 
@@ -86,19 +87,6 @@ impl Grid<'_> {
 
 pub(super) fn muted(text: impl Into<String>) -> Line<'static> {
     Line::from(Span::styled(text.into(), Style::new().fg(fixed::MUTED)))
-}
-
-// Cut to `w` cells, marking the cut when it does not fit.
-pub(super) fn clip(text: &str, w: usize) -> String {
-    if display_width(text) <= w {
-        return text.to_string();
-    }
-    if w == 0 {
-        return String::new();
-    }
-    let (mut cut, _) = take_width(text, w.saturating_sub(1));
-    cut.push('…');
-    cut
 }
 
 // Pad a clipped cell to `w` cells, left- or right-aligned.

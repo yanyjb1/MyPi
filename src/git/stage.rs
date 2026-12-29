@@ -11,18 +11,18 @@ pub(crate) fn add(root: &Path, paths: &[String]) -> Result<(), String> {
     }
     let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(String::as_str));
-    match git(root, &args) {
-        Some(out) if out.status.success() => Ok(()),
-        Some(out) => Err(why(&out)),
-        None => Err("git could not be run".to_string()),
-    }
+    run(root, &args)
 }
 
 // Commit exactly these paths. `--` after the message makes git record what those files hold now, whatever the index carries for anything else.
 pub(crate) fn record(root: &Path, message: &str, paths: &[String]) -> Result<(), String> {
     let mut args = vec!["commit", "--no-verify", "-m", message, "--"];
     args.extend(paths.iter().map(String::as_str));
-    match git(root, &args) {
+    run(root, &args)
+}
+
+fn run(root: &Path, args: &[&str]) -> Result<(), String> {
+    match git(root, args) {
         Some(out) if out.status.success() => Ok(()),
         Some(out) => Err(why(&out)),
         None => Err("git could not be run".to_string()),

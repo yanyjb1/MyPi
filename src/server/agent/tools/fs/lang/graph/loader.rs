@@ -106,6 +106,8 @@ impl Held {
     }
 }
 
+type DirCache = HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>;
+
 // The batch-wide cache every loader clone shares: the disk's answers, held once and reached through an `Arc`.
 struct SharedCache {
     // The turn's stop, shared with the batch: once raised, every door below answers nothing rather than walking the disk.
@@ -113,9 +115,9 @@ struct SharedCache {
     // Every text and line table this batch holds.
     held: RwLock<Held>,
     // Every directory listed, junk skipped, with the directory's own write time.
-    dirs: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
+    dirs: RwLock<DirCache>,
     // Every directory listed with junk included, for a listing.
-    all: RwLock<HashMap<PathBuf, (Option<SystemTime>, Arc<[Entry]>)>>,
+    all: RwLock<DirCache>,
     // One name index per root walked.
     names: RwLock<HashMap<PathBuf, Arc<Names>>>,
     // Every directory's readable files, whole under it, as one walk found them.
@@ -202,24 +204,26 @@ impl Loader {
 
     // One directory's entries, junk skipped, directories first, names case-insensitive.
     pub(crate) fn entries(&self, dir: &Path) -> Arc<[Entry]> {
+        self.cached_dir(dir, &self.cache.dirs, entries)
+    }
+
+    fn cached_dir(
+        &self,
+        dir: &Path,
+        slot: &RwLock<DirCache>,
+        list: fn(&Path) -> Vec<Entry>,
+    ) -> Arc<[Entry]> {
         if self.stopped() {
             return Arc::from(Vec::new());
         }
         let now = written_at(dir);
-        if let Some((held, listed)) = self
-            .cache
-            .dirs
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(dir)
+        if let Some((held, listed)) = slot.read().unwrap_or_else(|e| e.into_inner()).get(dir)
             && *held == now
         {
             return Arc::clone(listed);
         }
-        let listed: Arc<[Entry]> = Arc::from(entries(dir));
-        self.cache
-            .dirs
-            .write()
+        let listed: Arc<[Entry]> = Arc::from(list(dir));
+        slot.write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
         listed
@@ -264,27 +268,7 @@ impl Loader {
 
     // One directory's entries for a listing: every name, junk included.
     pub(crate) fn all(&self, dir: &Path) -> Arc<[Entry]> {
-        if self.stopped() {
-            return Arc::from(Vec::new());
-        }
-        let now = written_at(dir);
-        if let Some((held, listed)) = self
-            .cache
-            .all
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(dir)
-            && *held == now
-        {
-            return Arc::clone(listed);
-        }
-        let listed: Arc<[Entry]> = Arc::from(entries_all(dir));
-        self.cache
-            .all
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(dir.to_path_buf(), (now, Arc::clone(&listed)));
-        listed
+        self.cached_dir(dir, &self.cache.all, entries_all)
     }
 
     // Every readable file under one directory, walked once for this batch.
