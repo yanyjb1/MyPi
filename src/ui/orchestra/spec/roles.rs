@@ -18,7 +18,7 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
     let mut roles: BTreeMap<String, RoleSpec> = BTreeMap::new();
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, role) in raw {
-        let members: Vec<(BTreeMap<String, String>, Option<String>)> =
+        let members: Vec<(BTreeMap<String, String>, Option<String>, Option<String>)> =
             match (&role.from, role.count) {
                 (None, None) => {
                     let mut concrete = role;
@@ -35,22 +35,16 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                     if rows.is_empty() {
                         bail!("role `{name}` CSV `{csv}` has no data rows");
                     }
-                    let label_at = header.iter().position(|h| h == "label");
-                    if header.len() == usize::from(label_at.is_some()) {
-                        bail!("role `{name}` CSV `{csv}` has no vars columns besides `label`");
+                    if header.iter().all(|h| matches!(h.as_str(), "label" | "model")) {
+                        bail!("role `{name}` CSV `{csv}` has no vars columns");
                     }
                     rows.into_iter()
                         .map(|row| {
-                            let mut vars = BTreeMap::new();
-                            let mut label = None;
-                            for (i, value) in row.into_iter().enumerate() {
-                                if Some(i) == label_at {
-                                    label = Some(value);
-                                } else {
-                                    vars.insert(header[i].clone(), value);
-                                }
-                            }
-                            (vars, label)
+                            let mut vars: BTreeMap<String, String> =
+                                header.iter().cloned().zip(row).collect();
+                            let label = vars.remove("label");
+                            let model = vars.remove("model").filter(|m| !m.trim().is_empty());
+                            (vars, label, model)
                         })
                         .collect()
                 }
@@ -69,23 +63,22 @@ pub(crate) fn expand(raw: BTreeMap<String, RoleSpec>, base_dir: &Path) -> Result
                                 Some(pattern) => substitute(pattern, &vars),
                                 None => key,
                             };
-                            (vars, Some(label))
+                            (vars, Some(label), None)
                         })
                         .collect()
                 }
                 _ => bail!("template role `{name}` must not set `vars`"),
             };
         let mut keys = Vec::with_capacity(members.len());
-        for (i, (vars, label)) in members.into_iter().enumerate() {
+        for (i, (vars, label, model)) in members.into_iter().enumerate() {
             let key = format!("{name}_{i}");
             let mut expanded = role.clone();
             expanded.from = None;
             expanded.count = None;
             expanded.group = name.clone();
             expanded.vars = vars;
-            if label.is_some() {
-                expanded.label = label;
-            }
+            expanded.label = label.or(expanded.label);
+            expanded.model = model.or(expanded.model);
             if roles.insert(key.clone(), expanded).is_some() {
                 bail!("expanded role key `{key}` collides with another role");
             }
