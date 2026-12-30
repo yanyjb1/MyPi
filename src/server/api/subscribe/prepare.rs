@@ -153,5 +153,5 @@ fn section(out: &mut String, header: &str, body: &str) {
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    crate::platform::env::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }

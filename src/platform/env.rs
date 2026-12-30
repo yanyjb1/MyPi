@@ -1,6 +1,6 @@
 // Directories, and the environment variables behind them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
 use super::os::{self, Family};
@@ -98,6 +98,19 @@ fn xdg_download() -> Option<PathBuf> {
 // Scratch space: the system's per-user temporary directory.
 pub fn temp_dir() -> PathBuf {
     std::env::temp_dir()
+}
+
+// `\\?\C:\x` -> `C:\x`: the windows canonical form without its verbatim prefix.
+pub fn unverbatim(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => p,
+    }
+}
+
+// Canonicalize a path and drop Windows' verbatim `\\?\` prefix.
+pub fn canonicalize(p: &Path) -> std::io::Result<PathBuf> {
+    p.canonicalize().map(unverbatim)
 }
 
 // One environment variable, as UTF-8. `None` = unset or not text.

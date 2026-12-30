@@ -10,7 +10,7 @@ static TEMP_ROOTS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
 fn temp_roots() -> &'static (PathBuf, PathBuf) {
     TEMP_ROOTS.get_or_init(|| {
         let tmp = crate::platform::env::temp_dir();
-        let canon = tmp.canonicalize().unwrap_or_else(|_| tmp.clone());
+        let canon = crate::platform::env::canonicalize(&tmp).unwrap_or_else(|_| tmp.clone());
         (tmp, canon)
     })
 }
@@ -95,7 +95,7 @@ pub(crate) fn escapes_zone(target: &str, cwd: &Cwd, zone: &Path) -> bool {
         Cwd::Tainted if is_absolute(target) => PathBuf::from(target),
         Cwd::Tainted => return true,
     };
-    let resolved = abs.canonicalize().unwrap_or(abs);
+    let resolved = crate::platform::env::canonicalize(&abs).unwrap_or(abs);
     let (tmp, tmp_canon) = temp_roots();
     let in_tmp = resolved.starts_with(tmp) || resolved.starts_with(tmp_canon);
     let is_tmp_root = resolved == *tmp || resolved == *tmp_canon;

@@ -23,7 +23,8 @@ pub fn list(payload: &Value) -> Value {
         Some(at) => &word[..=at],
         None => "",
     };
-    let dir = std::fs::canonicalize(resolve(head, base)).unwrap_or_else(|_| resolve(head, base));
+    let raw = resolve(head, base);
+    let dir = crate::platform::env::canonicalize(&raw).unwrap_or(raw);
     let mut found: Vec<(bool, String)> = match std::fs::read_dir(&dir) {
         Ok(read) => read
             .flatten()
@@ -52,7 +53,8 @@ pub fn git(payload: &Value) -> Value {
         .get("cwd")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let dir = std::fs::canonicalize(resolve(cwd, "")).unwrap_or_else(|_| resolve(cwd, ""));
+    let raw = resolve(cwd, "");
+    let dir = crate::platform::env::canonicalize(&raw).unwrap_or(raw);
     match crate::git::snapshot(&dir) {
         Some(state) => json!({
             "branch": state.branch,

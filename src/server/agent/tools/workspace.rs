@@ -96,20 +96,12 @@ pub fn write_atomic(path: &std::path::Path, content: &str) -> Result<()> {
     }
     result.map_err(|e| anyhow!("failed to write {}: {e}", path.display()))
 }
-// `\\?\C:\x` -> `C:\x`: the windows canonical form without its verbatim prefix.
-pub(crate) fn unverbatim(p: std::path::PathBuf) -> std::path::PathBuf {
-    match p.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-        Some(rest) => std::path::PathBuf::from(rest),
-        None => p,
-    }
-}
 // Canonicalize as far as it goes, then re-attach the tail. The `write` target may not exist yet, and the zone check MUST run on the **real** path.
 pub(crate) fn canonicalize_lenient(p: &std::path::Path) -> std::path::PathBuf {
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut cur = p.to_path_buf();
     loop {
-        if let Ok(real) = cur.canonicalize() {
-            let mut out = unverbatim(real);
+        if let Ok(mut out) = crate::platform::env::canonicalize(&cur) {
             for part in tail.iter().rev() {
                 out.push(part);
             }
@@ -143,7 +135,7 @@ pub fn resolve_dir(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBu
     } else {
         cwd.join(target)
     };
-    let real = unverbatim(target.canonicalize().with_context(|| "no such dir")?);
+    let real = crate::platform::env::canonicalize(&target).with_context(|| "no such dir")?;
     anyhow::ensure!(real.is_dir(), "not a directory");
     Ok(real)
 }

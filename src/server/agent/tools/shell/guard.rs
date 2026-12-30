@@ -9,7 +9,6 @@ use super::policy::{Action, resolve_custom, resolve_rule};
 use super::rules::{Record, Row, Table, line_matches, table, verb_index};
 use crate::server::agent::tools::contract::audit::AuditPolicy;
 use crate::server::agent::tools::contract::env::Env;
-use crate::server::agent::tools::workspace::unverbatim;
 
 // One classified hit: the rule that fired and the optional wildcard approval it suggests.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,10 +46,7 @@ pub(crate) fn dedup_ids(hits: &[RuleHit]) -> String {
 // Shared entry point for `admit` and `alias`: canonicalizes zone, resolves policy, and classifies `command`.
 pub(crate) fn inspect(env: &Env, command: &str) -> Inspection {
     let cwd = env.workspace.cwd();
-    let zone = cwd
-        .canonicalize()
-        .map(unverbatim)
-        .unwrap_or_else(|_| cwd.clone());
+    let zone = crate::platform::env::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone());
     let dialect = Dialect::of(&env.defaults.shell.backend);
     let policy = env
         .defaults

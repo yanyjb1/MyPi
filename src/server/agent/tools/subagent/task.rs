@@ -210,9 +210,7 @@ fn cwd(env: &Env, item: &Item) -> Result<PathBuf> {
     } else {
         env.workspace.cwd().join(&raw)
     };
-    let path = path
-        .canonicalize()
-        .map(crate::server::agent::tools::workspace::unverbatim)
+    let path = crate::platform::env::canonicalize(&path)
         .map_err(|e| anyhow::anyhow!("cannot resolve cwd `{raw}`: {e}"))?;
     anyhow::ensure!(path.is_dir(), "cwd `{raw}` is not a directory");
     Ok(path)

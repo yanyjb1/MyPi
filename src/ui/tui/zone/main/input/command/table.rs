@@ -174,7 +174,7 @@ fn resolve_dir(cwd: &Path, home: &str, raw: &str) -> Option<PathBuf> {
     } else {
         cwd.join(given)
     };
-    let real = given.canonicalize().ok()?;
+    let real = crate::platform::env::canonicalize(&given).ok()?;
     real.is_dir().then_some(real)
 }
 
