@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::server::agent::request::contract::{ItemOk, Spill};
-use crate::server::agent::request::message::ImagePart;
+use crate::server::agent::contract::message::ImagePart;
+use crate::server::agent::contract::types::{ItemOk, Spill};
 
 /// One finished call.
 #[derive(Debug, Clone)]

@@ -11,12 +11,12 @@ use super::change::{self, Change};
 use super::handle::Handle;
 use super::mailbox::Letter;
 use super::settings::Settings;
+use crate::server::agent::contract::live::{Element, Event, Stream};
 use crate::server::agent::r#loop::job;
 use crate::server::agent::r#loop::pen;
 use crate::server::agent::r#loop::turn;
 use crate::server::agent::r#loop::turn::cycle::Mode;
 use crate::server::agent::request::contract::Ask;
-use crate::server::agent::request::live::{Element, Event, Stream};
 use crate::server::agent::tools::contract::call::{Batch, Cwd};
 use crate::server::agent::tools::contract::env::{Aliases, Defaults};
 use crate::server::agent::tools::contract::view::Source;
@@ -47,7 +47,7 @@ pub struct Birth {
     // The session's tool names; manuals are built once, from `registry::roster`.
     pub tools: Vec<String>,
     // The request prefix's tool section: built when the session is booked, never rebuilt.
-    pub manuals: Arc<Vec<crate::server::agent::request::message::ToolDef>>,
+    pub manuals: Arc<Vec<crate::server::agent::contract::message::ToolDef>>,
     // The compaction instruction template; `{{focus}}` marks where the focus goes.
     pub compact: String,
     // How hard this session's laps ask the model to think; a child inherits it.
@@ -75,7 +75,7 @@ pub enum Message {
     },
 }
 
-pub use crate::server::agent::request::contract::Retention;
+pub use crate::server::agent::contract::types::Retention;
 
 // The loop object. One per process; every session hangs off it.
 #[derive(Clone)]

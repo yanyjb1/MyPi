@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::server::agent::request::message::{
+use crate::server::agent::contract::message::{
     AssistantMessage, ImagePart, OutboundCall, WireMessage,
 };
 use crate::server::agent::request::protocol::{

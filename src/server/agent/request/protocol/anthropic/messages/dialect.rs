@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::message::{
+use crate::server::agent::contract::message::{
     AssistantMessage, ImagePart, OutboundCall, WireMessage,
 };
 use crate::server::agent::request::protocol::{

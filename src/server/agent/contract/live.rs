@@ -4,8 +4,8 @@ use std::sync::mpsc::Sender;
 
 use crate::ipc::contract::Text;
 
-use super::contract::ItemOk;
 use super::message::Usage;
+use super::types::ItemOk;
 
 // One live moment, addressed to one session.
 #[derive(Debug, Clone, PartialEq)]

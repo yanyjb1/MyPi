@@ -4,9 +4,9 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::server::agent::contract::message::Message as Stored;
+use crate::server::agent::contract::types::{Borrow, Stop, Usage};
 use crate::server::agent::r#loop::session::Retention;
-use crate::server::agent::request::contract::{Borrow, Stop, Usage};
-use crate::server::agent::request::message::Message as Stored;
 use crate::server::storage::{BlockKind, NewBlock, Ref, Row, Structure, Submit, Writer};
 
 // How a turn opens.

@@ -8,14 +8,14 @@ use anyhow::Result;
 use crate::platform::stop::Stop;
 use crate::server::config::{Effort, ProtocolId, Sampling};
 
-use super::super::contract::Block;
-use super::super::live::Stream;
-use super::super::message::{AssistantMessage, WireMessage};
 use super::anthropic::messages::Messages as AnthropicMessages;
 use super::google::gemini::Gemini as GoogleGemini;
 use super::openai::completion::Completion;
 use super::openai::deepseek::Deepseek;
 use super::openai::response::Response as OpenaiResponse;
+use crate::server::agent::contract::live::Stream;
+use crate::server::agent::contract::message::{AssistantMessage, WireMessage};
+use crate::server::agent::contract::types::Block;
 
 // One protocol for one provider id.
 pub(crate) fn build(id: ProtocolId) -> Box<dyn Protocol> {

@@ -8,11 +8,11 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::server::agent::request::contract::Kind;
-use crate::server::agent::request::live::Stream;
-use crate::server::agent::request::message::{
+use crate::server::agent::contract::live::Stream;
+use crate::server::agent::contract::message::{
     AssistantMessage, ImagePart, OutboundCall, Usage, WireMessage,
 };
+use crate::server::agent::contract::types::Kind;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;

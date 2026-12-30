@@ -552,8 +552,8 @@ pub struct Tool {
 
 impl Tool {
     // The model-visible entry: name, manual, and the flat argument schema.
-    pub fn definition(&self) -> crate::server::agent::request::message::ToolDef {
-        crate::server::agent::request::message::ToolDef::function(
+    pub fn definition(&self) -> crate::server::agent::contract::message::ToolDef {
+        crate::server::agent::contract::message::ToolDef::function(
             self.name,
             self.about,
             schema_of(self),

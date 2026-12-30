@@ -2,9 +2,9 @@
 
 use std::borrow::Cow;
 
-use super::message::{Message, WireMessage};
 use super::protocol::ProtocolRequest;
 use super::transcript;
+use crate::server::agent::contract::message::{Message, WireMessage};
 use crate::server::config::{Effort, Sampling};
 
 pub fn build<'a>(

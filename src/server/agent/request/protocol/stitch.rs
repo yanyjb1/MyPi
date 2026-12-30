@@ -3,9 +3,9 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use super::super::message::WireCall;
 use super::super::retry::Failure;
 use super::broken_calls;
+use crate::server::agent::contract::message::WireCall;
 
 // Calls accumulating across deltas, keyed by the index the wire uses.
 #[derive(Default)]

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::server::agent::request::contract::Transport;
+use crate::server::agent::contract::types::Transport;
 use crate::server::config::{Effort, Sampling};
 
 // What every lap of one session sends: the model, the system prompt, the manuals, the cut.

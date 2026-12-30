@@ -8,8 +8,8 @@ use anyhow::Result;
 
 use super::env::Env;
 use super::output::ToolResult;
-use crate::server::agent::request::contract::ToolCall;
-use crate::server::agent::request::live::Event;
+use crate::server::agent::contract::live::Event;
+use crate::server::agent::contract::types::ToolCall;
 
 // The session's working directory handle: `cd` writes it, every call reads it.
 pub type Cwd = Arc<RwLock<PathBuf>>;

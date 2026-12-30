@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 
-use super::contract::{Borrow, Retention, TurnView};
-use super::message::Message;
+use crate::server::agent::contract::message::Message;
+use crate::server::agent::contract::types::{Borrow, Retention, TurnView};
 
 /// The cut: the region a summary replaces, and the intervals that survive verbatim.
 #[derive(Debug, Default)]

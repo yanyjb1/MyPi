@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use crate::ipc::contract::{Frame, Text};
 use crate::platform::mem;
+use crate::server::agent::contract::message::Usage;
 use crate::server::agent::r#loop::{Element, Event, Stream, ToolEvent};
-use crate::server::agent::request::message::Usage;
 
 // One write's result, ready to be said on the session stream.
 pub(crate) struct Signal {

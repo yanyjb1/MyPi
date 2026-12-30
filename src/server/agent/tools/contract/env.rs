@@ -39,7 +39,7 @@ pub struct Env {
 // Per-batch transient state owned by `Engine::run` and cleared when the batch ends.
 pub struct BatchRun {
     // The batch now running, so a tool can merge the siblings that touch its own file.
-    pub batch: Vec<crate::server::agent::request::contract::ToolCall>,
+    pub batch: Vec<crate::server::agent::contract::types::ToolCall>,
     // The call now running; empty outside a run.
     pub current: String,
     // Everything this batch has read of the tree, shared by `read` and `grep`: let go when the batch ends, and at once when a shell runs or a directory moves.

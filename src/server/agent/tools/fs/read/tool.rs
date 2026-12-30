@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use super::{dir, items};
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::contract::ItemOk;
-use crate::server::agent::request::message::ImagePart;
+use crate::server::agent::contract::message::ImagePart;
+use crate::server::agent::contract::types::ItemOk;
 use crate::server::agent::tools::contract::call::INTERRUPTED;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;

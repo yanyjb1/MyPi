@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use crate::platform::stop::Stop;
-use crate::server::agent::request::live::Stream;
-use crate::server::agent::request::message::{AssistantMessage, Usage, WireCall};
+use crate::server::agent::contract::live::Stream;
+use crate::server::agent::contract::message::{AssistantMessage, Usage, WireCall};
 use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stream;

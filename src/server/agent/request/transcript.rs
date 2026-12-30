@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::message::{ImagePart, Message, OutboundCall, WireMessage, complete_args};
+use crate::server::agent::contract::message::{
+    ImagePart, Message, OutboundCall, WireMessage, complete_args,
+};
 
 // State that carries across one rebuild.
 #[derive(Default)]

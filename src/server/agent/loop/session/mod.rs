@@ -11,7 +11,7 @@ pub mod mailbox;
 pub mod settings;
 pub mod source;
 
-pub use crate::server::agent::request::contract::Transport;
+pub use crate::server::agent::contract::types::Transport;
 pub use book::{Birth, Loop, Message, Retention};
 pub use change::Change;
 pub use mailbox::{Letter, Mailbox};

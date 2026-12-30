@@ -128,7 +128,7 @@ fn function_kind() -> String {
 }
 
 // A call's arguments: empty, or one JSON object. A stream that stopped mid-arguments leaves neither, and no wire takes it.
-pub(super) fn complete_args(args: &str) -> bool {
+pub fn complete_args(args: &str) -> bool {
     let args = args.trim();
     args.is_empty() || serde_json::from_str::<Value>(args).is_ok_and(|v| v.is_object())
 }

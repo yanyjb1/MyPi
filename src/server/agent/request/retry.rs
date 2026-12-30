@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use super::live::Notice;
 use crate::ipc::contract::Text;
+use crate::server::agent::contract::live::Notice;
 
 // What one request is allowed to do before giving up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

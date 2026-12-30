@@ -6,15 +6,14 @@ use anyhow::{Result, anyhow};
 
 use crate::ipc::contract::Text;
 use crate::platform::time::now_stamp;
+use crate::server::agent::contract::live::{Element, Notice, Stream};
+use crate::server::agent::contract::types::{History, Stop, ToolResult as Reported};
 use crate::server::agent::r#loop::pen::{self, Pen};
 use crate::server::agent::r#loop::session::agent::{AgentRunner, stem};
 use crate::server::agent::r#loop::session::book::{Birth, Inner, Retention};
 use crate::server::agent::r#loop::session::child::State as ChildState;
 use crate::server::agent::r#loop::session::handle::Handle;
-use crate::server::agent::request::contract::{
-    CallContext, CompactInput, History, LapInput, ResultsInput, Stop, ToolResult as Reported,
-};
-use crate::server::agent::request::live::{Element, Notice, Stream};
+use crate::server::agent::request::contract::{CallContext, CompactInput, LapInput, ResultsInput};
 use crate::server::agent::tools::contract::job::{JobRunner, JobSpec, Schedule};
 use crate::server::agent::tools::contract::output::Effect;
 use crate::server::agent::tools::contract::output::ToolResult;
@@ -368,7 +367,7 @@ fn child_model(
 }
 struct Spawn {
     tools: Vec<String>,
-    manuals: Arc<Vec<crate::server::agent::request::message::ToolDef>>,
+    manuals: Arc<Vec<crate::server::agent::contract::message::ToolDef>>,
     cwd: std::path::PathBuf,
     start: String,
     budget: u32,

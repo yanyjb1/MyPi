@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::server::agent::request::contract::ItemOk;
+use crate::server::agent::contract::types::ItemOk;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::job::{JobHost, JobRunner, JobSpec, Schedule, Status};
 use crate::server::agent::tools::contract::output::ToolOutput;

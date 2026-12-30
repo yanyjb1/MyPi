@@ -75,14 +75,37 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // The backend, bottom to top.
     ("server::storage", &["platform"]),
     ("server::config", &["ipc::endpoint", "platform"]),
+    ("server::agent::contract", &["ipc::contract"]),
     (
-        "server::agent",
+        "server::agent::request",
+        &[
+            "ipc::contract",
+            "platform",
+            "server::agent::contract",
+            "server::config",
+        ],
+    ),
+    (
+        "server::agent::tools",
         &[
             "ansi",
             "browser",
             "git",
+            "platform",
+            "server::agent::contract",
+            "server::config",
+        ],
+    ),
+    (
+        "server::agent::loop",
+        &[
+            "ansi",
+            "browser",
             "ipc::contract",
             "platform",
+            "server::agent::contract",
+            "server::agent::request",
+            "server::agent::tools",
             "server::config",
             "server::storage",
         ],
@@ -216,6 +239,9 @@ fn ident_chain(after: &str) -> Option<String> {
     let mut chain = String::new();
     let mut rest = after;
     loop {
+        if let Some(raw) = rest.strip_prefix("r#") {
+            rest = raw;
+        }
         let ident: String = rest
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_')
@@ -290,8 +316,12 @@ fn allowed(region: &str) -> Vec<&'static str> {
 fn region(module: &str) -> &str {
     let mut parts = module.split("::");
     let first = parts.next().unwrap_or(module);
-    match (first, parts.next()) {
-        ("server" | "ui" | "ipc" | "acp", Some(second)) => {
+    match (first, parts.next(), parts.next()) {
+        ("server", Some("agent"), Some(third)) => {
+            let end = first.len() + 2 + "agent".len() + 2 + third.len();
+            module.get(..end).unwrap_or(module)
+        }
+        ("server" | "ui" | "ipc" | "acp", Some(second), _) => {
             let end = first.len() + 2 + second.len();
             module.get(..end).unwrap_or(module)
         }

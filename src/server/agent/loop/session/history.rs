@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
-use crate::server::agent::request::contract::{Block, History, Kind, Piece, TurnView};
-use crate::server::agent::request::message::{ImagePart, Message};
+use crate::server::agent::contract::message::{ImagePart, Message};
+use crate::server::agent::contract::types::{Block, History, Kind, Piece, TurnView};
 use crate::server::storage::{ReadPool, Reader};
 
 // One session's read side. The list is read when the session opens; a turn appends to it as it lands; a rewind or a compaction rewrites the list and asks for a reload.

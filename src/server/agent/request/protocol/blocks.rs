@@ -2,10 +2,10 @@
 
 use anyhow::Result;
 
-use super::super::contract::{Block, Kind};
-use super::super::message::{AssistantMessage, Usage, WireCall};
 use super::super::retry::Failure;
 use super::{Output, broken_calls, silence};
+use crate::server::agent::contract::message::{AssistantMessage, Usage, WireCall};
+use crate::server::agent::contract::types::{Block, Kind};
 
 // A text or thinking block.
 pub fn text(kind: Kind, body: &str) -> Block {

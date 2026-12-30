@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 
-use crate::server::agent::request::contract::{Artifact, Block, BlockSink, Kind};
-use crate::server::agent::request::message::Usage;
+use crate::server::agent::contract::message::Usage;
+use crate::server::agent::contract::types::{Artifact, Block, BlockSink, Kind};
 use crate::server::agent::tools::fs::lang;
 use crate::server::storage::{BlockKind, Landed, NewBlock, Ref, Row, Submit, Writer};
 

@@ -8,8 +8,8 @@ use anyhow::Context as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::server::agent::request::live::Stream;
-use crate::server::agent::request::message::{AssistantMessage, Usage};
+use crate::server::agent::contract::live::Stream;
+use crate::server::agent::contract::message::{AssistantMessage, Usage};
 use crate::server::agent::request::protocol::Output;
 use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;

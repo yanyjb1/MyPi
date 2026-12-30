@@ -13,7 +13,7 @@ use super::shell::{alias, tool as shell_tool};
 use super::skill;
 use super::spec::Tool;
 use super::subagent;
-use crate::server::agent::request::message::ToolDef;
+use crate::server::agent::contract::message::ToolDef;
 
 #[cfg(feature = "browser")]
 use super::browser;

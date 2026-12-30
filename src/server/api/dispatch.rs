@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use crate::ipc::contract::Frame;
 use crate::ipc::contract::Text;
+use crate::server::agent::contract::message::ToolDef;
 use crate::server::agent::r#loop::{Birth, Loop, Settings};
-use crate::server::agent::request::message::ToolDef;
 use crate::server::agent::request::{Options, Request, RetryPolicy, Streaming};
 use crate::server::config::{
     BoolOrInt, Config, KEY_CONFIG_SERVER_AGENT_LOOP_MAX_TOOL_CALLS,

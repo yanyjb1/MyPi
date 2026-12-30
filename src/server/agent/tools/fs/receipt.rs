@@ -12,7 +12,7 @@ use super::skeleton::{self, Doc, fold, mask};
 use super::text;
 use super::transaction::edit::{Patch, Why};
 use super::transaction::{Asked, Change, Foreign, Kind, drain, reason};
-use crate::server::agent::request::contract::ItemOk;
+use crate::server::agent::contract::types::ItemOk;
 use crate::server::agent::tools::contract::call::INTERRUPTED;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::ToolOutput;

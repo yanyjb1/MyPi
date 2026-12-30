@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use super::super::{guard, segment};
-use crate::server::agent::request::contract::ItemOk;
+use crate::server::agent::contract::types::ItemOk;
 use crate::server::agent::tools::contract::env::Env;
 use crate::server::agent::tools::contract::output::{AliasOp, Effect, ToolOutput};
 use crate::server::agent::tools::contract::view::CallRecord;

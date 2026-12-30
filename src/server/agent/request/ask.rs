@@ -8,14 +8,16 @@ use super::artifact;
 use super::assembly;
 use super::compact;
 use super::contract::{
-    Artifact, Ask, Block, BlockSink, CallContext, CompactInput, CompactReply, Kind, LapInput,
-    LapReply, Reference, ResultsInput, Retention, Stop, ToolCall,
+    Ask, CallContext, CompactInput, CompactReply, LapInput, LapReply, ResultsInput,
 };
-use super::live::{Line, Stream};
-use super::message::{AssistantMessage, Message, Usage};
 use super::protocol::{Output, blocks};
 use super::retry::RetryPolicy;
 use super::transport::client::Client;
+use crate::server::agent::contract::live::{Line, Stream};
+use crate::server::agent::contract::message::{AssistantMessage, Message, Usage};
+use crate::server::agent::contract::types::{
+    Artifact, Block, BlockSink, Kind, Reference, Retention, Stop, ToolCall,
+};
 use crate::server::config::Provider;
 
 // How much of the stream a front end sees as it arrives.
@@ -41,7 +43,7 @@ pub struct Options {
 impl Options {
     // The cap one address runs with; the model table declares one per address, so a missing one is a
     // session naming a model that file no longer carries.
-    fn cap(&self, transport: &super::contract::Transport) -> Result<u32> {
+    fn cap(&self, transport: &crate::server::agent::contract::types::Transport) -> Result<u32> {
         let address = format!("{}:{}", transport.provider, transport.model);
         self.output_caps
             .get(&address)
@@ -54,7 +56,9 @@ impl Options {
 pub struct Request {
     options: Options,
     // One client per address; two sessions on two models never evict each other.
-    clients: Mutex<std::collections::BTreeMap<super::contract::Transport, Arc<Client>>>,
+    clients: Mutex<
+        std::collections::BTreeMap<crate::server::agent::contract::types::Transport, Arc<Client>>,
+    >,
 }
 
 impl Request {
@@ -69,7 +73,10 @@ impl Request {
     }
 
     // The client for one address, built the first time that address is asked for.
-    fn client(&self, transport: &super::contract::Transport) -> Result<Arc<Client>> {
+    fn client(
+        &self,
+        transport: &crate::server::agent::contract::types::Transport,
+    ) -> Result<Arc<Client>> {
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(client) = clients.get(transport) {
             return Ok(client.clone());
@@ -221,7 +228,7 @@ impl Ask for Request {
     }
 }
 
-fn call_of(call: &super::message::WireCall) -> ToolCall {
+fn call_of(call: &crate::server::agent::contract::message::WireCall) -> ToolCall {
     ToolCall {
         call_id: call.id.clone(),
         name: call.name().to_string(),

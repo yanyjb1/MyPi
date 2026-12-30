@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 
-use super::contract::{History, Reference};
+use crate::server::agent::contract::types::{History, Reference};
 
 // The prefix lengths a citation may take, shortest first.
 const LENGTHS: [usize; 7] = [4, 6, 8, 10, 12, 14, 16];

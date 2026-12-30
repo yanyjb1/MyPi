@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::server::agent::request::live::Line;
-use crate::server::agent::request::message::AssistantMessage;
+use crate::server::agent::contract::live::Line;
+use crate::server::agent::contract::message::AssistantMessage;
 use crate::server::agent::request::protocol::{Endpoint, Output, Protocol, ProtocolRequest};
 use crate::server::agent::request::retry::{self, Class, Failure, RetryPolicy};
 use crate::server::agent::request::transport::link::Link;
@@ -88,7 +88,7 @@ impl Client {
                     let class = retry::classify(failure, emitted, cancelled, &self.retry_statuses);
                     if class == Class::Fatal {
                         if !cancelled {
-                            line.send(crate::server::agent::request::live::Element::Notice(
+                            line.send(crate::server::agent::contract::live::Element::Notice(
                                 retry::notice(failure, self.retry.timeout),
                             ));
                         }
@@ -108,7 +108,7 @@ impl Client {
                     if cancel.is_stopped() {
                         break Err(anyhow::Error::new(Failure::Cancelled));
                     }
-                    line.send(crate::server::agent::request::live::Element::Notice(
+                    line.send(crate::server::agent::contract::live::Element::Notice(
                         retry::notice(failure, self.retry.timeout),
                     ));
                     attempt += 1;
@@ -154,12 +154,12 @@ struct Tracked<'a> {
 }
 
 impl Output for Tracked<'_> {
-    fn stream(&mut self, piece: crate::server::agent::request::live::Stream) {
+    fn stream(&mut self, piece: crate::server::agent::contract::live::Stream) {
         *self.emitted = true;
         self.inner.stream(piece);
     }
 
-    fn block(&mut self, block: crate::server::agent::request::contract::Block) {
+    fn block(&mut self, block: crate::server::agent::contract::types::Block) {
         *self.emitted = true;
         self.inner.block(block);
     }
