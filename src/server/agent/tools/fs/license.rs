@@ -34,20 +34,11 @@ impl Seen {
     pub(crate) fn stamp_license(&mut self, path: PathBuf, license: License) {
         self.files.insert(path, license);
     }
-
-    // Take away one file's licence to be written until it is read again.
-    pub(crate) fn revoke(&mut self, path: &Path) {
-        if let Some(license) = self.files.get_mut(path) {
-            license.approval = false;
-        }
-    }
 }
 
-// One file's licence to be written by `splice`: a read granted it, a batch that is not whole or a drift on disk can revoke it.
+// One file's read stamp: tracks the content hash at read time so writes refuse disk drift.
 #[derive(Debug, Clone)]
 pub struct License {
-    // A read or a clean write granted it; a batch that is not whole revokes it.
-    pub approval: bool,
     // The content hash at the granting moment; a write is refused if the file no longer matches.
     pub hash: String,
 }
@@ -63,7 +54,6 @@ impl License {
     // A licence from a streaming byte hash over the full file.
     pub fn from_hash(hash: u64) -> Self {
         Self {
-            approval: true,
             hash: format!("{hash:016x}"),
         }
     }
@@ -125,11 +115,10 @@ impl Ledger {
     }
 }
 
-// Require an approved read license for `path`, revoking any unapproved entry on failure.
-pub(crate) fn require_approved(env: &mut Env, path: &Path, message: &str) -> Result<License> {
-    if let Some(license) = env.seen.files.get(path).filter(|held| held.approval) {
+// Require a prior read stamp for `path`.
+pub(crate) fn require_seen(env: &Env, path: &Path, message: &str) -> Result<License> {
+    if let Some(license) = env.seen.files.get(path) {
         return Ok(license.clone());
     }
-    env.seen.revoke(path);
     bail!("`{}` {message}", path.display());
 }

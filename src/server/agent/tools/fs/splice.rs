@@ -48,7 +48,7 @@ const PARAMS: &[Param] = &[
 pub(crate) const TOOL: Tool = Tool {
     name: "splice",
     about: "Anchor-checked batch 1-based inclusive line editor requiring prior `read` or `grep` authorization. Verifies opening-word anchors, merges edits atomically, and defers formatting so line numbers stay stable.",
-    fields: "Get coordinates from `read` (`:!skeleton`/`:!item`) or `grep`. When language support is enabled, a syntax gate rejects unparseable edits and batch checks/tests run on the last write. Any non-`OK` outcome revokes file authorization (re-`read` or `grep` before retrying). `@@COPY`/`@@CUT` copy or move 1-based line ranges without re-emitting code.",
+    fields: "Get coordinates from `read` (`:!skeleton`/`:!item`) or `grep`. When language support is enabled, a syntax gate rejects unparseable edits and batch checks/tests run on the last write. `@@COPY`/`@@CUT` copy or move 1-based line ranges without re-emitting code.",
     params: PARAMS,
     run,
     summary: summary::path,

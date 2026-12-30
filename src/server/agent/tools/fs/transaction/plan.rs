@@ -283,7 +283,7 @@ pub(crate) fn reason(why: &Why) -> String {
     }
 }
 
-// What one landed file leaves the session holding: a clean landing stamps the licence again, anything left out takes it away.
+// What one landed file leaves the session holding: a clean write refreshes the hash; failed writes leave disk and hash alone.
 pub(crate) fn settle_file(env: &mut Env, index: usize) {
     let file = &env.run.plan.files[index];
     let Some(landed) = &file.landed else {
@@ -293,14 +293,9 @@ pub(crate) fn settle_file(env: &mut Env, index: usize) {
     if landed.written.is_some() {
         env.run.lang.forget(&file.path);
         env.ledger.note(file.path.clone(), file.git);
-    }
-    if landed.written.is_none() && clean {
-        return;
-    }
-    if clean {
-        env.seen.stamp(file.path.clone(), &landed.shown);
-    } else {
-        env.seen.revoke(&file.path);
+        if clean {
+            env.seen.stamp(file.path.clone(), &landed.shown);
+        }
     }
 }
 
@@ -347,12 +342,6 @@ fn refuse(index: usize, env: &Env) -> Option<String> {
             file.path.display()
         ));
     };
-    if !license.approval {
-        return Some(format!(
-            "`{}` is unauthorized: its last batch did not land whole",
-            file.path.display()
-        ));
-    }
     if !license.matches(&file.raw) {
         return Some(format!(
             "`{}` is unauthorized: it changed on disk after it was read; read or grep it again",

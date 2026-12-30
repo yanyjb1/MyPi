@@ -86,8 +86,7 @@ fn commit_message(env: &mut Env, path: &Path, message: &str) -> ToolOutput {
 }
 
 fn delete(env: &mut Env, path: &Path) -> Result<ToolOutput> {
-    let license =
-        license::require_approved(env, path, "is unauthorized: read it before deleting it")?;
+    let license = license::require_seen(env, path, "is unauthorized: read it before deleting it")?;
     let text = std::fs::read_to_string(path).context("failed to read file")?;
     anyhow::ensure!(
         license.matches(&text),

@@ -46,7 +46,7 @@ pub(crate) fn commit(env: &mut Env) -> Vec<String> {
         }
     }
     for path in &plan.laid {
-        env.seen.revoke(path);
+        env.seen.files.remove(path);
     }
     env.ledger.files.clear();
     plan.lines

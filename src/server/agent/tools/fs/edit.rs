@@ -43,7 +43,7 @@ const PARAMS: &[Param] = &[
 pub(crate) const TOOL: Tool = Tool {
     name: "edit",
     about: "Batch exact-match text editor requiring prior `read` or `grep` authorization. Merges edits on a file within one message into an atomic write with drift protection, syntax gate, and batch audit.",
-    fields: "Preserves `LF`/`CRLF`. When language support is enabled, a syntax gate rejects unparseable edits and batch checks/tests run on the last write. Any non-`OK` outcome revokes file authorization (re-`read` or `grep` before retrying). `@@COPY`/`@@CUT` copy or move 1-based line ranges without re-emitting code.",
+    fields: "Preserves `LF`/`CRLF`. When language support is enabled, a syntax gate rejects unparseable edits and batch checks/tests run on the last write. `@@COPY`/`@@CUT` copy or move 1-based line ranges without re-emitting code.",
     params: PARAMS,
     run,
     summary: summary::path,
