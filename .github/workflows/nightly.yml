@@ -24,42 +24,77 @@ jobs:
             os: ubuntu-22.04
             features: default
             asset: mypi-linux-x86_64.tar.gz
+            bench: true
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             features: default
             asset: mypi-linux-x86_64-musl.tar.gz
+            bench: true
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             features: default
             asset: mypi-linux-aarch64.tar.gz
+            bench: true
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             features: default
             asset: mypi-linux-aarch64-musl.tar.gz
+            bench: true
           - target: i686-unknown-linux-musl
             os: ubuntu-latest
             features: default
             asset: mypi-linux-i686-musl.tar.gz
+            bench: true
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             features: default
             asset: mypi-windows-x86_64.zip
+            bench: true
           - target: i686-pc-windows-msvc
             os: windows-latest
             features: default
             asset: mypi-windows-i686.zip
+            bench: true
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            features: default
+            asset: mypi-windows-arm64.zip
+            bench: false
           - target: x86_64-apple-darwin
             os: macos-15-intel
             features: default
             asset: mypi-macos-x86_64.tar.gz
+            bench: true
           - target: aarch64-apple-darwin
             os: macos-15
             features: default
             asset: mypi-macos-arm64.tar.gz
+            bench: true
+          - target: riscv64gc-unknown-linux-musl
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-riscv64-musl.tar.gz
+            bench: false
+          - target: armv7-unknown-linux-musleabihf
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-armv7-musleabihf.tar.gz
+            bench: false
+          - target: loongarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-loongarch64.tar.gz
+            bench: false
           - target: aarch64-linux-android
             os: ubuntu-latest
             features: nodefault
             asset: mypi-android-arm64-termux.tar.gz
+            bench: false
+          - target: aarch64-unknown-linux-ohos
+            os: ubuntu-latest
+            features: nodefault
+            asset: mypi-ohos-arm64.tar.gz
+            bench: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -79,10 +114,28 @@ jobs:
         run: echo "MYPI_GIT_HASH=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 
       - name: Cross toolchain
-        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'aarch64-linux-android'
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'riscv64gc-unknown-linux-musl' || matrix.target == 'armv7-unknown-linux-musleabihf' || matrix.target == 'loongarch64-unknown-linux-gnu' || matrix.target == 'aarch64-linux-android'
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
+
+      - name: Setup OpenHarmony SDK
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        uses: openharmony-rs/setup-ohos-sdk@v1
+        with:
+          components: native
+
+      - name: Configure OpenHarmony toolchain
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          native="${OHOS_SDK_NATIVE:-${OHOS_NDK_HOME}/native}"
+          echo "CC_aarch64_unknown_linux_ohos=${native}/llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_unknown_linux_ohos=${native}/llvm/bin/llvm-ar" >> "$GITHUB_ENV"
+          echo "CFLAGS_aarch64_unknown_linux_ohos=--target=aarch64-linux-ohos --sysroot=${native}/sysroot" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=${native}/llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS=-C link-arg=--target=aarch64-linux-ohos -C link-arg=--sysroot=${native}/sysroot" >> "$GITHUB_ENV"
 
       - name: Build
         shell: bash
@@ -119,72 +172,20 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Run the baseline benchmark (TUI + orchestra) on every native-runnable platform (Android Termux has
-  # no native CI runner), reusing the freshly built binaries shipped in the nightly release.
-  bench:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            asset: mypi-linux-x86_64.tar.gz
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            asset: mypi-linux-x86_64-musl.tar.gz
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            asset: mypi-linux-aarch64.tar.gz
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            asset: mypi-linux-aarch64-musl.tar.gz
-          - os: ubuntu-latest
-            target: i686-unknown-linux-musl
-            asset: mypi-linux-i686-musl.tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset: mypi-windows-x86_64.zip
-          - os: windows-latest
-            target: i686-pc-windows-msvc
-            asset: mypi-windows-i686.zip
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            asset: mypi-macos-x86_64.tar.gz
-          - os: macos-15
-            target: aarch64-apple-darwin
-            asset: mypi-macos-arm64.tar.gz
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: nightly-${{ matrix.target }}
-          path: pkg
-
-      - name: Unpack binary (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Expand-Archive -Path "pkg/${{ matrix.asset }}" -DestinationPath bin -Force
-
-      - name: Unpack binary (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p bin
-          tar -xzf "pkg/${{ matrix.asset }}" -C bin
-
+      # Run the baseline benchmark right on the runner that just compiled this native target,
+      # avoiding a second queue wait (especially on macOS runners).
       - name: Run benchmark (Windows)
-        if: runner.os == 'Windows'
+        if: matrix.bench && runner.os == 'Windows'
         shell: pwsh
-        run: ./bin/mypi.exe --bench
+        run: ./target/${{ matrix.target }}/dist/mypi.exe --bench
 
       - name: Run benchmark (Unix)
-        if: runner.os != 'Windows'
+        if: matrix.bench && runner.os != 'Windows'
         shell: bash
-        run: ./bin/mypi --bench
+        run: ./target/${{ matrix.target }}/dist/mypi --bench
 
       - uses: actions/upload-artifact@v7
+        if: matrix.bench
         with:
           name: bench-${{ matrix.target }}
           path: |
@@ -220,7 +221,7 @@ jobs:
   # Fold every platform's benchmark into one report, publish it to the dedicated `bench` branch
   # so `main` stays free of bot commits, and mirror the English report into the nightly release notes.
   report:
-    needs: [bench, publish]
+    needs: [build, publish]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
