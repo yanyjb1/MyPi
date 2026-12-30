@@ -1,4 +1,4 @@
-//! The front door: one batch in, one result per call out. Gates, decode, run, stamp, measure.
+// The front door: one batch in, one result per call out. Gates, decode, run, stamp, measure.
 
 use std::sync::mpsc::Sender;
 use std::time::Instant;
@@ -17,7 +17,7 @@ use crate::platform::time::now_stamp;
 use crate::server::agent::contract::live::{Element, Event, ToolEvent, Truncation};
 use crate::server::agent::contract::types::{ItemOk, Spill, ToolCall};
 
-/// The one implementation of [`Batch`]. Everything a run needs arrives in its [`Env`].
+// The one implementation of [`Batch`]. Everything a run needs arrives in its [`Env`].
 pub struct Engine;
 
 impl Batch for Engine {
@@ -39,8 +39,7 @@ impl Batch for Engine {
             if halted {
                 break;
             }
-            // The user's stop is the other way round: a call that had already been asked for has a
-            // result whether or not it ever ran.
+            // The user's stop is the other way round: a call that had already been asked for has a result whether or not it ever ran.
             if env.stop.is_stopped() {
                 results.push(interrupted(call));
                 continue;
@@ -56,8 +55,7 @@ impl Batch for Engine {
             results.push(result);
         }
 
-        // The batch's one check: every written answer is finished here, and the crate's report
-        // rides on the last written answer.
+        // The batch's one check: every written answer is finished here, and the crate's report rides on the last written answer.
         audit::settle(env, &mut results);
         // The batch is over: drop every per-batch artifact and hand loader pages back, so nothing outlives the batch.
         env.run.clear();
@@ -209,7 +207,7 @@ impl Engine {
         });
     }
 
-    /// A call refused before it runs: the live line hears it like any other result.
+    // A call refused before it runs: the live line hears it like any other result.
     fn refused(
         &self,
         env: &Env,
@@ -254,13 +252,13 @@ fn elapsed(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// A call the user's stop kept from running: it still answers, so the batch keeps its shape.
+// A call the user's stop kept from running: it still answers, so the batch keeps its shape.
 fn interrupted(call: &ToolCall) -> ToolResult {
     let text = INTERRUPTED.to_string();
     let items = vec![ItemOk::failed(text.clone())];
     failed(call, items, text, Instant::now(), None)
 }
-/// One finished call the loop reports; images stay empty on every failure path.
+// One finished call the loop reports; images stay empty on every failure path.
 fn failed(
     call: &ToolCall,
     items: Vec<ItemOk>,
@@ -282,8 +280,7 @@ fn failed(
     }
 }
 
-/// The outcomes a result carries: the tool's own items, or the one answer a single-item tool
-/// gives. A call cut short states its reason in that item's text, where the front end draws it.
+// The outcomes a result carries: the tool's own items, or the one answer a single-item tool gives. A call cut short states its reason in that item's text, where the front end draws it.
 fn outcomes(items: Vec<ItemOk>, reason: Option<&str>, text: &str) -> Vec<ItemOk> {
     if !items.is_empty() {
         return items;
@@ -294,8 +291,7 @@ fn outcomes(items: Vec<ItemOk>, reason: Option<&str>, text: &str) -> Vec<ItemOk>
     vec![ItemOk::failed(format!("{text}\n[{reason}]"))]
 }
 
-/// Measure: too big → split in two. The full text goes to `spill`, the body keeps the visible part;
-/// the two counts describe the text before it was cut.
+// Measure: too big → fold repeated noise, cut to limits, and keep the full raw text in `spill`. The two counts describe the raw text before folding or cutting.
 fn measure(
     tool: &str,
     limits: Limits,
@@ -309,7 +305,8 @@ fn measure(
         lines: lines as u64,
         bytes: text.len() as u64,
     };
-    let head = visible(&text, limits);
+    let folded = fold(&text);
+    let head = visible(&folded, limits);
     let spill = Spill {
         name: tool.to_string(),
         content: text,
@@ -317,8 +314,179 @@ fn measure(
     (head, Some(spill), Some(truncated))
 }
 
-/// The visible part: whole lines, until either the line cap or the byte cap runs out. A first line
-/// over the byte cap is cut at a character boundary.
+// Collapse consecutive identical lines and repeated error/log templates before cutting.
+fn fold(text: &str) -> String {
+    let runs = collapse_runs(text);
+    collapse_templates(&runs)
+}
+
+// Fold 3+ consecutive identical lines into the first line plus a count note.
+fn collapse_runs(text: &str) -> String {
+    const MIN_RUN: usize = 3;
+    let mut out = String::new();
+    let mut prev: Option<&str> = None;
+    let mut run = 0usize;
+    let flush = |out: &mut String, line: &str, count: usize| {
+        if count >= MIN_RUN {
+            out.push_str(line);
+            out.push_str(&format!("\n... ({} identical lines folded)\n", count - 1));
+        } else {
+            for _ in 0..count {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    };
+    for line in text.lines() {
+        if prev == Some(line) {
+            run += 1;
+            continue;
+        }
+        if let Some(p) = prev {
+            flush(&mut out, p, run);
+        }
+        prev = Some(line);
+        run = 1;
+    }
+    if let Some(p) = prev {
+        flush(&mut out, p, run);
+    }
+    out
+}
+
+struct TemplateStat {
+    count: usize,
+    first: usize,
+    second: usize,
+    last: usize,
+}
+
+// Fold lines sharing the same normalized template when it appears 5+ times, keeping the first two samples, a summary line, and the last sample.
+fn collapse_templates(text: &str) -> String {
+    const MIN_REPEAT: usize = 5;
+    let lines: Vec<&str> = text.lines().collect();
+    let mut keys: Vec<Option<String>> = Vec::with_capacity(lines.len());
+    let mut stats: std::collections::HashMap<String, TemplateStat> =
+        std::collections::HashMap::new();
+
+    for (idx, line) in lines.iter().enumerate() {
+        let key = line_template(line);
+        if let Some(ref k) = key {
+            stats
+                .entry(k.clone())
+                .and_modify(|s| {
+                    if s.count == 1 {
+                        s.second = idx;
+                    }
+                    s.count += 1;
+                    s.last = idx;
+                })
+                .or_insert(TemplateStat {
+                    count: 1,
+                    first: idx,
+                    second: idx,
+                    last: idx,
+                });
+        }
+        keys.push(key);
+    }
+
+    let mut out = String::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let Some(ref key) = keys[idx] else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let stat = &stats[key];
+        if stat.count < MIN_REPEAT {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if idx == stat.first || idx == stat.last {
+            out.push_str(line);
+            out.push('\n');
+        } else if idx == stat.second {
+            out.push_str(line);
+            out.push('\n');
+            out.push_str(&format!(
+                "... ({} more similar lines: {})\n",
+                stat.count - 3,
+                key
+            ));
+        }
+    }
+    out
+}
+
+// Normalize quoted strings, hex literals, and numbers into placeholders; returns None for empty lines, summary lines, or templates too short to group safely.
+fn line_template(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("... (") {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = String::with_capacity(trimmed.len());
+    let mut static_chars = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if (b == b'\'' || b == b'"')
+            && let Some(end) = find_closing_quote(bytes, i)
+        {
+            out.push(b as char);
+            out.push_str("<str>");
+            out.push(b as char);
+            i = end + 1;
+            continue;
+        }
+        if b == b'0'
+            && i + 2 < bytes.len()
+            && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X')
+            && bytes[i + 2].is_ascii_hexdigit()
+        {
+            i += 2;
+            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                i += 1;
+            }
+            out.push_str("<hex>");
+            continue;
+        }
+        if b.is_ascii_digit() {
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            out.push_str("<num>");
+            continue;
+        }
+        let ch = trimmed[i..].chars().next()?;
+        if !ch.is_whitespace() {
+            static_chars += 1;
+        }
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (static_chars >= 4).then_some(out)
+}
+
+fn find_closing_quote(bytes: &[u8], start: usize) -> Option<usize> {
+    let q = bytes[start];
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == q {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// The visible part: whole lines, until either the line cap or the byte cap runs out. A first line over the byte cap is cut at a character boundary.
 fn visible(text: &str, limits: Limits) -> String {
     let mut out = String::new();
     for line in text.lines().take(limits.lines) {
