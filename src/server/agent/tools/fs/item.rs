@@ -136,15 +136,38 @@ pub(crate) fn ancestor_labels(table: &Table, open: usize) -> Vec<String> {
         .collect()
 }
 
-// Every named item whose flattened `exact` header equals `needle`.
+// Every named item matching `needle`: exact flattened `exact` matches first, falling back to boundary-aligned prefix matches.
 pub(crate) fn find_by_header<'a>(table: &'a Table, needle: &str) -> Vec<Item<'a>> {
-    all(table)
-        .filter(|one| {
-            one.exact
-                .map(summary::flat)
-                .is_some_and(|exact| exact == needle)
-        })
+    let items: Vec<(Item<'a>, String)> = all(table)
+        .filter_map(|one| Some((one, summary::flat(one.exact?))))
+        .collect();
+    let exact: Vec<Item<'a>> = items
+        .iter()
+        .filter(|(_, head)| head == needle)
+        .map(|(one, _)| *one)
+        .collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    items
+        .into_iter()
+        .filter(|(_, head)| header_prefix_match(head, needle))
+        .map(|(one, _)| one)
         .collect()
+}
+
+fn header_prefix_match(head: &str, needle: &str) -> bool {
+    let Some(rest) = head.strip_prefix(needle) else {
+        return false;
+    };
+    let Some(next) = rest.chars().next() else {
+        return true;
+    };
+    !is_word_char(next) || needle.chars().next_back().is_some_and(|c| !is_word_char(c))
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '$' | '-')
 }
 
 // Group ascending 0-based hit lines into non-overlapping enclosing items without cloning strings.
