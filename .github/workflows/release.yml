@@ -47,6 +47,10 @@ jobs:
             os: windows-latest
             features: default
             asset: mypi-windows-i686.zip
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            features: default
+            asset: mypi-windows-arm64.zip
           - target: x86_64-apple-darwin
             os: macos-15-intel
             features: default
@@ -55,10 +59,26 @@ jobs:
             os: macos-15
             features: default
             asset: mypi-macos-arm64.tar.gz
+          - target: riscv64gc-unknown-linux-musl
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-riscv64-musl.tar.gz
+          - target: armv7-unknown-linux-musleabihf
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-armv7-musleabihf.tar.gz
+          - target: loongarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            features: default
+            asset: mypi-linux-loongarch64.tar.gz
           - target: aarch64-linux-android
             os: ubuntu-latest
             features: nodefault
             asset: mypi-android-arm64-termux.tar.gz
+          - target: aarch64-unknown-linux-ohos
+            os: ubuntu-latest
+            features: nodefault
+            asset: mypi-ohos-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -84,10 +104,28 @@ jobs:
           echo "MYPI_GIT_HASH=${hash}" >> "$GITHUB_ENV"
 
       - name: Cross toolchain
-        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'aarch64-linux-android'
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'riscv64gc-unknown-linux-musl' || matrix.target == 'armv7-unknown-linux-musleabihf' || matrix.target == 'loongarch64-unknown-linux-gnu' || matrix.target == 'aarch64-linux-android'
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
+
+      - name: Setup OpenHarmony SDK
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        uses: openharmony-rs/setup-ohos-sdk@v1
+        with:
+          components: native
+
+      - name: Configure OpenHarmony toolchain
+        if: matrix.target == 'aarch64-unknown-linux-ohos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          native="${OHOS_SDK_NATIVE:-${OHOS_NDK_HOME}/native}"
+          echo "CC_aarch64_unknown_linux_ohos=${native}/llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_unknown_linux_ohos=${native}/llvm/bin/llvm-ar" >> "$GITHUB_ENV"
+          echo "CFLAGS_aarch64_unknown_linux_ohos=--target=aarch64-linux-ohos --sysroot=${native}/sysroot" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=${native}/llvm/bin/clang" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS=-C link-arg=--target=aarch64-linux-ohos -C link-arg=--sysroot=${native}/sysroot" >> "$GITHUB_ENV"
 
       - name: Build
         shell: bash

@@ -195,7 +195,8 @@ LABELS = {
             "帧耗时在五路回合全部结束后逐会话单独挂载测量，机器空闲，单会话、真写终端。"
         ),
         "notes": (
-            "说明：Android Termux 产物因无原生 CI 环境未计入；Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销以及系统默认 15.6 ms 时钟粒度影响，"
+            "说明：交叉编译产物（Android Termux、OpenHarmony、Windows ARM64、Linux ARMv7 / RISC-V 64 / LoongArch64）因未在原生 CI 环境运行未计入；"
+            "Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销以及系统默认 15.6 ms 时钟粒度影响，"
             "评估 MyPi 自身效率请重点参考单请求 CPU 成本与内存占用。"
         ),
         "metric_head": "指标",
@@ -259,7 +260,7 @@ LABELS = {
             "totaling 3,850 HTTP requests; frames are measured one session at a time after all turns finish, on an idle machine with real terminal writes."
         ),
         "notes": (
-            "Notes: Android Termux is excluded because GitHub Actions has no native Android runner. "
+            "Notes: Cross-compiled targets (Android Termux, OpenHarmony, Windows ARM64, Linux ARMv7 / RISC-V 64 / LoongArch64) are excluded because they do not run on native CI runners here. "
             "Windows wall time includes ~900 `shell` tool invocations spawning `pwsh.exe` plus Windows' default 15.6 ms timer granularity; "
             "use per-request CPU cost and RSS to compare MyPi's own overhead."
         ),
