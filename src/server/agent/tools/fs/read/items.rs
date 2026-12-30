@@ -133,17 +133,34 @@ fn scope(path: &Path, loader: &Loader) -> Arc<[PathBuf]> {
     }
 }
 
+const HEAD_WORDS: usize = 5;
+
+fn short_head(text: &str) -> String {
+    let mut words = text.split_whitespace();
+    let picked: Vec<&str> = words.by_ref().take(HEAD_WORDS).collect();
+    if words.next().is_some() {
+        format!("{}…", picked.join(" "))
+    } else {
+        picked.join(" ")
+    }
+}
+
 fn block(doc: &Doc<'_>, table: &Table, hit: Item<'_>) -> String {
     let end = hit.close.min(doc.raw.len().saturating_sub(1));
     let mut out = match item::outer(table, hit.open) {
         Some(outer) => format!(
             "{} ({})  {}..{}\n",
-            hit.exact_str(),
-            outer.exact_str(),
+            short_head(hit.exact_str()),
+            short_head(outer.exact_str()),
             hit.first(),
             end + 1
         ),
-        None => format!("{}  {}..{}\n", hit.exact_str(), hit.first(), end + 1),
+        None => format!(
+            "{}  {}..{}\n",
+            short_head(hit.exact_str()),
+            hit.first(),
+            end + 1
+        ),
     };
     for index in hit.open..=end {
         let Some(line) = doc.line(index) else {
