@@ -486,21 +486,73 @@ fn find_closing_quote(bytes: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-// The visible part: whole lines, until either the line cap or the byte cap runs out. A first line over the byte cap is cut at a character boundary.
+// The visible part: keep full text when it fits, otherwise keep the head and last 10 lines within limits.
 fn visible(text: &str, limits: Limits) -> String {
+    const TAIL_LINES: usize = 10;
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= limits.lines && text.len() <= limits.bytes {
+        return text.trim_end_matches('\n').to_string();
+    }
+    if limits.lines <= TAIL_LINES + 1 || lines.len() <= TAIL_LINES {
+        return take_head(&lines, limits.lines, limits.bytes).0;
+    }
+
+    let tail_budget = (limits.bytes / 5).max(1);
+    let mut tail: Vec<&str> = Vec::new();
+    let mut tail_bytes = 0usize;
+    for line in lines.iter().rev().take(TAIL_LINES) {
+        let need = line.len() + usize::from(!tail.is_empty());
+        if tail_bytes + need > tail_budget {
+            if tail.is_empty() {
+                tail.push(&line[..line.floor_char_boundary(tail_budget)]);
+                tail_bytes = tail[0].len();
+            }
+            break;
+        }
+        tail.push(line);
+        tail_bytes += need;
+    }
+    tail.reverse();
+
+    let head_lines = limits.lines - tail.len();
+    let head_budget = limits.bytes.saturating_sub(tail_bytes + 48);
+    let (head, taken) = take_head(&lines[..lines.len() - tail.len()], head_lines, head_budget);
+    let omitted = lines.len().saturating_sub(taken + tail.len());
+
+    let mut out = head;
+    if omitted > 0 {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("... ({omitted} lines omitted) ..."));
+    }
+    if !tail.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&tail.join("\n"));
+    }
+    out
+}
+
+// Take whole lines from the front up to the line and byte caps; clip an oversized first line on a char boundary.
+fn take_head(lines: &[&str], max_lines: usize, max_bytes: usize) -> (String, usize) {
     let mut out = String::new();
-    for line in text.lines().take(limits.lines) {
-        let room = limits.bytes.saturating_sub(out.len() + 1);
+    let mut taken = 0usize;
+    for line in lines.iter().take(max_lines) {
+        let room = max_bytes.saturating_sub(out.len() + 1);
         if room == 0 {
             break;
         }
         if line.len() <= room {
             out.push_str(line);
             out.push('\n');
+            taken += 1;
             continue;
         }
         out.push_str(&line[..line.floor_char_boundary(room)]);
+        taken += 1;
         break;
     }
-    out.trim_end_matches('\n').to_string()
+    (out.trim_end_matches('\n').to_string(), taken)
 }
