@@ -84,7 +84,7 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` 支持 `openai-completion`和 `openai-deepseek`。
+- `protocol` 支持 `openai-completion`、`openai-deepseek`、`openai-response`、`anthropic-messages` 与 `google-gemini`。
 - `apiKey` 支持明文或 `${ENV_VAR}` 环境变量展开；本地无鉴权网关可设置 `authHeader: false`。
 - `contextWindow` 与 `maxOutputTokens` 为必填项。
 
@@ -128,7 +128,7 @@ mypi --bridge # 启动本地 WebUI 与多端桥接服务（默认 http://127.0.0
 高度可定制化的`shell`命令审批。
 
 ### 可控有头浏览器
-接入本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 29 套站点提纯规则（可自定义）把网页压成干净 Markdown。
+接入本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 32 套站点提纯规则（可自定义）把网页压成干净 Markdown。
 
 ### 开放的http桥
 
@@ -192,10 +192,10 @@ mypi --bench --quick          # 在隔离临时目录运行快速性能回归压
 更多开箱即用的扩展能力：
 
 - 热改 WebUI：`mypi --bridge` 首次启动会把原生 HTML/CSS/JS 释放到配置目录 `webui/`，改完刷新浏览器即生效，零打包步骤。
-- 外部适配器：`adapters/` 目录自带零重型依赖的 Python 实战样板（Telegram、微信、多代理监工 CLI、夸克网盘 CLI），可由 `adapters.yml` 统一托管启停。
+- 外部适配器：`adapters/` 目录自带零重型依赖的 Python 实战样板（Telegram、微信、多代理监工 CLI），可由 `adapters.yml` 统一托管启停。
 - 历史导入：`scripts/import_deepseek.py` 支持把 DeepSeek 网页端导出的多分支对话无损导入 MyPi 数据库。
 
-完整配置项、四层覆盖机制与源码二开说明见 [DIY.md](DIY.md) 与 [MAP.md](MAP.md)。
+完整配置项、三层覆盖机制与源码二开说明见 [DIY.md](DIY.md) 与 [MAP.md](MAP.md)。
 
 ## 性能实测
 

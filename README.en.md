@@ -84,7 +84,7 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` supports `openai-completion` and `openai-deepseek`.
+- `protocol` supports `openai-completion`, `openai-deepseek`, `openai-response`, `anthropic-messages`, and `google-gemini`.
 - `apiKey` supports plain text or `${ENV_VAR}` expansion; set `authHeader: false` for unauthenticated local gateways.
 - `contextWindow` and `maxOutputTokens` are required.
 
@@ -128,7 +128,7 @@ Rewinds and compactions share immutable underlying blocks. With branch retention
 Highly customizable `shell` command approval.
 
 ### Human-in-the-loop headed browser
-Connects to your local browser (BiDi / CDP) to reuse real login state and let you take over on CAPTCHAs, with 29 built-in customizable site rulesets that distill web pages into clean Markdown.
+Connects to your local browser (BiDi / CDP) to reuse real login state and let you take over on CAPTCHAs, with 32 built-in customizable site rulesets that distill web pages into clean Markdown.
 
 ### Open HTTP bridge
 
@@ -192,10 +192,10 @@ You do not need to read the docs front to back to customize MyPi — invoke `/sk
 Additional out-of-the-box tooling:
 
 - Hot-editable WebUI: `mypi --bridge` unpacks native HTML/CSS/JS to `<config_dir>/webui/` on first launch; edit and refresh with no build step.
-- External adapters: `adapters/` ships zero-heavy-dependency Python examples (Telegram, WeChat, Supervisor CLI, Quark Drive CLI) managed via `adapters.yml`.
+- External adapters: `adapters/` ships zero-heavy-dependency Python examples (Telegram, WeChat, Supervisor CLI) managed via `adapters.yml`.
 - History import: `scripts/import_deepseek.py` imports branched conversations exported from DeepSeek Web losslessly into MyPi's SQLite store.
 
-For full customization references, four-layer config precedence, and source-level extension rules, see [DIY.md](DIY.en.md) and [MAP.md](MAP.md).
+For full customization references, three-layer config precedence, and source-level extension rules, see [DIY.en.md](DIY.en.md) and [MAP.md](MAP.md).
 
 ## Benchmarks
 

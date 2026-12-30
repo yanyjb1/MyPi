@@ -29,12 +29,12 @@ adapters:
 - `local-only: true`: keeps an adapter restricted to localhost even when running `mypi --bridge --lan`.
 - `forbid`: blocks specific bridge endpoints for that adapter.
 - `command`: lets `mypi --bridge` manage the external adapter process lifecycle automatically.
-- Reference zero-dependency Python adapters in the repo `adapters/` directory (`telegram`, `weixin`, `supervisor`, `quark`) and the HTTP/SSE/WS contract in `src/ui/bridge/API.md`.
+- Reference zero-dependency Python adapters in the repo `adapters/` directory (`telegram`, `weixin`, `supervisor`) and the HTTP/SSE/WS contract in `src/ui/bridge/API.md`.
 
 ## 3. Source-Level Extension (Inside MyPi Repository Only)
 
 1. Read `MAP.md` and `DIY.md` first to locate the exact module.
-2. Obey the one-way dependency matrix in `src/lib.rs` (`mod architecture`); register any new module edge in `ALLOWED` before compiling.
+2. Obey the one-way dependency matrix in `tests/architecture.rs`; register any new module edge in `ALLOWED` before compiling.
 3. For new language support in the `fs` tool suite, add incremental slots under `src/server/agent/tools/fs/lang/guages/` (outline, highlight, dry-run parse, format, check, targeted test, module graph).
 4. Keep single source files <= 800 lines (ideally <= 500), keep `mod.rs` free of business logic, and write single-line English `//` comments.
-5. Run `cargo test` after any Rust change to verify architecture guards and end-to-end tests.
+5. Run `cargo test --test architecture` after any Rust change to verify architecture guards.

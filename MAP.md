@@ -4,12 +4,14 @@
 
 ```text
 adapters/ 外部前端适配器（Telegram、微信、监工 CLI 等）与配套桥接脚本
+  supervisor/ 监工 CLI：供外部代理驱动另一个 MyPi 会话
   telegram/   桥接的前端：把会话带到 telegram，只认桥的门
+  weixin/     桥接的前端：把会话带到微信，只认桥的门
 src/
   ansi.rs      剥掉终端转义序列，取纯文本
   cli.rs       命令行参数解析
   git.rs       工作区 git 状态快照
-  lib.rs       模块图与分层规则（编译期测试）
+  lib.rs       库根入口与模块导出（分层守卫见 tests/architecture.rs）
   main.rs      进程入口：装配置、起后端、拉前端
   i18n/        编译进二进制的多语言词表，按 key 查
   platform/    OS 原语：进程树、shell、时钟、日志、目录。垫在所有区域之下，谁都可以找它
@@ -39,9 +41,9 @@ src/
 
 # 工具指南
 
-splice有授权修改机制，必须先read/grep才有修改权，并发修改中，同一批内只要有一个点没有成功，就会失去授权，此时必须重新grep/read，建议使用grep（限制范围即可），结合splice的报错提示，迅速定位相关上下文，此时grep由于命中稀少，基本会全部展开。
+splice有授权修改机制，必须先read/grep才有修改权；失败的编辑不会吊销授权，只要文件本身没有变动即可直接重试，结合splice的报错提示可迅速定位相关上下文。
 需要一个函数内部的全量行号时，可使用read的item模式，但是更建议一次性根据给出的关键行，把关键行内部的代码完整替换。
-write/splice写入后，只要有成功写入，就会被fmt，因此，不满意/不确定需要再次编辑时，请务必重新read/grep。
+write/splice写入后，只要有成功写入并触发了fmt（提交期格式化修改了文件），不满意/不确定需要再次编辑时，请务必重新read/grep。
 
 # 外部审查
 

@@ -162,7 +162,7 @@ custom_headers:
 1. 改配色与排版：编辑 `~/.config/mypi/webui/styles/02-tokens.css`，直接调整深浅色 CSS 变量（`--accent`、字体、阅读列宽、语法高亮色）。
 2. 改全局快捷键：编辑 `~/.config/mypi/webui/keymaps.json`（默认 `Ctrl+Alt+O` 折叠全部工具卡、`Ctrl+Alt+Y` 折叠全部思考块）。
 3. 改聊天流与组件逻辑：所有文件均严格小于 800 行、无打包构建，直接改 `js/` 下的原生 ES module 即可。
-4. 新增右侧抽屉 Panel 插件：参考 `src/ui/bridge/adapter/web/panels/`（如 `usage`、`memo`、`citation`、`hub`），通过 `PanelRegistry` 注册 `{ id, label, css, template(), load(session), fill(node, session) }`，由命令触发注入 `#panel`，无需改动 `.panel-head` 或 `panel.css`。
+4. 新增右侧抽屉 Panel 插件：参考 `src/ui/bridge/adapter/web/panels/`（如 `citation`、`hub`、`memo`、`usage`、`webpage`），通过 `PanelRegistry` 注册 `{ id, label, css, template(), load(session), fill(node, session) }`，由命令触发注入 `#panel`，无需改动 `.panel-head` 或 `panel.css`。
 
 ---
 
@@ -297,7 +297,7 @@ MyPi 内置了 32 套站点规则放在 `~/.config/mypi/web-rulesets/`。如果�
 
 - 为什么这样设计：对绝大多数大模型而言，输出 token 既慢又贵，且模型极易在长文件里算错行号或重复吐出大段旧代码。MyPi 用协同的 FS 四件套（`read`、`grep`、`splice`、`write`）取代简陋的整文件覆写或纯文本 diff。
 - 解决的痛点与模型假设：
-  - 先读后改授权：修改已有文件前必须先通过 `read` 或 `grep` 获取授权，编辑失败自动吊销授权，逼着弱模型和强模型都先看清上下文再动刀。
+  - 先读后改授权：修改已有文件前必须先通过 `read` 或 `grep` 获取内容校验和；失败的编辑不会吊销授权，只要文件本身没有变动即可直接重试。
   - 行首锚点与搬运宏：`splice` 用 `行号 + 行首词`（如 `12 pub`）防止行号漂移，支持 `@@COPY(a..b)@@`、`@@CUT(a..b)@@` 及跨文件搬运宏，让模型移动代码时零输出 token 重写。
   - 批内事务与延迟格式化：同一轮内多次编辑先做干跑语法门禁、不立刻格式化，避免行号中途漂移；消息结束或无 shell 模式下写入虚拟 `.commitmessage` 时统一跑格式化、静态检查和定向单测。
   - 18 语言零依赖拓展：通过正交能力槽位调用本机已有工具链（`rustfmt`/`cargo`/`ruff` 等），不给二进制增加任何解析器依赖，缺工具时静默降级。

@@ -294,7 +294,7 @@ If you modify Rust code directly, follow three project conventions:
 
 - MyPi replaces blind whole-file overwrites with four coordinated tools: `read`, `grep`, `splice`, and `write`.
 - Key ideas:
-  - Read-before-edit gating: modifying an existing file requires prior authorization from `read` or `grep`; a failed edit revokes authorization.
+  - Read-before-edit gating: modifying an existing file requires a prior hash stamp from `read` or `grep`; failed edits do not revoke authorization as long as the file has not changed.
   - Leading-word anchors and move macros: `splice` pairs line numbers with leading tokens (e.g., `12 pub`) and supports `@@COPY(a..b)@@` / `@@CUT(a..b)@@` to move code without rewriting it in output tokens.
   - Batch dry-run checks and deferred formatting: edits within a round run syntax checks without shifting line numbers mid-round; formatting, static checks, and targeted tests run at commit time.
   - 18 languages with zero parser dependencies: delegates to installed local toolchains (`rustfmt`, `cargo`, `ruff`, etc.) and degrades silently when missing.

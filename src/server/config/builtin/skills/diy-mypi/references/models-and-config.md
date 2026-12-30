@@ -49,7 +49,7 @@ providers:
 
 Key notes:
 
-- `protocol`: `openai-completion` (sends `max_completion_tokens`) or `openai-deepseek` (sends `max_tokens`).
+- `protocol`: `openai-completion`, `openai-deepseek`, `openai-response`, `anthropic-messages`, or `google-gemini`.
 - `apiKey`: plain text or `${ENV_VAR}` expansion; set `authHeader: false` when a local gateway needs no auth header.
 - `custom_headers`: applied in order; empty string `""` removes a built-in header (`User-Agent`, `Accept`, etc.); placeholders `{{uuid_<scale>}}`, `{{uuid4_<scale>}}`, `{{random<N>_<scale>}}`, `{{hex<N>_<scale>}}`, `{{timestamp_<scale>}}`, and `{{timestamp_ms_<scale>}}` support `session`, `compact`, `request`, `onetime`.
 - `subagent: true`: allows `task` tool to dispatch this model to subagents.
@@ -69,10 +69,6 @@ config:
         autoPrepare: true
     platform:
       timezone: UTC+8
-      stamp:
-        enabled: true
-        prefix: "Last Time You Replied: {last}\n"
-        suffix: "\nSent From {now}"
   ui:
     lang: zh
     tui:
@@ -80,7 +76,7 @@ config:
         syntax: tokyo-night
       fx:
         currency: CNY
-        usdCny: 7.2
+        usdCny: 6.0
       zone:
         tree:
           cherishYourWords: true
