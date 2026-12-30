@@ -1,6 +1,7 @@
 // browser: one line per operation, except `eval`, whose script is its own body.
 
 use super::super::super::row::{Row, Run};
+use super::frame::wrap_rows;
 use super::{
     Args, Body, Section, State, ToolBlock, ToolOutcome, ToolRenderer, body, command_rows,
     failed_section, head, non_empty_lines, one_line, short_url, truncate,
@@ -99,7 +100,7 @@ impl ToolRenderer for Browser {
     fn call_body(&self, b: &ToolBlock<'_>) -> Vec<Row> {
         b.args
             .text("value")
-            .map(|script| command_rows(&script, &b.spans(), false))
+            .map(|script| wrap_rows(command_rows(&script, &b.spans(), false), b.inner_width()))
             .unwrap_or_default()
     }
 
