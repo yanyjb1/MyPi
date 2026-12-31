@@ -1,11 +1,43 @@
 // Wildcard pattern text for one atomic command: the canonical atom text and the session approval suggestion a row asks for.
 
 use super::atoms::{Atom, Dialect};
-use super::rules::{Record, Row};
+use super::cwd::{self, Cwd};
+use super::rules::{Record, Row, verb_index};
 
 // Canonical single-line text of one atomic command, used for wildcard matching.
 pub(crate) fn format_atom(atom: &Atom) -> String {
     atom.words.join(" ")
+}
+
+// Canonical single-line text with literal operand paths resolved against the atom's effective cwd.
+pub(crate) fn format_site_paths(site: &Record<'_>) -> String {
+    let Some(vpos) = verb_index(&site.atom.words, site.table) else {
+        return format_atom(site.atom);
+    };
+    let grammar = site.table.grammar(&site.verb);
+    let mut out: Vec<String> = site.atom.words[..=vpos].to_vec();
+    let mut after_sep = false;
+    let mut skip_value = false;
+    for word in &site.atom.words[vpos + 1..] {
+        if skip_value {
+            out.push(word.clone());
+            skip_value = false;
+            continue;
+        }
+        if !after_sep && word == "--" {
+            after_sep = true;
+            out.push(word.clone());
+            continue;
+        }
+        if !after_sep && word.starts_with('-') && word.len() > 1 {
+            out.push(word.clone());
+            skip_value = grammar.is_some_and(|g| g.takes(word));
+            continue;
+        }
+        let normalized = resolve_target(word, &site.dir).unwrap_or_else(|| word.clone());
+        out.push(normalized);
+    }
+    out.join(" ")
 }
 
 // The session approval pattern for one matched row: its template when it has one, the generic command shape otherwise.
@@ -28,7 +60,7 @@ pub(crate) fn suggest(site: &Record<'_>, row: &Row, dialect: Dialect) -> Option<
             }
             name.push(c);
         }
-        out.push_str(&expand(&name, site, dialect));
+        out.push_str(&expand(&name, site, dialect)?);
     }
     let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
     Some(collapsed)
@@ -45,17 +77,45 @@ fn generic(site: &Record<'_>) -> String {
     }
 }
 
-fn expand(name: &str, site: &Record<'_>, dialect: Dialect) -> String {
+fn expand(name: &str, site: &Record<'_>, dialect: Dialect) -> Option<String> {
     match name {
-        "head" => site.atom.words.first().cloned().unwrap_or_default(),
-        "verb" => site.verb.clone(),
-        "flags" => site.raw_flags.join(" "),
-        "sub" => site.first.unwrap_or("*").to_string(),
-        "scope" => scope_path(site.positional.first().copied().unwrap_or("*"), dialect),
-        "last_scope" => scope_path(site.positional.last().copied().unwrap_or("*"), dialect),
-        "next" => site.first.unwrap_or("*").to_string(),
-        _ => "*".to_string(),
+        "head" => Some(site.atom.words.first().cloned().unwrap_or_default()),
+        "verb" => Some(site.verb.clone()),
+        "flags" => Some(site.raw_flags.join(" ")),
+        "sub" => Some(site.first.unwrap_or("*").to_string()),
+        "scope" => {
+            let raw = site.positional.first().copied()?;
+            let abs = resolve_target(raw, &site.dir)?;
+            let scoped = scope_path(&abs, dialect);
+            (scoped != "*").then_some(scoped)
+        }
+        "last_scope" => {
+            let raw = site.positional.last().copied()?;
+            let abs = resolve_target(raw, &site.dir)?;
+            let scoped = scope_path(&abs, dialect);
+            (scoped != "*").then_some(scoped)
+        }
+        "next" => Some(site.first.unwrap_or("*").to_string()),
+        _ => Some("*".to_string()),
     }
+}
+
+// Resolve a literal operand path against the effective cwd; returns `None` when tainted or dynamic.
+fn resolve_target(raw: &str, dir: &Cwd) -> Option<String> {
+    if raw.is_empty()
+        || raw == "*"
+        || raw.starts_with('-')
+        || raw.starts_with('~')
+        || raw.contains(['$', '`', '('])
+    {
+        return None;
+    }
+    let abs = match dir {
+        Cwd::Known(base) => cwd::resolve_lexical(base, raw),
+        Cwd::Tainted if cwd::is_absolute(raw) => cwd::resolve_lexical(std::path::Path::new("/"), raw),
+        Cwd::Tainted => return None,
+    };
+    Some(abs.to_string_lossy().into_owned())
 }
 
 // Scope a concrete path to its containing directory wildcard (`a/b/c` -> `a/b/*`).

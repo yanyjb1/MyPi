@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::atoms::{Atom, Dialect, parse};
 use super::cwd;
-use super::pattern::{format_atom, suggest};
+use super::pattern::{format_atom, format_site_paths, suggest};
 use super::policy::{Action, resolve_custom, resolve_rule};
 use super::rules::{Record, Row, Table, line_matches, table, verb_index};
 use crate::server::agent::tools::contract::audit::AuditPolicy;
@@ -229,7 +229,16 @@ pub(crate) fn classify(
 
         for row in table.atom_rows() {
             if row.arm.iter().any(|a| !a.is_line() && site.matches(a)) {
-                hits.row(row, format_atom(atom), Some(&site));
+                let uses_scope = row
+                    .pattern
+                    .as_deref()
+                    .is_some_and(|p| p.contains("{scope}") || p.contains("{last_scope}"));
+                let atom_text = if uses_scope {
+                    format_site_paths(&site)
+                } else {
+                    format_atom(atom)
+                };
+                hits.row(row, atom_text, Some(&site));
             }
         }
         hits.unknown(&site);
