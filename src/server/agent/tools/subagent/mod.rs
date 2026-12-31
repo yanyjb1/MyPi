@@ -7,3 +7,4 @@ mod template;
 
 pub(crate) use r#final::TOOL as FINAL;
 pub(crate) use task::TOOL as TASK;
+pub use template::global_index;

@@ -24,6 +24,70 @@ pub(crate) fn stem(name: &str) -> String {
     file.strip_suffix(".md").unwrap_or(file).to_string()
 }
 
+// Sorted `.md` template entries under one agents folder: `(stem, placeholders)`.
+pub(crate) fn entries(dir: &Path) -> Vec<(String, Vec<String>)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path.extension().and_then(|ext| ext.to_str()) == Some("md")
+            && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+        {
+            let vars = std::fs::read_to_string(&path)
+                .map(|text| {
+                    let body = split_front(&text).map(|(_, body)| body).unwrap_or(&text);
+                    placeholders(body)
+                })
+                .unwrap_or_default();
+            out.push((stem.to_string(), vars));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+pub(crate) fn format_entry(name: &str, vars: &[String]) -> String {
+    if vars.is_empty() {
+        format!("- {name}")
+    } else {
+        format!("- {name} (vars: {})", vars.join(", "))
+    }
+}
+
+// Global template names and their variable slots, formatted for a new session's system prompt.
+pub fn global_index(dir: &Path) -> String {
+    let list = entries(dir);
+    if list.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("Available global task templates:\n");
+    for (name, vars) in list {
+        out.push_str(&format_entry(&name, &vars));
+        out.push('\n');
+    }
+    out
+}
+
+fn placeholders(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        let name = after[..end].trim();
+        if !name.is_empty() && !out.iter().any(|existing: &String| existing == name) {
+            out.push(name.to_string());
+        }
+        rest = &after[end + 2..];
+    }
+    out
+}
+
 pub(crate) fn load(
     env: &Env,
     project: &Path,

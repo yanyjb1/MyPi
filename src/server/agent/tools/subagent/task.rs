@@ -63,7 +63,7 @@ const PARAMS: &[Param] = &[
     Param::df(
         "list",
         Kind::Flag,
-        "Print the models a child may name in `model`, instead of spawning.",
+        "Print the models and templates a child may name, instead of spawning.",
         "false",
     ),
 ];
@@ -77,7 +77,7 @@ pub(crate) const TOOL: Tool = Tool {
     fields: "tasks is the only field a call needs: one item per child, with `template`, the \
             `vars` that fill its slots, the child's `cwd` (needs the parent's cd), its \
             `maxToolCalls` budget, the `model` it runs on, and the `name` its answer file lands \
-            under. `list=true` prints the model roster instead of spawning.",
+            under. `list=true` prints the model roster and available templates instead of spawning.",
     params: PARAMS,
     run,
     summary,
@@ -184,11 +184,32 @@ fn spawn(env: &Env, project: &std::path::Path, item: &Item) -> Result<(String, E
     Ok((name, effect))
 }
 
-// The roster `list` prints: one `address — name` line per model.
+// The roster `list` prints: allowed models, plus project and global template names.
 fn roster(env: &Env) -> String {
     let mut out = String::new();
     for (address, name) in &env.models {
         out.push_str(&format!("{address} — {name}\n"));
+    }
+    let local = template::entries(&project_dir(&env.workspace.cwd()).join("agents"));
+    let global = template::entries(&env.defaults.global_agents);
+    if !local.is_empty() || !global.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        if !local.is_empty() {
+            out.push_str("project templates:\n");
+            for (name, vars) in local {
+                out.push_str(&template::format_entry(&name, &vars));
+                out.push('\n');
+            }
+        }
+        if !global.is_empty() {
+            out.push_str("global templates:\n");
+            for (name, vars) in global {
+                out.push_str(&template::format_entry(&name, &vars));
+                out.push('\n');
+            }
+        }
     }
     out.trim_end().to_string()
 }

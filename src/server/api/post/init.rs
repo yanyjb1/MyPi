@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::server::agent::r#loop::Birth;
 use crate::server::agent::tools::registry;
-use crate::server::agent::tools::subagent::FINAL;
+use crate::server::agent::tools::subagent::{FINAL, TASK};
 use crate::server::api::route::{opt_str_of, str_of};
 use crate::server::api::{Api, Refuse};
 use crate::server::storage::{Ref, RequestMeta, Row, Submit};
@@ -71,6 +71,20 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
     };
     if cfg.get(crate::server::config::KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION) {
         let index = crate::server::agent::tools::skill::index(&cwd);
+        if !index.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&index);
+        }
+    }
+    if tools.iter().any(|name| name == TASK.name)
+        && cfg.get(crate::server::config::KEY_CONFIG_SERVER_AGENT_SUBAGENT_TEMPLATE_AUTO_INJECTION)
+    {
+        let global_agents = cfg
+            .paths()
+            .global_root()
+            .map(|root| root.join("agents"))
+            .unwrap_or_default();
+        let index = crate::server::agent::tools::subagent::global_index(&global_agents);
         if !index.is_empty() {
             system.push_str("\n\n");
             system.push_str(&index);

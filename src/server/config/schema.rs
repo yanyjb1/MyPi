@@ -20,6 +20,7 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_SKILL_AUTO_INJECTION: bool = "config", "server.agent", "skillAutoInjection", Bool, DefaultValue::Bool(true), "Inject available skill names and descriptions into a new session's first message.";
     KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS: i64 = "config", "server.agent.subagent", "maxToolCalls", Int, DefaultValue::Int(1000), "Non-final tool calls one child may make.";
     KEY_CONFIG_SERVER_AGENT_SUBAGENT_TIMEOUT_SECS: i64 = "config", "server.agent.subagent", "timeoutSecs", Int, DefaultValue::Int(3600), "How long one sub-session may run before it is stopped.";
+    KEY_CONFIG_SERVER_AGENT_SUBAGENT_TEMPLATE_AUTO_INJECTION: bool = "config", "server.agent.subagent", "templateAutoInjection", Bool, DefaultValue::Bool(true), "Inject available global task template names into a new session's system prompt.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL: Option<String> = "config", "server.agent.tools", "shell", Text, DefaultValue::Null, "Shell that runs one command line: bash, zsh, pwsh or niu; detected once at first start and written here.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT: i64 = "config", "server.agent.tools", "shellTimeout", Int, DefaultValue::Int(600), "Cap on one shell command, in seconds.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF: bool = "config", "server.agent.tools", "auditYourself", Bool, DefaultValue::Bool(false), "Ask the user to approve warn-tier tool actions once instead of running them with a warning.";
