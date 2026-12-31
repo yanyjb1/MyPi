@@ -76,6 +76,11 @@ mypi conduct target.orchestrator.yml --web --resume  # Resume from a checkpoint
 
 Start multi-agent runs right away!
 
+## Non-goals
+
+1. No legacy PowerShell support on Windows — only [PowerShell 7+](https://github.com/powershell/powershell) or [niubash](https://github.com/unixwin/niubash). (Windows users should install one of them and add it to `PATH` first.)
+2. No half-baked file-snapshot rollback, no embedded heavy document parsers like PDF, no LSP or built-in IDE — the harness does only what a harness should do.
+
 ## Citation
 
 If you would like to use this project's orchestrator (`mypi conduct`) for multi-agent simulation in academic research, please refer to [docs/REPLICATION.en.md](docs/REPLICATION.en.md) for replication packaging.
@@ -83,8 +88,6 @@ If you would like to use this project's orchestrator (`mypi conduct`) for multi-
 ## Quick Start
 
 ### 1. Install
-
-> Windows prerequisite: to reduce shell syntax errors, MyPi on Windows only supports [PowerShell 7+](https://github.com/powershell/powershell) (`pwsh.exe`, not the legacy Windows PowerShell 5.1) or [niubash](https://github.com/unixwin/niubash) (`niu.exe`, a Rust-based shell). Because the default profile enables the `shell` tool, MyPi will fail to start under the default configuration unless at least one of them is installed and on `PATH`.
 
 #### Download Prebuilt Binary
 

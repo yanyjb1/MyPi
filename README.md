@@ -76,6 +76,11 @@ mypi conduct target.orchestrator.yml --web --resume # 断点续跑
 
 即刻开始多智能体推演！
 
+## 有所不为
+
+1. 不在Windows平台做旧版PowerShell支持，只支持 [PowerShell 7+](https://github.com/powershell/powershell) 或 [niubash](https://github.com/unixwin/niubash)。（因此，请Windows平台的用户事先安装两者之一并加入`PATH`。）
+2. 不做半吊子文件快照回滚，不内嵌 PDF 等重型文档解析器，也不接 LSP 或内嵌 IDE，harness只做harness该做的事。
+
 ## 引用本项目
 
 如果你希望在学术研究中使用本项目的编排引擎（`mypi conduct`）进行多智能体推演，请参考[docs/REPLICATION.md](docs/REPLICATION.md)进行复现打包。
@@ -83,8 +88,6 @@ mypi conduct target.orchestrator.yml --web --resume # 断点续跑
 ## 快速开始
 
 ### 1. 安装
-
-> Windows 平台前置要求：为了减少语法错误，MyPi 在 Windows 上仅支持 [PowerShell 7+](https://github.com/powershell/powershell)（`pwsh.exe`，不支持系统自带的旧版 Windows PowerShell 5.1）或 [niubash](https://github.com/unixwin/niubash)（`niu.exe`，Rust 生态的 Shell）。由于默认 Profile 启用了 `shell` 工具，如果未安装上述任一 Shell 并加入 `PATH`，默认配置下将无法启动。
 
 #### 下载预编译二进制
 
