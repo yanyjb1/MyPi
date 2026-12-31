@@ -289,6 +289,17 @@ impl JobService {
         st.tasks.insert(id, Job::new(id, spec, output, None));
         st.activate(id, now);
         drop(st);
+        if let Err(e) = self.ensure() {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(task) = st.tasks.remove(&id)
+                && task.needs_slot
+            {
+                st.running = st.running.saturating_sub(1);
+            }
+            drop(st);
+            self.dir.remove_task_dir(id);
+            return Err(e);
+        }
         scheduler::run_job(self.state.clone(), self.bell.clone(), id)?;
         Ok(port::Receipt {
             id: id.to_string(),
