@@ -76,14 +76,12 @@ mypi conduct target.orchestrator.yml --web --resume  # Resume from a checkpoint
 
 Start multi-agent runs right away!
 
+If you would like to use this project's orchestrator (`mypi conduct`) for multi-agent simulation in academic research, please refer to [docs/REPLICATION.en.md](docs/REPLICATION.en.md) for replication packaging.
+
 ## Non-goals
 
 1. No legacy PowerShell support on Windows — only [PowerShell 7+](https://github.com/powershell/powershell) or [niubash](https://github.com/unixwin/niubash). (Windows users should install one of them and add it to `PATH` first.)
 2. No half-baked file-snapshot rollback, no embedded heavy document parsers like PDF, no LSP or built-in IDE — the harness does only what a harness should do.
-
-## Citation
-
-If you would like to use this project's orchestrator (`mypi conduct`) for multi-agent simulation in academic research, please refer to [docs/REPLICATION.en.md](docs/REPLICATION.en.md) for replication packaging.
 
 ## Quick Start
 
@@ -137,6 +135,8 @@ providers:
           maxOutputTokens: 393216
           reasoningEfforts: [low, high, max]
           vision: true
+          subagent: true
+          currency: CNY
           cost:
               input: 1
               output: 4
@@ -144,19 +144,15 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` supports `openai-completion`, `openai-deepseek`, `openai-response`, `anthropic-messages`, and `google-gemini`.
+- `protocol` supports `openai-completion`, `openai-deepseek`, `openai-response`, `anthropic-messages`, and `google-gemini`. (For more common gateway recipes, see [DIY.en.md](DIY.en.md#31-common-gateway-custom_headers-recipes).)
 - `apiKey` supports plain text or `${ENV_VAR}` expansion; set `authHeader: false` for unauthenticated local gateways.
-- `contextWindow` and `maxOutputTokens` are required.
 
-To pin your default model and UI language, add `config.yaml` in the same directory:
+Use `config.yaml` to control more settings including the default model, for example:
 
 ```yaml
 config:
   ui:
     lang: en
-  server:
-    api:
-      defaultModel: "DS:deepseek-flash"
 ```
 
 ### 3. Run

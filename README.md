@@ -76,14 +76,12 @@ mypi conduct target.orchestrator.yml --web --resume # 断点续跑
 
 即刻开始多智能体推演！
 
+如果你希望在学术研究中使用本项目的编排引擎（`mypi conduct`）进行多智能体推演，请参考[docs/REPLICATION.md](docs/REPLICATION.md)进行复现打包。
+
 ## 有所不为
 
 1. 不在Windows平台做旧版PowerShell支持，只支持 [PowerShell 7+](https://github.com/powershell/powershell) 或 [niubash](https://github.com/unixwin/niubash)。（因此，请Windows平台的用户事先安装两者之一并加入`PATH`。）
 2. 不做半吊子文件快照回滚，不内嵌 PDF 等重型文档解析器，也不接 LSP 或内嵌 IDE，harness只做harness该做的事。
-
-## 引用本项目
-
-如果你希望在学术研究中使用本项目的编排引擎（`mypi conduct`）进行多智能体推演，请参考[docs/REPLICATION.md](docs/REPLICATION.md)进行复现打包。
 
 ## 快速开始
 
@@ -137,6 +135,8 @@ providers:
           maxOutputTokens: 393216
           reasoningEfforts: [low, high, max]
           vision: true
+          subagent: true
+          currency: CNY
           cost:
               input: 1
               output: 4
@@ -144,19 +144,15 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` 支持 `openai-completion`、`openai-deepseek`、`openai-response`、`anthropic-messages` 与 `google-gemini`。
+- `protocol` 支持 `openai-completion`、`openai-deepseek`、`openai-response`、`anthropic-messages` 与 `google-gemini`。（更多常见的供应商配置，详见：[DIY.md](DIY.md#31-常见网关的-custom_headers-写法)）
 - `apiKey` 支持明文或 `${ENV_VAR}` 环境变量展开；本地无鉴权网关可设置 `authHeader: false`。
-- `contextWindow` 与 `maxOutputTokens` 为必填项。
 
-如需固定默认模型和界面语言，可在同目录创建 `config.yaml`：
+通过`config.yaml`控制包括默认模型在内的更多项目，例如：
 
 ```yaml
 config:
   ui:
     lang: zh
-  server:
-    api:
-      defaultModel: "DS:deepseek-flash"
 ```
 
 ### 3. 启动
