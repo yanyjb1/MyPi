@@ -1,6 +1,6 @@
 // The door: the socket every question goes through, and one of its own for each conversation the page follows, so every answer and every frame lands in the store as the page's own state.
 
-import { address, announce, ensure, failed, keep, state } from "./store.js";
+import { address, announce, ensure, failed, keep, slot, state } from "./store.js";
 
 // The name the page answers to; a browser may not set a head on a socket, so the name is said as its sub-protocol.
 const ADAPTER = "webui";
@@ -363,10 +363,11 @@ function parseModel(addr) {
 }
 
 // One conversation made on the server, then entered: a draft becomes a session here and nowhere else.
-export async function create(where, model, effort) {
+export async function create(where, model, effort, profile) {
   try {
     const ask = { cwd: where || "~", fallback: !where, effort };
     if (model) ask.model = parseModel(model);
+    if (profile) ask.profile = profile;
     const answer = await post("init", ask);
     state.draft = null;
     await refresh();
@@ -486,6 +487,16 @@ export function setRung(rung) {
     state.draft.effort = rung;
     announce("capsule");
   }
+}
+
+export function setProfile(name) {
+  if (state.session) {
+    failed(new Error("/profile only applies before a session starts"));
+    return;
+  }
+  const picked = String(name || "").trim() || null;
+  slot().profile = picked;
+  announce("capsule");
 }
 
 export function defaultModel(address) {

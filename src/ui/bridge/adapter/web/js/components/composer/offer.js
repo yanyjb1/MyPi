@@ -105,6 +105,23 @@ function efforts(said) {
     }));
 }
 
+// The profiles the server offers for new sessions.
+function profiles(said) {
+  const list = (state.pools && state.pools.profiles) || [];
+  return list
+    .map((name) => ({ name, rank: hit(said, name, false) }))
+    .filter((one) => one.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX)
+    .map(({ name }) => ({
+      kind: "name",
+      name,
+      detail: "",
+      dir: false,
+      insert: name,
+    }));
+}
+
 // The words this page answers; one that takes arguments gets a trailing space so the cursor lands on them.
 function commands(said) {
   const out = [];
@@ -138,6 +155,7 @@ export async function offer() {
   if (kind === "path") return paths(typed, true);
   if (kind === "model") return models(typed);
   if (kind === "effort") return efforts(typed);
+  if (kind === "profile") return profiles(typed);
   return [];
 }
 

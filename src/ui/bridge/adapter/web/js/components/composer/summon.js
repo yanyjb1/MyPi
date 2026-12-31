@@ -9,6 +9,7 @@ import {
   pools,
   refresh,
   rename,
+  setProfile,
   setRung,
   switchModel,
 } from "../../core/api.js";
@@ -53,6 +54,7 @@ word("new", [], () => fresh());
 word("name", ["text"], (said) => said && rename(said));
 word("cdp", ["path"], (said) => said && move(said));
 word("effort", ["effort"], (said) => said && setRung(said));
+word("profile", ["profile"], (said) => setProfile(said));
 word("switch", ["model"], (said) => {
   const found = pair(said);
   if (found) switchModel(found.provider + ":" + found.model);

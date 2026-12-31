@@ -76,9 +76,9 @@ export function fresh() {
   state.session = null;
   keep(null);
   restoreBoxDraft(null);
-  // The new draft keeps the directory and the model the last one stood on: only the effort starts over.
+  // The new draft keeps the directory, model, and profile the last one stood on: only the effort starts over.
   const held = slot();
-  state.draft = { cwd: held.cwd, model: held.model, effort: "auto" };
+  state.draft = { cwd: held.cwd, model: held.model, effort: "auto", profile: held.profile || null };
   announce();
 }
 
@@ -89,7 +89,7 @@ export function isDraft() {
 // A draft's first message makes the session it needs, then says what was typed.
 export async function speak(line) {
   const held = slot();
-  const session = await create(held.cwd, held.model, held.effort);
+  const session = await create(held.cwd, held.model, held.effort, held.profile);
   if (session) await enter(session);
   await send(line);
 }

@@ -68,7 +68,7 @@ function blank(id) {
 
 // What a session would open with, kept while its row does not exist yet.
 export function slot() {
-  if (!state.draft) state.draft = { cwd: "", model: null, effort: "auto" };
+  if (!state.draft) state.draft = { cwd: "", model: null, effort: "auto", profile: null };
   return state.draft;
 }
 
