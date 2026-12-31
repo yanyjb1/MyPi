@@ -4,7 +4,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use super::engine::{CandidateKind, CompletionPopup, VisibleRow};
-use crate::ui::tui::text::display_width;
+use crate::ui::tui::text::{clip, display_width};
 use crate::ui::tui::theme::{Accent, fixed};
 use crate::ui::tui::zone::main::geometry::inner_width;
 
@@ -23,23 +23,25 @@ pub fn render(
     }
     let target = popup.locked_height().unwrap_or(visible.len());
     let inner = inner_width(term_w);
-    let popup_w = visible
+    let name_w = visible
         .iter()
-        .map(|r| row_content_width(r.name, r.detail))
+        .map(|r| MARKER_W + display_width(r.name))
         .max()
         .unwrap_or(0);
-    let anchor_col = if anchor_col + popup_w > inner {
-        inner.saturating_sub(popup_w)
+    // Clamp against name width only so a long detail clips instead of slamming the popup to column 0.
+    let anchor_col = if anchor_col + name_w > inner {
+        inner.saturating_sub(name_w)
     } else {
         anchor_col
     };
     let name_col = visible
         .iter()
-        .filter(|r| r.kind == CandidateKind::Command && !r.detail.is_empty())
+        .filter(|r| !r.detail.is_empty())
         .map(|r| display_width(r.name))
         .max()
         .unwrap_or(0);
     let indent = " ".repeat(anchor_col.saturating_sub(MARKER_W));
+    let detail_room = inner.saturating_sub(anchor_col + MARKER_W + name_col + 2);
 
     let mut lines: Vec<Line<'static>> = visible
         .into_iter()
@@ -61,11 +63,11 @@ pub fn render(
                 },
             ];
             spans.extend(name_spans(kind, name, hits, is_dir, selected, accent));
-            if !detail.is_empty() {
+            if !detail.is_empty() && detail_room > 0 {
                 let pad = name_col.saturating_sub(display_width(name));
                 spans.push(Span::raw(format!("{}  ", " ".repeat(pad))));
                 spans.push(Span::styled(
-                    detail.to_string(),
+                    clip(detail, detail_room),
                     Style::new().fg(fixed::MUTED),
                 ));
             }
@@ -122,13 +124,4 @@ fn name_spans(
     }
     push_run(&mut spans, run, run_hit);
     spans
-}
-
-fn row_content_width(name: &str, detail: &str) -> usize {
-    let base = display_width(name) + MARKER_W;
-    if detail.is_empty() {
-        base
-    } else {
-        base + 2 + display_width(detail)
-    }
 }
