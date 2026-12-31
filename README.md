@@ -1,12 +1,23 @@
-# MyPi
+<h1 align="center">MyPi</h1>
 
-轻量、低内存、多端共享的 Rust 编码代理（Coding Agent）——单二进制打包后台会话服务、原生终端界面（TUI）、HTTP/WebSocket 桥接层与 100% 原生零框架 WebUI。
+<p align="center">
+  轻量、低内存、多端共享的 Rust 编码代理（Coding Agent）——单二进制打包后台会话服务、原生终端界面（TUI）、HTTP/WebSocket 桥接层与 100% 原生零框架 WebUI。
+</p>
 
-[English](README.en.md)
+<p align="center">
+  <a href="README.en.md">English</a>
+</p>
 
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
-![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
-![Platform: Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
+<p align="center">
+  <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey" alt="Platform: Linux | Windows | macOS" />
+</p>
+
+<p align="center">
+  HTTP、上下文、轻量的工具循环。<br/>
+  除了 token，再无多余开销。
+</p>
 
 ![MyPi TUI 对话演示](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/random_demo.png)
 
@@ -18,6 +29,52 @@
 ![MyPi 启动主界面](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
 
 </details>
+
+## 匠心独运
+
+> 把 agent 还给 agent 的 agent。
+
+### 极致轻量
+
+全同步运行时告别tokio、syntect、ureq等一众库，单二进制不到 30 MiB（Linux ~14 MiB），单 TUI 常驻约 11 MB，空闲 CPU 0.00%，无论多长的会话，滚动、折叠/展开、恢复历史，快到无感，详见[性能实测](#性能实测)
+
+RSS，CPU，硬盘空间，MyPi珍惜你的电脑，并以精细化的shell审批帮你管好你的Agent。（设置`config.server.agent.tools.auditYourself`为true即可。）
+
+### 先天多前端圣体
+
+所有前端共享同一个后台与 relay 缓冲池，同一个会话可以开多个前端，正在流式输出的那一轮照样无缝接上。
+
+开放的桥接自带原生WebUI，并提供标准 HTTP/WebSocket 接口，telegram，微信，任何支持http协议的语言都能造出/接入你想要的前端。
+
+### 先天DIY圣体
+
+绝大多数定制无需重新编译。内置 `diy-mypi` Skill，直接在 MyPi 里说“帮我换个主题 / 改个 WebUI 配色 / 改一下自动重试间隔”，代理就会帮你改好，重启即刻生效；你也可以自己阅读[DIY.md](DIY.md)
+
+不想要工具/语言/搜索服务商支持？MyPi采取注册制，取消注册，删除文件夹，重新编译，十分钟内，编译与bench皆能就位。（想要新增也同理。）
+
+### 真分支回退与零拷贝历史
+
+单一 SQLite 以保留你的对话历史，不做反复抄写，回退、压缩、分叉都只改映射引用，共享底层不可变数据块，通过 `config.server.pruneOnRewind` 自由选择保留分支还是彻底剪掉释放空间（另支持无损导入 DeepSeek 网页端多分支对话）。
+
+### 面向代码设计的工具链
+
+`read` / `grep` / `splice/edit` / `write` 协同（先读后改、行首锚点、批内事务），内置静态语法解析器、并调用外部二进制以兼顾性能和准确性，没有法官则不开庭，可通过`config.server.agent.tools.fs.langSupport`关闭。
+
+### 可控拟人有头浏览器
+
+接入本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 32 套站点提纯规则（根据CSS Path筛选你想要的元素，可自定义以支持你的常用网站）把网页压成干净 Markdown。点击，滚动，截图，调研，让你的Agent为你代劳。
+
+### 多智能体编排（实验性功能）
+
+通过*.orchestrator.yml或*.orch.yml文件定义你的角色、并发数、重复次数、状态机、matrix、无痕探针
+
+```sh
+mypi conduct target.orchestrator.yml
+mypi conduct target.orchestrator.yml --web # 启动网页观战台
+mypi conduct target.orchestrator.yml --web --resume # 断点续跑
+```
+
+即刻开始多智能体推演！
 
 ## 引用本项目
 
@@ -106,45 +163,6 @@ mypi # 打开原生终端界面（若后台服务未启动会自动拉起）
 
 mypi --bridge # 启动本地 WebUI 与多端桥接服务（默认 http://127.0.0.1:8737，端口可自定义）
 ```
-
-## 匠心独运
-
-> 蒸！还能蒸！
-
-### 极致轻量
-全同步运行时告别tokio，单二进制体积<30MiB，单 TUI 常驻约 11 MB，空闲 CPU 0.00%。详见[性能实测](#性能实测)
-
-### 先天并发圣体
-终端 TUI、浏览器 WebUI、Telegram、微信和自动化监工脚本共享同一个后台服务与 SQLite 数据库，多开毫无压力。
-
-### 先天DIY圣体
-绝大多数定制无需重新编译。内置 `diy-mypi` Skill，直接在 MyPi 里说“帮我换个主题 / 改个 WebUI 配色 / 改一下自动重试间隔”，代理就会帮你改好，重启即刻生效；你也可以自己阅读[DIY.md](DIY.md)
-
-### 真分支回退与零拷贝历史
-回退与压缩共享底层不可变数据块，开启分支保留后可在历史树中自由分叉、对比与穿梭，不重复存储。（且支持导入DeepSeek网页端对话）
-
-### 面向代码设计的工具链
-`read` / `grep` / `splice/edit` / `write` 协同（先读后改、行首锚点、批内事务），内置静态语法解析器以兼顾性能和准确性。
-高度可定制化的`shell`命令审批。
-
-### 可控有头浏览器
-接入本地浏览器（BiDi / CDP），复用真实登录态、遇到验证码可由真人接手，内置 32 套站点提纯规则（可自定义）把网页压成干净 Markdown。
-
-### 开放的http桥
-
-提供标准 HTTP/WebSocket 接口，自带原生WebUI，轻松接入第三方客户端与自动化脚本。
-
-### 多智能体编排（实验性功能）
-
-通过*.orchestrator.yml文件定义你的角色、并发数、重复次数、状态机、matrix、无痕探针
-
-```sh
-mypi conduct target.orchestrator.yml
-mypi conduct target.orchestrator.yml --web # 启动网页观战台
-mypi conduct target.orchestrator.yml --web --resume # 断点续跑
-```
-
-即刻开始多智能体推演！
 
 ## 日常使用
 

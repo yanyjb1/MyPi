@@ -1,12 +1,23 @@
-# MyPi
+<h1 align="center">MyPi</h1>
 
-A lightweight, low-memory, multi-client Rust coding agent — one single binary packing the background session server, native terminal UI (TUI), HTTP/WebSocket bridge, and a 100% native framework-free WebUI.
+<p align="center">
+  A lightweight, low-memory, multi-client Rust coding agent — one single binary packing the background session server, native terminal UI (TUI), HTTP/WebSocket bridge, and a 100% native framework-free WebUI.
+</p>
 
-[中文文档](README.md)
+<p align="center">
+  <a href="README.md">中文文档</a>
+</p>
 
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
-![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)
-![Platform: Linux | Windows | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
+<p align="center">
+  <img src="https://img.shields.io/badge/rust-1.85%2B-orange" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey" alt="Platform: Linux | Windows | macOS" />
+</p>
+
+<p align="center">
+  HTTP, context, and a thin tool loop.<br/>
+  Beyond tokens, that's all you pay for in MyPi.
+</p>
 
 ![MyPi TUI Demo](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/random_demo.png)
 
@@ -18,6 +29,52 @@ A lightweight, low-memory, multi-client Rust coding agent — one single binary 
 ![MyPi Startup View](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/empty_tui.png)
 
 </details>
+
+## Crafted with Care
+
+> An agent that stays out of the agent's way.
+
+### Tiny footprint
+
+A fully synchronous runtime free of `tokio`, `syntect`, `ureq`, and similar heavy crates: single binary under 30 MiB (~14 MiB on Linux), ~11 MB RSS per TUI, and 0.00% idle CPU. No matter how long the session gets, scrolling, folding/unfolding, and resuming history stay imperceptibly fast. See [Benchmarks](#benchmarks).
+
+RSS, CPU, disk space — MyPi respects your machine, and keeps your agent in check with fine-grained `shell` approval (set `config.server.agent.tools.auditYourself` to `true`).
+
+### Multi-frontend by design
+
+Every frontend shares the same background server and relay buffer. Open multiple frontends on the same session and the turn currently streaming picks up seamlessly.
+
+The open bridge ships with a native WebUI and exposes standard HTTP/WebSocket APIs — Telegram, WeChat, or any language that speaks HTTP can build or plug in the frontend you want.
+
+### Built to be reshaped
+
+Almost every customization works without recompiling. Invoke the built-in `diy-mypi` skill and tell MyPi what to change ("switch theme", "tweak WebUI colors", "adjust retry interval") — restart and it takes effect. You can also read [DIY.en.md](DIY.en.md) directly.
+
+Do not want a tool, language, or search provider? MyPi uses a registry model: unregister it, delete the folder, and rebuild — compile and benchmark both finish in under ten minutes. (Adding one works the same way.)
+
+### True branching rewind with zero-copy history
+
+A single SQLite database stores your conversation history with no repeated copying. Rewinds, compactions, and forks only update mapping references and share immutable underlying blocks. Use `config.server.pruneOnRewind` to choose between keeping branches or pruning them to reclaim space (also supports lossless import of multi-branch DeepSeek Web conversations).
+
+### Code-first tool suite
+
+`read` / `grep` / `splice/edit` / `write` work together (read-before-edit guards, line anchors, and batched transactions), combining a built-in static syntax parser with external binaries for both speed and accuracy — skipped cleanly when not installed. Turn it off via `config.server.agent.tools.fs.langSupport`.
+
+### Human-in-the-loop headed browser
+
+Connects to your local browser (BiDi / CDP) to reuse real login state and hand off CAPTCHAs to you, with 32 built-in site rulesets (CSS-path selectors, customizable for your own sites) that distill web pages into clean Markdown. Click, scroll, screenshot, and research — let your agent do the legwork.
+
+### Multi-agent orchestration (experimental)
+
+Define roles, concurrency, repetitions, state machines, parameter matrices, and clean-slate probes in a `*.orchestrator.yml` or `*.orch.yml` file:
+
+```sh
+mypi conduct target.orchestrator.yml
+mypi conduct target.orchestrator.yml --web           # Launch the live web spectator view
+mypi conduct target.orchestrator.yml --web --resume  # Resume from a checkpoint
+```
+
+Start multi-agent runs right away!
 
 ## Citation
 
@@ -106,45 +163,6 @@ mypi           # Open the native TUI (automatically starts the background server
 
 mypi --bridge  # Start the local WebUI and multi-client bridge (default http://127.0.0.1:8737, configurable port)
 ```
-
-## Crafted with Care
-
-> Still trimming the fat — there's always more to squeeze out!
-
-### Tiny footprint
-A fully synchronous runtime with no tokio, single binary < 30 MiB, ~11 MB RSS per TUI, and 0.00% idle CPU. See [Benchmarks](#benchmarks).
-
-### Built for concurrency
-Native TUI, browser WebUI, Telegram, WeChat, and automation supervisor scripts share the same background server and SQLite database in real time without breaking a sweat.
-
-### Built to be reshaped
-Almost every customization works without recompiling. Ask MyPi directly with the built-in `diy-mypi` skill ("switch theme", "tweak WebUI colors", "adjust retry interval") and it edits the config for you — restart and it takes effect. You can also read [DIY.md](DIY.md) directly.
-
-### True branching rewind with zero-copy history
-Rewinds and compactions share immutable underlying blocks. With branch retention enabled, you can fork, compare, and jump across conversation history without duplicating storage (and import DeepSeek Web conversations).
-
-### Code-first tool suite
-`read` / `grep` / `splice/edit` / `write` work together (read-before-edit guards, line anchors, and batched transactions) with a built-in static syntax parser for speed and accuracy.
-Highly customizable `shell` command approval.
-
-### Human-in-the-loop headed browser
-Connects to your local browser (BiDi / CDP) to reuse real login state and let you take over on CAPTCHAs, with 32 built-in customizable site rulesets that distill web pages into clean Markdown.
-
-### Open HTTP bridge
-
-Exposes standard HTTP/WebSocket APIs with a built-in native WebUI, making it easy to plug in third-party clients and automation scripts.
-
-### Multi-agent orchestration (experimental)
-
-Define roles, concurrency, repetitions, state machines, parameter matrices, and clean-slate probes in a `*.orchestrator.yml` file:
-
-```sh
-mypi conduct target.orchestrator.yml
-mypi conduct target.orchestrator.yml --web           # Launch the live web spectator view
-mypi conduct target.orchestrator.yml --web --resume  # Resume from a checkpoint
-```
-
-Start multi-agent runs right away!
 
 ## Everyday Usage
 
