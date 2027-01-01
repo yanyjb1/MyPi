@@ -1,5 +1,6 @@
 // Line counter for src/: effective rs lines after stripping whole-line comments and blank lines must stay under 80,000.
-// Judges only the built-in surface: the rust language, search plumbing (providers excluded), and the openai/completion protocol.
+// Judges the default built-in surface: rust language, search plumbing (providers excluded), and all request protocols.
+// Optional/edge surfaces (`acp`, `ui/tui/zone/figures`) are excluded.
 use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,8 +88,16 @@ fn count_file(path: &Path) -> usize {
         .count()
 }
 
-// Whether a path (relative to src/, forward slashes) is outside the judged surface: a non-rust language, image search, or a non-completion protocol dialect.
+// Whether a path (relative to src/, forward slashes) is outside the judged surface: a non-rust language, search providers, or optional/edge modules.
 fn excluded(rel: &str, is_dir: bool) -> bool {
+    // Edge/optional modules outside the default built-in surface.
+    if rel == "acp"
+        || rel.starts_with("acp/")
+        || rel == "ui/tui/zone/figures"
+        || rel.starts_with("ui/tui/zone/figures/")
+    {
+        return true;
+    }
     // guages: only the rust language counts; every other language dir is out (the mod.rs glue stays).
     if let Some(rest) = rel.strip_prefix("server/agent/tools/fs/lang/guages/") {
         let lang = rest.split_once('/').map_or(rest, |(l, _)| l);
@@ -101,23 +110,6 @@ fn excluded(rel: &str, is_dir: bool) -> bool {
         || rel.starts_with("server/agent/tools/search/text")
     {
         return true;
-    }
-    // Protocols: only openai/completion counts; every other vendor or openai dialect is out.
-    if let Some(rest) = rel.strip_prefix("server/agent/request/protocol/") {
-        if let Some((vendor, sub)) = rest.split_once('/') {
-            if vendor != "openai" {
-                return true;
-            }
-            if let Some((dialect, _)) = sub.split_once('/') {
-                if dialect != "completion" {
-                    return true;
-                }
-            } else if is_dir && sub != "completion" {
-                return true;
-            }
-        } else if is_dir && rest != "openai" {
-            return true;
-        }
     }
     false
 }
