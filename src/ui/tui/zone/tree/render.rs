@@ -63,9 +63,11 @@ pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
     let cols = panel.content();
     settle_scroll(z, rows);
     let top = z.picker.scroll();
+    let end = (top + rows).min(z.picker.visible_len());
+    let active_levels = compute_active_levels(&z.picker, top, end);
 
     let mut body = Vec::with_capacity(rows);
-    for i in top..z.picker.visible_len() {
+    for i in top..end {
         if body.len() >= rows {
             break;
         }
@@ -74,7 +76,8 @@ pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
         };
         let on = i == z.picker.selected();
         let expanded = row.kind == "user" && z.expanded.contains(&row.block_id);
-        for line in paint_row(row, cols, lang, &accent, expanded) {
+        let levels = active_levels.get(i - top).map(Vec::as_slice).unwrap_or(&[]);
+        for line in paint_row(row, cols, lang, &accent, expanded, levels) {
             body.push(highlight(line, on, cols));
             if body.len() >= rows {
                 break;
@@ -82,6 +85,53 @@ pub(super) fn lines(z: &mut TreeZone) -> Vec<Line<'static>> {
         }
     }
     panel.draw(body)
+}
+
+// Compute, for each visible row in `top..end`, which indent levels carry a vertical trunk leading down to an active row.
+fn compute_active_levels(
+    picker: &crate::ui::tui::zone::page::Picker<Row>,
+    top: usize,
+    end: usize,
+) -> Vec<Vec<usize>> {
+    let total = picker.visible_len();
+    if top >= end || total == 0 {
+        return Vec::new();
+    }
+    let mut out = vec![Vec::new(); end - top];
+    let mut active_trunk: HashSet<usize> = HashSet::new();
+    for i in (top..total).rev() {
+        let Some(row) = picker.row_at(i) else {
+            continue;
+        };
+        if i < end {
+            let mut levels: Vec<usize> = active_trunk
+                .iter()
+                .copied()
+                .filter(|&l| l < row.geom.indent)
+                .collect();
+            levels.sort_unstable();
+            out[i - top] = levels;
+        }
+        active_trunk.retain(|&l| l < row.geom.indent);
+        if let Some(conn_level) = row.geom.connector_level() {
+            match row.geom.connector {
+                Some(true) => {
+                    if row.current {
+                        active_trunk.insert(conn_level);
+                    } else {
+                        active_trunk.remove(&conn_level);
+                    }
+                }
+                Some(false) => {
+                    if row.current {
+                        active_trunk.insert(conn_level);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    out
 }
 
 // Visual line count of one row: expanded user messages take one line per original newline.
@@ -177,81 +227,109 @@ fn highlight(line: Line<'static>, on: bool, cols: usize) -> Line<'static> {
     Line::from(spans).style(Style::new().add_modifier(Modifier::REVERSED))
 }
 
-// Prefix: ancestor bars, this level's connector and indent blanks.
-fn prefix(geom: &RowGeom, spans: &mut Vec<Span<'static>>, axis: Style) {
+// Prefix: ancestor bars, this level's connector and indent blanks, coloring active trunks with the theme accent.
+fn prefix(
+    geom: &RowGeom,
+    spans: &mut Vec<Span<'static>>,
+    muted: Style,
+    accent: Style,
+    current: bool,
+    active_levels: &[usize],
+) {
     let conn_level = geom.connector_level();
-    let mut bars = String::new();
-    let mut blanks = String::new();
+    let mut run = String::new();
+    let mut run_style: Option<Style> = None;
+    let flush = |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
+        if !run.is_empty() {
+            let text = std::mem::take(run);
+            match run_style.take() {
+                Some(style) => spans.push(Span::styled(text, style)),
+                None => spans.push(Span::raw(text)),
+            }
+        }
+    };
     for i in 0..geom.prefix_cols() {
         let level = i / COL_STEP;
         let pos = i % COL_STEP;
-        let ch = if let Some(show) = geom.gutter(level) {
-            (pos == 0 && show).then_some(BAR)
+        let piece = if let Some(show) = geom.gutter(level) {
+            (pos == 0 && show).then(|| {
+                let s = if active_levels.contains(&level) {
+                    accent
+                } else {
+                    muted
+                };
+                (BAR, s)
+            })
         } else if conn_level == Some(level) {
             match pos {
-                0 => Some(if geom.connector == Some(true) {
-                    CORNER
-                } else {
-                    TEE
-                }),
-                1 => Some(DASH),
+                0 => {
+                    let is_last = geom.connector == Some(true);
+                    let ch = if is_last { CORNER } else { TEE };
+                    let s = if current || (!is_last && active_levels.contains(&level)) {
+                        accent
+                    } else {
+                        muted
+                    };
+                    Some((ch, s))
+                }
+                1 => Some((DASH, if current { accent } else { muted })),
                 _ => None,
             }
         } else {
             None
         };
-        match ch {
-            Some(c) => {
-                if !blanks.is_empty() {
-                    spans.push(Span::raw(std::mem::take(&mut blanks)));
-                }
-                bars.push(c);
-            }
-            None => {
-                if !bars.is_empty() {
-                    spans.push(Span::styled(std::mem::take(&mut bars), axis));
-                }
-                blanks.push(' ');
-            }
+        let next_style = piece.map(|(_, s)| s);
+        let ch = piece.map_or(' ', |(c, _)| c);
+        if run_style != next_style {
+            flush(spans, &mut run, &mut run_style);
+            run_style = next_style;
         }
+        run.push(ch);
     }
-    if !blanks.is_empty() {
-        spans.push(Span::raw(blanks));
-    }
-    if !bars.is_empty() {
-        spans.push(Span::styled(bars, axis));
-    }
+    flush(spans, &mut run, &mut run_style);
 }
 
 // Continuation prefix for extra lines of an expanded row: keeps ancestor bars and ongoing sibling trunk.
-fn continuation_prefix(geom: &RowGeom, spans: &mut Vec<Span<'static>>, axis: Style) {
+fn continuation_prefix(
+    geom: &RowGeom,
+    spans: &mut Vec<Span<'static>>,
+    muted: Style,
+    accent: Style,
+    active_levels: &[usize],
+) {
     let conn_level = geom.connector_level();
-    let mut bars = String::new();
-    let mut blanks = String::new();
+    let mut run = String::new();
+    let mut run_style: Option<Style> = None;
+    let flush = |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
+        if !run.is_empty() {
+            let text = std::mem::take(run);
+            match run_style.take() {
+                Some(style) => spans.push(Span::styled(text, style)),
+                None => spans.push(Span::raw(text)),
+            }
+        }
+    };
     for i in 0..geom.prefix_cols() {
         let level = i / COL_STEP;
         let pos = i % COL_STEP;
         let draw_bar = pos == 0
             && (geom.gutter(level) == Some(true)
                 || (conn_level == Some(level) && geom.connector == Some(false)));
-        if draw_bar {
-            if !blanks.is_empty() {
-                spans.push(Span::raw(std::mem::take(&mut blanks)));
+        let next_style = draw_bar.then(|| {
+            if active_levels.contains(&level) {
+                accent
+            } else {
+                muted
             }
-            bars.push(BAR);
-        } else {
-            if !bars.is_empty() {
-                spans.push(Span::styled(std::mem::take(&mut bars), axis));
-            }
-            blanks.push(' ');
+        });
+        let ch = if draw_bar { BAR } else { ' ' };
+        if run_style != next_style {
+            flush(spans, &mut run, &mut run_style);
+            run_style = next_style;
         }
+        run.push(ch);
     }
-    if !blanks.is_empty() {
-        spans.push(Span::raw(blanks));
-    }
-    if !bars.is_empty() {
-        spans.push(Span::styled(bars, axis));
-    }
+    flush(spans, &mut run, &mut run_style);
 }
 
 // Render one row, expanding user messages inline line-by-line without wrapping when toggled on.
@@ -261,18 +339,20 @@ fn paint_row(
     lang: Lang,
     accent: &Accent,
     expanded: bool,
+    active_levels: &[usize],
 ) -> Vec<Line<'static>> {
     if !expanded {
-        return vec![paint(row, cols, lang, accent)];
+        return vec![paint(row, cols, lang, accent, active_levels)];
     }
     let Some(raw) = row.body.as_deref() else {
-        return vec![paint(row, cols, lang, accent)];
+        return vec![paint(row, cols, lang, accent, active_levels)];
     };
     let raw_lines: Vec<&str> = raw.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     if raw_lines.len() <= 1 {
-        return vec![paint(row, cols, lang, accent)];
+        return vec![paint(row, cols, lang, accent, active_levels)];
     }
-    let axis = Style::new().fg(fixed::TREE_AXIS);
+    let muted = Style::new().fg(fixed::TREE_AXIS);
+    let accent_style = accent.style();
     let (role, _) = split_role(&row.text);
     let role = role_label(role, lang);
     let color = role_color(&row.kind, accent);
@@ -282,9 +362,16 @@ fn paint_row(
     for (idx, raw_line) in raw_lines.into_iter().enumerate() {
         let mut spans: Vec<Span<'static>> = Vec::new();
         if idx == 0 {
-            prefix(&row.geom, &mut spans, axis);
+            prefix(
+                &row.geom,
+                &mut spans,
+                muted,
+                accent_style,
+                row.current,
+                active_levels,
+            );
         } else {
-            continuation_prefix(&row.geom, &mut spans, axis);
+            continuation_prefix(&row.geom, &mut spans, muted, accent_style, active_levels);
         }
         let used: usize = spans.iter().map(|s| s.content.width()).sum();
         let body_cols = cols.saturating_sub(used).max(1);
@@ -305,9 +392,22 @@ fn paint_row(
 }
 
 // Prefix plus the block text, truncated to the column width.
-fn paint(row: &Row, cols: usize, lang: Lang, accent: &Accent) -> Line<'static> {
+fn paint(
+    row: &Row,
+    cols: usize,
+    lang: Lang,
+    accent: &Accent,
+    active_levels: &[usize],
+) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
-    prefix(&row.geom, &mut spans, Style::new().fg(fixed::TREE_AXIS));
+    prefix(
+        &row.geom,
+        &mut spans,
+        Style::new().fg(fixed::TREE_AXIS),
+        accent.style(),
+        row.current,
+        active_levels,
+    );
 
     let used: usize = spans.iter().map(|s| s.content.width()).sum();
     let body_cols = cols.saturating_sub(used).max(1);
