@@ -257,7 +257,7 @@ export function draw() {
   updateEffort(held);
   updateGit(cwd());
   const usage = held && held.usage;
-  at("spend").textContent = usage && usage.cny ? (usage.multiplied ? "!" : "") + money(usage.cny) : "";
+  at("spend").textContent = usage && usage.cny ? (usage.multiplied ? "！" : "") + money(usage.cny) : "";
   updateRing(usage && usage.context, contextWindow());
   // The queue is written as its own lines, one per held message: one line of joined text grows into a paragraph
   // inside a box that must stay the box's own height.

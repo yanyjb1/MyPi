@@ -50,7 +50,7 @@ impl Money {
             Currency::Usd => self.usd,
         };
         let mut out = if self.multiplied {
-            format!("!{}", num::money(total, self.currency.symbol()))
+            format!("！{}", num::money(total, self.currency.symbol()))
         } else {
             num::money(total, self.currency.symbol())
         };
