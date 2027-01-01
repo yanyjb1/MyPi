@@ -37,18 +37,25 @@ impl Drop for TabClose<'_> {
 
 pub fn serve(stream: TcpStream, options: &Options, hub: &Hub) -> std::io::Result<()> {
     let peer = stream.peer_addr()?;
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
     let mut reader = BufReader::new(stream);
 
     let first = match server::read_request(&mut reader, MAX_BODY) {
         Ok(request) => request,
         Err(e) => {
-            if e.kind() == std::io::ErrorKind::UnexpectedEof {
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::UnexpectedEof
+                    | std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::WouldBlock
+            ) {
                 return Ok(());
             }
             let answer = respond::error("bad_request", &e.to_string());
             return respond::respond_json(reader.get_mut(), "400 Bad Request", &answer, false);
         }
     };
+    reader.get_ref().set_read_timeout(None)?;
 
     let tab = first.query_param("tab").unwrap_or_default().to_string();
     hub.open_socket(&tab);

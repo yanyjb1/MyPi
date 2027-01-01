@@ -55,13 +55,31 @@ impl ServerRequest {
     }
 }
 
+const MAX_LINE: usize = 16 * 1024;
+const MAX_HEADS: usize = 128;
+
+fn read_bounded_line(reader: &mut BufReader<TcpStream>) -> std::io::Result<String> {
+    let mut line = String::new();
+    let read = reader
+        .by_ref()
+        .take((MAX_LINE + 1) as u64)
+        .read_line(&mut line)?;
+    if read > MAX_LINE {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "header line over the limit",
+        ));
+    }
+    Ok(line)
+}
+
 // Read one HTTP/1.1 request off the buffered reader, rejecting bodies above `max_body`.
 pub fn read_request(
     reader: &mut BufReader<TcpStream>,
     max_body: usize,
 ) -> std::io::Result<ServerRequest> {
-    let mut start = String::new();
-    if reader.read_line(&mut start)? == 0 {
+    let start = read_bounded_line(reader)?;
+    if start.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
             "closed before a request",
@@ -77,13 +95,19 @@ pub fn read_request(
     let mut heads = Vec::new();
     let mut length = 0usize;
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        let line = read_bounded_line(reader)?;
+        if line.is_empty() {
             break;
         }
         let line = line.trim_end();
         if line.is_empty() {
             break;
+        }
+        if heads.len() >= MAX_HEADS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "too many headers",
+            ));
         }
         let Some((name, value)) = line.split_once(':') else {
             continue;
@@ -91,7 +115,9 @@ pub fn read_request(
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim().to_string();
         if name == "content-length" {
-            length = value.parse().unwrap_or(0);
+            length = value.parse().map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid content-length")
+            })?;
         }
         heads.push((name, value));
     }
