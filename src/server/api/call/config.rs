@@ -40,6 +40,7 @@ fn entry(model: &ResolvedModel) -> Value {
             .map(|rung| rung.as_str())
             .collect::<Vec<_>>(),
         "currency": entry.currency.as_str(),
+        "multiplied": entry.is_multiplied(0, Some(&crate::platform::time::now_stamp())),
         "cost": {
             "input": entry.cost.input,
             "output": entry.cost.output,

@@ -39,6 +39,7 @@ pub struct Money {
     // The subagents' pool in the display currency; `None` = no price known or all zero.
     pub sub: Option<f64>,
     pub currency: Currency,
+    pub multiplied: bool,
 }
 
 impl Money {
@@ -48,7 +49,11 @@ impl Money {
             Currency::Cny => self.cny,
             Currency::Usd => self.usd,
         };
-        let mut out = num::money(total, self.currency.symbol());
+        let mut out = if self.multiplied {
+            format!("!{}", num::money(total, self.currency.symbol()))
+        } else {
+            num::money(total, self.currency.symbol())
+        };
         if let Some(sub) = self.sub.filter(|sub| *sub > 0.0) {
             out.push_str(&format!("(+{})", num::money(sub, "")));
         }

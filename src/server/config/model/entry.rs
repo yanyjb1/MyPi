@@ -9,7 +9,7 @@ use super::super::notice::{ConfigNotice, warn, warn_args};
 use super::fields;
 use super::parse::unknown_keys;
 use super::sampling::Sampling;
-use super::types::{Cost, Currency, ModelEntry};
+use super::types::{Cost, Currency, ModelEntry, MultiplyRule, TimeWindow};
 
 pub(super) fn parse_model(
     raw: &Yaml,
@@ -124,6 +124,10 @@ pub(super) fn parse_model(
         None => Cost::default(),
         Some(raw) => parse_cost(raw, &key, file, notices),
     };
+    let multiply = match map.get("multiply") {
+        None | Some(Yaml::Null) => Vec::new(),
+        Some(raw) => parse_multiply(raw, &key, file, notices),
+    };
     let sampling = match map.get("sampling") {
         None | Some(Yaml::Null) => Sampling::default(),
         Some(raw) => parse_sampling(raw, &key, file, notices),
@@ -138,6 +142,7 @@ pub(super) fn parse_model(
         efforts,
         currency,
         cost,
+        multiply,
         sampling,
     })
 }
@@ -232,6 +237,67 @@ fn parse_cost(raw: &Yaml, base: &str, file: &str, notices: &mut Vec<ConfigNotice
         }
     }
     cost
+}
+
+fn parse_multiply(
+    raw: &Yaml,
+    base: &str,
+    file: &str,
+    notices: &mut Vec<ConfigNotice>,
+) -> Vec<MultiplyRule> {
+    let Some(list) = raw.as_sequence() else {
+        notices.push(warn(base, file, "config_multiply_not_list", "none"));
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(list.len());
+    for (idx, item) in list.iter().enumerate() {
+        let key = format!("{base}.multiply[{idx}]");
+        let Some(map) = item.as_mapping() else {
+            notices.push(warn(&key, file, "config_multiply_not_mapping", "dropped"));
+            continue;
+        };
+        unknown_keys(map, fields::MULTIPLY, &key, file, notices);
+        let rate = match map.get("rate") {
+            None | Some(Yaml::Null) => 2.0,
+            Some(value) => match value.as_f64() {
+                Some(number) if number.is_finite() && number > 0.0 => number,
+                _ => {
+                    notices.push(warn(&key, file, "config_multiply_rate_bad", "dropped"));
+                    continue;
+                }
+            },
+        };
+        let window = match map.get("window") {
+            None | Some(Yaml::Null) => None,
+            Some(value) => match value.as_str().and_then(TimeWindow::parse) {
+                Some(w) => Some(w),
+                None => {
+                    notices.push(warn(&key, file, "config_multiply_window_bad", "ignored"));
+                    None
+                }
+            },
+        };
+        let context_above = match map.get("context_above") {
+            None | Some(Yaml::Null) => None,
+            Some(value) => match value.as_u64() {
+                Some(n) => Some(n),
+                None => {
+                    notices.push(warn(&key, file, "config_multiply_context_bad", "ignored"));
+                    None
+                }
+            },
+        };
+        if window.is_none() && context_above.is_none() {
+            notices.push(warn(&key, file, "config_multiply_empty", "dropped"));
+            continue;
+        }
+        out.push(MultiplyRule {
+            rate,
+            window,
+            context_above,
+        });
+    }
+    out
 }
 
 // A field the table cannot work without: a missing or unusable one fails the entry.

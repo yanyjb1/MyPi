@@ -18,6 +18,24 @@ struct Tally {
     completion: i64,
     cached: i64,
     written: i64,
+    weighted_input: f64,
+    weighted_output: f64,
+    weighted_cached: f64,
+    weighted_written: f64,
+}
+
+impl Tally {
+    fn add(&mut self, block: &UsageStamp, mult: f64) {
+        let uncached = block.prompt.saturating_sub(block.cached);
+        self.prompt += block.prompt;
+        self.completion += block.completion;
+        self.cached += block.cached;
+        self.written += block.cache_write;
+        self.weighted_input += uncached as f64 * mult;
+        self.weighted_output += block.completion as f64 * mult;
+        self.weighted_cached += block.cached as f64 * mult;
+        self.weighted_written += block.cache_write as f64 * mult;
+    }
 }
 
 // One group's bill, in the model's own currency and in both display currencies.
@@ -84,6 +102,9 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     // Stamps in block order: a compaction's borrowed rounds sit after the summary in the list but carry older blocks, and the cut is a block id.
     stamps.sort_by_key(|stamp| stamp.at);
 
+    let cfg = api.cfg();
+    let now = crate::platform::time::now_stamp();
+
     let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
     let mut seen_blocks: HashSet<i64> = HashSet::new();
     let mut seen_turns: HashSet<(&str, &str, &[[i64; 2]])> = HashSet::new();
@@ -109,20 +130,16 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
                     if !seen_blocks.insert(block.id) {
                         continue;
                     }
-                    let tally = groups.entry(address.clone()).or_default();
-                    tally.prompt += block.prompt;
-                    tally.completion += block.completion;
-                    tally.cached += block.cached;
-                    tally.written += block.cache_write;
+                    let mult = mult_of(cfg, &address, block);
+                    groups.entry(address.clone()).or_default().add(block, mult);
                 }
             }
         }
     }
 
     // The subagents: one pool, the sessions this conversation tree spawned, each billed at its own model.
-    let sub = collect_subagents(&reader, &merged_ranges)?;
+    let sub = collect_subagents(&reader, cfg, &merged_ranges)?;
 
-    let cfg = api.cfg();
     let fx = cfg
         .get_json("config.ui.tui.fx.usdCny")
         .ok()
@@ -141,12 +158,14 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         written += tally.written;
     }
     let total = prompt + completion;
-    let (rows, cny, usd, _) = price_groups(cfg, &groups, total, fx);
+    let (context, estimated) = estimate::context(&turns, &stamps, baseline);
+    let (rows, cny, usd, _, multiplied) =
+        price_groups(cfg, &groups, total, fx, context.unwrap_or(0), &now);
 
     let sub_tokens: i64 = sub.values().map(|t| t.prompt + t.completion).sum();
-    let (sub_rows, sub_cny, sub_usd, sub_priced) = price_groups(cfg, &sub, sub_tokens, fx);
+    let (sub_rows, sub_cny, sub_usd, sub_priced, _) =
+        price_groups(cfg, &sub, sub_tokens, fx, 0, &now);
 
-    let (context, estimated) = estimate::context(&turns, &stamps, baseline);
     drop(extra_turns);
     drop(turns);
     drop(stamps);
@@ -161,6 +180,7 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
         "cache_hit_rate": share(cached, total),
         "cny": cny,
         "usd": usd,
+        "multiplied": multiplied,
         "context": context,
         "estimated": estimated,
         "baseline_prompt": baseline,
@@ -179,14 +199,19 @@ fn price_groups(
     groups: &BTreeMap<String, Tally>,
     total_tokens: i64,
     fx: f64,
-) -> (Vec<Value>, f64, f64, bool) {
+    context: u64,
+    now: &str,
+) -> (Vec<Value>, f64, f64, bool, bool) {
     let mut rows = Vec::with_capacity(groups.len());
-    let (mut cny, mut usd, mut priced) = (0.0, 0.0, false);
+    let (mut cny, mut usd, mut priced, mut any_mult) = (0.0, 0.0, false, false);
     for (address, tally) in groups {
         let (provider, model) = address.split_once(':').unwrap_or(("", address));
-        let quote = cfg
-            .model_by_id(address)
-            .map(|resolved| quote(&resolved, tally, fx));
+        let resolved = cfg.model_by_id(address);
+        let multiplied = resolved
+            .as_ref()
+            .is_some_and(|m| m.entry.is_multiplied(context, Some(now)));
+        any_mult |= multiplied;
+        let quote = resolved.as_ref().map(|m| quote(m, tally, fx));
         if let Some(quote) = &quote {
             priced = true;
             cny += quote.cny;
@@ -199,10 +224,18 @@ fn price_groups(
             tally,
             share(tally.prompt + tally.completion, total_tokens),
             quote.as_ref().map(price_json),
+            multiplied,
         ));
     }
     by_share(&mut rows);
-    (rows, cny, usd, priced)
+    (rows, cny, usd, priced, any_mult)
+}
+
+fn mult_of(cfg: &crate::server::config::Config, address: &str, block: &UsageStamp) -> f64 {
+    let ctx = block.prompt.saturating_add(block.cache_write).max(0) as u64;
+    cfg.model_by_id(address)
+        .map(|resolved| resolved.entry.multiplier_at(ctx, block.ts.as_deref()))
+        .unwrap_or(1.0)
 }
 
 // `(provider, model)` of a round row, when it asked at all.
@@ -218,7 +251,11 @@ fn stamps_in(stamps: &[UsageStamp], [lo, hi]: [i64; 2]) -> &[UsageStamp] {
 }
 
 // Every session this conversation tree spawned, its bill added into the pools by model address.
-fn collect_subagents(reader: &Reader, tree_ranges: &[[i64; 2]]) -> Result<BTreeMap<String, Tally>> {
+fn collect_subagents(
+    reader: &Reader,
+    cfg: &crate::server::config::Config,
+    tree_ranges: &[[i64; 2]],
+) -> Result<BTreeMap<String, Tally>> {
     if tree_ranges.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -259,11 +296,8 @@ fn collect_subagents(reader: &Reader, tree_ranges: &[[i64; 2]]) -> Result<BTreeM
                     if !seen_blocks.insert(block.id) {
                         continue;
                     }
-                    let tally = out.entry(address.clone()).or_default();
-                    tally.prompt += block.prompt;
-                    tally.completion += block.completion;
-                    tally.cached += block.cached;
-                    tally.written += block.cache_write;
+                    let mult = mult_of(cfg, &address, block);
+                    out.entry(address.clone()).or_default().add(block, mult);
                 }
             }
         }
@@ -279,6 +313,7 @@ fn row_json(
     tally: &Tally,
     share_of: f64,
     price: Option<Value>,
+    multiplied: bool,
 ) -> Value {
     json!({
         "address": address,
@@ -291,6 +326,7 @@ fn row_json(
         "cache_write_tokens": tally.written,
         "share": share_of,
         "price": price,
+        "multiplied": multiplied,
     })
 }
 
@@ -325,13 +361,12 @@ pub(crate) fn baseline_prompt(reader: &Reader, session: i64) -> Option<u64> {
 
 // What one group cost, in the model's own currency and in both display currencies.
 fn quote(model: &ResolvedModel, tally: &Tally, fx: f64) -> Quote {
-    let per_million = |tokens: i64, price: f64| tokens as f64 / 1_000_000.0 * price;
+    let per_million = |tokens: f64, price: f64| tokens / 1_000_000.0 * price;
     let cost = model.entry.cost;
-    let uncached = tally.prompt.saturating_sub(tally.cached);
-    let input = per_million(uncached, cost.input);
-    let output = per_million(tally.completion, cost.output);
-    let read = per_million(tally.cached, cost.cache_read);
-    let write = per_million(tally.written, cost.cache_write);
+    let input = per_million(tally.weighted_input, cost.input);
+    let output = per_million(tally.weighted_output, cost.output);
+    let read = per_million(tally.weighted_cached, cost.cache_read);
+    let write = per_million(tally.weighted_written, cost.cache_write);
     let total = input + output + read + write;
     let (cny, usd) = match model.entry.currency {
         crate::server::config::Currency::CNY => (total, total / fx),

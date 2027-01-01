@@ -20,10 +20,13 @@ pub(super) const MODEL: &[&str] = &[
     "reasoningEfforts",
     "currency",
     "cost",
+    "multiply",
     "sampling",
 ];
 
 pub(super) const COST: &[&str] = &["input", "output", "cacheRead", "cacheWrite"];
+
+pub(super) const MULTIPLY: &[&str] = &["rate", "window", "context_above"];
 
 pub(super) const SAMPLING: &[&str] = &["temperature", "top_p", "seed"];
 

@@ -10,13 +10,14 @@ use super::decode::parse_blocks;
 use super::reader::Reader;
 
 // One block's billed token counts for fast usage aggregation without JSON decoding.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct UsageStamp {
     pub id: i64,
     pub prompt: i64,
     pub completion: i64,
     pub cached: i64,
     pub cache_write: i64,
+    pub ts: Option<String>,
 }
 
 // One session turn's typed metadata for usage and context estimation without JSON round-trips.
@@ -165,7 +166,7 @@ impl Reader {
     // Read billed token stamps for sorted, disjoint block id ranges using a cached statement.
     pub fn usage_stamps(&self, ranges: &[[i64; 2]]) -> Result<Vec<UsageStamp>> {
         let mut stmt = self.conn().prepare_cached(
-            "SELECT block_id, usage_prompt, usage_completion, usage_cached, usage_cache_write
+            "SELECT block_id, usage_prompt, usage_completion, usage_cached, usage_cache_write, ts
                FROM blocks
               WHERE block_id BETWEEN ?1 AND ?2
                 AND usage_prompt IS NOT NULL
@@ -183,6 +184,7 @@ impl Reader {
                     completion: r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0),
                     cached: r.get::<_, Option<i64>>(3)?.unwrap_or(0).max(0),
                     cache_write: r.get::<_, Option<i64>>(4)?.unwrap_or(0).max(0),
+                    ts: r.get::<_, Option<String>>(5)?,
                 })
             })?;
             for row in rows {

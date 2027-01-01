@@ -157,6 +157,7 @@ impl InputZone {
         self.data.model = entry.opt_str("name").map(str::to_string);
         self.data.provider = entry.opt_str("provider").map(str::to_string);
         self.data.limit = entry.u64("contextWindow").unwrap_or(0);
+        self.data.money.multiplied = entry.bool("multiplied");
         self.data.efforts = entry
             .arr("reasoningEfforts")
             .iter()
@@ -169,6 +170,7 @@ impl InputZone {
     fn read_usage(&mut self, content: &Value) {
         self.data.money.cny = content.f64("cny").unwrap_or(0.0);
         self.data.money.usd = content.f64("usd").unwrap_or(0.0);
+        self.data.money.multiplied = content.bool("multiplied");
         self.data.money.sub = content
             .get("subagent_price")
             .filter(|p| !p.is_null())
