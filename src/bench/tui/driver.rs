@@ -77,6 +77,11 @@ impl HeadlessTui {
             None => Startup::main(cwd, model),
         };
         let area = Rect::new(0, 0, BENCH_SIZE.cols, BENCH_SIZE.rows);
+        #[cfg(windows)]
+        if std::env::var_os("TERM").is_none() {
+            // Headless Windows CI has no VT console or TERM, so crossterm would otherwise bypass the writer via legacy WinAPI calls.
+            unsafe { std::env::set_var("TERM", "xterm-256color") };
+        }
         let bytes_written = Arc::new(AtomicU64::new(0));
         let backend = CrosstermBackend::new(BufWriter::with_capacity(
             64 * 1024,
