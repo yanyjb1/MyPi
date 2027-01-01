@@ -28,7 +28,6 @@ keys! {
     KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES: i64 = "config", "server.agent.tools", "outputMaxBytes", Int, DefaultValue::Int(32768), "Bytes of one tool result kept inline.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES: Vec<String> = "config", "server.agent.tools", "aliases", List, DefaultValue::List(NO_ARGS), "User aliases as `name=command`; fixed for every session.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_MEMO_FOLDER: String = "config", "server.agent.tools", "memoFolder", Text, DefaultValue::Text(""), "Where memo exports land; empty = the platform's download folder.";
-    KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS: Vec<String> = "config", "server.agent.tools.read", "persistentDocs", List, DefaultValue::List(&["DESIGN"]), "Documents the user keeps current: `.md` stems, upper-cased; no listing dates them.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX: i64 = "config", "server.agent.tools.grep", "deepMax", Int, DefaultValue::Int(6), "Items a grep answer expands whole, every line of them.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX: i64 = "config", "server.agent.tools.grep", "foldMax", Int, DefaultValue::Int(25), "Items grep sketches; more than this folds to per-file counts.";
     KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT: bool = "config", "server.agent.tools.fs", "langSupport", Bool, DefaultValue::Bool(true), "Run external language tools (syntax parse gates, static checks, targeted tests, and commit-time formatting) on FS writes; false skips them.";

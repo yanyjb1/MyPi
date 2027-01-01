@@ -303,12 +303,7 @@ fn block(
             !key_only,
             "`:!skeleton` only applies to a single file; omit `:!skeleton` to list the directory"
         );
-        let (counts, body) = dir::listing(
-            path,
-            &env.workspace.cwd(),
-            &env.defaults.persistent_docs,
-            &env.run.lang,
-        )?;
+        let (counts, body) = dir::listing(path, &env.workspace.cwd(), &env.run.lang)?;
         return Ok((titled(&format!("{raw}  {counts}"), &body), Vec::new()));
     }
 

@@ -1,4 +1,4 @@
-// Directory listings: one level per directory, and each level judging its own documents.
+// Directory listings: one level per directory, with modification stamps on files.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -15,13 +15,8 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 // Direct files at or past this count fold into counts.
 const FOLD_AT: usize = 10;
 
-// One directory's listing, as its own counts and its body. A root lists its own entries, then every directory its source tree goes on into. `docs` names the documents the user keeps current, which take no part in any level's verdict.
-pub(crate) fn listing(
-    path: &Path,
-    cwd: &Path,
-    docs: &[String],
-    loader: &Loader,
-) -> Result<(String, String)> {
+// One directory's listing, as its own counts and its body. A root lists its own entries, then every directory its source tree goes on into.
+pub(crate) fn listing(path: &Path, cwd: &Path, loader: &Loader) -> Result<(String, String)> {
     let target = canonicalize_lenient(path);
     let root = lang::root(cwd, &target);
     let mut list = List::new();
@@ -34,7 +29,7 @@ pub(crate) fn listing(
             .map(|entry| entry.path.clone())
             .collect();
         let skip = sections.first().cloned();
-        fill(&mut list, &root, 1, false, skip.as_deref(), docs, loader);
+        fill(&mut list, &root, 1, false, skip.as_deref(), loader);
         for tree in &sections {
             if !list.out.is_empty() {
                 list.out.push('\n');
@@ -44,14 +39,14 @@ pub(crate) fn listing(
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             list.line(&format!("{name}/  {}", counts(tree, loader)));
-            fill(&mut list, tree, 1, true, None, docs, loader);
+            fill(&mut list, tree, 1, true, None, loader);
         }
         return Ok((counts(&root, loader), list.finish()));
     }
     if !lang::within(&root, &target, loader) {
         bail!("`read` lists a directory inside the source tree only");
     }
-    fill(&mut list, &target, 1, true, None, docs, loader);
+    fill(&mut list, &target, 1, true, None, loader);
     Ok((counts(&target, loader), list.finish()))
 }
 
@@ -82,15 +77,14 @@ fn fill(
     depth: usize,
     expand: bool,
     skip: Option<&Path>,
-    docs: &[String],
     loader: &Loader,
 ) {
     let pad = "  ".repeat(depth);
-    for row in level(dir, skip, docs, loader) {
+    for row in level(dir, skip, loader) {
         if !row.dir {
             list.line(&format!("{pad}{}  {}", row.label(), row.size));
         } else if expand {
-            expand_one(list, &row, depth, docs, loader);
+            expand_one(list, &row, depth, loader);
         } else {
             list.line(&format!(
                 "{pad}{}/  {}",
@@ -102,8 +96,8 @@ fn fill(
 }
 
 // A child directory, one level deep: few files are listed, many are counted.
-fn expand_one(list: &mut List, dir: &Entry, depth: usize, docs: &[String], loader: &Loader) {
-    let rows = level(&dir.path, None, docs, loader);
+fn expand_one(list: &mut List, dir: &Entry, depth: usize, loader: &Loader) {
+    let rows = level(&dir.path, None, loader);
     let files: Vec<&Entry> = rows.iter().filter(|row| !row.dir).collect();
     let dirs: Vec<&Entry> = rows.iter().filter(|row| row.dir).collect();
     let pad = "  ".repeat(depth);
@@ -130,135 +124,51 @@ fn expand_one(list: &mut List, dir: &Entry, depth: usize, docs: &[String], loade
     }
 }
 
-// One level's entries with the level's own verdict applied: a level whose documents are all newer than everything beside them keeps no stamps and marks the documents instead.
-fn level(dir: &Path, skip: Option<&Path>, docs: &[String], loader: &Loader) -> Vec<Entry> {
-    let mut rows: Vec<Entry> = loader
+fn level(dir: &Path, skip: Option<&Path>, loader: &Loader) -> Vec<Entry> {
+    loader
         .all(dir)
         .iter()
         .filter(|entry| skip.is_none_or(|skip| skip != entry.path.as_path()))
-        .map(|entry| {
-            row(
-                entry.name.clone(),
-                entry.path.clone(),
-                entry.dir,
-                docs,
-                loader,
-            )
-        })
-        .collect();
-    let current = current_docs(&rows);
-    for row in &mut rows {
-        row.tag = match row.kind {
-            Kind::Doc if current => "(latest)",
-            Kind::Pinned => "(persistent)",
-            _ => "",
-        };
-        if current {
-            row.at = None;
-        }
-    }
-    rows
+        .map(|entry| row(entry.name.clone(), entry.path.clone(), entry.dir, loader))
+        .collect()
 }
 
-// Whether the documents this level holds are newer than every other file beside them, so no stamp is needed to know they stand as written. A level holding no such document answers yes.
-fn current_docs(rows: &[Entry]) -> bool {
-    let mut oldest_doc: Option<SystemTime> = None;
-    let mut newest_other: Option<SystemTime> = None;
-    for row in rows.iter().filter(|row| !row.dir) {
-        let at = match row.at {
-            Some(at) => at,
-            None if matches!(row.kind, Kind::Pinned) => continue,
-            None => return false,
-        };
-        match row.kind {
-            Kind::Doc => oldest_doc = Some(oldest_doc.map_or(at, |old| old.min(at))),
-            Kind::Plain => newest_other = Some(newest_other.map_or(at, |old| old.max(at))),
-            Kind::Pinned => {}
-        }
-    }
-    match (oldest_doc, newest_other) {
-        (Some(doc), Some(other)) => doc > other,
-        _ => true,
-    }
-}
-
-// One entry: what it is, how big, when it was last written, and the tag its level gave it.
+// One entry: what it is, how big, and when it was last written.
 struct Entry {
     name: String,
     path: PathBuf,
     dir: bool,
-    kind: Kind,
-    // The file's last write, in the process's zone; cleared when the level vouches for its docs.
     at: Option<SystemTime>,
     size: String,
-    // `(latest)`, `(persistent)`, or nothing.
-    tag: &'static str,
 }
 
 impl Entry {
-    // The name as one line shows it: the stamp first when the level carries stamps, then the name and the tag its level gave it.
     fn label(&self) -> String {
-        let named = format!("{}{}", self.name, self.tag);
         match self.at {
-            Some(at) => format!("{}  {named}", time::stamp_at(at)),
-            None => named,
+            Some(at) => format!("{}  {}", time::stamp_at(at), self.name),
+            None => self.name.clone(),
         }
     }
 }
 
-// What one file is to the freshness rule.
-#[derive(Clone, Copy)]
-enum Kind {
-    // A document the model would have to weigh: upper case, and not one the user declared.
-    Doc,
-    // A document the user keeps current himself: never weighed, never dated.
-    Pinned,
-    // Anything else, and every directory.
-    Plain,
-}
-
-fn row(name: String, path: PathBuf, dir: bool, docs: &[String], loader: &Loader) -> Entry {
+fn row(name: String, path: PathBuf, dir: bool, loader: &Loader) -> Entry {
     if dir {
         return Entry {
             name,
             path,
             dir,
-            kind: Kind::Plain,
             at: None,
             size: String::new(),
-            tag: "",
         };
     }
     let (at, size) = facts(&path, loader);
     Entry {
-        kind: classify(&path, docs),
         name,
         path,
         dir,
         at,
         size,
-        tag: "",
     }
-}
-
-// What one name is to the freshness rule: a document is a file its language does not call source; only the stem is compared with the configured ones. Upper case means no lower-case letter and at least one upper-case one.
-fn classify(path: &Path, docs: &[String]) -> Kind {
-    let Some(one) = lang::owner(path) else {
-        return Kind::Plain;
-    };
-    if one.source {
-        return Kind::Plain;
-    }
-    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-        return Kind::Plain;
-    };
-    if docs.iter().any(|doc| doc == stem) {
-        return Kind::Pinned;
-    }
-    let mut letters = stem.chars().filter(char::is_ascii_alphabetic);
-    let head = letters.next().is_some_and(|c| c.is_ascii_uppercase());
-    let rest = letters.all(|c| c.is_ascii_uppercase());
-    if head && rest { Kind::Doc } else { Kind::Plain }
 }
 
 // A file's stamp and its line count, read in 8 KiB blocks so a wide level never holds a whole file per name. A raised stop ends the scan, so a stopped listing stops here.

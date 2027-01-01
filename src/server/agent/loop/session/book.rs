@@ -25,9 +25,7 @@ use crate::server::config::{
     KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES, KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF,
     KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT, KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_DEEP_MAX,
     KEY_CONFIG_SERVER_AGENT_TOOLS_GREP_FOLD_MAX, KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_BYTES,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS,
-    KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT,
+    KEY_CONFIG_SERVER_AGENT_TOOLS_OUTPUT_MAX_LINES, KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT,
 };
 #[cfg(feature = "browser")]
 use crate::server::config::{
@@ -165,12 +163,6 @@ impl Loop {
             default_budget: cfg
                 .get(KEY_CONFIG_SERVER_AGENT_SUBAGENT_MAX_TOOL_CALLS)
                 .clamp(0, u32::MAX as i64) as u32,
-            persistent_docs: cfg
-                .get(KEY_CONFIG_SERVER_AGENT_TOOLS_READ_PERSISTENT_DOCS)
-                .iter()
-                .map(|doc| doc.trim().to_ascii_uppercase())
-                .filter(|doc| !doc.is_empty())
-                .collect(),
             lang_support: cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_FS_LANG_SUPPORT),
             audit_yourself: cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_AUDIT_YOURSELF),
             auditor,

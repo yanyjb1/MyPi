@@ -215,7 +215,6 @@ pub struct Defaults {
     pub aliases: BTreeMap<String, String>,
     pub models: Models,
     pub default_budget: u32,
-    pub persistent_docs: Arc<[String]>,
     pub lang_support: bool,
     pub audit_yourself: bool,
     pub auditor: Option<Arc<dyn Auditor>>,
