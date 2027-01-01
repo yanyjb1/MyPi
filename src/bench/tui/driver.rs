@@ -527,8 +527,8 @@ mod unix {
         ws_ypixel: u16,
     }
 
-    // openpty lives in libutil on Linux and in libSystem on Apple; Android API 21 lacks both libutil and openpty, so it falls back to /dev/null.
-    #[cfg(target_os = "linux")]
+    // openpty lives in libutil on Linux/FreeBSD and in libSystem on Apple; Android API 21 lacks both libutil and openpty, so it falls back to /dev/null.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[link(name = "util")]
     unsafe extern "C" {
         fn openpty(
@@ -539,7 +539,10 @@ mod unix {
             winp: *const Winsize,
         ) -> i32;
     }
-    #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_os = "linux", target_os = "freebsd", target_os = "android"))
+    ))]
     unsafe extern "C" {
         fn openpty(
             amaster: *mut i32,

@@ -95,6 +95,11 @@ jobs:
             features: nodefault
             asset: mypi-ohos-arm64.tar.gz
             bench: false
+          - target: x86_64-unknown-freebsd
+            os: ubuntu-latest
+            features: default
+            asset: mypi-freebsd-x86_64.tar.gz
+            bench: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -114,7 +119,7 @@ jobs:
         run: echo "MYPI_GIT_HASH=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
 
       - name: Cross toolchain
-        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'riscv64gc-unknown-linux-musl' || matrix.target == 'armv7-unknown-linux-musleabihf' || matrix.target == 'loongarch64-unknown-linux-gnu' || matrix.target == 'aarch64-linux-android'
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-unknown-linux-musl' || matrix.target == 'i686-unknown-linux-musl' || matrix.target == 'riscv64gc-unknown-linux-musl' || matrix.target == 'armv7-unknown-linux-musleabihf' || matrix.target == 'loongarch64-unknown-linux-gnu' || matrix.target == 'aarch64-linux-android' || matrix.target == 'x86_64-unknown-freebsd'
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
