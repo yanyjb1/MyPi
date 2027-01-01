@@ -112,7 +112,9 @@ fn resolve_target(raw: &str, dir: &Cwd) -> Option<String> {
     }
     let abs = match dir {
         Cwd::Known(base) => cwd::resolve_lexical(base, raw),
-        Cwd::Tainted if cwd::is_absolute(raw) => cwd::resolve_lexical(std::path::Path::new("/"), raw),
+        Cwd::Tainted if cwd::is_absolute(raw) => {
+            cwd::resolve_lexical(std::path::Path::new("/"), raw)
+        }
         Cwd::Tainted => return None,
     };
     Some(abs.to_string_lossy().into_owned())

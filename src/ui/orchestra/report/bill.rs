@@ -7,8 +7,8 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use crate::ui::session::Frame;
 use crate::ui::session::Endpoint;
+use crate::ui::session::Frame;
 use crate::ui::session::Session;
 
 use super::super::checkpoint::Checkpoint;

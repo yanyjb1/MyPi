@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::ui::session::Frame;
-use crate::ui::session::Endpoint;
 use crate::platform::mem;
+use crate::ui::session::Endpoint;
+use crate::ui::session::Frame;
 use crate::ui::session::Session;
 
 // How long a question waits for its answer before the connection is called dead.
