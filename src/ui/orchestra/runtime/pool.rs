@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 
 use anyhow::{Result, bail};
 
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Endpoint;
 
 use super::driver::WorkerConn;
 

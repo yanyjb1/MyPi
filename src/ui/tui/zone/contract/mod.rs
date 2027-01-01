@@ -21,5 +21,5 @@ pub use size::TermSize;
 pub use zone::Zone;
 
 // The wire's frame and the session's window, named here so that no zone reaches past this file.
-pub use crate::ipc::contract::Frame;
+pub use crate::ui::session::Frame;
 pub use crate::ui::session::Structure;

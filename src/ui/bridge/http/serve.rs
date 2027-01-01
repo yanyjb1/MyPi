@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 
 use super::host;
 use super::local;

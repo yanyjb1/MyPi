@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 use crate::ui::session::Session;
 use crate::ui::tui::signal;
 use crate::ui::tui::term;

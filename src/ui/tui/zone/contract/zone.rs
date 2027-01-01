@@ -11,7 +11,7 @@ use super::memo::Memo;
 use super::outcome::Outcome;
 use super::shared::Shared;
 use super::size::TermSize;
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 use crate::ui::tui::action::Action;
 
 // A major zone. The app only ever sees this.

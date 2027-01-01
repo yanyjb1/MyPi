@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Endpoint;
 
 use crate::platform::proc::{Origin, Process};
 use crate::ui::bridge::Manifest;

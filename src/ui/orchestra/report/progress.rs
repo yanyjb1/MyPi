@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use unicode_width::UnicodeWidthChar;
 
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Endpoint;
 
 use super::super::checkpoint::Checkpoint;
 use super::super::spec::Experiment;

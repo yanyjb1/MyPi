@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 
 use super::outcome::ZoneId;
 

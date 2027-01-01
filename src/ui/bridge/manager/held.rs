@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::ipc::contract::Frame;
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Frame;
+use crate::ui::session::Endpoint;
 use crate::platform::mem;
 use crate::ui::session::Session;
 

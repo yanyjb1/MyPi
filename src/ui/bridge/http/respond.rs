@@ -4,7 +4,7 @@ use std::net::TcpStream;
 
 use serde_json::Value;
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 use crate::platform::http::server;
 
 // One whole answer: sent with connection keep-alive or close depending on client request.

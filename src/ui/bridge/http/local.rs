@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 
 // How many names one listing carries; a longer directory offers no more.
 const MAX: usize = 2000;

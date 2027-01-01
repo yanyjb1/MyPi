@@ -4,5 +4,7 @@ mod session;
 mod structure;
 mod up;
 
+pub use crate::ipc::contract::Frame;
+pub use crate::ipc::endpoint::Endpoint;
 pub use session::Session;
 pub use structure::{Structure, Turn, ranges_of};

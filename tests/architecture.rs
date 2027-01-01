@@ -131,7 +131,6 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "ansi",
             "git",
             "i18n",
-            "ipc::contract",
             "platform",
             "ui::session",
         ],
@@ -140,16 +139,13 @@ const ALLOWED: &[(&str, &[&str])] = &[
         "ui::bridge",
         &[
             "git",
-            "ipc::client",
-            "ipc::contract",
-            "ipc::endpoint",
             "platform",
             "ui::session",
         ],
     ),
     (
         "ui::orchestra",
-        &["ipc::contract", "ipc::endpoint", "platform", "ui::session"],
+        &["platform", "ui::session"],
     ),
     // The built-in benchmark driver wires the local server and headless TUI together.
     (

@@ -119,7 +119,7 @@ fn handle_text(
 }
 
 fn start_watch(
-    frame: &crate::ipc::contract::Frame,
+    frame: &crate::ui::session::Frame,
     adapter: &Adapter,
     hub: &Hub,
     tab: &str,

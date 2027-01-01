@@ -5,8 +5,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 
-use crate::ipc::contract::Frame;
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Frame;
+use crate::ui::session::Endpoint;
 use crate::ui::session::Session;
 
 use super::super::spec::RoleSpec;

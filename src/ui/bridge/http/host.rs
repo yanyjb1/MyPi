@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::ipc::contract::Frame;
+use crate::ui::session::Frame;
 use crate::ui::bridge::manager::Hub;
 
 use super::respond;

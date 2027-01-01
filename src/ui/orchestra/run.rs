@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Endpoint;
 
 use super::checkpoint::{Checkpoint, PendingCall, UndeliveredEvent};
 use super::exec;

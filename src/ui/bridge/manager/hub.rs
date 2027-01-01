@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::ipc::endpoint::Endpoint;
+use crate::ui::session::Endpoint;
 
 use super::held::Held;
 
