@@ -66,6 +66,21 @@ impl Diff {
     }
 }
 
+// Connected is the default: insert a seam only when old-file line numbers actually skip.
+fn push_line(out: &mut Vec<Diff>, prev_old: &mut Option<usize>, line: Diff) {
+    if matches!(line.sign, Sign::Same | Sign::Gone) {
+        if let (Some(prev), Some(curr)) = (*prev_old, line.at)
+            && curr > prev + 1
+        {
+            out.push(Diff::seam());
+        }
+        if line.at.is_some() {
+            *prev_old = line.at;
+        }
+    }
+    out.push(line);
+}
+
 // The call as it arrives: the text going, then the text coming; batched ranges are told apart by an ellipsis.
 fn streaming(b: &ToolBlock<'_>) -> Vec<Row> {
     let items = b.args.items("edits");
@@ -86,56 +101,39 @@ fn streaming(b: &ToolBlock<'_>) -> Vec<Row> {
 
 // A splice's memo: one segment per range, drawn top to bottom by the line each one names.
 fn segments(details: &Value, result_text: &str, syntax: &Syntax) -> Option<Vec<Row>> {
-    let mut list: Vec<(&Value, usize, Vec<Diff>)> = details
+    let mut list: Vec<(&Value, usize)> = details
         .get("segments")?
         .as_array()?
         .iter()
-        .map(|seg| {
-            let first = usize_of(seg, "fromLine");
-            let at_line = usize_of(seg, "atLine");
-            let before = side(seg, "before", true, Sign::Same);
-            let deletions = side(seg, "old", false, Sign::Gone).unwrap_or_default();
-            let insertions = side(seg, "new", false, Sign::Came).unwrap_or_default();
-            let after = side(seg, "after", true, Sign::Same);
-            let mut diffs = Vec::new();
-            let mut next = None;
-            if let Some(lines) = before {
-                next = lines.last().and_then(|line| line.at).map(|at| at + 1);
-                diffs.extend(lines);
-            }
-            if first > 0 && next.is_some_and(|after| first > after) {
-                diffs.push(Diff::seam());
-            }
-            let last = insertions
-                .last()
-                .map_or(at_line, |line| line.at.unwrap_or(0));
-            diffs.extend(deletions);
-            diffs.extend(insertions);
-            if let Some(lines) = after {
-                if lines
-                    .first()
-                    .is_some_and(|line| line.at.is_some_and(|at| at > last))
-                {
-                    diffs.push(Diff::seam());
-                }
-                diffs.extend(lines);
-            }
-            (seg, first, diffs)
-        })
+        .map(|seg| (seg, usize_of(seg, "fromLine")))
         .collect();
     if list.is_empty() {
         return None;
     }
-    list.sort_by_key(|(_, first, _)| *first);
+    list.sort_by_key(|(_, first)| *first);
+
     let mut width = GUTTER_MIN;
-    for (seg, first, diffs) in &list {
-        for at in [*first, usize_of(seg, "atLine")] {
+    let mut built: Vec<(&Value, usize, Vec<Diff>)> = Vec::with_capacity(list.len());
+    let mut prev_old: Option<usize> = None;
+    for (seg, first) in list {
+        for at in [first, usize_of(seg, "atLine")] {
             width = width.max(at.to_string().len());
         }
-        for line in diffs {
-            width = width.max(line.at.unwrap_or(0).to_string().len());
+        let mut diffs = Vec::new();
+        for group in [
+            side(seg, "before", true, Sign::Same),
+            side(seg, "old", false, Sign::Gone),
+            side(seg, "new", false, Sign::Came),
+            side(seg, "after", true, Sign::Same),
+        ] {
+            for line in group.unwrap_or_default() {
+                width = width.max(line.at.unwrap_or(0).to_string().len());
+                push_line(&mut diffs, &mut prev_old, line);
+            }
         }
+        built.push((seg, first, diffs));
     }
+
     let mut rows: Vec<Row> = Vec::new();
     for (_, warn) in notices(result_text).filter(|(err, _)| !err) {
         rows.push(Row::line(vec![
@@ -143,20 +141,25 @@ fn segments(details: &Value, result_text: &str, syntax: &Syntax) -> Option<Vec<R
             Run::fixed(warn, fixed::WARN),
         ]));
     }
-    for (at, (seg, first, diffs)) in list.into_iter().enumerate() {
-        if at > 0 {
+    for (at, (seg, first, mut diffs)) in built.into_iter().enumerate() {
+        if at > 0 && diffs.is_empty() {
             rows.push(seam());
         }
-        let spans = Spans::from_value(Some(seg), syntax);
-        let seg_rows = lay(diffs, width, &spans, false);
         let verdict = seg
             .opt_str("error")
             .map(str::trim)
             .filter(|said| !said.is_empty());
+        let spans = Spans::from_value(Some(seg), syntax);
         let Some(verdict) = verdict else {
-            rows.extend(seg_rows);
+            rows.extend(lay(diffs, width, &spans, false));
             continue;
         };
+        if matches!(diffs.first(), Some(line) if line.sign == Sign::Same && line.text == "…" && line.at.is_none())
+        {
+            diffs.remove(0);
+            rows.push(seam());
+        }
+        let seg_rows = lay(diffs, width, &spans, false);
         let ink = fixed::ERR;
         let loc = segment_loc(seg, first);
         let header = if loc.is_empty() {

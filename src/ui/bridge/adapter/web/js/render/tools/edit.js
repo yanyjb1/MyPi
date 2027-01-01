@@ -92,24 +92,39 @@ function buildSpliceView(list, resultText) {
     box.append(peekCard("warn", "Splice warning", "", notice.said));
   }
 
-  ordered.forEach((seg, at) => {
-    if (at > 0) {
-      const seam = document.createElement("div");
-      seam.className = "splice-seam";
-      seam.textContent = "…";
-      box.append(seam);
+  // Connected is the default: insert a seam only when old-file line numbers actually skip.
+  let prevOld = null;
+  const pushRow = (rows, row, oldAt) => {
+    if (oldAt != null) {
+      if (prevOld != null && oldAt > prevOld + 1) rows.push({ text: "…", cls: "seam" });
+      prevOld = oldAt;
     }
+    rows.push(row);
+  };
+  const appendSeam = () => {
+    const seam = document.createElement("div");
+    seam.className = "splice-seam";
+    seam.textContent = "…";
+    box.append(seam);
+  };
 
+  ordered.forEach((seg, at) => {
     const segRows = [];
     const spans = spansOf(seg);
-    for (const line of side(seg.before)) segRows.push(contextRow(line, width, spans));
-    for (const line of side({ lines: seg.old })) segRows.push(diffRow("-", line.at, line.text, null, width));
-    for (const line of side({ lines: seg.new })) segRows.push(diffRow("+", line.at, line.text, null, width));
-    for (const line of side(seg.after)) segRows.push(contextRow(line, width, spans));
+    for (const line of side(seg.before)) pushRow(segRows, contextRow(line, width, spans), line.at);
+    for (const line of side({ lines: seg.old })) pushRow(segRows, diffRow("-", line.at, line.text, null, width), line.at);
+    for (const line of side({ lines: seg.new })) pushRow(segRows, diffRow("+", line.at, line.text, null, width), null);
+    for (const line of side(seg.after)) pushRow(segRows, contextRow(line, width, spans), line.at);
+
+    if (at > 0 && !segRows.length) appendSeam();
 
     const hasErr = typeof seg.error === "string" && seg.error.trim();
     const isRejected = seg.state === "rejected";
     if (hasErr || isRejected) {
+      if (segRows.length && segRows[0].cls === "seam") {
+        segRows.shift();
+        appendSeam();
+      }
       const group = document.createElement("div");
       group.className = "splice-seg is-error";
       if (segRows.length) group.append(lines(segRows));
