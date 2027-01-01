@@ -53,6 +53,11 @@ pub fn run(options: Options) -> Result<()> {
         "mypi: webui at that same address (files in {})",
         options.webui.dir().display()
     );
+    if options.lan {
+        eprintln!(
+            "mypi: warning: --lan binds without authentication; use only on a trusted network"
+        );
+    }
 
     let programs = start_adapters(&options);
 
