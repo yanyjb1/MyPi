@@ -4,11 +4,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::platform::proc::{Origin, Process};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RoleInfo {
@@ -87,7 +89,7 @@ impl fmt::Display for JudgeError {
 }
 
 pub(crate) struct Judge {
-    child: Child,
+    process: Process,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
 }
@@ -100,19 +102,16 @@ impl Judge {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        let mut child = command
-            .spawn()
+        let process = Process::spawn(Origin::Frontend, &mut command)
             .map_err(|e| JudgeError::SpawnFailed(format!("`{cmd}`: {e}")))?;
-        let stdin = child
-            .stdin
-            .take()
+        let stdin = process
+            .take_stdin()
             .ok_or_else(|| JudgeError::SpawnFailed("judge stdin unavailable".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
+        let stdout = process
+            .take_stdout()
             .ok_or_else(|| JudgeError::SpawnFailed("judge stdout unavailable".to_string()))?;
         Ok(Judge {
-            child,
+            process,
             stdin: Some(stdin),
             stdout: BufReader::new(stdout),
         })
@@ -160,32 +159,26 @@ impl Judge {
     }
 
     fn poll_exit_status(&mut self, wait: Duration) -> Option<String> {
-        let deadline = Instant::now() + wait;
-        loop {
-            if let Ok(Some(status)) = self.child.try_wait() {
-                return Some(status.to_string());
-            }
-            if Instant::now() >= deadline {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        self.process
+            .wait_timeout(wait)
+            .ok()
+            .flatten()
+            .map(|status| status.to_string())
     }
 }
 
 impl Drop for Judge {
     fn drop(&mut self) {
         self.stdin.take();
-        let deadline = Instant::now() + Duration::from_millis(200);
-        while Instant::now() < deadline {
-            if self.child.try_wait().ok().flatten().is_some() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        if self.child.try_wait().ok().flatten().is_none() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        if self
+            .process
+            .wait_timeout(Duration::from_millis(200))
+            .ok()
+            .flatten()
+            .is_none()
+        {
+            self.process.stop();
+            let _ = self.process.wait();
         }
     }
 }
