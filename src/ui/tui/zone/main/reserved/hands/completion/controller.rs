@@ -65,6 +65,7 @@ impl CompletionService {
     fn close(&mut self) {
         self.popup.close();
         self.last_word = None;
+        self.scan.clear();
     }
 
     fn refresh_last(&mut self) {

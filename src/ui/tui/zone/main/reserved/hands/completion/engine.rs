@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::display_width;
@@ -39,7 +40,7 @@ pub struct Look<'a> {
 
 #[derive(Default)]
 pub struct Scan {
-    dirs: HashMap<PathBuf, Vec<Entry>>,
+    dirs: HashMap<PathBuf, (Option<SystemTime>, Vec<Entry>)>,
 }
 
 struct Entry {
@@ -49,10 +50,21 @@ struct Entry {
 }
 
 impl Scan {
+    pub fn clear(&mut self) {
+        self.dirs.clear();
+    }
+
     fn entries(&mut self, dir: &Path) -> &[Entry] {
-        self.dirs
-            .entry(dir.to_path_buf())
-            .or_insert_with(|| list(dir))
+        let modified = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
+        let fresh = modified.is_some()
+            && self
+                .dirs
+                .get(dir)
+                .is_some_and(|(cached, _)| *cached == modified);
+        if !fresh {
+            self.dirs.insert(dir.to_path_buf(), (modified, list(dir)));
+        }
+        &self.dirs[dir].1
     }
 }
 
