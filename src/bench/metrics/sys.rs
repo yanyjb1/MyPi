@@ -16,7 +16,7 @@ pub(crate) fn process_cpu_ms(pid: u32) -> Option<f64> {
 
 // Measure the calling thread's cumulative CPU time in microseconds.
 pub(crate) fn thread_cpu_us() -> Option<u64> {
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     {
         #[repr(C)]
         struct Timespec {
@@ -30,8 +30,6 @@ pub(crate) fn thread_cpu_us() -> Option<u64> {
         const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
         #[cfg(target_os = "macos")]
         const CLOCK_THREAD_CPUTIME_ID: i32 = 16;
-        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
-        return None;
 
         let mut ts = Timespec {
             tv_sec: 0,
@@ -47,7 +45,12 @@ pub(crate) fn thread_cpu_us() -> Option<u64> {
     {
         win32::read_thread_cpu_us()
     }
-    #[cfg(not(any(unix, target_os = "windows")))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "windows"
+    )))]
     {
         None
     }

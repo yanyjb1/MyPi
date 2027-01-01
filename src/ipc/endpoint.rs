@@ -118,7 +118,7 @@ pub fn runtime_dir() -> PathBuf {
     dir
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 fn platform_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
