@@ -118,3 +118,16 @@ pub fn grow(slot: &mut SlotKind, body: &str) -> Option<usize> {
     text.grow(body);
     Some(from)
 }
+
+// Merge syntax spans for a newly closed fenced code block into the open text product.
+pub fn paint_spans(
+    slot: &mut SlotKind,
+    value: &serde_json::Value,
+    syntax: &crate::ui::tui::theme::Syntax,
+) -> Option<usize> {
+    let held = slot.held_mut()?;
+    let Some(Product::Text(text)) = held.product.as_mut() else {
+        return None;
+    };
+    text.paint_spans(value, syntax)
+}

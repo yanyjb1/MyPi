@@ -6,6 +6,8 @@ mod graph;
 mod highlight;
 mod outline;
 
+pub(crate) use highlight::{ClosedFence, FenceWatch};
+
 // The suffixes this sorter answers to.
 pub(crate) const SUFFIXES: &[&str] = &["md", "markdown"];
 

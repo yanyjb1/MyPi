@@ -11,16 +11,19 @@ pub(crate) static HIGHLIGHT: Highlight = Highlight {
 };
 
 fn scan(text: &str, _path: &Path) -> Vec<Stained> {
-    let raw: Vec<&str> = text.lines().collect();
     let mut out: Vec<Stained> = Vec::new();
-    let mut fence: Option<Open> = None;
-    for (at, line) in raw.iter().enumerate() {
-        let number = at + 1;
-        if fence.is_some() {
-            let open = fence.as_ref().expect("an open fence");
-            if super::outline::closes(line, open.mark, open.run) {
-                let open = fence.take().expect("an open fence");
-                out.extend(open.stains(&raw[open.from..at]));
+    let mut watch = FenceWatch::default();
+    for line in text.lines() {
+        match watch.step_line(line) {
+            LineEvent::Prose(number) => line_spans(number, line, &mut out),
+            LineEvent::Open(number) => out.push(Stained {
+                line: number,
+                from: lead(line).col,
+                to: width(line),
+                ink: Ink::Punctuation,
+            }),
+            LineEvent::Closed(number, fence) => {
+                out.extend(fence.stains());
                 out.push(Stained {
                     line: number,
                     from: lead(line).col,
@@ -28,28 +31,11 @@ fn scan(text: &str, _path: &Path) -> Vec<Stained> {
                     ink: Ink::Punctuation,
                 });
             }
-            continue;
+            LineEvent::Body => {}
         }
-        if let Some((mark, run)) = super::outline::fence(line) {
-            out.push(Stained {
-                line: number,
-                from: lead(line).col,
-                to: width(line),
-                ink: Ink::Punctuation,
-            });
-            fence = Some(Open {
-                mark,
-                run,
-                line: number,
-                from: at + 1,
-                name: super::outline::info(line, mark),
-            });
-            continue;
-        }
-        line_spans(number, line, &mut out);
     }
-    if let Some(open) = fence {
-        out.extend(open.stains(&raw[open.from.min(raw.len())..]));
+    if let Some(fence) = watch.finish() {
+        out.extend(fence.stains());
     }
     out
 }
@@ -79,18 +65,16 @@ fn runs(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-// One open fence: its mark, its run, the line it opened on, the first body line, and the language its head named.
-struct Open {
-    mark: char,
-    run: usize,
+// A closed (or flushed) fenced code block, ready to highlight outside any lock.
+pub(crate) struct ClosedFence {
     line: usize,
-    from: usize,
     name: Option<String>,
+    lines: Vec<String>,
 }
 
-impl Open {
+impl ClosedFence {
     // The body's stains, asked of the language the fence named, in the whole text's own line numbers; nothing when the fence named none, when no language answers to that name, when the named one knows no syntax, or when it is this language itself, since a document inside a document ends there.
-    fn stains(&self, lines: &[&str]) -> Vec<Stained> {
+    pub(crate) fn stains(&self) -> Vec<Stained> {
         let Some(name) = self.name.as_deref() else {
             return Vec::new();
         };
@@ -103,11 +87,95 @@ impl Open {
         let Some(highlight) = inner.highlight else {
             return Vec::new();
         };
-        let mut stains = (highlight.scan)(&lines.join("\n"), &fence_path(inner, name));
+        let refs: Vec<&str> = self.lines.iter().map(String::as_str).collect();
+        let mut stains = (highlight.scan)(&refs.join("\n"), &fence_path(inner, name));
         for span in &mut stains {
             span.line += self.line;
         }
         stains
+    }
+}
+
+enum LineEvent {
+    Prose(usize),
+    Open(usize),
+    Body,
+    Closed(usize, ClosedFence),
+}
+
+// Single source of truth for Markdown fence tracking: used both incrementally by the relay and whole-text by `scan`.
+#[derive(Default)]
+pub(crate) struct FenceWatch {
+    partial: String,
+    line: usize,
+    open: Option<OpenBuf>,
+}
+
+struct OpenBuf {
+    mark: char,
+    run: usize,
+    line: usize,
+    name: Option<String>,
+    lines: Vec<String>,
+}
+
+impl FenceWatch {
+    pub(crate) fn push(&mut self, chunk: &str) -> Vec<ClosedFence> {
+        self.partial.push_str(chunk);
+        let mut closed = Vec::new();
+        while let Some(pos) = self.partial.find('\n') {
+            let mut line: String = self.partial.drain(..=pos).collect();
+            if line.ends_with('\n') {
+                line.pop();
+            }
+            if line.ends_with('\r') {
+                line.pop();
+            }
+            if let LineEvent::Closed(_, fence) = self.step_line(&line) {
+                closed.push(fence);
+            }
+        }
+        closed
+    }
+
+    fn step_line(&mut self, line: &str) -> LineEvent {
+        self.line += 1;
+        let number = self.line;
+        if let Some(open) = self.open.as_mut() {
+            if super::outline::closes(line, open.mark, open.run) {
+                let done = self.open.take().expect("open fence checked");
+                return LineEvent::Closed(
+                    number,
+                    ClosedFence {
+                        line: done.line,
+                        name: done.name,
+                        lines: done.lines,
+                    },
+                );
+            }
+            open.lines.push(line.to_string());
+            return LineEvent::Body;
+        }
+        if let Some((mark, run)) = super::outline::fence(line) {
+            self.open = Some(OpenBuf {
+                mark,
+                run,
+                line: number,
+                name: super::outline::info(line, mark),
+                lines: Vec::new(),
+            });
+            return LineEvent::Open(number);
+        }
+        LineEvent::Prose(number)
+    }
+
+    fn finish(self) -> Option<ClosedFence> {
+        let open = self.open?;
+        Some(ClosedFence {
+            line: open.line,
+            name: open.name,
+            lines: open.lines,
+        })
     }
 }
 

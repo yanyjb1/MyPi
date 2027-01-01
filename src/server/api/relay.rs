@@ -11,6 +11,7 @@ use crate::ipc::contract::{Frame, Text};
 use crate::platform::mem;
 use crate::server::agent::contract::message::Usage;
 use crate::server::agent::r#loop::{Element, Event, Stream, ToolEvent};
+use crate::server::agent::tools::fs::lang;
 
 // One write's result, ready to be said on the session stream.
 pub(crate) struct Signal {
@@ -50,6 +51,8 @@ struct State {
     // The viewer that put a message in the slot, waiting for the turn it opens.
     pending: HashMap<i64, String>,
     buffers: HashMap<i64, Vec<Arc<Frame>>>,
+    // Per-session open fence watchers for streaming prose blocks, cleared on block boundaries.
+    fences: HashMap<(i64, &'static str), lang::FenceWatch>,
     // The sessions a connection followed at the last change.
     watched: HashSet<i64>,
 }
@@ -389,11 +392,14 @@ impl Relay {
 
         match element {
             Element::Stream(stream) => {
+                let mut closed_fences = Vec::new();
                 let (kind, extra) = match stream {
                     Stream::Text { text, usage } => {
+                        closed_fences = self.push_fence(session, "text", &text);
                         ("text", json!({"text": text, "usage": bill(usage)}))
                     }
                     Stream::Thinking { text, usage } => {
+                        closed_fences = self.push_fence(session, "thinking", &text);
                         ("thinking", json!({"text": text, "usage": bill(usage)}))
                     }
                     Stream::Arguments {
@@ -405,12 +411,28 @@ impl Relay {
                         "arguments",
                         json!({"call_id": call_id, "name": name, "text": text, "usage": bill(usage)}),
                     ),
-                    Stream::Boundary => ("boundary", json!({})),
+                    Stream::Boundary => {
+                        self.clear_fences(session);
+                        ("boundary", json!({}))
+                    }
                     Stream::Wake(text) => ("wake", json!({"text": text})),
                 };
                 self.stream(session, turn, opened_by, kind, extra);
+                for fence in closed_fences {
+                    let stains = fence.stains();
+                    if !stains.is_empty() {
+                        self.stream(
+                            session,
+                            turn,
+                            opened_by,
+                            "spans",
+                            json!({"target": kind, "spans": lang::spans(&stains)}),
+                        );
+                    }
+                }
             }
             Element::Tool(tool) => {
+                self.clear_fences(session);
                 let (kind, extra) = match tool {
                     ToolEvent::Start {
                         call_id,
@@ -516,6 +538,7 @@ impl Relay {
                 .unwrap_or((0, "submit"));
             state.buffers.remove(&session);
             if closed {
+                state.fences.retain(|(sid, _), _| *sid != session);
                 let entry = state.closed_turns.entry(session).or_insert(turn);
                 if turn > *entry {
                     *entry = turn;
@@ -544,6 +567,18 @@ impl Relay {
             false,
         );
         mem::reclaim();
+    }
+
+    fn push_fence(&self, session: i64, kind: &'static str, text: &str) -> Vec<lang::ClosedFence> {
+        self.state()
+            .fences
+            .entry((session, kind))
+            .or_default()
+            .push(text)
+    }
+
+    fn clear_fences(&self, session: i64) {
+        self.state().fences.retain(|(sid, _), _| *sid != session);
     }
 
     fn turn_of(&self, session: i64) -> (i64, &'static str) {

@@ -50,6 +50,26 @@ impl Text {
         self.segs.extend(cuts.into_iter().map(|cut| cut.seg));
     }
 
+    // Merge newly received spans for a closed fence and refresh affected segments; returns the first segment index to re-lay.
+    pub fn paint_spans(
+        &mut self,
+        value: &serde_json::Value,
+        syntax: &crate::ui::tui::theme::Syntax,
+    ) -> Option<usize> {
+        let first_line = Arc::make_mut(&mut self.spans).merge_value(Some(value), syntax)?;
+        let mut touched: Option<usize> = None;
+        for (idx, seg) in self.segs.iter_mut().enumerate() {
+            seg.spans = Arc::clone(&self.spans);
+            if touched.is_none()
+                && seg.kind == segment::Kind::Code
+                && seg.first + seg.source.lines().count() > first_line
+            {
+                touched = Some(idx);
+            }
+        }
+        touched.or_else(|| (!self.segs.is_empty()).then_some(0))
+    }
+
     pub fn segs(&self) -> &[Segment] {
         &self.segs
     }

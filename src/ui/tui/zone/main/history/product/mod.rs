@@ -16,5 +16,5 @@ mod wake;
 
 pub(crate) use opts::Opts;
 pub(crate) use pin::esc_row;
-pub(crate) use products::{Phase, Product, Shape, grow, of, shape_of};
+pub(crate) use products::{Phase, Product, Shape, grow, of, paint_spans, shape_of};
 pub(crate) use todo::{Task, TodoPanel};

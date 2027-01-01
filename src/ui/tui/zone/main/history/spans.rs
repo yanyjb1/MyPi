@@ -25,12 +25,20 @@ impl Spans {
     // The spans under a value's `spans` key (or one nested level under `spans`); one bad entry is skipped.
     pub fn from_value(value: Option<&Value>, syntax: &Syntax) -> Spans {
         let mut spans = Spans::default();
+        spans.merge_value(value, syntax);
+        spans
+    }
+
+    // Merge additional `[line, from, to, ink]` entries into this table, returning the smallest line touched.
+    pub fn merge_value(&mut self, value: Option<&Value>, syntax: &Syntax) -> Option<usize> {
+        let mut first: Option<usize> = None;
         for (line, from, to, ink) in parse_raw_spans(value.and_then(|v| v.get("spans"))) {
             if let Some(color) = syntax.color(&ink) {
-                spans.lines.entry(line).or_default().push((from, to, color));
+                self.lines.entry(line).or_default().push((from, to, color));
+                first = Some(first.map_or(line, |prev| prev.min(line)));
             }
         }
-        spans
+        first
     }
 
     // A multi-file shape, one `path` per entry: the entries gathered under each path.

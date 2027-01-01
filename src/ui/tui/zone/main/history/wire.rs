@@ -11,7 +11,7 @@ use super::local::content::{Block, Kind, Truncation, items_of};
 use super::local::sequence::Seq;
 use super::local::slot::{Level, Life};
 use super::prefetch::Start;
-use super::product::{Task, grow};
+use super::product::{Task, grow, paint_spans};
 use super::zone::HistoryZone;
 
 use super::super::cue::FromHistory;
@@ -275,6 +275,19 @@ fn read_piece(zone: &mut HistoryZone, content: &Value) -> Option<i64> {
             if let Some(from) = grown {
                 zone.grow(num, from);
             }
+            None
+        }
+        "spans" => {
+            let block_kind = match content.str("target") {
+                "thinking" => Kind::Reasoning,
+                _ => Kind::Assistant,
+            };
+            let num = zone.seq.open_slot(block_kind)?;
+            let from = zone
+                .seq
+                .at_mut(num)
+                .and_then(|slot| paint_spans(slot, content, &zone.syntax))?;
+            zone.grow(num, from);
             None
         }
         "arguments" => {
