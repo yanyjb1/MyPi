@@ -360,7 +360,7 @@
 
   /* What this conversation has spent: nothing at all until it has spent something. */
   .mod-spend {
-    color: rgb(var(--ink-4));
+    color: rgb(var(--warn));
   }
 
   .mod-spend:empty {
