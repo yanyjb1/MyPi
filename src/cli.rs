@@ -25,6 +25,7 @@ pub struct Cli {
     // Let that door be reached from the local network (--lan).
     pub lan: bool,
     // ACP mode: `Some(None)` serves ACP over stdio; `Some(Some(cmd))` drives an external ACP agent command.
+    #[cfg(feature = "acp")]
     pub acp: Option<Option<String>>,
     // Run the benchmark suite: None = not requested, Some(None) = both halves, Some(Some(name)) = one half.
     pub bench: Option<Option<String>>,
@@ -41,8 +42,8 @@ Usage:
   mypi attach <id>                          attach the front end to a stored session
   mypi conduct <file> [--web] [--resume [dir]]
                                             conduct an experiment (<name>.orchestrator.yml / .orch.yml)
-  mypi acp [cmd]                            with no cmd: serve MyPi as an ACP v1 stdio agent;
-                                            with cmd: drive an external ACP agent with MyPi's UI
+  mypi acp [cmd]                            (requires --features acp) with no cmd: serve MyPi as an
+                                            ACP v1 stdio agent; with cmd: drive an external ACP agent
   mypi --server                             run the server alone (it exits when the last
                                             front end is gone)
   mypi --bridge [--lan]                     run the HTTP door for other front ends: the
@@ -106,6 +107,7 @@ impl Cli {
                     }
                 }
                 "--lan" => cli.lan = true,
+                #[cfg(feature = "acp")]
                 "acp" => {
                     if it.peek().is_some_and(|next| !next.starts_with('-')) {
                         cli.acp = Some(Some(it.next().unwrap()));

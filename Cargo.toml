@@ -14,6 +14,8 @@ browser = []
 image = ["dep:image"]
 # TUI 看图页：终端图像协议与图片解码。默认不编，免得所有构建都背上 ratatui-image。
 figures_in_tui = ["dep:ratatui-image", "image"]
+# ACP 协议适配层：作为 ACP v1 stdio 服务端或驱动外部 ACP Agent。默认不编，需要时加 --features acp。
+acp = []
 
 [dependencies]
 # 手写 HTTP/1.1 客户端所用的 TLS：纯 Rust，不依赖系统 OpenSSL

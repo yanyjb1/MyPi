@@ -40,6 +40,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(path) = &cli.conduct {
         return run_orchestra(path, &cli);
     }
+    #[cfg(feature = "acp")]
     if let Some(acp_target) = &cli.acp {
         return match acp_target {
             Some(acp_cmd) => run_acp_client(acp_cmd, cfg, &cli),
@@ -163,12 +164,14 @@ fn serve_bridge(root: Option<PathBuf>, endpoint: Endpoint, lan: bool) -> anyhow:
 }
 
 // `mypi acp [--db <path>]`: serve MyPi as a standard ACP v1 stdio agent over the local IPC server.
+#[cfg(feature = "acp")]
 fn run_acp_server(file: &Path, db: &Path) -> anyhow::Result<()> {
     let endpoint = ensure_server(file, db)?;
     mypi::acp::server::run(endpoint)
 }
 
 // `mypi acp "<cmd>" [--bridge [--lan]]`: drive an external ACP agent through MyPi's TUI or WebUI.
+#[cfg(feature = "acp")]
 fn run_acp_client(command: &str, cfg: Config, cli: &Cli) -> anyhow::Result<()> {
     let cwd = std::env::current_dir().context("cannot read the current directory")?;
     let kind = ipc_kind(&cfg)?;

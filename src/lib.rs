@@ -1,6 +1,7 @@
 // mypi — a terminal coding agent: session service, agent loop, TUI.
 // The module graph is a contract enforced by `tests/architecture.rs`.
 
+#[cfg(feature = "acp")]
 pub mod acp;
 pub mod ansi;
 pub mod bench;

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -12,12 +12,14 @@ use std::thread::JoinHandle;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 
+use crate::platform::proc::{Origin, Process};
+
 pub type RequestHandler = Arc<dyn Fn(Value, String, Value) + Send + Sync>;
 pub type NotificationHandler = Arc<dyn Fn(String, Value) + Send + Sync>;
 
 pub struct Wire {
     out: Mutex<Box<dyn Write + Send>>,
-    child: Mutex<Option<Child>>,
+    process: Mutex<Option<Process>>,
     next_id: AtomicI64,
     pending: Arc<Mutex<HashMap<i64, Sender<Result<Value>>>>>,
     stderr_tail: Arc<Mutex<Vec<String>>>,
@@ -43,12 +45,11 @@ impl Wire {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        let mut child = cmd
-            .spawn()
+        let process = Process::spawn(Origin::Frontend, &mut cmd)
             .with_context(|| format!("cannot spawn ACP agent `{command}`"))?;
-        let stdin = child.stdin.take().context("ACP child has no stdin")?;
-        let stdout = child.stdout.take().context("ACP child has no stdout")?;
-        let stderr = child.stderr.take().context("ACP child has no stderr")?;
+        let stdin = process.take_stdin().context("ACP child has no stdin")?;
+        let stdout = process.take_stdout().context("ACP child has no stdout")?;
+        let stderr = process.take_stderr().context("ACP child has no stderr")?;
 
         let pending: Arc<Mutex<HashMap<i64, Sender<Result<Value>>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -56,7 +57,7 @@ impl Wire {
 
         let wire = Arc::new(Self {
             out: Mutex::new(Box::new(stdin)),
-            child: Mutex::new(Some(child)),
+            process: Mutex::new(Some(process)),
             next_id: AtomicI64::new(1),
             pending: Arc::clone(&pending),
             stderr_tail: Arc::clone(&stderr_tail),
@@ -97,7 +98,7 @@ impl Wire {
             Arc::new(Mutex::new(HashMap::new()));
         let wire = Arc::new(Self {
             out: Mutex::new(Box::new(io::stdout())),
-            child: Mutex::new(None),
+            process: Mutex::new(None),
             next_id: AtomicI64::new(1),
             pending: Arc::clone(&pending),
             stderr_tail: Arc::new(Mutex::new(Vec::new())),
@@ -179,11 +180,11 @@ impl Wire {
     }
 
     pub fn shutdown(&self) {
-        if let Ok(mut guard) = self.child.lock()
-            && let Some(mut child) = guard.take()
+        if let Ok(mut guard) = self.process.lock()
+            && let Some(process) = guard.take()
         {
-            let _ = child.kill();
-            let _ = child.wait();
+            process.stop();
+            let _ = process.wait();
         }
     }
 

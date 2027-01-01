@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::acp::schema::v1::{
     CreateTerminalParams, ReadTextFileParams, TerminalIdParams, WriteTextFileParams,
 };
+use crate::platform::proc::{Origin, Process};
 
 const DEFAULT_OUTPUT_LIMIT: usize = 512 * 1024;
 
@@ -25,7 +26,7 @@ struct TerminalState {
 }
 
 struct ManagedTerminal {
-    child: Mutex<Option<Child>>,
+    process: Process,
     state: Mutex<TerminalState>,
     done_cv: Condvar,
 }
@@ -91,11 +92,10 @@ impl Host {
             cmd.env(&env.name, &env.value);
         }
 
-        let mut child = cmd
-            .spawn()
+        let process = Process::spawn(Origin::Frontend, &mut cmd)
             .with_context(|| format!("cannot spawn terminal command `{}`", params.command))?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+        let stdout = process.take_stdout();
+        let stderr = process.take_stderr();
 
         let id = format!("term-{}", self.next_term.fetch_add(1, Ordering::Relaxed));
         let limit = params
@@ -103,7 +103,7 @@ impl Host {
             .unwrap_or(DEFAULT_OUTPUT_LIMIT)
             .max(1024);
         let term = Arc::new(ManagedTerminal {
-            child: Mutex::new(Some(child)),
+            process,
             state: Mutex::new(TerminalState {
                 output: Vec::new(),
                 truncated: false,
@@ -130,33 +130,11 @@ impl Host {
         let _ = std::thread::Builder::new()
             .name(format!("acp-{id}-wait"))
             .spawn(move || {
-                loop {
-                    let exited = {
-                        let mut guard = watcher.child.lock().unwrap_or_else(|e| e.into_inner());
-                        match guard.as_mut() {
-                            Some(ch) => match ch.try_wait() {
-                                Ok(Some(status)) => {
-                                    *guard = None;
-                                    Some(status.code())
-                                }
-                                Ok(None) => None,
-                                Err(_) => {
-                                    *guard = None;
-                                    Some(None)
-                                }
-                            },
-                            None => Some(None),
-                        }
-                    };
-                    if let Some(code) = exited {
-                        let mut st = watcher.state.lock().unwrap_or_else(|e| e.into_inner());
-                        st.exited = true;
-                        st.exit_code = code;
-                        watcher.done_cv.notify_all();
-                        return;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(25));
-                }
+                let code = watcher.process.wait().ok().and_then(|s| s.code());
+                let mut st = watcher.state.lock().unwrap_or_else(|e| e.into_inner());
+                st.exited = true;
+                st.exit_code = code;
+                watcher.done_cv.notify_all();
             });
 
         Ok(json!({ "terminalId": id }))
@@ -193,14 +171,7 @@ impl Host {
 
     pub fn terminal_kill(&self, params: TerminalIdParams) -> Result<Value> {
         let term = self.get_terminal(&params.terminal_id)?;
-        if let Some(ch) = term
-            .child
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-        {
-            let _ = ch.kill();
-        }
+        term.process.stop();
         Ok(json!({}))
     }
 
@@ -210,11 +181,9 @@ impl Host {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&params.terminal_id);
-        if let Some(term) = removed
-            && let Some(mut ch) = term.child.lock().unwrap_or_else(|e| e.into_inner()).take()
-        {
-            let _ = ch.kill();
-            let _ = ch.wait();
+        if let Some(term) = removed {
+            term.process.stop();
+            let _ = term.process.wait();
         }
         Ok(json!({}))
     }
@@ -228,10 +197,8 @@ impl Host {
             .map(|(_, v)| v)
             .collect();
         for term in all {
-            if let Some(mut ch) = term.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                let _ = ch.kill();
-                let _ = ch.wait();
-            }
+            term.process.stop();
+            let _ = term.process.wait();
         }
     }
 
