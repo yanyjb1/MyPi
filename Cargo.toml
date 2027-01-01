@@ -32,7 +32,6 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 # Markdown → 事件流解析（pull 式迭代器，映射成 ratatui 的 Span/Line）
 pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
-signal-hook = "0.3"
 regex = { version = "1", default-features = false, features = ["std", "perf-literal", "unicode-case", "unicode-perl"] }
 quick-xml = "0.42"
 include_dir = "0.7.4"
@@ -41,6 +40,9 @@ include_dir = "0.7.4"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"], optional = true }
 # 图片解码：只挑常见的几种格式
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
 
 [profile.dist]
 inherits = "release"
