@@ -239,9 +239,8 @@ impl Auditor for AuditHub {
                 state.pending.remove(&cancel_id)
             };
             if let Some(p) = pending {
-                let _ = p
-                    .tx
-                    .send(AuditDecision::Deny(Some("interrupted".to_string())));
+                let _ =
+                    p.tx.send(AuditDecision::Deny(Some("interrupted".to_string())));
                 cancel_relay.signal(Signal {
                     session: cancel_session,
                     name: "audit_done",

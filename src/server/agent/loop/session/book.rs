@@ -507,9 +507,7 @@ fn start_turn(
                     Ok(turn::Stop::User) => next_start(&thread_handle)
                         .filter(|_| !thread_handle.gone.load(Ordering::Acquire))
                         .map(|n| (n.start(), n.queued())),
-                    Ok(_)
-                        if should_auto_compact(&inner, &thread_handle, last_prompt) =>
-                    {
+                    Ok(_) if should_auto_compact(&inner, &thread_handle, last_prompt) => {
                         let compact = Message::Compact {
                             retention: None,
                             focus: None,
