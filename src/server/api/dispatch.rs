@@ -282,6 +282,9 @@ impl Api {
             .as_ref()
             .map(|resolved| resolved.entry.sampling)
             .unwrap_or_default();
+        let auto_compact = resolved_model
+            .as_ref()
+            .and_then(|resolved| resolved.entry.auto_compact);
         self.ledger.book(Birth {
             session,
             provider,
@@ -292,6 +295,7 @@ impl Api {
             compact: profile.compact_instruction,
             effort: crate::server::config::Effort::Auto,
             sampling,
+            auto_compact,
             vision,
             meta,
             cwd,

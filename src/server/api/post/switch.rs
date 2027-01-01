@@ -30,6 +30,7 @@ pub(crate) fn apply(api: &Api, viewer: &str, ask: &Value) -> Result<Value, Refus
             model,
             vision: resolved.entry.vision,
             sampling: resolved.entry.sampling,
+            auto_compact: resolved.entry.auto_compact,
         },
     )?;
     Ok(json!({"model": address}))

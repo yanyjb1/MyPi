@@ -128,6 +128,16 @@ pub(super) fn parse_model(
         None | Some(Yaml::Null) => Vec::new(),
         Some(raw) => parse_multiply(raw, &key, file, notices),
     };
+    let auto_compact = match map.get("auto_compact") {
+        None | Some(Yaml::Null) => None,
+        Some(value) => match value.as_u64() {
+            Some(n) if n > 0 => Some(n),
+            _ => {
+                notices.push(warn(&key, file, "config_auto_compact_bad", "disabled"));
+                None
+            }
+        },
+    };
     let sampling = match map.get("sampling") {
         None | Some(Yaml::Null) => Sampling::default(),
         Some(raw) => parse_sampling(raw, &key, file, notices),
@@ -143,6 +153,7 @@ pub(super) fn parse_model(
         currency,
         cost,
         multiply,
+        auto_compact,
         sampling,
     })
 }

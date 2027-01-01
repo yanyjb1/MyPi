@@ -127,6 +127,9 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         .as_ref()
         .map(|resolved| resolved.entry.sampling)
         .unwrap_or_default();
+    let auto_compact = resolved_model
+        .as_ref()
+        .and_then(|resolved| resolved.entry.auto_compact);
     api.ledger().book(Birth {
         session,
         provider,
@@ -137,6 +140,7 @@ pub(crate) fn apply(api: &Api, ask: &Value) -> Result<Value, Refuse> {
         compact: resolved.compact_instruction,
         effort,
         sampling,
+        auto_compact,
         vision,
         meta: Some(archive),
         cwd,

@@ -90,6 +90,7 @@
   "config_multiply_window_bad": "window must be HH:MM-HH:MM with distinct start and end times",
   "config_multiply_context_bad": "context_above must be a non-negative integer",
   "config_multiply_empty": "multiply rule needs at least one of window or context_above",
+  "config_auto_compact_bad": "auto_compact must be an integer greater than 0",
   "config_uint_bad": "{field} must be a non-negative integer",
   "config_headers_not_list": "custom_headers must be a list",
   "config_header_not_pair": "each entry is one key and one value",

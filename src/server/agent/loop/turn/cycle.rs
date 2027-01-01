@@ -40,6 +40,7 @@ pub(crate) fn run(
     mode: Mode,
     first_turn: bool,
     closed: &mut Option<Element>,
+    last_prompt: &mut Option<u64>,
 ) -> Result<Stop> {
     let transcript = handle.transcript().clone();
     let history: Arc<dyn History> = transcript.clone();
@@ -90,6 +91,7 @@ pub(crate) fn run(
         &mut baseline,
         &mut pen,
         first_turn,
+        last_prompt,
     );
     match outcome {
         Ok(stop) => {
@@ -153,6 +155,7 @@ fn laps(
     baseline: &mut Option<u64>,
     pen: &mut Option<Arc<Pen>>,
     first_turn: bool,
+    last_prompt: &mut Option<u64>,
 ) -> Result<Stop> {
     let child = inner.source.child(handle.id);
     let mut rounds: usize = 0;
@@ -180,6 +183,7 @@ fn laps(
             ctx: call_ctx(inner, handle, history, &config),
             blocks: blocks.clone(),
         })?;
+        *last_prompt = Some(lap.usage.prompt);
         if first_lap && first_turn {
             *baseline = Some(lap.usage.prompt);
         }
@@ -266,6 +270,7 @@ fn laps(
                     compact: config.compact.clone(),
                     effort: config.effort,
                     sampling: config.sampling,
+                    auto_compact: None,
                     vision: spec.vision,
                     meta: Some(meta),
                     cwd: spec.cwd,

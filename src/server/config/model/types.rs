@@ -42,6 +42,7 @@ pub struct ModelEntry {
     pub currency: Currency,
     pub cost: Cost,
     pub multiply: Vec<MultiplyRule>,
+    pub auto_compact: Option<u64>,
     pub sampling: Sampling,
 }
 

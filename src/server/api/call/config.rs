@@ -33,6 +33,7 @@ fn entry(model: &ResolvedModel) -> Value {
         "name": entry.display_name(),
         "contextWindow": entry.context_window,
         "maxOutputTokens": entry.max_output_tokens,
+        "autoCompact": entry.auto_compact,
         "vision": entry.vision,
         "reasoningEfforts": entry
             .efforts

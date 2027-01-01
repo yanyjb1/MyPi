@@ -18,6 +18,7 @@ pub enum Change {
         vision: bool,
         // Effective sampling for the new model (model default merged with session override).
         sampling: crate::server::config::Sampling,
+        auto_compact: Option<u64>,
     },
     Cwd(PathBuf),
 }
@@ -31,6 +32,7 @@ pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Optio
             model,
             vision,
             sampling,
+            auto_compact,
         } => {
             if inner.settings.scrooge {
                 anyhow::bail!("this loop does not allow a model change mid-session");
@@ -42,6 +44,7 @@ pub(crate) fn apply(inner: &Inner, session: i64, change: Change) -> Result<Optio
                     config.model = model.clone();
                     config.effort = crate::server::config::Effort::Auto;
                     config.sampling = sampling;
+                    config.auto_compact = auto_compact;
                 }
                 // A new model is a new session for the headers: nothing minted survives the switch.
                 handle.headers.renew_session();

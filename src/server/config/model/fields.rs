@@ -21,6 +21,7 @@ pub(super) const MODEL: &[&str] = &[
     "currency",
     "cost",
     "multiply",
+    "auto_compact",
     "sampling",
 ];
 

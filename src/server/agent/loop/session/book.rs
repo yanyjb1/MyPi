@@ -52,6 +52,8 @@ pub struct Birth {
     pub effort: crate::server::config::Effort,
     // Effective sampling parameters for this session; empty leaves all fields off the wire.
     pub sampling: crate::server::config::Sampling,
+    // Prompt token threshold for automatic compaction after a normal turn finishes.
+    pub auto_compact: Option<u64>,
     // Whether this session's model takes image parts on the wire.
     pub vision: bool,
     pub meta: Option<i64>,
@@ -490,6 +492,7 @@ fn start_turn(
             let mut mode = mode;
             let mut first_turn = first;
             loop {
+                let mut last_prompt = None;
                 let outcome = turn::cycle::run(
                     &inner,
                     &thread_handle,
@@ -497,41 +500,49 @@ fn start_turn(
                     mode.clone(),
                     first_turn,
                     &mut guard.pending_close,
+                    &mut last_prompt,
                 );
                 first_turn = false;
-                match outcome {
-                    Ok(turn::Stop::User) => {
-                        if thread_handle.gone.load(Ordering::Acquire) {
-                            break;
-                        }
-                        let Some(next) = next_start(&thread_handle) else {
-                            break;
+                let next = match outcome {
+                    Ok(turn::Stop::User) => next_start(&thread_handle)
+                        .filter(|_| !thread_handle.gone.load(Ordering::Acquire))
+                        .map(|n| (n.start(), n.queued())),
+                    Ok(_)
+                        if should_auto_compact(&inner, &thread_handle, last_prompt) =>
+                    {
+                        let compact = Message::Compact {
+                            retention: None,
+                            focus: None,
                         };
-                        if let Some(el) = guard.pending_close.take() {
-                            inner.emit(thread_handle.id, el);
-                        }
-                        match open_turn(&inner, &thread_handle, next.start(), next.queued()) {
-                            Ok((next_turn, next_mode)) => {
-                                current = next_turn;
-                                mode = next_mode;
-                            }
-                            Err(e) => {
-                                crate::platform::log::error(
-                                    "loop",
-                                    format!(
-                                        "session {}: follow-up did not open: {e:#}",
-                                        thread_handle.id
-                                    ),
-                                );
-                                break;
-                            }
-                        }
+                        Some((start_of(&thread_handle, compact), false))
                     }
-                    Ok(_) => break,
+                    Ok(_) => None,
                     Err(e) => {
                         crate::platform::log::error(
                             "loop",
                             format!("session {}: turn {current} died: {e:#}", thread_handle.id),
+                        );
+                        None
+                    }
+                };
+                let Some((start, queued)) = next else {
+                    break;
+                };
+                if let Some(el) = guard.pending_close.take() {
+                    inner.emit(thread_handle.id, el);
+                }
+                match open_turn(&inner, &thread_handle, start, queued) {
+                    Ok((next_turn, next_mode)) => {
+                        current = next_turn;
+                        mode = next_mode;
+                    }
+                    Err(e) => {
+                        crate::platform::log::error(
+                            "loop",
+                            format!(
+                                "session {}: next turn did not open: {e:#}",
+                                thread_handle.id
+                            ),
                         );
                         break;
                     }
@@ -543,6 +554,16 @@ fn start_turn(
         return Err(e.into());
     }
     Ok(turn)
+}
+
+fn should_auto_compact(inner: &Inner, handle: &Handle, last_prompt: Option<u64>) -> bool {
+    !handle.gone.load(Ordering::Acquire)
+        && inner.source.child(handle.id).is_none()
+        && handle
+            .config()
+            .auto_compact
+            .zip(last_prompt)
+            .is_some_and(|(limit, used)| used > limit)
 }
 
 // A turn thread's share of the handle: the one exit that turns it back to idle, emits its closing receipt, and starts any waiting mail.

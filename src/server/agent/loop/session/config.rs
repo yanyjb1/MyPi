@@ -17,6 +17,8 @@ pub struct Config {
     pub effort: Effort,
     // Effective sampling parameters; absent fields stay off the wire.
     pub sampling: Sampling,
+    // Prompt token threshold for automatic compaction after a normal turn finishes.
+    pub auto_compact: Option<u64>,
     // The compaction instruction template; `{{focus}}` marks where the focus goes.
     pub compact: String,
 }
@@ -32,6 +34,7 @@ impl Config {
             tools_json: Arc::new(tools_json),
             effort: birth.effort,
             sampling: birth.sampling,
+            auto_compact: birth.auto_compact,
             compact: birth.compact.clone(),
         }
     }
