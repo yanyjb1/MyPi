@@ -1,7 +1,7 @@
 // The capsule under the box: the directory, the branch, the ring of context, what the session has spent, and the engine the model is picked on; each widget redraws itself alone, and the box above them is `input.js`'s business.
 
 import { at, build, clear, ref, text } from "../../core/template.js";
-import { compact, contextWindow, gitStatus, interrupt, rungs, setRung, switchModel } from "../../core/api.js";
+import { autoCompact, compact, contextWindow, gitStatus, interrupt, rungs, setRung, switchModel } from "../../core/api.js";
 import { address, announce, cwd, slot, state } from "../../core/store.js";
 import { back } from "../chat/list.js";
 import { takeBack } from "./talk.js";
@@ -13,18 +13,30 @@ let gitWhere = null; // The directory the last git read answered for.
 let gitSeq = 0; // Orders reads so an older answer never overwrites a newer one.
 let gitBusy = false; // The round state the last draw saw, so a round's end is a fresh read.
 
-function updateRing(context, size) {
+function updateRing(context, size, compactAt) {
   const ring = at("context-ring");
   if (!ring) return;
   const arc = at("context-arc");
+  const zone = at("context-zone");
+  const hasMark = size > 0 && compactAt > 0 && compactAt < size;
+  if (zone) {
+    zone.hidden = !hasMark;
+    if (hasMark) {
+      const safe = CIRCUMFERENCE * (compactAt / size);
+      const rest = CIRCUMFERENCE - safe;
+      zone.style.strokeDasharray = `${rest} ${CIRCUMFERENCE}`;
+      zone.style.strokeDashoffset = String(-safe);
+    }
+  }
+  const suffix = hasMark ? ` · Auto-compact at ${compactAt}` : "";
   if (!context || !size) {
-    ring.title = "Context usage: 0% · Click to compact";
+    ring.title = `Context usage: 0%${suffix} · Click to compact`;
     if (arc) arc.style.strokeDashoffset = String(CIRCUMFERENCE);
     return;
   }
   const ratio = Math.min(Math.max(context / size, 0), 1);
   const pct = Math.round(ratio * 100);
-  ring.title = `Context: ${pct}% (${context}/${size}) · Click to compact`;
+  ring.title = `Context: ${pct}% (${context}/${size})${suffix} · Click to compact`;
   if (arc) arc.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - ratio));
 }
 
@@ -258,7 +270,7 @@ export function draw() {
   updateGit(cwd());
   const usage = held && held.usage;
   at("spend").textContent = usage && usage.cny ? (usage.multiplied ? "！" : "") + money(usage.cny) : "";
-  updateRing(usage && usage.context, contextWindow());
+  updateRing(usage && usage.context, contextWindow(), autoCompact());
   // The queue is written as its own lines, one per held message: one line of joined text grows into a paragraph
   // inside a box that must stay the box's own height.
   const queue = at("queue");

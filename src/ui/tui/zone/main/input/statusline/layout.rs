@@ -174,7 +174,12 @@ fn assemble(
             continue;
         }
         if !any_right {
-            out.push(t.fg(" | ", Slot::Accent));
+            let has_mark = ctx.data.limit > 0
+                && ctx
+                    .data
+                    .auto_compact
+                    .is_some_and(|m| m > 0 && m < ctx.data.limit);
+            out.push(t.fg(if has_mark { " " } else { " | " }, Slot::Accent));
         }
         out.push(t.fg("<", Slot::Accent));
         out.push(t.on_capsule(" "));

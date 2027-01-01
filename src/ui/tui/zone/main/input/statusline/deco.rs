@@ -248,16 +248,52 @@ fn render_usage(t: &StatusTheme, budget: Option<usize>, ctx: &Ctx) -> Vec<Span<'
         0
     };
     let plain_rest = dash_w - used;
+    let mark = if limit > 0 && dash_w > 0 {
+        ctx.data
+            .auto_compact
+            .filter(|&m| m > 0 && m < limit)
+            .map(|m| ((m as f64 / limit as f64) * dash_w as f64).round() as usize)
+            .map(|pos| pos.min(dash_w - 1))
+    } else {
+        None
+    };
     let mut out = vec![t.fg(">", Slot::Accent)];
-    if used > 0 {
-        out.push(t.fg("-".repeat(used), Slot::Accent));
-    }
+    push_bar(&mut out, t, used, mark, true);
     out.push(t.fg(pct_txt, Slot::Accent));
-    if plain_rest > 0 {
-        out.push(t.plain("-".repeat(plain_rest)));
-    }
+    let rest_mark = mark.and_then(|pos| pos.checked_sub(used));
+    push_bar(&mut out, t, plain_rest, rest_mark, false);
     out.push(t.fg(denom, Slot::Accent));
     out
+}
+
+fn push_bar(
+    out: &mut Vec<Span<'static>>,
+    t: &StatusTheme,
+    len: usize,
+    mark: Option<usize>,
+    filled: bool,
+) {
+    if len == 0 {
+        return;
+    }
+    let dash = |n: usize| {
+        if filled {
+            t.fg("-".repeat(n), Slot::Accent)
+        } else {
+            t.plain("-".repeat(n))
+        }
+    };
+    let Some(pos) = mark.filter(|&p| p < len) else {
+        out.push(dash(len));
+        return;
+    };
+    if pos > 0 {
+        out.push(dash(pos));
+    }
+    out.push(t.fg("|", if filled { Slot::Accent } else { Slot::Gold }));
+    if pos + 1 < len {
+        out.push(dash(len - pos - 1));
+    }
 }
 
 fn fmt_tokens(n: u64) -> String {

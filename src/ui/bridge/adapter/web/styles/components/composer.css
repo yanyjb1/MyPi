@@ -351,6 +351,13 @@
     transition: stroke-dashoffset 240ms ease;
   }
 
+  .mod-context .ring-zone {
+    fill: none;
+    stroke: rgb(var(--warn) / 0.35);
+    stroke-width: 2.4;
+    stroke-linecap: butt;
+  }
+
   /* What this conversation has spent: nothing at all until it has spent something. */
   .mod-spend {
     color: rgb(var(--ink-4));

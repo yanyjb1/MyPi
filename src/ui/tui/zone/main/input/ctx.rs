@@ -113,6 +113,9 @@ pub struct Data {
     // The model's context window.
     pub limit: u64,
 
+    // Prompt token threshold for automatic compaction, when declared on the model.
+    pub auto_compact: Option<u64>,
+
     // What this id has cost so far.
     pub money: Money,
 

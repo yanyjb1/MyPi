@@ -74,6 +74,7 @@ impl InputZone {
         self.data.address = Some(address.to_string());
         self.data.model = None;
         self.data.limit = 0;
+        self.data.auto_compact = None;
         self.data.efforts.clear();
         self.want(&format!("models.model.{address}"));
     }
@@ -157,6 +158,7 @@ impl InputZone {
         self.data.model = entry.opt_str("name").map(str::to_string);
         self.data.provider = entry.opt_str("provider").map(str::to_string);
         self.data.limit = entry.u64("contextWindow").unwrap_or(0);
+        self.data.auto_compact = entry.u64("autoCompact");
         self.data.money.multiplied = entry.bool("multiplied");
         self.data.efforts = entry
             .arr("reasoningEfforts")

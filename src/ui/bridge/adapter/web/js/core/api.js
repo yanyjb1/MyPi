@@ -574,6 +574,11 @@ export function contextWindow() {
   return (found && found.contextWindow) || 0;
 }
 
+export function autoCompact() {
+  const found = address() && entries.get(address());
+  return (found && found.autoCompact) || 0;
+}
+
 export async function windowed() {
   await entry(address());
 }
