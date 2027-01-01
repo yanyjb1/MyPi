@@ -1,7 +1,7 @@
 // One provider connection: its protocol, its model, and its retry policy.
 
 use crate::platform::stop::Stop;
-use std::time::Duration;
+use std::sync::Arc;
 
 use anyhow::Result;
 
@@ -56,8 +56,8 @@ impl Client {
         req: ProtocolRequest<'_>,
         out: &mut dyn Output,
         line: &Line,
-        cancel: &Stop,
-        link: &std::sync::Arc<Link>,
+        cancel: &Arc<Stop>,
+        link: &Arc<Link>,
         round: &mut super::headers::Round<'_>,
     ) -> Result<AssistantMessage> {
         let mut emitted = false;
@@ -123,28 +123,13 @@ impl Client {
                         break Err(e);
                     }
                     link.reset();
-                    if !wait(cancel, self.retry.interval) {
+                    if !cancel.pause(self.retry.interval) {
                         break Err(anyhow::Error::new(Failure::Cancelled));
                     }
                 }
             }
         }
     }
-}
-
-// Sleep in slices so an interrupt is heard before the interval ends.
-fn wait(cancel: &Stop, total: Duration) -> bool {
-    const STEP: Duration = Duration::from_millis(50);
-    let mut left = total;
-    while !left.is_zero() {
-        if cancel.is_stopped() {
-            return false;
-        }
-        let slice = left.min(STEP);
-        std::thread::sleep(slice);
-        left = left.saturating_sub(slice);
-    }
-    !cancel.is_stopped()
 }
 
 // Counts whether anything reached the front end: a plain retry would duplicate it, so only a torn call clears and resends.

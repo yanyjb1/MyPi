@@ -267,27 +267,6 @@ struct FileRules {
     block: Vec<String>,
 }
 
-// Accept both `{ "allow": [...], "warn": [...], "block": [...] }` and legacy flat `[...]` allowlists.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-enum FileEntry {
-    Rules(FileRules),
-    LegacyAllow(Vec<String>),
-}
-
-impl FileEntry {
-    fn into_rules(self) -> FileRules {
-        match self {
-            FileEntry::Rules(r) => r,
-            FileEntry::LegacyAllow(allow) => FileRules {
-                allow,
-                warn: Vec::new(),
-                block: Vec::new(),
-            },
-        }
-    }
-}
-
 fn project_file(cwd: &Path) -> PathBuf {
     cwd.join(".mypi").join(AUDIT_FILE)
 }
@@ -296,10 +275,7 @@ fn load_table(path: &Path) -> BTreeMap<String, FileRules> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
-    let Ok(raw) = serde_json::from_str::<BTreeMap<String, FileEntry>>(&text) else {
-        return BTreeMap::new();
-    };
-    raw.into_iter().map(|(k, v)| (k, v.into_rules())).collect()
+    serde_json::from_str::<BTreeMap<String, FileRules>>(&text).unwrap_or_default()
 }
 
 fn load_rules(path: &Path, tool: &str) -> AuditRules {

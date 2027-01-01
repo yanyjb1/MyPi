@@ -132,25 +132,23 @@ fn start_adapters(options: &Options) -> Vec<Process> {
 }
 
 // The stop signals every front end answers to: the process leaves politely, with its programs.
+#[cfg(unix)]
 fn wait_for_stop() {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    use signal_hook::iterator::Signals;
+    if let Ok(mut signals) = Signals::new([SIGINT, SIGTERM, SIGQUIT, SIGHUP]) {
+        let _ = signals.forever().next();
+    }
+}
+
+// Windows has no signal iterator, so a flag is polled until one lands.
+#[cfg(windows)]
+fn wait_for_stop() {
+    use signal_hook::consts::{SIGBREAK, SIGINT, SIGTERM};
     let seen = Arc::new(AtomicBool::new(false));
-
-    #[cfg(unix)]
-    {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-        for signal in [SIGINT, SIGTERM, SIGQUIT, SIGHUP] {
-            let _ = signal_hook::flag::register(signal, Arc::clone(&seen));
-        }
+    for signal in [SIGINT, SIGTERM, SIGBREAK] {
+        let _ = signal_hook::flag::register(signal, Arc::clone(&seen));
     }
-
-    #[cfg(windows)]
-    {
-        use signal_hook::consts::{SIGBREAK, SIGINT, SIGTERM};
-        for signal in [SIGINT, SIGTERM, SIGBREAK] {
-            let _ = signal_hook::flag::register(signal, Arc::clone(&seen));
-        }
-    }
-
     while !seen.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
     }
