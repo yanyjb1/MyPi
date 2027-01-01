@@ -449,7 +449,9 @@ fn terminal_sink() -> Box<dyn Write + Send> {
 #[cfg(target_os = "windows")]
 mod windows {
     use std::ffi::c_void;
-    use std::io::{self, Write};
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::windows::io::FromRawHandle;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -459,39 +461,10 @@ mod windows {
             lp_pipe_attributes: *const c_void,
             n_size: u32,
         ) -> i32;
-        fn WriteFile(
-            file: *mut c_void,
-            buf: *const u8,
-            len: u32,
-            written: *mut u32,
-            overlapped: *mut c_void,
-        ) -> i32;
-        fn ReadFile(
-            file: *mut c_void,
-            buf: *mut u8,
-            len: u32,
-            read: *mut u32,
-            overlapped: *mut c_void,
-        ) -> i32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-    }
-
-    struct Handle(isize);
-
-    unsafe impl Send for Handle {}
-
-    impl Drop for Handle {
-        fn drop(&mut self) {
-            if self.0 != 0 && self.0 != -1 {
-                unsafe {
-                    CloseHandle(self.0 as *mut c_void);
-                }
-            }
-        }
     }
 
     pub(super) struct PipeWriter {
-        write: Handle,
+        write: File,
         _drain: Option<std::thread::JoinHandle<()>>,
     }
 
@@ -503,25 +476,18 @@ mod windows {
             if ok == 0 {
                 return None;
             }
-            let read = Handle(read_raw);
-            let write = Handle(write_raw);
+            let mut read = unsafe { File::from_raw_handle(read_raw as *mut c_void) };
+            let write = unsafe { File::from_raw_handle(write_raw as *mut c_void) };
             let drain = std::thread::Builder::new()
                 .name("bench-pipe-drain".to_string())
                 .spawn(move || {
                     let mut buf = [0u8; 8192];
                     loop {
-                        let mut got: u32 = 0;
-                        let ok = unsafe {
-                            ReadFile(
-                                read.0 as *mut c_void,
-                                buf.as_mut_ptr(),
-                                buf.len() as u32,
-                                &mut got,
-                                std::ptr::null_mut(),
-                            )
-                        };
-                        if ok == 0 || got == 0 {
-                            break;
+                        match read.read(&mut buf) {
+                            Ok(0) => break,
+                            Ok(_) => {}
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                            Err(_) => break,
                         }
                     }
                 })
@@ -535,25 +501,11 @@ mod windows {
 
     impl Write for PipeWriter {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            let len = buf.len().min(u32::MAX as usize) as u32;
-            let mut written: u32 = 0;
-            let ok = unsafe {
-                WriteFile(
-                    self.write.0 as *mut c_void,
-                    buf.as_ptr(),
-                    len,
-                    &mut written,
-                    std::ptr::null_mut(),
-                )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(written as usize)
+            self.write.write(buf)
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            Ok(())
+            self.write.flush()
         }
     }
 }
