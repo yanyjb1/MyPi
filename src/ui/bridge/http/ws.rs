@@ -30,6 +30,10 @@ pub fn serve_ws(
 ) -> std::io::Result<()> {
     let tab = request.query_param("tab").unwrap_or_default().to_string();
 
+    if !origin_allowed(request) {
+        let answer = respond::error("origin_refused", "cross-origin websocket refused");
+        return respond::respond_json(&mut stream, "403 Forbidden", &answer, false);
+    }
     let Some(adapter) = find_adapter(request, options) else {
         let answer = respond::error(
             "unknown_adapter",
@@ -189,6 +193,22 @@ fn cleanup_watcher(watcher: &mut Option<(u64, Arc<Held>)>) {
     if let Some((id, held)) = watcher.take() {
         held.unlisten(id);
     }
+}
+
+// Allow non-browser clients without `Origin`, and same-authority browser tabs (including LAN IPs).
+fn origin_allowed(request: &ServerRequest) -> bool {
+    let Some(origin) = request.head("origin") else {
+        return true;
+    };
+    let Some(host) = request.head("host") else {
+        return false;
+    };
+    let authority = origin
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(origin);
+    let authority = authority.split('/').next().unwrap_or(authority);
+    authority.eq_ignore_ascii_case(host.trim())
 }
 
 fn find_adapter<'a>(request: &ServerRequest, options: &'a Options) -> Option<&'a Adapter> {
