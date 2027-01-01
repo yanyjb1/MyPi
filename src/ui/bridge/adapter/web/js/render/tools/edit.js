@@ -41,8 +41,6 @@ export function tail(c) {
   if (Array.isArray(memo.segments)) {
     return buildSpliceView(memo.segments, c.result);
   }
-  const rows = excerptRows(c, memo);
-  if (rows.length) return lines(rows);
   if (c.status === "failed") {
     const box = document.createElement("div");
     box.className = "splice-view";
@@ -56,21 +54,15 @@ export function tail(c) {
   return lines(plainRows(c.result));
 }
 
-// The call as it streams: batched `{old, new}` edits or legacy single `{old, new}`.
+// The call as it streams: batched `{old, new}` edits.
 function streamingEdit(c) {
   const out = [];
-  if (Array.isArray(c.args.edits)) {
-    c.args.edits.forEach((item, at) => {
-      if (at > 0) out.push({ text: "…", cls: "seam" });
-      if (item && typeof item.old === "string" && item.old) pushText(out, "-", item.old);
-      if (item && typeof item.new === "string") pushText(out, "+", item.new);
-    });
-    return out;
-  }
-  const old = String(c.args.old || "");
-  const next = String(c.args.new || "");
-  if (old) pushText(out, "-", old);
-  if (next) pushText(out, "+", next);
+  if (!Array.isArray(c.args.edits)) return out;
+  c.args.edits.forEach((item, at) => {
+    if (at > 0) out.push({ text: "…", cls: "seam" });
+    if (item && typeof item.old === "string" && item.old) pushText(out, "-", item.old);
+    if (item && typeof item.new === "string") pushText(out, "+", item.new);
+  });
   return out;
 }
 
@@ -189,43 +181,6 @@ function plainRows(resultText) {
     });
 }
 
-// An edit's memo: the item around the change, with the text that went and the text that stands there now.
-function excerptRows(c, memo) {
-  const excerpt = memo.excerpt;
-  if (!excerpt) return [];
-  const gap = Array.isArray(excerpt.gap) ? excerpt.gap : [];
-  const said = Array.isArray(excerpt.lines) ? excerpt.lines : [];
-  const pairs = gap.map((line, at) => ({ at: Number(line), text: String(said[at] ?? "") }));
-  const at = Number(memo.atLine) || Number(excerpt.from) || 1;
-  const old = String(c.args.old || "");
-  const next = String(c.args.new || "");
-  const gone = old ? old.split("\n").length : 0;
-  const width = gutterWidth([{ fromLine: at, atLine: at + gone }]);
-  const spans = spansOf(excerpt);
-  const rows = [];
-  const above = [];
-  const below = [];
-  for (const line of pairs) {
-    if (line.at < at) above.push(line);
-    else if (line.at >= at + gone) below.push(line);
-  }
-  for (const line of above) rows.push(contextRow(line, width, spans));
-  const removed = old ? old.split("\n") : [];
-  const added = next ? next.split("\n") : [];
-  const paired = removed.length === added.length;
-  removed.forEach((text, i) => {
-    const span = paired ? changedSpan(text, added[i]) : null;
-    rows.push(diffRow("-", at + i, text, span ? span.old : null, width));
-  });
-  added.forEach((text, i) => {
-    const span = paired ? changedSpan(removed[i], text) : null;
-    rows.push(diffRow("+", at + i, text, span ? span.next : null, width));
-  });
-  for (const line of below) rows.push(contextRow(line, width, spans));
-  if (!rows.length) rows.push({ text: "(no changes)", cls: "dim" });
-  return rows;
-}
-
 // One side of a memo run, as `{at, text}` rows.
 function side(run) {
   if (!run || !Array.isArray(run.lines)) return [];
@@ -270,21 +225,5 @@ function diffRow(sign, at, text, span, width) {
     text,
     cls: sign === "-" ? "del" : "add",
     mark: span,
-  };
-}
-
-// The run one line has before and after its common prefix and suffix, in UTF-16 units.
-function changedSpan(old, next) {
-  if (old === next) return null;
-  const a = [...old];
-  const b = [...next];
-  let pre = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre += 1;
-  let suf = 0;
-  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf += 1;
-  const edges = (said, chars) => said.slice(0, chars).length;
-  return {
-    old: [edges(old, pre), edges(old, a.length - suf)],
-    next: [edges(next, pre), edges(next, b.length - suf)],
   };
 }

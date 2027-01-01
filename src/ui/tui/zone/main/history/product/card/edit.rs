@@ -9,8 +9,8 @@ use super::super::super::Val;
 use super::super::super::row::{Ink, Lead, Row, Run};
 use super::super::super::spans::Spans;
 use super::{
-    Args, Body, GUTTER_MIN, Section, ToolBlock, ToolOutcome, ToolRenderer, body, gutter,
-    indentation, path_of,
+    Body, GUTTER_MIN, Section, ToolBlock, ToolOutcome, ToolRenderer, body, gutter, indentation,
+    path_of,
 };
 use crate::ui::tui::theme::Syntax;
 use crate::ui::tui::theme::fixed;
@@ -69,42 +69,19 @@ impl Diff {
 // The call as it arrives: the text going, then the text coming; batched ranges are told apart by an ellipsis.
 fn streaming(b: &ToolBlock<'_>) -> Vec<Row> {
     let items = b.args.items("edits");
-    if !items.is_empty() {
-        let mut rows = Vec::new();
-        for (at, item) in items.iter().enumerate() {
-            if at > 0 {
-                rows.push(seam());
-            }
-            if let Some(old) = item.opt_str("old").filter(|text| !text.is_empty()) {
-                push_text(&mut rows, '-', old, None);
-            }
-            if let Some(text) = item.opt_str("new") {
-                push_text(&mut rows, '+', text, None);
-            }
+    let mut rows = Vec::new();
+    for (at, item) in items.iter().enumerate() {
+        if at > 0 {
+            rows.push(seam());
         }
-        if !rows.is_empty() {
-            return rows;
+        if let Some(old) = item.opt_str("old").filter(|text| !text.is_empty()) {
+            push_text(&mut rows, '-', old, None);
+        }
+        if let Some(text) = item.opt_str("new") {
+            push_text(&mut rows, '+', text, None);
         }
     }
-    let old = b.args.text("old").filter(|text| !text.is_empty());
-    let new = b.args.text("new").filter(|text| !text.is_empty());
-    let runs = old
-        .as_deref()
-        .zip(new.as_deref())
-        .and_then(|(o, n)| pair_runs(o, n));
-    let mut out = Vec::new();
-    if let Some(old) = old.as_deref() {
-        push_text(
-            &mut out,
-            '-',
-            old,
-            runs.as_ref().map(|(gone, _)| gone.clone()),
-        );
-    }
-    if let Some(new) = new.as_deref() {
-        push_text(&mut out, '+', new, runs.map(|(_, came)| came));
-    }
-    out
+    rows
 }
 
 // A splice's memo: one segment per range, drawn top to bottom by the line each one names.
@@ -370,184 +347,7 @@ fn edit_result(b: &ToolBlock<'_>, o: ToolOutcome<'_>) -> Vec<Row> {
             })
             .collect();
     }
-    let at = o
-        .details
-        .and_then(|d| d.u64("atLine").map(|n| n as usize))
-        .or_else(|| range_start(b.args));
-    let old = o
-        .details
-        .and_then(|d| d.opt_str("old").map(str::to_string))
-        .or_else(|| b.args.text("old"));
-    let excerpt = o.details.and_then(|d| d.get("excerpt")).and_then(|e| {
-        let lines = e
-            .get("lines")?
-            .as_array()?
-            .iter()
-            .map(|line| line.as_str().map(str::to_string))
-            .collect::<Option<Vec<_>>>()?;
-        let gap = e
-            .get("gap")?
-            .as_array()?
-            .iter()
-            .map(|one| one.as_u64().map(|n| n as usize))
-            .collect::<Option<Vec<_>>>()?;
-        Some(gap.into_iter().zip(lines).collect::<Vec<_>>())
-    });
-    if let Some(before) = excerpt {
-        return item_rows(b, at, old, before);
-    }
-    if at.is_some() || old.is_some() {
-        diff_rows(b, at, old)
-    } else {
-        body(o.text, Body::Out)
-    }
-}
-
-// The whole item, with only the changed lines signed: everything else is context.
-fn item_rows(
-    b: &ToolBlock<'_>,
-    at: Option<usize>,
-    old: Option<String>,
-    before: Vec<(usize, String)>,
-) -> Vec<Row> {
-    let after = rewritten(b, at, &before, old.as_deref());
-    let (pre, suf) = common_affix(&before, &after, |a, b| a.1 == b.1);
-    let delta = after.len() as isize - before.len() as isize;
-    let mut lines: Vec<Diff> = Vec::with_capacity(before.len() + after.len());
-    let push = |lines: &mut Vec<Diff>, sign: Sign, at: usize, text: &str| {
-        lines.push(Diff {
-            sign,
-            at: Some(at),
-            text: text.to_string(),
-        });
-    };
-    for (at, line) in &before[..pre] {
-        push(&mut lines, Sign::Same, *at, line);
-    }
-    for (at, line) in &before[pre..before.len() - suf] {
-        push(&mut lines, Sign::Gone, *at, line);
-    }
-    for (at, line) in &after[pre..after.len() - suf] {
-        push(&mut lines, Sign::Came, *at, line);
-    }
-    for (at, line) in &before[before.len() - suf..] {
-        push(
-            &mut lines,
-            Sign::Same,
-            (*at as isize + delta).max(1) as usize,
-            line,
-        );
-    }
-    let spans = Spans::from_value(
-        b.result
-            .and_then(|o| o.details)
-            .and_then(|d| d.get("excerpt")),
-        b.syntax,
-    );
-    lay(lines, GUTTER_MIN, &spans, true)
-}
-
-// The item after the call's change, its lines keeping the place the walk gives them.
-fn rewritten(
-    b: &ToolBlock<'_>,
-    at: Option<usize>,
-    before: &[(usize, String)],
-    old: Option<&str>,
-) -> Vec<(usize, String)> {
-    let new = b.args.text("new").unwrap_or_default();
-    if b.name == "splice" {
-        let at = at
-            .or_else(|| range_start(b.args))
-            .unwrap_or(before.first().map_or(1, |(at, _)| *at));
-        let start = before
-            .iter()
-            .position(|(line, _)| *line >= at)
-            .unwrap_or(before.len());
-        let removed = old.map_or(0, |text| text.lines().count());
-        let opens = before.get(start).map_or(1, |(at, _)| *at);
-        let mut out: Vec<(usize, String)> = before[..start].to_vec();
-        out.extend(numbered(opens, &new));
-        let shift = new.lines().count() as isize - removed as isize;
-        out.extend(
-            before[(start + removed).min(before.len())..]
-                .iter()
-                .map(|(at, line)| ((*at as isize + shift).max(1) as usize, line.clone())),
-        );
-        return out;
-    }
-    let Some(old) = old else {
-        return before.to_vec();
-    };
-    let flat: String = before
-        .iter()
-        .map(|(_, text)| text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let text = flat.replacen(old, &new, 1);
-    if text == flat {
-        before.to_vec()
-    } else {
-        numbered(before.first().map_or(1, |(at, _)| *at), &text)
-    }
-}
-
-fn numbered(at: usize, text: &str) -> Vec<(usize, String)> {
-    text.lines()
-        .enumerate()
-        .map(|(back, line)| (at + back, line.to_string()))
-        .collect()
-}
-
-fn range_start(args: &Args<'_>) -> Option<usize> {
-    args.text("range")?
-        .trim()
-        .split('-')
-        .next()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-// Removed lines, then added ones, each with the line it sat on.
-fn diff_rows(b: &ToolBlock<'_>, at: Option<usize>, old: Option<String>) -> Vec<Row> {
-    let mut lines: Vec<Diff> = Vec::new();
-    let mut shown: Option<usize> = None;
-    for (sign, text) in [
-        (Sign::Gone, old.unwrap_or_default()),
-        (Sign::Came, b.args.text("new").unwrap_or_default()),
-    ] {
-        if text.is_empty() {
-            continue;
-        }
-        let mut prev: Option<usize> = None;
-        for (i, text) in text
-            .strip_suffix('\n')
-            .unwrap_or(&text)
-            .split('\n')
-            .enumerate()
-        {
-            let line_at = at.map(|first| first + i);
-            if let (Some(above), Some(below)) = (prev, line_at)
-                && below > above + 1
-            {
-                lines.push(Diff::seam());
-            }
-            prev = line_at;
-            let num = line_at.filter(|&number| {
-                let fresh = shown != Some(number);
-                if fresh {
-                    shown = Some(number);
-                }
-                fresh
-            });
-            lines.push(Diff {
-                sign,
-                at: num,
-                text: text.to_string(),
-            });
-        }
-    }
-    lay(lines, 0, &Spans::default(), true)
+    body(o.text, Body::Out)
 }
 
 // One diff as rows: every line numbered at one width, the paired ones carrying the run they changed.
