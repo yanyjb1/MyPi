@@ -433,9 +433,128 @@ fn terminal_sink() -> Box<dyn Write + Send> {
     {
         Box::new(unix::PtyWriter::open())
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
+    {
+        windows::PipeWriter::open()
+            .map(|w| Box::new(w) as Box<dyn Write + Send>)
+            .unwrap_or_else(|| Box::new(io::sink()))
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         Box::new(io::sink())
+    }
+}
+
+// Kernel pipe plus a sleeping drain thread on Windows so frame writes exercise real kernel I/O instead of io::sink().
+#[cfg(target_os = "windows")]
+mod windows {
+    use std::ffi::c_void;
+    use std::io::{self, Write};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreatePipe(
+            read_pipe: *mut isize,
+            write_pipe: *mut isize,
+            lp_pipe_attributes: *const c_void,
+            n_size: u32,
+        ) -> i32;
+        fn WriteFile(
+            file: *mut c_void,
+            buf: *const u8,
+            len: u32,
+            written: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn ReadFile(
+            file: *mut c_void,
+            buf: *mut u8,
+            len: u32,
+            read: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    struct Handle(isize);
+
+    unsafe impl Send for Handle {}
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            if self.0 != 0 && self.0 != -1 {
+                unsafe {
+                    CloseHandle(self.0 as *mut c_void);
+                }
+            }
+        }
+    }
+
+    pub(super) struct PipeWriter {
+        write: Handle,
+        _drain: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl PipeWriter {
+        pub(super) fn open() -> Option<Self> {
+            let mut read_raw: isize = 0;
+            let mut write_raw: isize = 0;
+            let ok = unsafe { CreatePipe(&mut read_raw, &mut write_raw, std::ptr::null(), 65_536) };
+            if ok == 0 {
+                return None;
+            }
+            let read = Handle(read_raw);
+            let write = Handle(write_raw);
+            let drain = std::thread::Builder::new()
+                .name("bench-pipe-drain".to_string())
+                .spawn(move || {
+                    let mut buf = [0u8; 8192];
+                    loop {
+                        let mut got: u32 = 0;
+                        let ok = unsafe {
+                            ReadFile(
+                                read.0 as *mut c_void,
+                                buf.as_mut_ptr(),
+                                buf.len() as u32,
+                                &mut got,
+                                std::ptr::null_mut(),
+                            )
+                        };
+                        if ok == 0 || got == 0 {
+                            break;
+                        }
+                    }
+                })
+                .ok()?;
+            Some(Self {
+                write,
+                _drain: Some(drain),
+            })
+        }
+    }
+
+    impl Write for PipeWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let len = buf.len().min(u32::MAX as usize) as u32;
+            let mut written: u32 = 0;
+            let ok = unsafe {
+                WriteFile(
+                    self.write.0 as *mut c_void,
+                    buf.as_ptr(),
+                    len,
+                    &mut written,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(written as usize)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
 }
 

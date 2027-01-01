@@ -141,6 +141,8 @@ pub(crate) fn ticks_per_sec() -> f64 {
 #[cfg(target_os = "windows")]
 mod win32 {
     use std::ffi::c_void;
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
 
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
@@ -157,9 +159,10 @@ mod win32 {
         }
     }
 
+    // PROCESS_MEMORY_COUNTERS_EX: identical prefix to PROCESS_MEMORY_COUNTERS plus private commit usage.
     #[repr(C)]
     #[derive(Default)]
-    struct ProcessMemoryCounters {
+    struct ProcessMemoryCountersEx {
         cb: u32,
         page_fault_count: u32,
         peak_working_set_size: usize,
@@ -170,6 +173,7 @@ mod win32 {
         quota_non_paged_pool_usage: usize,
         pagefile_usage: usize,
         peak_pagefile_usage: usize,
+        private_usage: usize,
     }
 
     #[repr(C)]
@@ -199,6 +203,7 @@ mod win32 {
             kernel: *mut FileTime,
             user: *mut FileTime,
         ) -> i32;
+        fn QueryThreadCycleTime(handle: *mut c_void, cycle_time: *mut u64) -> i32;
         fn GetProcessTimes(
             handle: *mut c_void,
             creation: *mut FileTime,
@@ -206,48 +211,69 @@ mod win32 {
             kernel: *mut FileTime,
             user: *mut FileTime,
         ) -> i32;
+        fn GetProcessHandleCount(handle: *mut c_void, count: *mut u32) -> i32;
         fn K32GetProcessMemoryInfo(
             handle: *mut c_void,
-            counters: *mut ProcessMemoryCounters,
+            counters: *mut ProcessMemoryCountersEx,
             cb: u32,
         ) -> i32;
     }
 
+    fn read_memory_counters(pid: u32) -> Option<ProcessMemoryCountersEx> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle == 0 {
+                return None;
+            }
+            let handle = handle as *mut c_void;
+            let mut counters = ProcessMemoryCountersEx {
+                cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
+                ..Default::default()
+            };
+            let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+            CloseHandle(handle);
+            (ok != 0).then_some(counters)
+        }
+    }
+
+    // Prefer private committed bytes over working set so shared DLL pages and cache pressure do not skew results.
     pub fn read_rss_mb(pid: u32) -> Option<f64> {
-        unsafe {
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if handle == 0 {
-                return None;
-            }
-            let handle = handle as *mut c_void;
-            let mut counters = ProcessMemoryCounters {
-                cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
-                ..Default::default()
-            };
-            let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
-            CloseHandle(handle);
-            (ok != 0).then(|| counters.working_set_size as f64 / (1024.0 * 1024.0))
-        }
+        let counters = read_memory_counters(pid)?;
+        let bytes = if counters.private_usage > 0 {
+            counters.private_usage
+        } else {
+            counters.working_set_size
+        };
+        Some(bytes as f64 / (1024.0 * 1024.0))
     }
 
+    // Match `read_rss_mb` with peak commit charge, falling back to peak working set if unavailable.
     pub fn read_peak_rss_mb(pid: u32) -> Option<f64> {
+        let counters = read_memory_counters(pid)?;
+        let bytes = if counters.peak_pagefile_usage > 0 {
+            counters.peak_pagefile_usage
+        } else {
+            counters.peak_working_set_size
+        };
+        Some(bytes as f64 / (1024.0 * 1024.0))
+    }
+
+    pub fn read_handle_count(pid: u32) -> Option<usize> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle == 0 {
                 return None;
             }
             let handle = handle as *mut c_void;
-            let mut counters = ProcessMemoryCounters {
-                cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
-                ..Default::default()
-            };
-            let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+            let mut count: u32 = 0;
+            let ok = GetProcessHandleCount(handle, &mut count);
             CloseHandle(handle);
-            (ok != 0).then(|| counters.peak_working_set_size as f64 / (1024.0 * 1024.0))
+            (ok != 0).then_some(count as usize)
         }
     }
 
-    pub fn read_cpu_ms(pid: u32) -> Option<u64> {
+    // Return raw 100ns process CPU ticks without premature millisecond truncation.
+    pub fn read_cpu_ticks_100ns(pid: u32) -> Option<u64> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle == 0 {
@@ -262,11 +288,43 @@ mod win32 {
             );
             let ok = GetProcessTimes(handle, &mut c, &mut e, &mut k, &mut u);
             CloseHandle(handle);
-            (ok != 0).then(|| (k.as_u64() + u.as_u64()) / 10_000)
+            (ok != 0).then(|| k.as_u64() + u.as_u64())
         }
     }
 
+    fn thread_cycles() -> Option<u64> {
+        unsafe {
+            let mut cycles: u64 = 0;
+            let ok = QueryThreadCycleTime(GetCurrentThread() as *mut c_void, &mut cycles);
+            (ok != 0).then_some(cycles)
+        }
+    }
+
+    // Calibrate cycles per microsecond once via a brief spin so frame CPU timing avoids the 15.6ms GetThreadTimes step.
+    fn cycles_per_us() -> Option<f64> {
+        static SCALE: OnceLock<Option<f64>> = OnceLock::new();
+        *SCALE.get_or_init(|| {
+            let c0 = thread_cycles()?;
+            let t0 = Instant::now();
+            let mut acc = 0u64;
+            while t0.elapsed() < Duration::from_millis(2) {
+                acc = std::hint::black_box(acc.wrapping_add(1));
+            }
+            let elapsed_us = t0.elapsed().as_nanos() as f64 / 1000.0;
+            let c1 = thread_cycles()?;
+            let dc = c1.saturating_sub(c0) as f64;
+            if elapsed_us <= 0.0 || dc <= 0.0 {
+                None
+            } else {
+                Some(dc / elapsed_us)
+            }
+        })
+    }
+
     pub fn read_thread_cpu_us() -> Option<u64> {
+        if let (Some(cycles), Some(scale)) = (thread_cycles(), cycles_per_us()) {
+            return Some((cycles as f64 / scale) as u64);
+        }
         unsafe {
             let handle = GetCurrentThread() as *mut c_void;
             let (mut c, mut e, mut k, mut u) = (
@@ -307,12 +365,12 @@ pub(crate) fn read_rss_mb(pid: u32) -> Option<f64> {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn read_cpu_ticks(pid: u32) -> Option<u64> {
-    win32::read_cpu_ms(pid)
+    win32::read_cpu_ticks_100ns(pid)
 }
 
 #[cfg(target_os = "windows")]
 pub(crate) fn ticks_per_sec() -> f64 {
-    1000.0
+    10_000_000.0
 }
 
 #[cfg(target_os = "windows")]
@@ -505,8 +563,8 @@ pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn read_fd_count(_pid: u32) -> Option<usize> {
-    None
+pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
+    win32::read_handle_count(pid)
 }
 
 #[cfg(target_os = "macos")]
