@@ -207,7 +207,7 @@ impl Ask for Request {
         let retention = input
             .retention
             .unwrap_or(Retention::Chars(self.options.retain_tail));
-        let plan = compact::plan(&turns, retention, input.turn);
+        let plan = compact::plan(turns, retention, input.turn);
         if plan.region.is_empty() {
             bail!("nothing to compact");
         }

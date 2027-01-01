@@ -25,14 +25,15 @@ fn keeps_nothing(retention: Retention) -> bool {
 /// Cut from the newest block backwards, whole blocks at a time. The newest block always stays,
 /// unless the budget is zero: then nothing does. The round writing the compaction is not history
 /// yet, so its own blocks are never counted or kept.
-pub fn plan(turns: &[TurnView], retention: Retention, own: i64) -> Plan {
-    let turns: Vec<&TurnView> = turns.iter().filter(|turn| turn.turn != own).collect();
+pub fn plan(turns: Vec<TurnView>, retention: Retention, own: i64) -> Plan {
     let flat: Vec<(i64, i64, Message)> = turns
-        .iter()
+        .into_iter()
+        .filter(|turn| turn.turn != own)
         .flat_map(|turn| {
+            let turn_id = turn.turn;
             turn.sent()
                 .into_iter()
-                .map(|piece| (turn.turn, piece.block, piece.message))
+                .map(move |piece| (turn_id, piece.block, piece.message))
         })
         .collect();
 
@@ -66,11 +67,11 @@ pub fn plan(turns: &[TurnView], retention: Retention, own: i64) -> Plan {
 
     let mut region = Vec::new();
     let mut kept: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
-    for (turn, block, message) in &flat {
-        if *block < cut {
-            region.push(message.clone());
+    for (turn, block, message) in flat {
+        if block < cut {
+            region.push(message);
         } else {
-            kept.entry(*turn).or_default().push(*block);
+            kept.entry(turn).or_default().push(block);
         }
     }
 

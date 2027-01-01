@@ -151,12 +151,8 @@ impl Reader {
                 if blocks.len() >= latest {
                     break;
                 }
-                for block in self.blocks(ranges)?.into_iter().rev() {
-                    if blocks.len() == latest {
-                        break;
-                    }
-                    blocks.push(block);
-                }
+                let remaining = latest - blocks.len();
+                blocks.extend(self.blocks_rev_limit(ranges, remaining)?);
             }
             blocks.reverse();
         }

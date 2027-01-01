@@ -181,6 +181,35 @@ impl Reader {
         Ok(out)
     }
 
+    // At most `limit` newest blocks covered by these closed id ranges, returned in descending id order.
+    pub fn blocks_rev_limit(&self, ranges: &[[i64; 2]], limit: usize) -> Result<Vec<Value>> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn().prepare_cached(&format!(
+            "SELECT {BLOCK_COLS} FROM blocks
+              WHERE block_id BETWEEN ?1 AND ?2
+              ORDER BY block_id DESC
+              LIMIT ?3"
+        ))?;
+        let mut out = Vec::with_capacity(limit);
+        for [lo, hi] in ranges.iter().rev() {
+            if lo > hi {
+                bail!("reversed range: [{lo}, {hi}]");
+            }
+            let remaining = limit - out.len();
+            if remaining == 0 {
+                break;
+            }
+            let cap = i64::try_from(remaining).unwrap_or(i64::MAX);
+            let found = stmt.query_map(rusqlite::params![lo, hi, cap], |r| {
+                Ok(block_json(block_from_row(r)?))
+            })?;
+            out.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(out)
+    }
+
     // Every artifact row a reference spelling matches. Equal text may have several block rows; they carry the same reference and content.
     pub fn artifacts_by_ref(&self, reference: &str) -> Result<Vec<Value>> {
         self.rows(
