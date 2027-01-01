@@ -2,10 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -17,9 +16,6 @@ use crate::server::agent::tools::contract::audit::{
 };
 
 use super::relay::{Relay, Signal};
-
-// Polling interval while waiting for a front end to answer, so stop signals and disconnects wake promptly.
-const POLL: Duration = Duration::from_millis(100);
 
 const AUDIT_FILE: &str = "audit.json";
 
@@ -44,7 +40,7 @@ struct State {
 pub(crate) struct AuditHub {
     relay: Relay,
     global_file: Option<PathBuf>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     next: AtomicU64,
 }
 
@@ -53,7 +49,7 @@ impl AuditHub {
         Self {
             relay,
             global_file,
-            state: Mutex::new(State::default()),
+            state: Arc::new(Mutex::new(State::default())),
             next: AtomicU64::new(1),
         }
     }
@@ -205,6 +201,18 @@ impl Auditor for AuditHub {
             );
         }
 
+        // Re-check after inserting so a disconnect racing with the first check cannot orphan this entry.
+        if !self.relay.has_watcher(req.session) {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.pending.remove(&id);
+            return Ok(AuditDecision::Deny(Some("viewer disconnected".to_string())));
+        }
+        if req.stop.is_stopped() {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.pending.remove(&id);
+            return Ok(AuditDecision::Deny(Some("interrupted".to_string())));
+        }
+
         let spans_val = req
             .spans
             .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
@@ -221,33 +229,30 @@ impl Auditor for AuditHub {
             }),
         });
 
-        loop {
-            match rx.recv_timeout(POLL) {
-                Ok(decision) => return Ok(decision),
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Ok(AuditDecision::Deny(Some("approval cancelled".to_string())));
-                }
-                Err(RecvTimeoutError::Timeout) => {
-                    let interrupted = req.stop.is_stopped();
-                    let unwatched = !self.relay.has_watcher(req.session);
-                    if interrupted || unwatched {
-                        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                        state.pending.remove(&id);
-                        drop(state);
-                        self.relay.signal(Signal {
-                            session: req.session,
-                            name: "audit_done",
-                            content: json!({ "id": id }),
-                        });
-                        let why = if interrupted {
-                            "interrupted"
-                        } else {
-                            "viewer disconnected"
-                        };
-                        return Ok(AuditDecision::Deny(Some(why.to_string())));
-                    }
-                }
+        let cancel_state = self.state.clone();
+        let cancel_relay = self.relay.clone();
+        let cancel_id = id.clone();
+        let cancel_session = req.session;
+        let _hook = req.stop.on_stop(move || {
+            let pending = {
+                let mut state = cancel_state.lock().unwrap_or_else(|e| e.into_inner());
+                state.pending.remove(&cancel_id)
+            };
+            if let Some(p) = pending {
+                let _ = p
+                    .tx
+                    .send(AuditDecision::Deny(Some("interrupted".to_string())));
+                cancel_relay.signal(Signal {
+                    session: cancel_session,
+                    name: "audit_done",
+                    content: json!({ "id": cancel_id }),
+                });
             }
+        });
+
+        match rx.recv() {
+            Ok(decision) => Ok(decision),
+            Err(_) => Ok(AuditDecision::Deny(Some("approval cancelled".to_string()))),
         }
     }
 }
