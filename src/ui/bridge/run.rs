@@ -80,7 +80,7 @@ pub fn run(options: Options) -> Result<()> {
     }
 
     // The accept loop never returns, so only a signal closes the door: programs first, then every conversation.
-    wait_for_stop();
+    let _ = crate::platform::signal::wait();
     stop.store(true, Ordering::Relaxed);
     for program in programs {
         program.stop();
@@ -129,29 +129,6 @@ fn start_adapters(options: &Options) -> Vec<Process> {
         }
     }
     out
-}
-
-// The stop signals every front end answers to: the process leaves politely, with its programs.
-#[cfg(unix)]
-fn wait_for_stop() {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-    use signal_hook::iterator::Signals;
-    if let Ok(mut signals) = Signals::new([SIGINT, SIGTERM, SIGQUIT, SIGHUP]) {
-        let _ = signals.forever().next();
-    }
-}
-
-// Windows has no signal iterator, so a flag is polled until one lands.
-#[cfg(windows)]
-fn wait_for_stop() {
-    use signal_hook::consts::{SIGBREAK, SIGINT, SIGTERM};
-    let seen = Arc::new(AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM, SIGBREAK] {
-        let _ = signal_hook::flag::register(signal, Arc::clone(&seen));
-    }
-    while !seen.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
 }
 
 // The unix shell, and the one-line shape it takes: `exec` hands it over to the program, so the leader of the tree is the program itself.

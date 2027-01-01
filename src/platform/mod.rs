@@ -12,6 +12,7 @@ pub mod mem;
 pub mod os;
 pub mod proc;
 pub mod shell;
+pub mod signal;
 pub mod stop;
 pub mod time;
 pub mod url;

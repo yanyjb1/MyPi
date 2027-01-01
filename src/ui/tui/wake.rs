@@ -7,9 +7,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::json;
 
+use crate::platform::signal;
 use crate::ui::session::Frame;
 use crate::ui::session::Session;
-use crate::ui::tui::signal;
 use crate::ui::tui::term;
 
 // How many things one wake hands over before it looks again.
@@ -46,7 +46,9 @@ impl Bell {
             .context("cannot start the terminal door")?;
 
         // Signals: their own thread rings the doorbell on each stop signal.
-        signal::watch(tx.clone()).context("cannot start the signal door")?;
+        let signal_tx = tx.clone();
+        signal::watch(move |sig| signal_tx.send(Woke::Stop(sig)).is_ok())
+            .context("cannot start the signal door")?;
 
         // Frames: the server push or answer wakes the loop; a dead read half wakes it once.
         let frame_tx = tx.clone();

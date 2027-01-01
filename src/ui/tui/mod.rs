@@ -9,7 +9,6 @@ mod clipboard;
 mod config;
 pub mod lang;
 mod run;
-mod signal;
 pub mod term;
 pub mod text;
 pub mod theme;

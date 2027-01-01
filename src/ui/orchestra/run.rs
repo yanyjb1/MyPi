@@ -220,29 +220,10 @@ fn install_interrupt_handler(
         super::report::print_interrupt_summary(&endpoint, &spec_path, &out_dir, &exp, &lang);
         std::process::exit(130);
     };
-    #[cfg(unix)]
-    {
-        use signal_hook::consts::{SIGINT, SIGTERM};
-        use signal_hook::iterator::Signals;
-        if let Ok(mut signals) = Signals::new([SIGINT, SIGTERM]) {
-            std::thread::spawn(move || {
-                if signals.forever().next().is_some() {
-                    on_signal();
-                }
-            });
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let hit = Arc::new(AtomicBool::new(false));
-        let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&hit));
-        std::thread::spawn(move || {
-            while !hit.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            on_signal();
-        });
-    }
+    let _ = crate::platform::signal::watch(move |_| {
+        on_signal();
+        false
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
