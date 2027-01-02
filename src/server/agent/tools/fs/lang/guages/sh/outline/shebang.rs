@@ -3,7 +3,7 @@
 use std::path::Path;
 
 // The suffixes this sorter answers to: a POSIX script, and the two shells whose structure it reads alike.
-pub(crate) const SUFFIXES: &[&str] = &["sh", "bash", "zsh"];
+pub(crate) const SUFFIXES: &[&str] = &["sh", "ash", "dash", "bash", "zsh"];
 
 // The dialect a text asks for: the interpreter its own first line names, falling back to its suffix (`.bash`/`.zsh`) and finally POSIX `sh`.
 pub(crate) fn dialect(path: &Path, text: &str) -> Dialect {

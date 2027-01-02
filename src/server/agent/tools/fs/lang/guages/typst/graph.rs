@@ -24,7 +24,7 @@ const SUFFIXES: &[&str] = &["typ"];
 pub(super) fn sorts(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|suffix| SUFFIXES.contains(&suffix))
+        .is_some_and(|suffix| SUFFIXES.iter().any(|s| s.eq_ignore_ascii_case(suffix)))
 }
 
 // The repository a file sits in: the nearest directory above holding `.git`, else the file's own folder.

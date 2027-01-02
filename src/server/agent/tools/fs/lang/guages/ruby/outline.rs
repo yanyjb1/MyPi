@@ -5,7 +5,7 @@ use std::path::Path;
 use super::LANGUAGE;
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
-pub(crate) const SUFFIXES: &[&str] = &["rb", "rake", "gemspec"];
+pub(crate) const SUFFIXES: &[&str] = &["rb", "rake", "gemspec", "ru"];
 
 struct OpenBlock {
     start: usize,

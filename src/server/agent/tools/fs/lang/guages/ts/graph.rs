@@ -34,7 +34,7 @@ const GROUP_AT: usize = 200;
 pub(super) fn sorts(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|suffix| SUFFIXES.contains(&suffix))
+        .is_some_and(|suffix| SUFFIXES.iter().any(|s| s.eq_ignore_ascii_case(suffix)))
 }
 
 // The project a path belongs to: the nearest directory above it holding a manifest.

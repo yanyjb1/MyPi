@@ -223,7 +223,7 @@ fn token(blank: &mut Blank, c: char) -> bool {
 }
 
 // The suffixes this sorter answers to.
-pub(crate) const SUFFIXES: &[&str] = &["py", "pyi"];
+pub(crate) const SUFFIXES: &[&str] = &["py", "pyi", "pyw"];
 
 // Words that begin a piece: a definition, an import, or the script's own guard.
 const HEADS: &[&str] = &["def", "class", "import", "from", "if"];

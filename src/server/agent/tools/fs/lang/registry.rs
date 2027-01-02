@@ -269,7 +269,11 @@ pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
         return Some(lang);
     }
     let file = path.file_name().and_then(|n| n.to_str())?;
-    if file.eq_ignore_ascii_case("Dockerfile") || file.starts_with("Dockerfile.") {
+    if file.eq_ignore_ascii_case("Dockerfile")
+        || file.starts_with("Dockerfile.")
+        || file.eq_ignore_ascii_case("Containerfile")
+        || file.starts_with("Containerfile.")
+    {
         return Some(&super::guages::dockerfile::LANGUAGE);
     }
     if matches!(file, "Makefile" | "makefile" | "GNUmakefile") {
@@ -277,6 +281,9 @@ pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
     }
     if file.eq_ignore_ascii_case("CMakeLists.txt") {
         return Some(&super::guages::cmake::LANGUAGE);
+    }
+    if matches!(file, "Gemfile" | "Rakefile") {
+        return Some(&super::guages::ruby::LANGUAGE);
     }
     None
 }

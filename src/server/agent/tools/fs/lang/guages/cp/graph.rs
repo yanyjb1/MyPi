@@ -41,7 +41,11 @@ const ENTRIES: usize = 4096;
 pub(super) fn sorts(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| super::outline::SUFFIXES.contains(&ext))
+        .is_some_and(|ext| {
+            super::outline::SUFFIXES
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(ext))
+        })
 }
 
 // The nearest directory above a path that names a project, then the repository it sits in, then its own directory.
