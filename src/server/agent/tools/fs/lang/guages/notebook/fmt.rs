@@ -25,6 +25,13 @@ pub(crate) fn layout(text: &str, path: &Path, stop: &Arc<Stop>) -> Option<String
 }
 
 fn judge(text: &str, path: &Path, stop: &Arc<Stop>) -> Outcome {
+    if let Err(err) = serde_json::from_str::<serde_json::Value>(text) {
+        return Outcome::Unparsed(Unparsed {
+            line: Some(err.line()),
+            column: Some(err.column()),
+            message: err.to_string(),
+        });
+    }
     let Some(bin) = gate::program("ruff") else {
         return Outcome::Parsed;
     };

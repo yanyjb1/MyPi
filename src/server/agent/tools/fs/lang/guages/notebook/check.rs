@@ -40,7 +40,7 @@ fn run(root: &Path, touched: &[PathBuf], stop: &Arc<Stop>) -> Check {
         .filter(|path| {
             path.extension()
                 .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext == "ipynb")
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("ipynb"))
         })
         .collect();
     if files.is_empty() {

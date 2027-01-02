@@ -1,6 +1,6 @@
 # External binaries
 
-- syntax checker -> ruff
+- syntax checker -> serde_json (in process) + ruff (when on PATH)
 - formatter -> ruff
 - semantic checker -> ruff check
 - test support -> none

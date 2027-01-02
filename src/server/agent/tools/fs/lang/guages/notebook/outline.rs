@@ -76,7 +76,8 @@ fn scan_cell(lines: &[&str], start: usize, close: usize) -> Option<CellScan> {
     let mut src_rows: Vec<usize> = Vec::new();
     for (at, line) in lines.iter().enumerate().take(last + 1).skip(start) {
         let text = *line;
-        if !src_seen {
+        let at_top = depth == 1 || at == start;
+        if !src_seen && at_top {
             if let Some(found) = key(text, "source") {
                 src_seen = true;
                 src_open = at;
@@ -150,6 +151,7 @@ fn scan_cell(lines: &[&str], start: usize, close: usize) -> Option<CellScan> {
             }
         }
         if kind.is_none()
+            && at_top
             && let Some(word) = cell_type(text)
         {
             kind = Some(word);
