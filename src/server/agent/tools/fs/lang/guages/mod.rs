@@ -8,6 +8,7 @@ pub(crate) mod lua;
 pub(crate) mod makefile;
 pub(crate) mod markdown;
 pub(crate) mod notebook;
+pub(crate) mod php;
 pub(crate) mod pwsh;
 pub(crate) mod python;
 pub(crate) mod r;

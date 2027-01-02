@@ -248,6 +248,7 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::dockerfile::LANGUAGE,
     &super::guages::makefile::LANGUAGE,
     &super::guages::zig::LANGUAGE,
+    &super::guages::php::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix (case-insensitive) or well-known filename.
