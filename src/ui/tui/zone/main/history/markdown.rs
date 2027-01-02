@@ -6,8 +6,47 @@ use ratatui::style::Modifier;
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run};
 
+/// Fast check: a single line with no CommonMark or strikethrough syntax bytes renders as one plain run.
+fn is_plain_line(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    let last = bytes[bytes.len() - 1];
+    if first.is_ascii_whitespace()
+        || last.is_ascii_whitespace()
+        || matches!(first, b'#' | b'-' | b'+' | b'=' | b'0'..=b'9')
+    {
+        return false;
+    }
+    !bytes.iter().any(|&b| {
+        matches!(
+            b,
+            b'*' | b'_'
+                | b'`'
+                | b'~'
+                | b'\\'
+                | b'['
+                | b']'
+                | b'!'
+                | b'<'
+                | b'>'
+                | b'&'
+                | b'\n'
+                | b'\r'
+                | b'\t'
+        )
+    })
+}
+
 /// One segment's markdown, one row per source line. No width involved.
 pub(crate) fn rows(text: &str) -> Vec<Row> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    if is_plain_line(text) {
+        return vec![Row::of(Lead::First, vec![Run::plain(text)])];
+    }
     let mut out: Vec<Row> = Vec::new();
     let mut row: Option<Row> = None;
     let mut bold = false;

@@ -1,6 +1,6 @@
 // One batch's read-only view of the tree: a text, its line table and a listing answer again only while the disk still looks as they did, and everything read is let go when the batch ends.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
@@ -13,6 +13,9 @@ use crate::server::agent::tools::workspace::canonicalize_lenient;
 
 // A file past this size is not read: the one cap every reader of the tree shares.
 pub(crate) const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+// Maximum total bytes of file text retained in one batch's cache; reads past this still succeed and evict older entries.
+const MAX_HELD_BYTES: usize = 16 * 1024 * 1024;
 
 // One directory entry, already sorted.
 #[derive(Clone)]
@@ -44,10 +47,12 @@ struct One {
     table: Option<Arc<Table>>,
 }
 
-// Every file held this batch, by path.
+// Every file held this batch, by path, bounded by total text bytes in FIFO order.
 #[derive(Default)]
 struct Held {
     files: HashMap<PathBuf, One>,
+    order: VecDeque<PathBuf>,
+    bytes: usize,
 }
 
 impl Held {
@@ -62,14 +67,34 @@ impl Held {
 
     // Take a path as the disk shows it now: whatever was held of it before no longer speaks for it.
     fn put(&mut self, path: &Path, stamp: Stamp, text: Option<Arc<String>>) {
+        let added = text.as_ref().map_or(0, |t| t.len());
+        if let Some(prev) = self.files.remove(path) {
+            self.bytes = self
+                .bytes
+                .saturating_sub(prev.text.as_ref().map_or(0, |t| t.len()));
+            self.order.retain(|p| p != path);
+        }
+        while self.bytes + added > MAX_HELD_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.files.remove(&oldest) {
+                self.bytes = self
+                    .bytes
+                    .saturating_sub(evicted.text.as_ref().map_or(0, |t| t.len()));
+            }
+        }
+        let key = path.to_path_buf();
         self.files.insert(
-            path.to_path_buf(),
+            key.clone(),
             One {
                 stamp,
                 text,
                 table: None,
             },
         );
+        self.order.push_back(key);
+        self.bytes += added;
     }
 
     // The line table held for this very text; a different text at the same path is a different table.
@@ -102,7 +127,12 @@ impl Held {
 
     // Let one path go.
     fn forget(&mut self, path: &Path) {
-        self.files.remove(path);
+        if let Some(old) = self.files.remove(path) {
+            self.bytes = self
+                .bytes
+                .saturating_sub(old.text.as_ref().map_or(0, |t| t.len()));
+            self.order.retain(|p| p != path);
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 use std::io::{BufReader, BufWriter, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::ipc::contract::Frame;
 use crate::ipc::line::{self, Lines};
@@ -11,6 +11,9 @@ use crate::ipc::transport::{Listener, Stream};
 
 // A frame whose line runs past this many bytes leaves a heap block worth trimming once it is sent; the small streaming frames stay under it and must not pay a trim apiece.
 const BULK: usize = 64 * 1024;
+
+// Cap coalesced frames per flush so a continuous burst still reaches the peer promptly.
+const FLUSH_BATCH: usize = 64;
 
 // Backend hooks driven by `serve_loop` for one local IPC server (MyPi server or ACP client bridge).
 pub(crate) trait Handler: Send + Sync + 'static {
@@ -107,23 +110,52 @@ impl<H: Handler> Drop for Guard<'_, H> {
 
 // Write one connection's queue until it closes.
 pub(crate) fn write(mut out: BufWriter<Stream>, queue: Receiver<Arc<Frame>>) {
-    for frame in queue {
-        let bytes = match line::encode(frame.as_ref()) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                eprintln!("mypi: ipc write: {e}");
+    while let Ok(first) = queue.recv() {
+        let mut current = first;
+        let mut count = 0usize;
+        let mut reclaim = false;
+        let mut failed = false;
+        let mut closed = false;
+        loop {
+            let bytes = match line::encode(current.as_ref()) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    eprintln!("mypi: ipc write: {e}");
+                    failed = true;
+                    break;
+                }
+            };
+            if bytes.len() >= BULK {
+                reclaim = true;
+            }
+            if out.write_all(&bytes).is_err() {
+                failed = true;
                 break;
             }
-        };
-        let bulk = bytes.len() >= BULK;
-        if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+            drop(bytes);
+            drop(current);
+            count += 1;
+            if count >= FLUSH_BATCH {
+                break;
+            }
+            match queue.try_recv() {
+                Ok(next) => current = next,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    closed = true;
+                    break;
+                }
+            }
+        }
+        if failed || out.flush().is_err() {
             break;
         }
         // A big answer (a whole session's history, a batch of blocks) is dead once it is on the wire; its line bytes and the frame go back to the system now instead of waiting for an unrelated trim.
-        if bulk {
-            drop(bytes);
-            drop(frame);
+        if reclaim {
             crate::platform::mem::reclaim();
+        }
+        if closed {
+            break;
         }
     }
     // However this ended, the connection is over: wake the read half instead of leaving it blocked on a peer that is already gone.

@@ -643,6 +643,9 @@ impl Relay {
                 dead.push(id);
             }
         }
+        if dead.is_empty() {
+            return;
+        }
         for id in dead {
             state.conns.remove(&id);
         }
