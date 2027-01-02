@@ -1,21 +1,15 @@
 // SSE payload builders, dual tokenizers, and tail-only request inspection for the mock gateway.
 
-use std::sync::OnceLock;
-
 use serde_json::{Value, json};
 
 use super::BenchFixtures;
-use super::corpus::{CODE_BLOCKS, MD_BLOCKS};
+use super::corpus::{cjk_pool, gen_cjk_paragraphs, gen_markdown_body, next_rand};
 
 const TAIL_BYTES: usize = 131_072;
 const COMPACT_OUTPUT_CHARS: usize = 300;
 const TURN_MAX_CHARS: usize = 200_000;
 const MIN_HTTP_CHARS: usize = 2_000;
 const ORCH_TURN_MAX_CHARS: usize = 10_000;
-const MAX_CJK_LINE_CHARS: usize = 500;
-const MAX_PARAGRAPH_LINES: usize = 200;
-// 25 three-byte CJK scalars (75 UTF-8 bytes) so any char count slices cleanly at `n * 3`.
-const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径与内存占用情况，";
 
 // Plain-text orchestra response: up to `ORCH_TURN_MAX_CHARS` CJK chars of reasoning + content with real token counts.
 pub(super) fn build_orch_chunks(body: &[u8], seq: u64) -> Vec<String> {
@@ -115,9 +109,9 @@ fn count_tokens_bytes(model: &str, body: &[u8]) -> u64 {
     }
 }
 
-fn find_last_role(tail: &str) -> &str {
-    let mut best: Option<(usize, &str)> = None;
-    for needle in ["\"role\":\"", "\"role\": \""] {
+fn find_last_json_str<'a>(tail: &'a str, needles: [&str; 2]) -> Option<&'a str> {
+    let mut best: Option<(usize, &'a str)> = None;
+    for needle in needles {
         if let Some(pos) = tail.rfind(needle) {
             let rest = &tail[pos + needle.len()..];
             if let Some(end) = rest.find('"')
@@ -127,7 +121,11 @@ fn find_last_role(tail: &str) -> &str {
             }
         }
     }
-    best.map(|(_, role)| role).unwrap_or("user")
+    best.map(|(_, val)| val)
+}
+
+fn find_last_role(tail: &str) -> &str {
+    find_last_json_str(tail, ["\"role\":\"", "\"role\": \""]).unwrap_or("user")
 }
 
 fn last_message_slice(tail: &str) -> &str {
@@ -159,18 +157,7 @@ fn parse_user_tool_budget(tail: &str) -> usize {
 }
 
 fn parse_tool_call_state(tail: &str) -> (usize, usize) {
-    let mut best: Option<(usize, &str)> = None;
-    for needle in ["\"tool_call_id\":\"", "\"tool_call_id\": \""] {
-        if let Some(pos) = tail.rfind(needle) {
-            let rest = &tail[pos + needle.len()..];
-            if let Some(end) = rest.find('"')
-                && best.is_none_or(|(p, _)| pos > p)
-            {
-                best = Some((pos, &rest[..end]));
-            }
-        }
-    }
-    let Some((_, id)) = best else {
+    let Some(id) = find_last_json_str(tail, ["\"tool_call_id\":\"", "\"tool_call_id\": \""]) else {
         return (TURN_MAX_CHARS, 0);
     };
     let rem = id
@@ -230,63 +217,6 @@ fn usage_chunk(model: &str, prompt: u64, completion: u64) -> String {
             "prompt_tokens_details": { "cached_tokens": 0 }
         }
     }))
-}
-
-fn cjk_pool() -> &'static str {
-    static POOL: OnceLock<String> = OnceLock::new();
-    POOL.get_or_init(|| CJK_UNIT.repeat(84))
-}
-
-fn next_rand(state: &mut u64) -> u64 {
-    let mut x = *state;
-    if x == 0 {
-        x = 0x9e37_79b9_7f4a_7c15;
-    }
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    *state = x;
-    x
-}
-
-// Generate 0..=200 lines of CJK paragraphs, each line up to 500 CJK chars, capped at `max_chars` total.
-fn gen_cjk_paragraphs(seed: u64, max_chars: usize, non_empty: bool) -> String {
-    if max_chars == 0 {
-        return if non_empty {
-            "完成。".to_string()
-        } else {
-            String::new()
-        };
-    }
-    let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
-    let max_lines = (max_chars / 100).clamp(1, MAX_PARAGRAPH_LINES);
-    let lines = (next_rand(&mut rng) % (max_lines as u64 + 1)) as usize;
-    if lines == 0 {
-        return if non_empty {
-            "完成。".to_string()
-        } else {
-            String::new()
-        };
-    }
-    let pool = cjk_pool();
-    let mut out = String::with_capacity((lines * 768).min(max_chars * 3 + lines));
-    let mut remaining = max_chars;
-    for idx in 0..lines {
-        if remaining == 0 {
-            break;
-        }
-        if idx > 0 {
-            out.push('\n');
-        }
-        let wanted = (next_rand(&mut rng) % MAX_CJK_LINE_CHARS as u64 + 1) as usize;
-        let chars = wanted.min(remaining);
-        let offset_chars = (next_rand(&mut rng) % 25) as usize;
-        let start = offset_chars * 3;
-        let end = start + chars * 3;
-        out.push_str(&pool[start..end]);
-        remaining -= chars;
-    }
-    out
 }
 
 fn build_compact_sse(model: &str, seq: u64, prompt: u64) -> Vec<String> {
@@ -468,58 +398,6 @@ fn build_splice_after_read_sse(
         })),
         usage_chunk(model, prompt, comp),
     ]
-}
-
-// Build mixed Markdown prose, tables, inline styles, and fenced multi-language code blocks within `max_chars`.
-fn gen_markdown_body(seed: u64, max_chars: usize) -> String {
-    if max_chars < 200 {
-        return gen_cjk_paragraphs(seed, max_chars, true);
-    }
-    let mut rng = seed.wrapping_mul(0xD1B5_4A32_D192_ED03).wrapping_add(1);
-    let mut out = String::with_capacity(max_chars.min(32_768));
-    let mut remaining = max_chars;
-    let pool = cjk_pool();
-    let mut step = 0usize;
-    while remaining > 0 {
-        let pick = if step % 3 == 0 {
-            let idx = (next_rand(&mut rng) % MD_BLOCKS.len() as u64) as usize;
-            Some(MD_BLOCKS[idx])
-        } else if step % 3 == 1 {
-            let idx = (next_rand(&mut rng) % CODE_BLOCKS.len() as u64) as usize;
-            Some(CODE_BLOCKS[idx])
-        } else {
-            None
-        };
-        if !out.is_empty() {
-            if remaining <= 2 {
-                break;
-            }
-            out.push_str("\n\n");
-            remaining -= 2;
-        }
-        if let Some(block) = pick {
-            let len = block.chars().count();
-            if len <= remaining {
-                out.push_str(block);
-                remaining -= len;
-                step += 1;
-                continue;
-            }
-        }
-        let wanted = (next_rand(&mut rng) % MAX_CJK_LINE_CHARS as u64 + 1) as usize;
-        let chars = wanted.min(remaining);
-        let offset_chars = (next_rand(&mut rng) % 25) as usize;
-        let start = offset_chars * 3;
-        let end = start + chars * 3;
-        out.push_str(&pool[start..end]);
-        remaining -= chars;
-        step += 1;
-    }
-    if out.is_empty() {
-        "完成。".to_string()
-    } else {
-        out
-    }
 }
 
 // Slice a streamed delta across mixed chunk sizes (2..8 char tokens, 16..64 char phrases, 200..800 char paragraphs, and 2000..8000 char bursts) while preserving the full text.

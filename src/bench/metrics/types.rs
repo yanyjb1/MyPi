@@ -93,7 +93,7 @@ pub(crate) struct OrchestraReport {
     pub tiers: Vec<OrchTierReport>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub(crate) struct BenchReport {
     pub mode: String,
     pub platform: String,

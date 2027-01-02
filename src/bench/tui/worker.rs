@@ -11,7 +11,7 @@ use super::typer::Typer;
 use crate::bench::metrics::{process_cpu_ms, process_precise_cpu_ms, read_peak_rss_mb};
 use crate::ipc::endpoint;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct WorkerSpec {
     pub endpoint_file: PathBuf,
     pub cwd: PathBuf,

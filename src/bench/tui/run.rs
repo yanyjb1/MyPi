@@ -1,23 +1,19 @@
-// Orchestrates isolated environment setup, mock gateway, cold starts, and 5-session multi-process benchmarks.
+// Orchestrates cold starts, five-stage multi-process TUI benchmarks, isolated scroll/resize passes, and idle checks.
 
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 
+use super::env::BenchEnv;
 use super::fixtures::generate_fixtures;
 use super::worker::{WorkerResult, WorkerSpec};
 use crate::bench::gateway::Gateway;
 use crate::bench::metrics::{
-    BenchReport, LatencyStats, Sampler, StageReport, process_precise_cpu_ms, read_host_info,
-    read_peak_rss_mb,
+    BenchReport, LatencyStats, Sampler, StageReport, read_host_info, read_peak_rss_mb,
 };
 use crate::bench::run::platform_string;
-use crate::ipc::endpoint::{self, Endpoint};
-use crate::server::storage::DB_FILE;
 
 const TARGETS: [usize; 5] = [500, 750, 1000, 1500, 2000];
 const CONTEXT_WINDOW: u64 = 1_000_000;
@@ -26,71 +22,19 @@ const SCROLL_FRAMES_PER_SESSION: usize = 600;
 const TYPING_BURST_MS: u64 = 3000;
 const RESIZE_STEPS: usize = 60;
 
-struct BenchGuard {
-    root: PathBuf,
-    server: Option<Child>,
-}
-
-impl Drop for BenchGuard {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.server.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     let wall_start = Instant::now();
-    let mode = "tui";
     let targets = TARGETS.map(|t| t.saturating_mul(rate));
-    let context_window = CONTEXT_WINDOW;
-    let compact_at = COMPACT_AT;
 
-    let root = std::env::temp_dir().join(format!("mypi-bench-{}", std::process::id()));
-    let mut guard = BenchGuard {
-        root: root.clone(),
-        server: None,
-    };
-    let cfg_dir = root.join("config");
-    let data_dir = root.join("data");
-    let work_dir = root.join("workspace");
-    let run_dir = root.join("workers");
-    std::fs::create_dir_all(&cfg_dir)?;
-    std::fs::create_dir_all(&data_dir)?;
-    std::fs::create_dir_all(&work_dir)?;
-    std::fs::create_dir_all(&run_dir)?;
-
-    // Isolate data paths so `Endpoint::file_path` matches on both Unix and Windows.
-    unsafe {
-        std::env::set_var("MYPI_CONFIG_DIR", &cfg_dir);
-        std::env::set_var("XDG_DATA_HOME", &data_dir);
-        std::env::set_var("LOCALAPPDATA", &data_dir);
-    }
-
-    let fixtures = generate_fixtures(&work_dir)?;
+    let mut env = BenchEnv::setup()?;
+    let fixtures = generate_fixtures(&env.work_dir)?;
     let gateway = Gateway::start(fixtures)?;
-    write_isolated_config(&cfg_dir, &gateway.url, context_window)?;
-
-    let db_path = data_dir.join("mypi").join(DB_FILE);
-    std::fs::create_dir_all(db_path.parent().unwrap())?;
-    let endpoint_file = Endpoint::file_path(&db_path);
+    env.write_config(&gateway.url, CONTEXT_WINDOW)?;
 
     // Measure cold start 1: spawn the server from zero, then a standalone TUI up to its first frame (end-to-end wall clock).
     let cold_zero = Instant::now();
-    let server_child = spawn_isolated_server(&cfg_dir, &data_dir)?;
-    let server_pid = server_child.id();
-    guard.server = Some(server_child);
-    let endpoint = wait_for_endpoint(&endpoint_file)?;
-    let _ = run_probe(
-        &cfg_dir,
-        &data_dir,
-        &run_dir,
-        &endpoint_file,
-        &work_dir,
-        "cold1",
-    )?;
+    let (server_pid, endpoint) = env.start_server()?;
+    let _ = env.run_probe("cold1")?;
     let cold_start_with_server_ms = cold_zero.elapsed().as_micros() as f64 / 1000.0;
 
     // Hold one idle IPC connection so the server does not auto-exit between stages when all workers /q.
@@ -98,14 +42,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
 
     // Measure cold start 2: server already running, a fresh standalone TUI process up to its first frame (end-to-end wall clock).
     let warm_zero = Instant::now();
-    let _ = run_probe(
-        &cfg_dir,
-        &data_dir,
-        &run_dir,
-        &endpoint_file,
-        &work_dir,
-        "cold2",
-    )?;
+    let _ = env.run_probe("cold2")?;
     let cold_start_warm_server_ms = warm_zero.elapsed().as_micros() as f64 / 1000.0;
 
     let sampler = Arc::new(Sampler::start(server_pid));
@@ -135,30 +72,19 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         for slot in eligible {
             let target_now = milestone.min(targets[slot]);
             let laps_to_run = target_now.saturating_sub(completed_laps[slot]);
-            let spec_path = run_dir.join(format!("spec_s{stage_idx}_slot{slot}.json"));
-            let out_path = run_dir.join(format!("out_s{stage_idx}_slot{slot}.json"));
             let spec = WorkerSpec {
-                endpoint_file: endpoint_file.clone(),
-                cwd: work_dir.clone(),
                 resume_id: session_ids[slot],
                 slot,
                 milestone,
                 goal_label: targets[slot],
                 laps_to_run,
-                compact_at,
-                scroll_frames: 0,
+                compact_at: COMPACT_AT,
                 seed: ((stage_idx as u64 + 1) * 1000) + slot as u64,
-                scroll_only: false,
-                probe_only: false,
-                idle_ms: 0,
                 active_typer: typer_slot == Some(slot),
-                typing_burst_ms: 0,
-                resize_steps: 0,
-                out_path: out_path.clone(),
+                ..Default::default()
             };
-            std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
-
-            let mut child = spawn_worker(&cfg_dir, &data_dir, &spec_path)?;
+            let (mut child, out_path) =
+                env.spawn_worker(&format!("s{stage_idx}_slot{slot}"), spec)?;
             let pid = child.id();
             sampler.register_tui(pid);
             let sampler_ref = Arc::clone(&sampler);
@@ -227,19 +153,14 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
             };
             let burst_ms = if is_last_stage { TYPING_BURST_MS } else { 0 };
             let resize_steps = if is_last_stage { RESIZE_STEPS } else { 0 };
-            let res = run_scroll_worker(
-                &cfg_dir,
-                &data_dir,
-                &run_dir,
-                &endpoint_file,
-                &work_dir,
+            let res = env.run_scroll(
+                &format!("scroll_s{stage_idx}_slot{slot}"),
                 slot,
                 sid,
                 SCROLL_FRAMES_PER_SESSION,
                 burst_ms,
                 resize_steps,
                 (stage_idx as u64 + 1) * 9973 + slot as u64,
-                &format!("scroll_s{stage_idx}_slot{slot}"),
             )?;
             resume_samples.push(res.first_frame_us);
             scroll_wall.extend_from_slice(&res.scroll_wall_us);
@@ -286,55 +207,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         });
     }
 
-    // Contention stress: all live sessions scrolling at once, reported apart as a scheduler-pressure figure, never as per-frame latency.
-    let mut concurrent_scroll = LatencyStats::default();
-    let live: Vec<(usize, i64)> = session_ids
-        .iter()
-        .enumerate()
-        .filter_map(|(s, id)| id.map(|i| (s, i)))
-        .collect();
-    if live.len() > 1 {
-        let mut children = Vec::new();
-        for (slot, sid) in live {
-            let spec_path = run_dir.join(format!("spec_conc_slot{slot}.json"));
-            let out_path = run_dir.join(format!("out_conc_slot{slot}.json"));
-            let spec = WorkerSpec {
-                endpoint_file: endpoint_file.clone(),
-                cwd: work_dir.clone(),
-                resume_id: Some(sid),
-                slot,
-                milestone: 0,
-                goal_label: 0,
-                laps_to_run: 0,
-                compact_at: 0,
-                scroll_frames: SCROLL_FRAMES_PER_SESSION,
-                seed: 7000 + slot as u64,
-                scroll_only: true,
-                probe_only: false,
-                idle_ms: 0,
-                active_typer: false,
-                typing_burst_ms: 0,
-                resize_steps: 0,
-                out_path: out_path.clone(),
-            };
-            std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
-            let child = spawn_worker(&cfg_dir, &data_dir, &spec_path)?;
-            children.push((child, out_path));
-        }
-        let mut concurrent = Vec::new();
-        for (mut child, out_path) in children {
-            let status = child
-                .wait()
-                .context("failed waiting for concurrent scroll worker")?;
-            if status.success()
-                && let Ok(raw) = std::fs::read_to_string(&out_path)
-                && let Ok(res) = serde_json::from_str::<WorkerResult>(&raw)
-            {
-                concurrent.extend_from_slice(&res.scroll_wall_us);
-            }
-        }
-        concurrent_scroll = LatencyStats::from_micros(concurrent);
-    }
+    let concurrent_scroll = run_concurrent_scroll(&env, &session_ids)?;
 
     let sampler = Arc::try_unwrap(sampler)
         .ok()
@@ -342,12 +215,9 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     let sample_summary = sampler.finish();
     let mut server_proc = sample_summary.server;
     let mut tui_proc = sample_summary.tui;
-    let server_threads_peak = sample_summary.server_threads_peak;
-    let server_fd_peak = sample_summary.server_fd_peak;
     if tui_cpu_total_ms > 0.0 {
         tui_proc.cpu_total_ms = tui_cpu_total_ms;
     }
-
     if let Some(peak) = read_peak_rss_mb(server_pid) {
         server_proc.rss_peak_mb = peak;
     }
@@ -355,24 +225,13 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         tui_proc.rss_peak_mb = tui_peak_rss_mb;
     }
 
-    // 1-second idle check on the heaviest session to catch busy-loops without slowing down the main run.
-    let (server_idle_cpu_pct, tui_idle_cpu_pct) = measure_idle(
-        &cfg_dir,
-        &data_dir,
-        &run_dir,
-        &endpoint_file,
-        &work_dir,
-        server_pid,
-        session_ids.into_iter().rev().flatten().next(),
-    );
+    let (server_idle_cpu_pct, tui_idle_cpu_pct) =
+        env.measure_idle(server_pid, session_ids.into_iter().rev().flatten().next());
 
     keepalive.hang_up();
     let total_http_requests = gateway.requests.load(Ordering::Relaxed);
     gateway.stop();
-    if let Some(mut child) = guard.server.take() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    env.stop_server();
 
     let reqs = total_http_requests.max(1) as f64;
     let server_cpu_ms_per_req = server_proc.cpu_total_ms / reqs;
@@ -387,7 +246,6 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         // One frame's CPU at 60 frames a second, as a share of a single core-second.
         mean_ms * 6.0
     };
-
     let resize_bytes_per_frame = if all_resize_us.is_empty() {
         0
     } else {
@@ -395,7 +253,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     };
 
     let report = BenchReport {
-        mode: mode.to_string(),
+        mode: "tui".to_string(),
         platform: platform_string(),
         host: read_host_info(),
         cold_start_with_server_ms,
@@ -404,8 +262,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         turns_wall_secs,
         wall_secs: wall_start.elapsed().as_secs_f64(),
         server_proc,
-        server_threads_peak,
-        server_fd_peak,
+        server_threads_peak: sample_summary.server_threads_peak,
+        server_fd_peak: sample_summary.server_fd_peak,
         tui_proc,
         server_cpu_ms_per_req,
         server_daily_cpu_pct,
@@ -423,214 +281,43 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         orchestra: None,
     };
 
-    drop(guard);
+    drop(env);
     Ok(report)
 }
 
-fn run_probe(
-    cfg_dir: &Path,
-    data_dir: &Path,
-    run_dir: &Path,
-    endpoint_file: &Path,
-    work_dir: &Path,
-    tag: &str,
-) -> Result<WorkerResult> {
-    let spec_path = run_dir.join(format!("spec_{tag}.json"));
-    let out_path = run_dir.join(format!("out_{tag}.json"));
-    let spec = WorkerSpec {
-        endpoint_file: endpoint_file.to_path_buf(),
-        cwd: work_dir.to_path_buf(),
-        resume_id: None,
-        slot: 0,
-        milestone: 0,
-        goal_label: 0,
-        laps_to_run: 0,
-        compact_at: 0,
-        scroll_frames: 0,
-        seed: 0,
-        scroll_only: false,
-        probe_only: true,
-        idle_ms: 0,
-        active_typer: false,
-        typing_burst_ms: 0,
-        resize_steps: 0,
-        out_path: out_path.clone(),
-    };
-    std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
-    let mut child = spawn_worker(cfg_dir, data_dir, &spec_path)?;
-    let status = child.wait().context("failed waiting for probe worker")?;
-    if !status.success() {
-        anyhow::bail!("bench probe `{tag}` exited with {status}");
+// Contention stress: all live sessions scrolling at once, reported apart as a scheduler-pressure figure, never as per-frame latency.
+fn run_concurrent_scroll(env: &BenchEnv, session_ids: &[Option<i64>; 5]) -> Result<LatencyStats> {
+    let live: Vec<(usize, i64)> = session_ids
+        .iter()
+        .enumerate()
+        .filter_map(|(s, id)| id.map(|i| (s, i)))
+        .collect();
+    if live.len() <= 1 {
+        return Ok(LatencyStats::default());
     }
-    let raw = std::fs::read_to_string(&out_path)?;
-    Ok(serde_json::from_str(&raw)?)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_scroll_worker(
-    cfg_dir: &Path,
-    data_dir: &Path,
-    run_dir: &Path,
-    endpoint_file: &Path,
-    work_dir: &Path,
-    slot: usize,
-    resume_id: i64,
-    frames: usize,
-    typing_burst_ms: u64,
-    resize_steps: usize,
-    seed: u64,
-    tag: &str,
-) -> Result<WorkerResult> {
-    let spec_path = run_dir.join(format!("spec_{tag}.json"));
-    let out_path = run_dir.join(format!("out_{tag}.json"));
-    let spec = WorkerSpec {
-        endpoint_file: endpoint_file.to_path_buf(),
-        cwd: work_dir.to_path_buf(),
-        resume_id: Some(resume_id),
-        slot,
-        milestone: 0,
-        goal_label: 0,
-        laps_to_run: 0,
-        compact_at: 0,
-        scroll_frames: frames,
-        seed,
-        scroll_only: true,
-        probe_only: false,
-        idle_ms: 0,
-        active_typer: false,
-        typing_burst_ms,
-        resize_steps,
-        out_path: out_path.clone(),
-    };
-    std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
-    let mut child = spawn_worker(cfg_dir, data_dir, &spec_path)?;
-    let status = child.wait().context("failed waiting for scroll worker")?;
-    if !status.success() {
-        anyhow::bail!("bench scroll worker `{tag}` exited with {status}");
+    let mut children = Vec::new();
+    for (slot, sid) in live {
+        let spec = WorkerSpec {
+            resume_id: Some(sid),
+            slot,
+            scroll_frames: SCROLL_FRAMES_PER_SESSION,
+            seed: 7000 + slot as u64,
+            scroll_only: true,
+            ..Default::default()
+        };
+        children.push(env.spawn_worker(&format!("conc_slot{slot}"), spec)?);
     }
-    let raw = std::fs::read_to_string(&out_path)?;
-    Ok(serde_json::from_str(&raw)?)
-}
-
-fn measure_idle(
-    cfg_dir: &Path,
-    data_dir: &Path,
-    run_dir: &Path,
-    endpoint_file: &Path,
-    work_dir: &Path,
-    server_pid: u32,
-    resume_id: Option<i64>,
-) -> (f64, f64) {
-    let spec_path = run_dir.join("spec_idle.json");
-    let out_path = run_dir.join("out_idle.json");
-    let spec = WorkerSpec {
-        endpoint_file: endpoint_file.to_path_buf(),
-        cwd: work_dir.to_path_buf(),
-        resume_id,
-        slot: 0,
-        milestone: 0,
-        goal_label: 0,
-        laps_to_run: 0,
-        compact_at: 0,
-        scroll_frames: 0,
-        seed: 0,
-        scroll_only: false,
-        probe_only: true,
-        idle_ms: 1000,
-        active_typer: false,
-        typing_burst_ms: 0,
-        resize_steps: 0,
-        out_path: out_path.clone(),
-    };
-    if std::fs::write(&spec_path, serde_json::to_vec(&spec).unwrap_or_default()).is_err() {
-        return (0.0, 0.0);
-    }
-    let Ok(mut child) = spawn_worker(cfg_dir, data_dir, &spec_path) else {
-        return (0.0, 0.0);
-    };
-    std::thread::sleep(Duration::from_millis(450));
-    let s0 = process_precise_cpu_ms(server_pid);
-    let t0 = Instant::now();
-    std::thread::sleep(Duration::from_millis(800));
-    let dt_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    let s1 = process_precise_cpu_ms(server_pid);
-    let server_idle = match (s0, s1) {
-        (Some(a), Some(b)) if dt_ms > 0.0 => ((b - a).max(0.0) / dt_ms) * 100.0,
-        _ => 0.0,
-    };
-    let _ = child.wait();
-    let tui_idle = std::fs::read_to_string(&out_path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<WorkerResult>(&raw).ok())
-        .and_then(|res| res.idle_cpu_pct)
-        .unwrap_or(0.0);
-    (server_idle, tui_idle)
-}
-
-fn spawn_worker(cfg_dir: &Path, data_dir: &Path, spec_path: &Path) -> Result<Child> {
-    let exe = std::env::current_exe().context("cannot locate current executable")?;
-    let mut cmd = Command::new(exe);
-    cmd.arg("--bench")
-        .arg(format!("worker:{}", spec_path.display()))
-        .env("MYPI_CONFIG_DIR", cfg_dir)
-        .env("XDG_DATA_HOME", data_dir)
-        .env("LOCALAPPDATA", data_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit());
-    cmd.spawn().context("cannot spawn bench TUI worker")
-}
-
-fn write_isolated_config(cfg_dir: &Path, base_url: &str, context_window: u64) -> Result<()> {
-    let models_yml = format!(
-        "\
-providers:
-  mock:
-    baseUrl: {base_url}
-    protocol: openai-deepseek
-    apiKey: bench-key
-    models:
-      - id: bench-utf8
-        maxOutputTokens: 4096
-        contextWindow: {context_window}
-      - id: bench-bytes
-        maxOutputTokens: 4096
-        contextWindow: {context_window}
-"
-    );
-    let config_yaml = "\
-config:
-  server:
-    api:
-      defaultModel: mock:bench-utf8
-    agent:
-      skillAutoInjection: false
-";
-    std::fs::write(cfg_dir.join("models.yml"), models_yml)?;
-    std::fs::write(cfg_dir.join("config.yaml"), config_yaml)?;
-    Ok(())
-}
-
-fn spawn_isolated_server(cfg_dir: &Path, data_dir: &Path) -> Result<Child> {
-    let exe = std::env::current_exe().context("cannot locate current executable")?;
-    let mut cmd = Command::new(exe);
-    cmd.arg("--server")
-        .env("MYPI_CONFIG_DIR", cfg_dir)
-        .env("XDG_DATA_HOME", data_dir)
-        .env("LOCALAPPDATA", data_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    cmd.spawn().context("cannot spawn isolated bench server")
-}
-
-fn wait_for_endpoint(file: &PathBuf) -> Result<Endpoint> {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < deadline {
-        if let Ok(ep) = endpoint::read(file) {
-            return Ok(ep);
+    let mut concurrent = Vec::new();
+    for (mut child, out_path) in children {
+        let status = child
+            .wait()
+            .context("failed waiting for concurrent scroll worker")?;
+        if status.success()
+            && let Ok(raw) = std::fs::read_to_string(&out_path)
+            && let Ok(res) = serde_json::from_str::<WorkerResult>(&raw)
+        {
+            concurrent.extend_from_slice(&res.scroll_wall_us);
         }
-        std::thread::sleep(Duration::from_millis(20));
     }
-    anyhow::bail!("bench server did not write endpoint at {}", file.display())
+    Ok(LatencyStats::from_micros(concurrent))
 }

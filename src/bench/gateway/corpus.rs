@@ -1,6 +1,122 @@
-// Fenced multi-language code samples and Markdown blocks used by the mock gateway.
+// Synthetic CJK/Markdown corpus and text generators used by the mock gateway.
 
-pub(super) const CODE_BLOCKS: [&str; 18] = [
+use std::sync::OnceLock;
+
+const MAX_CJK_LINE_CHARS: usize = 500;
+const MAX_PARAGRAPH_LINES: usize = 200;
+// 25 three-byte CJK scalars (75 UTF-8 bytes) so any char count slices cleanly at `n * 3`.
+const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径与内存占用情况，";
+
+pub(super) fn cjk_pool() -> &'static str {
+    static POOL: OnceLock<String> = OnceLock::new();
+    POOL.get_or_init(|| CJK_UNIT.repeat(84))
+}
+
+pub(super) fn next_rand(state: &mut u64) -> u64 {
+    let mut x = *state;
+    if x == 0 {
+        x = 0x9e37_79b9_7f4a_7c15;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}
+
+// Generate 0..=200 lines of CJK paragraphs, each line up to 500 CJK chars, capped at `max_chars` total.
+pub(super) fn gen_cjk_paragraphs(seed: u64, max_chars: usize, non_empty: bool) -> String {
+    if max_chars == 0 {
+        return if non_empty {
+            "完成。".to_string()
+        } else {
+            String::new()
+        };
+    }
+    let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(1);
+    let max_lines = (max_chars / 100).clamp(1, MAX_PARAGRAPH_LINES);
+    let lines = (next_rand(&mut rng) % (max_lines as u64 + 1)) as usize;
+    if lines == 0 {
+        return if non_empty {
+            "完成。".to_string()
+        } else {
+            String::new()
+        };
+    }
+    let pool = cjk_pool();
+    let mut out = String::with_capacity((lines * 768).min(max_chars * 3 + lines));
+    let mut remaining = max_chars;
+    for idx in 0..lines {
+        if remaining == 0 {
+            break;
+        }
+        if idx > 0 {
+            out.push('\n');
+        }
+        let wanted = (next_rand(&mut rng) % MAX_CJK_LINE_CHARS as u64 + 1) as usize;
+        let chars = wanted.min(remaining);
+        let offset_chars = (next_rand(&mut rng) % 25) as usize;
+        let start = offset_chars * 3;
+        let end = start + chars * 3;
+        out.push_str(&pool[start..end]);
+        remaining -= chars;
+    }
+    out
+}
+
+// Build mixed Markdown prose, tables, inline styles, and fenced multi-language code blocks within `max_chars`.
+pub(super) fn gen_markdown_body(seed: u64, max_chars: usize) -> String {
+    if max_chars < 200 {
+        return gen_cjk_paragraphs(seed, max_chars, true);
+    }
+    let mut rng = seed.wrapping_mul(0xD1B5_4A32_D192_ED03).wrapping_add(1);
+    let mut out = String::with_capacity(max_chars.min(32_768));
+    let mut remaining = max_chars;
+    let pool = cjk_pool();
+    let mut step = 0usize;
+    while remaining > 0 {
+        let pick = if step % 3 == 0 {
+            let idx = (next_rand(&mut rng) % MD_BLOCKS.len() as u64) as usize;
+            Some(MD_BLOCKS[idx])
+        } else if step % 3 == 1 {
+            let idx = (next_rand(&mut rng) % CODE_BLOCKS.len() as u64) as usize;
+            Some(CODE_BLOCKS[idx])
+        } else {
+            None
+        };
+        if !out.is_empty() {
+            if remaining <= 2 {
+                break;
+            }
+            out.push_str("\n\n");
+            remaining -= 2;
+        }
+        if let Some(block) = pick {
+            let len = block.chars().count();
+            if len <= remaining {
+                out.push_str(block);
+                remaining -= len;
+                step += 1;
+                continue;
+            }
+        }
+        let wanted = (next_rand(&mut rng) % MAX_CJK_LINE_CHARS as u64 + 1) as usize;
+        let chars = wanted.min(remaining);
+        let offset_chars = (next_rand(&mut rng) % 25) as usize;
+        let start = offset_chars * 3;
+        let end = start + chars * 3;
+        out.push_str(&pool[start..end]);
+        remaining -= chars;
+        step += 1;
+    }
+    if out.is_empty() {
+        "完成。".to_string()
+    } else {
+        out
+    }
+}
+
+const CODE_BLOCKS: [&str; 18] = [
     "```rust\n// Check frame budget before rebuilding history rows.\npub fn render_window(lines: &[&str], cap: usize) -> usize {\n    let mut total = 0usize;\n    for (idx, line) in lines.iter().enumerate() {\n        if total >= cap {\n            return idx;\n        }\n        total += line.len() + 1;\n    }\n    lines.len()\n}\n```",
     "```python\n# Aggregate latency buckets from sampled frames.\ndef summarize(samples: list[int], limit: int = 1000) -> dict[str, float]:\n    ordered = sorted(x for x in samples if x >= 0)\n    if not ordered:\n        return {\"p50\": 0.0, \"p99\": 0.0}\n    n = len(ordered)\n    return {\n        \"p50\": ordered[n // 2] / limit,\n        \"p99\": ordered[min(n - 1, int(n * 0.99))] / limit,\n    }\n```",
     "```javascript\n// Keep scroll offsets clamped to the active viewport.\nexport function clampOffset(next, total, view) {\n  const max = Math.max(0, total - view);\n  if (!Number.isFinite(next)) return max;\n  return Math.min(max, Math.max(0, Math.trunc(next)));\n}\n```",
@@ -22,7 +138,7 @@ pub(super) const CODE_BLOCKS: [&str; 18] = [
 ];
 
 // Markdown fragments mixing headings, emphasis, inline code, links, quotes, lists, and tables.
-pub(super) const MD_BLOCKS: [&str; 6] = [
+const MD_BLOCKS: [&str; 6] = [
     "## 渲染路径检查\n\n当前 **viewport** 内的 `HistoryZone` 采用 *lazy* 产品层缓存，避免反复重排 [BENCHMARK.md](https://example.com/bench)。",
     "> 注意：当单轮输出包含 **多语言代码块** 与宽字符表格时，应同时观察 `RSS` 与 `p99` 帧耗时。",
     "- **布局阶段**：按 `cols=120` 估算 CJK 双宽折行\n- *高亮阶段*：调用内置零依赖扫描器，跳过 `syntect` 状态机\n- 输出阶段：统计 `ANSI` 字节差量并冲刷到终端缓冲",

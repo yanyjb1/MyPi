@@ -1,6 +1,6 @@
 // Headless in-process TUI driver: a real terminal write path, microsecond frame timing, and realistic user event injection.
 
-use std::io::{self, BufWriter, Write};
+use std::io::BufWriter;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,6 +13,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
 use ratatui::{TerminalOptions, Viewport};
 
+use super::sink::{CountingWriter, terminal_sink};
 use super::typer::Typer;
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
@@ -86,7 +87,10 @@ impl HeadlessTui {
         let bytes_written = Arc::new(AtomicU64::new(0));
         let backend = CrosstermBackend::new(BufWriter::with_capacity(
             64 * 1024,
-            CountingWriter::new(terminal_sink(), Arc::clone(&bytes_written)),
+            CountingWriter::new(
+                terminal_sink(BENCH_SIZE.cols, BENCH_SIZE.rows),
+                Arc::clone(&bytes_written),
+            ),
         ));
         let mut term = Terminal::with_options(
             backend,
@@ -151,34 +155,40 @@ impl HeadlessTui {
         self.bytes_written.load(Ordering::Relaxed)
     }
 
+    // Extract session id, prompt token usage, and turn-closing receipt from one incoming server frame.
+    fn observe_frame(&mut self, frame: &Frame) -> (bool, usize) {
+        if frame.kind == "post"
+            && frame.name == "init"
+            && let Some(id) = frame.payload.get("session").and_then(|v| v.as_i64())
+        {
+            self.attached = Some(id);
+        }
+        let mut laps = 0usize;
+        if frame.kind == "stream"
+            && let Some(prompt) = frame
+                .payload
+                .get("usage")
+                .and_then(|u| u.get("prompt"))
+                .and_then(|v| v.as_u64())
+            && prompt > 0
+        {
+            self.last_prompt_tokens = prompt;
+            laps = 1;
+        }
+        let closed = frame.kind == "stream"
+            && frame.payload.get("ranges").is_some()
+            && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false);
+        (closed, laps)
+    }
+
     // Drain any server frames already queued and return `(turn_closed, http_laps)`.
     pub fn drain_frames(&mut self) -> (bool, usize) {
         let mut turn_closed = false;
         let mut laps = 0usize;
         while let Ok(frame) = self.rx.try_recv() {
-            if frame.kind == "post"
-                && frame.name == "init"
-                && let Some(id) = frame.payload.get("session").and_then(|v| v.as_i64())
-            {
-                self.attached = Some(id);
-            }
-            if frame.kind == "stream"
-                && let Some(prompt) = frame
-                    .payload
-                    .get("usage")
-                    .and_then(|u| u.get("prompt"))
-                    .and_then(|v| v.as_u64())
-                && prompt > 0
-            {
-                self.last_prompt_tokens = prompt;
-                laps += 1;
-            }
-            if frame.kind == "stream"
-                && frame.payload.get("ranges").is_some()
-                && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false)
-            {
-                turn_closed = true;
-            }
+            let (closed, lap) = self.observe_frame(&frame);
+            turn_closed |= closed;
+            laps += lap;
             self.app.input(Input::Frame(frame));
         }
         (turn_closed, laps)
@@ -230,95 +240,32 @@ impl HeadlessTui {
         let mut typed_any = false;
         while Instant::now() < deadline {
             while let Ok(frame) = self.rx.try_recv() {
-                if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {
-                    trace.push(format!("{}/{}:{}", frame.kind, frame.name, frame.payload));
-                } else if trace.len() < 24 {
-                    trace.push(format!("{}/{}", frame.kind, frame.name));
-                }
-                if frame.kind == "post"
-                    && frame.name == "init"
-                    && let Some(id) = frame.payload.get("session").and_then(|v| v.as_i64())
-                {
-                    self.attached = Some(id);
-                }
-                if frame.kind == "stream"
-                    && let Some(prompt) = frame
-                        .payload
-                        .get("usage")
-                        .and_then(|u| u.get("prompt"))
-                        .and_then(|v| v.as_u64())
-                    && prompt > 0
-                {
-                    self.last_prompt_tokens = prompt;
-                    laps += 1;
-                }
-                let closed = frame.kind == "stream"
-                    && frame.payload.get("ranges").is_some()
-                    && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false);
-                self.app.input(Input::Frame(frame));
-                streamed_frames += 1;
-                if closed {
-                    if typed_any {
-                        self.clear_draft();
-                    }
-                    self.app.tick();
-                    self.render_frame();
+                if self.handle_turn_frame(
+                    frame,
+                    &mut trace,
+                    &mut laps,
+                    &mut streamed_frames,
+                    &mut typer,
+                    typing_us,
+                    &mut typed_any,
+                    false,
+                ) {
                     return Ok(laps.max(1));
-                }
-                if streamed_frames % 8 == 0
-                    && let Some(t) = typer.as_deref_mut()
-                {
-                    let (us, _) = self.timed_frame(t.next_action());
-                    typing_us.push(us);
-                    typed_any = true;
                 }
             }
-            if let Ok(frame) = self.rx.recv_timeout(Duration::from_millis(10)) {
-                if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {
-                    trace.push(format!("{}/{}:{}", frame.kind, frame.name, frame.payload));
-                } else if trace.len() < 24 {
-                    trace.push(format!("{}/{}", frame.kind, frame.name));
-                }
-                if frame.kind == "stream"
-                    && let Some(prompt) = frame
-                        .payload
-                        .get("usage")
-                        .and_then(|u| u.get("prompt"))
-                        .and_then(|v| v.as_u64())
-                    && prompt > 0
-                {
-                    self.last_prompt_tokens = prompt;
-                    laps += 1;
-                }
-                let closed = frame.kind == "stream"
-                    && frame.payload.get("ranges").is_some()
-                    && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false);
-                if frame.kind == "post"
-                    && frame.name == "init"
-                    && let Some(id) = frame.payload.get("session").and_then(|v| v.as_i64())
-                {
-                    self.attached = Some(id);
-                }
-                self.app.input(Input::Frame(frame));
-                streamed_frames += 1;
-                if closed {
-                    if typed_any {
-                        self.clear_draft();
-                    }
-                    self.app.tick();
-                    self.render_frame();
-                    return Ok(laps.max(1));
-                }
-                if streamed_frames % 8 == 0
-                    && let Some(t) = typer.as_deref_mut()
-                {
-                    let (us, _) = self.timed_frame(t.next_action());
-                    typing_us.push(us);
-                    typed_any = true;
-                } else {
-                    self.app.tick();
-                    self.render_frame();
-                }
+            if let Ok(frame) = self.rx.recv_timeout(Duration::from_millis(10))
+                && self.handle_turn_frame(
+                    frame,
+                    &mut trace,
+                    &mut laps,
+                    &mut streamed_frames,
+                    &mut typer,
+                    typing_us,
+                    &mut typed_any,
+                    true,
+                )
+            {
+                return Ok(laps.max(1));
             }
         }
         anyhow::bail!(
@@ -327,6 +274,48 @@ impl HeadlessTui {
             self.attached,
             trace
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_turn_frame(
+        &mut self,
+        frame: Frame,
+        trace: &mut Vec<String>,
+        laps: &mut usize,
+        streamed_frames: &mut usize,
+        typer: &mut Option<&mut Typer>,
+        typing_us: &mut Vec<u64>,
+        typed_any: &mut bool,
+        draw_if_idle: bool,
+    ) -> bool {
+        if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {
+            trace.push(format!("{}/{}:{}", frame.kind, frame.name, frame.payload));
+        } else if trace.len() < 24 {
+            trace.push(format!("{}/{}", frame.kind, frame.name));
+        }
+        let (closed, lap) = self.observe_frame(&frame);
+        *laps += lap;
+        self.app.input(Input::Frame(frame));
+        *streamed_frames += 1;
+        if closed {
+            if *typed_any {
+                self.clear_draft();
+            }
+            self.app.tick();
+            self.render_frame();
+            return true;
+        }
+        if *streamed_frames % 8 == 0
+            && let Some(t) = typer.as_deref_mut()
+        {
+            let (us, _) = self.timed_frame(t.next_action());
+            typing_us.push(us);
+            *typed_any = true;
+        } else if draw_if_idle {
+            self.app.tick();
+            self.render_frame();
+        }
+        false
     }
 
     // One scroll/interaction frame: wheel, page keys, or a stray inert key. Never a fold key, so the sample stays pure scroll.
@@ -511,250 +500,4 @@ fn draw_frame(app: &mut App, term: &mut Terminal<BenchBackend>) {
             picture.paint(f.buffer_mut());
         }
     });
-}
-
-// Counts bytes flushed by CrosstermBackend into a real pty (unix) or a kernel pipe (windows).
-struct CountingWriter {
-    out: Box<dyn Write + Send>,
-    bytes: Arc<AtomicU64>,
-}
-
-impl CountingWriter {
-    fn new(out: Box<dyn Write + Send>, bytes: Arc<AtomicU64>) -> Self {
-        Self { out, bytes }
-    }
-}
-
-impl Write for CountingWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let n = self.out.write(buf)?;
-        self.bytes.fetch_add(n as u64, Ordering::Relaxed);
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.out.flush()
-    }
-}
-
-fn terminal_sink() -> Box<dyn Write + Send> {
-    #[cfg(unix)]
-    {
-        Box::new(unix::PtyWriter::open())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        windows::PipeWriter::open()
-            .map(|w| Box::new(w) as Box<dyn Write + Send>)
-            .unwrap_or_else(|| Box::new(io::sink()))
-    }
-    #[cfg(not(any(unix, target_os = "windows")))]
-    {
-        Box::new(io::sink())
-    }
-}
-
-// Kernel pipe plus a sleeping drain thread on Windows so frame writes exercise real kernel I/O instead of io::sink().
-#[cfg(target_os = "windows")]
-mod windows {
-    use std::ffi::c_void;
-    use std::fs::File;
-    use std::io::{self, Read, Write};
-    use std::os::windows::io::FromRawHandle;
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn CreatePipe(
-            read_pipe: *mut isize,
-            write_pipe: *mut isize,
-            lp_pipe_attributes: *const c_void,
-            n_size: u32,
-        ) -> i32;
-    }
-
-    pub(super) struct PipeWriter {
-        write: File,
-        _drain: Option<std::thread::JoinHandle<()>>,
-    }
-
-    impl PipeWriter {
-        pub(super) fn open() -> Option<Self> {
-            let mut read_raw: isize = 0;
-            let mut write_raw: isize = 0;
-            let ok = unsafe { CreatePipe(&mut read_raw, &mut write_raw, std::ptr::null(), 65_536) };
-            if ok == 0 {
-                return None;
-            }
-            let mut read = unsafe { File::from_raw_handle(read_raw as *mut c_void) };
-            let write = unsafe { File::from_raw_handle(write_raw as *mut c_void) };
-            let drain = std::thread::Builder::new()
-                .name("bench-pipe-drain".to_string())
-                .spawn(move || {
-                    let mut buf = [0u8; 8192];
-                    loop {
-                        match read.read(&mut buf) {
-                            Ok(0) => break,
-                            Ok(_) => {}
-                            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                            Err(_) => break,
-                        }
-                    }
-                })
-                .ok()?;
-            Some(Self {
-                write,
-                _drain: Some(drain),
-            })
-        }
-    }
-
-    impl Write for PipeWriter {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.write.write(buf)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            self.write.flush()
-        }
-    }
-}
-
-// The writing end of a pseudo terminal: a drain thread reads the master so a write never blocks, and every byte travels the kernel line discipline a real terminal applies.
-#[cfg(unix)]
-mod unix {
-    use std::fs::File;
-    use std::io::{self, Read, Write};
-    #[cfg(not(target_os = "android"))]
-    use std::os::unix::io::FromRawFd;
-
-    #[cfg(not(target_os = "android"))]
-    #[repr(C)]
-    struct Winsize {
-        ws_row: u16,
-        ws_col: u16,
-        ws_xpixel: u16,
-        ws_ypixel: u16,
-    }
-
-    // openpty lives in libutil on Linux/FreeBSD and in libSystem on Apple; Android API 21 lacks both libutil and openpty, so it falls back to /dev/null.
-    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    #[link(name = "util")]
-    unsafe extern "C" {
-        fn openpty(
-            amaster: *mut i32,
-            aslave: *mut i32,
-            name: *mut i8,
-            termp: *const core::ffi::c_void,
-            winp: *const Winsize,
-        ) -> i32;
-    }
-    #[cfg(all(
-        unix,
-        not(any(target_os = "linux", target_os = "freebsd", target_os = "android"))
-    ))]
-    unsafe extern "C" {
-        fn openpty(
-            amaster: *mut i32,
-            aslave: *mut i32,
-            name: *mut i8,
-            termp: *const core::ffi::c_void,
-            winp: *const Winsize,
-        ) -> i32;
-    }
-
-    pub(super) struct PtyWriter {
-        slave: File,
-        // The master stays open for the writer's lifetime so the peer never sees a hangup.
-        _master: Option<File>,
-        _drain: Option<std::thread::JoinHandle<()>>,
-    }
-
-    impl PtyWriter {
-        pub(super) fn open() -> Self {
-            match open_pty() {
-                Some((master, slave)) => {
-                    let drain = spawn_drain(&master);
-                    Self {
-                        slave,
-                        _master: Some(master),
-                        _drain: drain,
-                    }
-                }
-                None => Self::null(),
-            }
-        }
-
-        fn null() -> Self {
-            let devnull = File::options()
-                .write(true)
-                .open("/dev/null")
-                .expect("/dev/null is always writable");
-            Self {
-                slave: devnull,
-                _master: None,
-                _drain: None,
-            }
-        }
-    }
-
-    impl Write for PtyWriter {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.slave.write(buf)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            self.slave.flush()
-        }
-    }
-
-    #[cfg(target_os = "android")]
-    fn open_pty() -> Option<(File, File)> {
-        None
-    }
-
-    #[cfg(not(target_os = "android"))]
-    fn open_pty() -> Option<(File, File)> {
-        let ws = Winsize {
-            ws_row: super::BENCH_SIZE.rows,
-            ws_col: super::BENCH_SIZE.cols,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        let mut master: i32 = -1;
-        let mut slave: i32 = -1;
-        let rc = unsafe {
-            openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                &ws,
-            )
-        };
-        if rc != 0 {
-            return None;
-        }
-        let master = unsafe { File::from_raw_fd(master) };
-        let slave = unsafe { File::from_raw_fd(slave) };
-        Some((master, slave))
-    }
-
-    // The drain blocks on read: it sleeps until the slave writes and burns no CPU, so the worker's own CPU figure stays clean.
-    fn spawn_drain(master: &File) -> Option<std::thread::JoinHandle<()>> {
-        let mut read_end = master.try_clone().ok()?;
-        std::thread::Builder::new()
-            .name("bench-pty-drain".to_string())
-            .spawn(move || {
-                let mut buf = [0u8; 8192];
-                loop {
-                    match read_end.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(_) => {}
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
-                    }
-                }
-            })
-            .ok()
-    }
 }

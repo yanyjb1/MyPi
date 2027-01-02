@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 
-use super::metrics::{BenchReport, LatencyStats, ProcStats, read_host_info, write_reports};
+use super::metrics::{BenchReport, read_host_info, write_reports};
 use super::{orchestra, tui};
 
 // Which front end the bench measures.
@@ -48,29 +48,7 @@ fn orch_only_report() -> BenchReport {
         mode: "orch".to_string(),
         platform: platform_string(),
         host: read_host_info(),
-        cold_start_with_server_ms: 0.0,
-        cold_start_warm_server_ms: 0.0,
-        total_http_requests: 0,
-        turns_wall_secs: 0.0,
-        wall_secs: 0.0,
-        server_proc: ProcStats::default(),
-        server_threads_peak: None,
-        server_fd_peak: None,
-        tui_proc: ProcStats::default(),
-        server_cpu_ms_per_req: 0.0,
-        server_daily_cpu_pct: 0.0,
-        tui_cpu_ms_per_req: 0.0,
-        avg_requests_per_turn: 0.0,
-        tui_scroll_60fps_cpu_pct: 0.0,
-        server_idle_cpu_pct: 0.0,
-        tui_idle_cpu_pct: 0.0,
-        concurrent_scroll: LatencyStats::default(),
-        live_typing: LatencyStats::default(),
-        typing_burst: LatencyStats::default(),
-        resize: LatencyStats::default(),
-        resize_bytes_per_frame: 0,
-        stages: Vec::new(),
-        orchestra: None,
+        ..Default::default()
     }
 }
 

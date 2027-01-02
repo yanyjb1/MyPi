@@ -2,7 +2,6 @@
 
 mod judge;
 mod run;
-mod spec;
 
 pub(crate) use judge::run_judge;
 pub(crate) use run::run;
