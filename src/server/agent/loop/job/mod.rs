@@ -1,4 +1,4 @@
-//! A session's background tasks: schedule one, run it later, wake once, hand the output back.
+// A session's background tasks: schedule one, run it later, wake once, hand the output back.
 
 mod cron;
 mod job;

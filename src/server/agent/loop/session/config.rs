@@ -1,9 +1,16 @@
-// One session's request side: the model it asks, and the prefix every lap leads with.
+// The loop's own settings and one session's request side: the model it asks, and the prefix every lap leads with.
 
 use std::sync::Arc;
 
 use crate::server::agent::contract::types::Transport;
 use crate::server::config::{Effort, Sampling};
+
+// Values every turn in this loop runs with.
+#[derive(Debug, Clone, Default)]
+pub struct Settings {
+    pub max_tool_rounds: Option<usize>,
+    pub scrooge: bool,
+}
 
 // What every lap of one session sends: the model, the system prompt, the manuals, the cut.
 #[derive(Clone)]

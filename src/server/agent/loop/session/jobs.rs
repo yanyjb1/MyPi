@@ -76,7 +76,7 @@ impl WakeSink for Slots {
         if let Some(handle) = self.get(wake.session) {
             handle.mailbox.push_wake(wake.text);
             if let Some(inner) = self.loop_ref.get().and_then(Weak::upgrade) {
-                super::book::kick(&inner, &handle);
+                super::driver::kick(&inner, &handle);
             }
         }
     }

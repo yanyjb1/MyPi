@@ -1,4 +1,4 @@
-//! One sub-session's live state: the draft it edits, its budget, and where its answer lands.
+// One sub-session's live state: the draft it edits, its budget, and where its answer lands.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -8,14 +8,14 @@ use anyhow::Result;
 
 use crate::server::agent::tools::contract::view::{Child, Draft};
 
-/// How many times a child is told to finish before its task counts as failed.
+// How many times a child is told to finish before its task counts as failed.
 const NAGS: u32 = 3;
 
-/// What a child is told when a round ends without a submit.
+// What a child is told when a round ends without a submit.
 const NAG: &str = "You have not finished. Put your answer in the draft and call `final submit`; \
                    nothing else ends your task.";
 
-/// A sub-session's state. It dies with the session.
+// A sub-session's state. It dies with the session.
 pub struct State {
     budget: Mutex<u32>,
     draft: Mutex<String>,

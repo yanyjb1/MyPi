@@ -1,8 +1,8 @@
-//! Five-field cron (`minute hour day month weekday`) in the process's local zone.
+// Five-field cron (`minute hour day month weekday`) in the process's local zone.
 
 use anyhow::{Result, bail};
 
-/// A parsed cron expression. Bits are indexed by the field value.
+// A parsed cron expression. Bits are indexed by the field value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cron {
     minutes: u64,
@@ -39,7 +39,7 @@ impl Cron {
         })
     }
 
-    /// The first matching minute strictly after `after_unix`.
+    // The first matching minute strictly after `after_unix`.
     pub(crate) fn next(&self, after_unix: i64) -> Option<i64> {
         let mut minute = after_unix.div_euclid(60).saturating_add(1);
         let limit = minute.saturating_add(5 * 366 * 24 * 60);
