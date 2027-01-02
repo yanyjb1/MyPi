@@ -8,9 +8,18 @@ use rusqlite::Connection;
 use super::super::shape::{BlockKind, Landed, Ref, Row, Structure, Submit};
 use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
 
+/// How a committed submission affects cached usage aggregation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UsageChange {
+    None,
+    Append,
+    Structural,
+}
+
 /// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
 /// the closed turns produced.
-pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
+pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<(Landed, UsageChange)> {
+    let change = classify_usage(&submit.rows);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut ids = vec![0i64; submit.rows.len()];
     let mut pieces: Vec<Structure> = Vec::new();
@@ -23,7 +32,30 @@ pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<Landed> {
     }
     rebuild_dirty(&tx, &submit.rows, &ids)?;
     tx.commit()?;
-    Ok(Landed { ids, pieces })
+    Ok((Landed { ids, pieces }, change))
+}
+
+fn classify_usage(rows: &[Row]) -> UsageChange {
+    let mut change = UsageChange::None;
+    for row in rows {
+        match row {
+            Row::Session {
+                anchor: Some(_), ..
+            }
+            | Row::Session {
+                parent: Some(_), ..
+            }
+            | Row::Compact { .. }
+            | Row::Borrow { .. }
+            | Row::Baseline { .. } => return UsageChange::Structural,
+            Row::List { .. } => change = UsageChange::Append,
+            Row::Block { block, .. } if block.usage_prompt.is_some() => {
+                change = UsageChange::Append;
+            }
+            _ => {}
+        }
+    }
+    change
 }
 
 // Update session_stats in O(1) for normal appends; fall back to full rebuild only on memo/borrow mutations.

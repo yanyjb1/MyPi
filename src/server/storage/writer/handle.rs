@@ -1,6 +1,8 @@
 // The write door and what the writer thread owns.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 
 use anyhow::{Context, Result};
@@ -46,22 +48,55 @@ impl Store {
     }
 }
 
+// Monotonic counters bumped after commits so usage caches stay coherent without re-scanning history.
+#[derive(Clone, Default)]
+pub(crate) struct UsageEpochs {
+    struct_epoch: Arc<AtomicU64>,
+    usage_epoch: Arc<AtomicU64>,
+}
+
+impl UsageEpochs {
+    pub(crate) fn load(&self) -> (u64, u64) {
+        (
+            self.struct_epoch.load(Ordering::Acquire),
+            self.usage_epoch.load(Ordering::Acquire),
+        )
+    }
+
+    pub(crate) fn bump_append(&self) {
+        self.usage_epoch.fetch_add(1, Ordering::Release);
+    }
+
+    pub(crate) fn bump_structural(&self) {
+        self.struct_epoch.fetch_add(1, Ordering::Release);
+        self.usage_epoch.fetch_add(1, Ordering::Release);
+    }
+}
+
 // The write door, as a handle.
 #[derive(Clone)]
 pub struct Writer {
     jobs: Sender<Job>,
+    epochs: UsageEpochs,
 }
 
 impl Writer {
     // Open the database and start the writer thread. The layout is checked before the thread starts.
     pub fn open(path: &Path) -> Result<Writer> {
         let store = Store::new(schema::prepare(path)?);
+        let epochs = UsageEpochs::default();
+        let thread_epochs = epochs.clone();
         let (jobs, work) = mpsc::channel();
         std::thread::Builder::new()
             .name("storage-writer".to_string())
-            .spawn(move || thread::run(work, store))
+            .spawn(move || thread::run(work, store, thread_epochs))
             .context("cannot start the writer thread")?;
-        Ok(Writer { jobs })
+        Ok(Writer { jobs, epochs })
+    }
+
+    // Current `(struct_epoch, usage_epoch)` pair for cache validation.
+    pub fn usage_epochs(&self) -> (u64, u64) {
+        self.epochs.load()
     }
 
     // Hand one thing over, and wait for what landed.

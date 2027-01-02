@@ -23,6 +23,7 @@ pub struct UsageStamp {
 // One session turn's typed metadata for usage and context estimation without JSON round-trips.
 #[derive(Debug, Clone)]
 pub struct TurnUsage {
+    pub idx: i64,
     pub turn_id: i64,
     pub ranges: Vec<[i64; 2]>,
     pub is_compaction: bool,
@@ -192,26 +193,34 @@ impl Reader {
 
     // Read one session's ordered turns joined with session_turns as typed structs for usage and context estimation.
     pub fn turn_usages(&self, session: i64) -> Result<Vec<TurnUsage>> {
+        self.turn_usages_from(session, 0)
+    }
+
+    // Read one session's turns starting at `st.idx >= from_idx` for incremental usage updates.
+    pub fn turn_usages_from(&self, session: i64, from_idx: i64) -> Result<Vec<TurnUsage>> {
         let mut stmt = self.conn().prepare_cached(
-            "SELECT st.turn_id, t.blocks, st.is_compaction, t.provider, t.model
+            "SELECT st.idx, st.turn_id, t.blocks, st.is_compaction, t.provider, t.model
                FROM session_turns st
                JOIN turns t ON t.turn_id = st.turn_id
               WHERE st.session_id = ?1
+                AND st.idx >= ?2
               ORDER BY st.idx",
         )?;
-        let rows = stmt.query_map([session], |r| {
+        let rows = stmt.query_map([session, from_idx], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, i64>(2)? != 0,
-                r.get::<_, Option<String>>(3)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? != 0,
                 r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (turn_id, raw_blocks, is_compaction, provider, model) = row?;
+            let (idx, turn_id, raw_blocks, is_compaction, provider, model) = row?;
             out.push(TurnUsage {
+                idx,
                 turn_id,
                 ranges: parse_blocks(&raw_blocks)?,
                 is_compaction,

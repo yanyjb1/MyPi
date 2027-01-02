@@ -70,6 +70,7 @@ pub struct Api {
     ledger: Loop,
     relay: Relay,
     audit: Arc<AuditHub>,
+    usage_cache: super::call::usage::Cache,
     // What the configuration had to say at load: handed to every front end as it opens.
     notices: Value,
     next: AtomicU64,
@@ -139,6 +140,7 @@ impl Api {
             ledger,
             relay,
             audit,
+            usage_cache: super::call::usage::Cache::default(),
             notices,
             next: AtomicU64::new(1),
         })
@@ -325,6 +327,10 @@ impl Api {
 
     pub(crate) fn audit(&self) -> &AuditHub {
         &self.audit
+    }
+
+    pub(crate) fn usage_cache(&self) -> &super::call::usage::Cache {
+        &self.usage_cache
     }
 
     fn register(&self, conn: &Conn, frame: &Frame) -> Option<Frame> {
