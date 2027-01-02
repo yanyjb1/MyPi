@@ -3,6 +3,7 @@
 mod driver;
 mod fixtures;
 mod run;
+mod typer;
 mod worker;
 
 pub(crate) use run::run;

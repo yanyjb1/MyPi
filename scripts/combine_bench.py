@@ -157,6 +157,20 @@ def row_concurrent(r):
     return f"{c['p80_ms']:.2f} / {c['p99_ms']:.2f} / {c['max_ms']:.2f} ms"
 
 
+def row_live_typing(r):
+    t = r.get("live_typing") or {}
+    if not t.get("samples"):
+        return "—"
+    return f"{t['p80_ms']:.2f} / {t['p99_ms']:.2f} / {t['max_ms']:.2f} ms ({t['samples']})"
+
+
+def row_typing_burst(r):
+    t = r.get("typing_burst") or {}
+    if not t.get("samples"):
+        return "—"
+    return f"{t['p80_ms']:.2f} / {t['p99_ms']:.2f} / {t['max_ms']:.2f} ms ({t['samples']})"
+
+
 def row_scroll_p80(r):
     return row_scroll_field(r, "p80_ms")
 
@@ -182,6 +196,8 @@ ROWS = [
     ("scroll_p80", row_scroll_p80),
     ("scroll_p99", row_scroll_p99),
     ("concurrent", row_concurrent),
+    ("live_typing", row_live_typing),
+    ("typing_burst", row_typing_burst),
 ]
 
 LABELS = {
@@ -217,6 +233,8 @@ LABELS = {
         "scroll_p80": "隔离单会话滚动帧 p80（真写终端）",
         "scroll_p99": "隔离单会话滚动帧 p99（真写终端）",
         "concurrent": "并发滚动压力 p80 / p99 / max（调度争核，非单帧延迟）",
+        "live_typing": "流式输出中编辑按键 p80 / p99 / max（单焦点 CJK/撤销/补全）",
+        "typing_burst": "2000 轮后 3 秒狂想连击 p80 / p99 / max（零间隔按键）",
         "stage_title": "## 各平台分阶段明细",
         "stage_summary": "{label} 分阶段明细（{host}）",
         "stage_summary_no_host": "{label} 分阶段明细",
@@ -284,6 +302,8 @@ LABELS = {
         "scroll_p80": "Isolated scroll p80 (real terminal writes)",
         "scroll_p99": "Isolated scroll p99 (real terminal writes)",
         "concurrent": "Concurrent scroll stress p80 / p99 / max (scheduler contention, not per-frame latency)",
+        "live_typing": "Live typing under stream p80 / p99 / max (1 focused session, CJK/undo/completion)",
+        "typing_burst": "3s zero-gap typing burst after 2000 turns p80 / p99 / max",
         "stage_title": "## Per-Stage Breakdown",
         "stage_summary": "{label} per-stage breakdown ({host})",
         "stage_summary_no_host": "{label} per-stage breakdown",

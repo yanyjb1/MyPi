@@ -23,6 +23,7 @@ const TARGETS: [usize; 5] = [500, 750, 1000, 1500, 2000];
 const CONTEXT_WINDOW: u64 = 1_000_000;
 const COMPACT_AT: u64 = 800_000;
 const SCROLL_FRAMES_PER_SESSION: usize = 600;
+const TYPING_BURST_MS: u64 = 3000;
 
 struct BenchGuard {
     root: PathBuf,
@@ -117,16 +118,19 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
     let mut total_requests = 0usize;
     let mut total_turns = 0usize;
     let mut all_scroll_cpu_us = Vec::new();
+    let mut all_live_typing_us = Vec::new();
+    let mut all_burst_typing_us = Vec::new();
 
     for (stage_idx, &milestone) in targets.iter().enumerate() {
         let stage_t0 = Instant::now();
         sampler.begin_stage();
         let mut handles = Vec::new();
+        let eligible: Vec<usize> = (0..5).filter(|&s| completed_laps[s] < targets[s]).collect();
+        let typer_slot = eligible
+            .get(stage_idx % eligible.len().max(1))
+            .copied();
         let mut active_slots = Vec::new();
-        for slot in 0..5 {
-            if completed_laps[slot] >= targets[slot] {
-                continue;
-            }
+        for slot in eligible {
             let target_now = milestone.min(targets[slot]);
             let laps_to_run = target_now.saturating_sub(completed_laps[slot]);
             let spec_path = run_dir.join(format!("spec_s{stage_idx}_slot{slot}.json"));
@@ -145,6 +149,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
                 scroll_only: false,
                 probe_only: false,
                 idle_ms: 0,
+                active_typer: typer_slot == Some(slot),
+                typing_burst_ms: 0,
                 out_path: out_path.clone(),
             };
             std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
@@ -188,6 +194,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
             total_turns += res.turns;
             tui_cpu_total_ms += res.cpu_total_ms;
             tui_peak_rss_mb = tui_peak_rss_mb.max(res.peak_rss_mb);
+            all_live_typing_us.extend_from_slice(&res.live_typing_us);
             if is_resume {
                 resume_samples.push(res.first_frame_us);
             }
@@ -199,10 +206,12 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         let mut scroll_cpu = Vec::new();
         let mut reflow = Vec::new();
         let mut scroll_bytes = 0u64;
+        let is_last_stage = stage_idx + 1 == targets.len();
         for &slot in &active_slots {
             let Some(sid) = session_ids[slot] else {
                 continue;
             };
+            let burst_ms = if is_last_stage { TYPING_BURST_MS } else { 0 };
             let res = run_scroll_worker(
                 &cfg_dir,
                 &data_dir,
@@ -212,12 +221,14 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
                 slot,
                 sid,
                 SCROLL_FRAMES_PER_SESSION,
+                burst_ms,
                 (stage_idx as u64 + 1) * 9973 + slot as u64,
                 &format!("scroll_s{stage_idx}_slot{slot}"),
             )?;
             scroll_wall.extend_from_slice(&res.scroll_wall_us);
             scroll_cpu.extend_from_slice(&res.scroll_cpu_us);
             reflow.extend_from_slice(&res.reflow_us);
+            all_burst_typing_us.extend_from_slice(&res.burst_typing_us);
             scroll_bytes += res.scroll_bytes;
             tui_cpu_total_ms += res.cpu_total_ms;
             tui_peak_rss_mb = tui_peak_rss_mb.max(res.peak_rss_mb);
@@ -271,6 +282,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
                 scroll_only: true,
                 probe_only: false,
                 idle_ms: 0,
+                active_typer: false,
+                typing_burst_ms: 0,
                 out_path: out_path.clone(),
             };
             std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
@@ -359,6 +372,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         server_idle_cpu_pct,
         tui_idle_cpu_pct,
         concurrent_scroll,
+        live_typing: LatencyStats::from_micros(all_live_typing_us),
+        typing_burst: LatencyStats::from_micros(all_burst_typing_us),
         stages,
         orchestra: None,
     };
@@ -391,6 +406,8 @@ fn run_probe(
         scroll_only: false,
         probe_only: true,
         idle_ms: 0,
+        active_typer: false,
+        typing_burst_ms: 0,
         out_path: out_path.clone(),
     };
     std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
@@ -403,6 +420,7 @@ fn run_probe(
     Ok(serde_json::from_str(&raw)?)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_scroll_worker(
     cfg_dir: &Path,
     data_dir: &Path,
@@ -412,6 +430,7 @@ fn run_scroll_worker(
     slot: usize,
     resume_id: i64,
     frames: usize,
+    typing_burst_ms: u64,
     seed: u64,
     tag: &str,
 ) -> Result<WorkerResult> {
@@ -431,6 +450,8 @@ fn run_scroll_worker(
         scroll_only: true,
         probe_only: false,
         idle_ms: 0,
+        active_typer: false,
+        typing_burst_ms,
         out_path: out_path.clone(),
     };
     std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
@@ -468,6 +489,8 @@ fn measure_idle(
         scroll_only: false,
         probe_only: true,
         idle_ms: 1000,
+        active_typer: false,
+        typing_burst_ms: 0,
         out_path: out_path.clone(),
     };
     if std::fs::write(&spec_path, serde_json::to_vec(&spec).unwrap_or_default()).is_err() {

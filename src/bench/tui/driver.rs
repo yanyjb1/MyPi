@@ -13,6 +13,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
 use ratatui::{TerminalOptions, Viewport};
 
+use super::typer::Typer;
 use crate::ipc::contract::Frame;
 use crate::ipc::endpoint::Endpoint;
 use crate::ui::session::Session;
@@ -214,11 +215,19 @@ impl HeadlessTui {
     }
 
     // Run one prompt turn and wait until its closing structure receipt arrives, returning HTTP lap count.
-    pub fn run_turn(&mut self, prompt: &str, timeout: Duration) -> Result<usize> {
+    pub fn run_turn(
+        &mut self,
+        prompt: &str,
+        timeout: Duration,
+        mut typer: Option<&mut Typer>,
+        typing_us: &mut Vec<u64>,
+    ) -> Result<usize> {
         self.submit_line(prompt);
         let deadline = Instant::now() + timeout;
         let mut trace = Vec::new();
         let mut laps = 0usize;
+        let mut streamed_frames = 0usize;
+        let mut typed_any = false;
         while Instant::now() < deadline {
             while let Ok(frame) = self.rx.try_recv() {
                 if trace.len() < 24 && frame.name != "blocks" && frame.name != "init" {
@@ -247,10 +256,21 @@ impl HeadlessTui {
                     && frame.payload.get("ranges").is_some()
                     && frame.payload.get("closed").and_then(|v| v.as_bool()) != Some(false);
                 self.app.input(Input::Frame(frame));
+                streamed_frames += 1;
                 if closed {
+                    if typed_any {
+                        self.clear_draft();
+                    }
                     self.app.tick();
                     self.render_frame();
                     return Ok(laps.max(1));
+                }
+                if streamed_frames % 8 == 0
+                    && let Some(t) = typer.as_deref_mut()
+                {
+                    let (us, _) = self.timed_frame(t.next_action());
+                    typing_us.push(us);
+                    typed_any = true;
                 }
             }
             if let Ok(frame) = self.rx.recv_timeout(Duration::from_millis(10)) {
@@ -280,10 +300,24 @@ impl HeadlessTui {
                     self.attached = Some(id);
                 }
                 self.app.input(Input::Frame(frame));
-                self.app.tick();
-                self.render_frame();
+                streamed_frames += 1;
                 if closed {
+                    if typed_any {
+                        self.clear_draft();
+                    }
+                    self.app.tick();
+                    self.render_frame();
                     return Ok(laps.max(1));
+                }
+                if streamed_frames % 8 == 0
+                    && let Some(t) = typer.as_deref_mut()
+                {
+                    let (us, _) = self.timed_frame(t.next_action());
+                    typing_us.push(us);
+                    typed_any = true;
+                } else {
+                    self.app.tick();
+                    self.render_frame();
                 }
             }
         }
@@ -374,6 +408,30 @@ impl HeadlessTui {
         }
         self.clear_typed();
         out
+    }
+
+    // Fire continuous zero-gap random editor actions for `duration` after the heaviest session settles.
+    pub fn measure_typing_burst(&mut self, duration: Duration, seed: u64) -> Vec<u64> {
+        let mut typer = Typer::new(seed);
+        let mut out = Vec::with_capacity(4096);
+        let deadline = Instant::now() + duration;
+        while Instant::now() < deadline {
+            let _ = self.drain_frames();
+            let (us, _) = self.timed_frame(typer.next_action());
+            out.push(us);
+        }
+        self.clear_draft();
+        out
+    }
+
+    // Paste one non-empty char then Ctrl+C so ClearInput always wipes any multiline draft without triggering quit.
+    fn clear_draft(&mut self) {
+        self.app
+            .input(Input::Action(Action::Paste("x".to_string())));
+        self.app.input(Input::Action(Action::Key(Key {
+            code: KeyCode::Char('c'),
+            mods: CTRL,
+        })));
     }
 
     fn clear_typed(&mut self) {

@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::driver::HeadlessTui;
+use super::typer::Typer;
 use crate::bench::metrics::{process_cpu_ms, read_peak_rss_mb};
 use crate::ipc::endpoint;
 
@@ -26,6 +27,8 @@ pub(crate) struct WorkerSpec {
     pub scroll_only: bool,
     pub probe_only: bool,
     pub idle_ms: u64,
+    pub active_typer: bool,
+    pub typing_burst_ms: u64,
     pub out_path: PathBuf,
 }
 
@@ -41,6 +44,8 @@ pub(crate) struct WorkerResult {
     pub scroll_wall_us: Vec<u64>,
     pub scroll_cpu_us: Vec<u64>,
     pub reflow_us: Vec<u64>,
+    pub live_typing_us: Vec<u64>,
+    pub burst_typing_us: Vec<u64>,
     pub scroll_bytes: u64,
     pub cpu_total_ms: f64,
     pub idle_cpu_pct: Option<f64>,
@@ -86,6 +91,8 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
 
     let mut laps_done = 0usize;
     let mut turns = 0usize;
+    let mut typer = spec.active_typer.then(|| Typer::new(spec.seed ^ 0x55AA_33CC));
+    let mut live_typing_us = Vec::new();
     if spec.resume_id.is_none() {
         laps_done += tui
             .run_turn(
@@ -94,6 +101,8 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
                     spec.slot, spec.goal_label
                 ),
                 Duration::from_secs(15),
+                None,
+                &mut live_typing_us,
             )
             .with_context(|| format!("slot={} start", spec.slot))?;
         turns += 1;
@@ -112,7 +121,12 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
     while laps_done < spec.laps_to_run {
         if spec.compact_at > 0 && tui.last_prompt_tokens >= spec.compact_at {
             laps_done += tui
-                .run_turn("/compact", Duration::from_secs(60))
+                .run_turn(
+                    "/compact",
+                    Duration::from_secs(60),
+                    typer.as_mut(),
+                    &mut live_typing_us,
+                )
                 .with_context(|| {
                     format!("slot={} milestone={} compact", spec.slot, spec.milestone)
                 })?;
@@ -139,6 +153,8 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
                     spec.slot, spec.milestone
                 ),
                 timeout,
+                typer.as_mut(),
+                &mut live_typing_us,
             )
             .with_context(|| {
                 format!(
@@ -158,6 +174,7 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
     res.session_id = session_id;
     res.laps_done = laps_done;
     res.turns = turns;
+    res.live_typing_us = live_typing_us;
     write_result(&spec.out_path, &res)?;
     Ok(())
 }
@@ -167,6 +184,14 @@ fn run_scroll(spec: &WorkerSpec, ep: endpoint::Endpoint) -> Result<()> {
     let (mut tui, first_frame_us) = HeadlessTui::open(ep, spec.cwd.clone(), spec.resume_id, None)?;
     let run = tui.measure_scroll(spec.scroll_frames, spec.seed);
     let reflow = tui.measure_reflow(spec.scroll_frames / 10);
+    let burst = if spec.typing_burst_ms > 0 {
+        tui.measure_typing_burst(
+            Duration::from_millis(spec.typing_burst_ms),
+            spec.seed ^ 0xA5A5_5A5A,
+        )
+    } else {
+        Vec::new()
+    };
     let session_id = tui.attached;
     tui.quit();
     let cpu_total_ms = process_cpu_ms(std::process::id()).unwrap_or(0.0);
@@ -175,6 +200,7 @@ fn run_scroll(spec: &WorkerSpec, ep: endpoint::Endpoint) -> Result<()> {
     res.scroll_wall_us = run.wall_us;
     res.scroll_cpu_us = run.cpu_us;
     res.reflow_us = reflow;
+    res.burst_typing_us = burst;
     res.scroll_bytes = run.bytes;
     write_result(&spec.out_path, &res)?;
     Ok(())
@@ -190,6 +216,8 @@ fn empty_result(slot: usize, first_frame_us: u64, cpu_total_ms: f64) -> WorkerRe
         scroll_wall_us: Vec::new(),
         scroll_cpu_us: Vec::new(),
         reflow_us: Vec::new(),
+        live_typing_us: Vec::new(),
+        burst_typing_us: Vec::new(),
         scroll_bytes: 0,
         cpu_total_ms,
         idle_cpu_pct: None,

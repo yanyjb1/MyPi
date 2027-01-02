@@ -62,6 +62,8 @@ fn orch_only_report() -> BenchReport {
         server_idle_cpu_pct: 0.0,
         tui_idle_cpu_pct: 0.0,
         concurrent_scroll: LatencyStats::default(),
+        live_typing: LatencyStats::default(),
+        typing_burst: LatencyStats::default(),
         stages: Vec::new(),
         orchestra: None,
     }

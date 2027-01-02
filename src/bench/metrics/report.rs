@@ -90,6 +90,20 @@ fn summary_lines(r: &BenchReport) -> Vec<String> {
             r.concurrent_scroll.max_ms,
             r.concurrent_scroll.samples
         ),
+        format!(
+            "- Live typing under stream (1 focused session, CJK/undo/completion): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} keys",
+            r.live_typing.p80_ms,
+            r.live_typing.p99_ms,
+            r.live_typing.max_ms,
+            r.live_typing.samples
+        ),
+        format!(
+            "- 3s zero-gap typing burst after 2000 turns (CJK/undo/Ctrl+U/K/completion): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} keys",
+            r.typing_burst.p80_ms,
+            r.typing_burst.p99_ms,
+            r.typing_burst.max_ms,
+            r.typing_burst.samples
+        ),
     ]
 }
 

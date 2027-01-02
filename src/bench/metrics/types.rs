@@ -104,6 +104,8 @@ pub(crate) struct BenchReport {
     pub server_idle_cpu_pct: f64,
     pub tui_idle_cpu_pct: f64,
     pub concurrent_scroll: LatencyStats,
+    pub live_typing: LatencyStats,
+    pub typing_burst: LatencyStats,
     pub stages: Vec<StageReport>,
     // Present only when the orchestra tier ran; omitted from TUI-only runs.
     pub orchestra: Option<OrchestraReport>,
