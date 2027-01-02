@@ -1,6 +1,5 @@
 // One intent, applied: the editor, the history ring, and what an edit settles.
 
-use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -11,20 +10,22 @@ use super::editor::{Editor, Effect};
 use super::exit::ExitRequest;
 use super::semantics;
 use super::zone::InputZone;
-use crate::ui::tui::text::Wrapped;
 use crate::ui::tui::zone::Frame;
 
 const ESC_DOUBLE: Duration = Duration::from_millis(400);
 
-static EMPTY_WRAPPED: LazyLock<Wrapped> = LazyLock::new(|| crate::ui::tui::text::wrap("", 1));
-
 impl InputZone {
-    pub(super) fn apply(&mut self, intent: &semantics::Intent, wrapped: Option<&Wrapped>) -> bool {
+    pub(super) fn apply(&mut self, intent: &semantics::Intent) -> Effect {
         use semantics::Intent as I;
-        let w = wrapped.unwrap_or(&EMPTY_WRAPPED);
         let mut self_managed = false;
         let eff = match intent {
-            I::Submit => return self.enter(),
+            I::Submit => {
+                return if self.enter() {
+                    Effect::Content
+                } else {
+                    Effect::Nothing
+                };
+            }
             I::Insert(c) => self.editor.insert_char(*c),
             I::Paste(s) => {
                 let before = self.editor.len();
@@ -40,23 +41,23 @@ impl InputZone {
             I::Delete => self.editor.delete(),
             I::Left => self.editor.left(),
             I::Right => self.editor.right(),
-            I::Up if !self.editor.text().contains('\n') || self.history.browsing() => {
+            I::Up if !self.editor.chars().contains(&'\n') || self.history.browsing() => {
                 if self.finished || self.history.browsing() {
                     if let Some(text) = self.history.previous(&self.editor.text()) {
                         self.editor = Editor::from_text(&text);
                     }
-                    return true;
+                    return Effect::Content;
                 }
                 Effect::Nothing
             }
-            I::Up => self.editor.up(w, &mut self.goal_col),
+            I::Up => self.editor.up(&self.view, &mut self.goal_col),
             I::Down if self.history.browsing() => {
                 if let Some(text) = self.history.next_entry() {
                     self.editor = Editor::from_text(&text);
                 }
-                return true;
+                return Effect::Content;
             }
-            I::Down => self.editor.down(w, &mut self.goal_col),
+            I::Down => self.editor.down(&self.view, &mut self.goal_col),
             I::LineHome => self.editor.line_home(),
             I::LineEnd => self.editor.line_end(),
             I::DocHome => self.editor.home(),
@@ -68,16 +69,22 @@ impl InputZone {
             I::DeleteToLineStart => self.editor.delete_to_line_start(),
             I::DeleteToLineEnd => self.editor.delete_to_line_end(),
             I::Undo => {
-                self.editor.undo();
-                Effect::Content
+                if self.editor.undo() {
+                    Effect::Content
+                } else {
+                    Effect::Nothing
+                }
             }
             I::Redo => {
-                self.editor.redo();
-                Effect::Content
+                if self.editor.redo() {
+                    Effect::Content
+                } else {
+                    Effect::Nothing
+                }
             }
             I::TakeBack => {
                 let Some(session) = self.session else {
-                    return false;
+                    return Effect::Nothing;
                 };
                 let (taken, letter) = self.queue.pop(session);
                 if let Some(letter) = letter {
@@ -142,7 +149,7 @@ impl InputZone {
                 } else {
                     self.esc_armed = Some(Instant::now());
                 }
-                return true;
+                return Effect::Motion;
             }
             #[cfg(feature = "figures_in_tui")]
             I::OpenFigures => {
@@ -153,7 +160,7 @@ impl InputZone {
             I::None => Effect::Nothing,
         };
         if matches!(eff, Effect::Nothing) {
-            return false;
+            return Effect::Nothing;
         }
         if matches!(eff, Effect::Content) {
             if !self_managed {
@@ -161,7 +168,7 @@ impl InputZone {
             }
             self.history.exit();
         }
-        true
+        eff
     }
 
     pub fn prefill(&mut self, text: &str) {
@@ -181,20 +188,18 @@ impl InputZone {
             Reply::Clear => self.editor.clear(),
         }
         self.finished = false;
-        self.edited(true);
+        self.edited(Effect::Content);
     }
 
-    pub(super) fn edited(&mut self, consumed: bool) -> bool {
-        self.wrap_gen = self.wrap_gen.wrapping_add(1);
+    pub(super) fn edited(&mut self, eff: Effect) -> bool {
+        if matches!(eff, Effect::Content) {
+            self.wrap_gen = self.wrap_gen.wrapping_add(1);
+        }
         self.bump();
-        let text = self.editor.text();
-        let cursor = self.editor.cursor();
-        let before: String = text.chars().take(cursor).collect();
-        let (_, word) = command::word(&text, cursor);
-        self.hang = command::wants(&before, &word);
+        self.hang = command::wants_chars(self.editor.chars(), self.editor.cursor());
         if self.hang {
             self.pending_hire = Some(Hire::Completion);
         }
-        consumed
+        !matches!(eff, Effect::Nothing)
     }
 }

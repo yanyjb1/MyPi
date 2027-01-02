@@ -54,7 +54,7 @@ pub struct InputZone {
     pub(super) hook: Hook,
     pub(super) cues: Vec<FromInput>,
     rev: u64,
-    view: Wrapped,
+    pub(super) view: Wrapped,
     view_key: (usize, u64),
     pub(super) wrap_gen: u64,
 }
@@ -174,8 +174,8 @@ impl InputZone {
             Action::Key(key) => *key,
             Action::Paste(text) => {
                 self.enter_armed = None;
-                let consumed = self.apply(&semantics::Intent::Paste(text.clone()), None);
-                return self.edited(consumed);
+                let eff = self.apply(&semantics::Intent::Paste(text.clone()));
+                return self.edited(eff);
             }
             Action::ScrollUp { .. } | Action::ScrollDown { .. } => return false,
         };
@@ -186,13 +186,11 @@ impl InputZone {
         if !matches!(intent, semantics::Intent::Submit) {
             self.enter_armed = None;
         }
-        let wrapped =
-            matches!(intent, semantics::Intent::Up | semantics::Intent::Down).then(|| {
-                self.ensure_view(self.term.cols);
-                self.view.clone()
-            });
-        let consumed = self.apply(&intent, wrapped.as_ref());
-        self.edited(consumed)
+        if matches!(intent, semantics::Intent::Up | semantics::Intent::Down) {
+            self.ensure_view(self.term.cols);
+        }
+        let eff = self.apply(&intent);
+        self.edited(eff)
     }
 
     pub fn draft(&self) -> (String, usize) {

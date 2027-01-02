@@ -49,8 +49,15 @@ impl Editor {
         self.chars.is_empty()
     }
 
+    pub fn chars(&self) -> &[char] {
+        &self.chars
+    }
+
     pub fn clear(&mut self) {
         self.chars.clear();
+        if self.chars.capacity() > 4096 {
+            self.chars.shrink_to(4096);
+        }
         self.cursor = 0;
         self.undo.clear();
         self.pastes.clear();
@@ -82,13 +89,15 @@ impl Editor {
             .get(self.cursor.wrapping_sub(1))
             .is_some_and(|c| !c.is_whitespace());
         self.checkpoint(EditKind::Other);
+        let mut insert = Vec::with_capacity(marker.len() + 2);
         if need_lead {
-            self.insert_char_raw(' ');
+            insert.push(' ');
         }
-        for c in marker.chars() {
-            self.insert_char_raw(c);
-        }
-        self.insert_char_raw(' ');
+        insert.extend(marker.chars());
+        insert.push(' ');
+        let added = insert.len();
+        self.chars.splice(self.cursor..self.cursor, insert);
+        self.cursor += added;
         true
     }
 
@@ -100,8 +109,12 @@ impl Editor {
     }
 
     fn checkpoint(&mut self, kind: EditKind) {
-        let before = self.snapshot();
-        self.undo.record(before, kind, Instant::now());
+        let chars = &self.chars;
+        let cursor = self.cursor;
+        self.undo.record_with(kind, Instant::now(), || Snapshot {
+            chars: chars.clone(),
+            cursor,
+        });
     }
 
     fn restore(&mut self, next: Option<Snapshot>) -> bool {
@@ -141,9 +154,15 @@ impl Editor {
             return Effect::Nothing;
         }
         self.checkpoint(EditKind::Other);
-        for c in s.replace("\r\n", "\n").replace('\r', "\n").chars() {
-            self.insert_char_raw(c);
+        let before = self.chars.len();
+        if s.contains('\r') {
+            let normalized = s.replace("\r\n", "\n").replace('\r', "\n");
+            self.chars
+                .splice(self.cursor..self.cursor, normalized.chars());
+        } else {
+            self.chars.splice(self.cursor..self.cursor, s.chars());
         }
+        self.cursor += self.chars.len() - before;
         Effect::Content
     }
 
@@ -151,17 +170,17 @@ impl Editor {
         let len = self.chars.len();
         let from = from.min(len);
         let to = to.min(len).max(from);
-        let (from, to) = if from < to {
+        let (from, to) = if from < to && !self.pastes.is_empty() {
             paste::expand_over_markers(&self.chars, from, to)
         } else {
             (from, to)
         };
         self.checkpoint(EditKind::Other);
-        self.chars.drain(from..to);
-        self.cursor = from;
-        for c in text.chars() {
-            self.insert_char_raw(c);
-        }
+        let removed = to - from;
+        let before = self.chars.len();
+        self.chars.splice(from..to, text.chars());
+        let added = self.chars.len() + removed - before;
+        self.cursor = from + added;
         Effect::Content
     }
 
@@ -169,7 +188,11 @@ impl Editor {
         if from >= to {
             return Effect::Nothing;
         }
-        let (lo, hi) = paste::expand_over_markers(&self.chars, from, to);
+        let (lo, hi) = if self.pastes.is_empty() {
+            (from, to)
+        } else {
+            paste::expand_over_markers(&self.chars, from, to)
+        };
         self.checkpoint(EditKind::Other);
         self.chars.drain(lo..hi);
         self.cursor = lo;
@@ -180,8 +203,9 @@ impl Editor {
         if self.cursor == 0 {
             return Effect::Nothing;
         }
-        if let Some(m) = paste::marker_spanning(&self.chars, self.cursor, false, true)
-            .or_else(|| paste::marker_spanning(&self.chars, self.cursor - 1, false, true))
+        if !self.pastes.is_empty()
+            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, false, true)
+                .or_else(|| paste::marker_spanning(&self.chars, self.cursor - 1, false, true))
         {
             self.checkpoint(EditKind::Other);
             self.chars.drain(m.start..m.end);
@@ -198,7 +222,9 @@ impl Editor {
         if self.cursor >= self.chars.len() {
             return Effect::Nothing;
         }
-        if let Some(m) = paste::marker_spanning(&self.chars, self.cursor, true, false) {
+        if !self.pastes.is_empty()
+            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, true, false)
+        {
             self.checkpoint(EditKind::Other);
             self.chars.drain(m.start..m.end);
             self.cursor = m.start;
@@ -242,7 +268,8 @@ impl Editor {
     }
 
     pub fn left(&mut self) -> Effect {
-        if let Some(m) = paste::marker_spanning(&self.chars, self.cursor, false, true)
+        if !self.pastes.is_empty()
+            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, false, true)
             && m.end == self.cursor
         {
             return self.move_to(m.start);
@@ -251,7 +278,8 @@ impl Editor {
     }
 
     pub fn right(&mut self) -> Effect {
-        if let Some(m) = paste::marker_spanning(&self.chars, self.cursor, true, false)
+        if !self.pastes.is_empty()
+            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, true, false)
             && m.start == self.cursor
         {
             return self.move_to(m.end);

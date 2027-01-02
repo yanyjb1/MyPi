@@ -1,5 +1,6 @@
 // Undo/redo: consecutive single-character inserts coalesce into one step, everything else is its own.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 pub const COALESCE_WINDOW: Duration = Duration::from_millis(900);
@@ -19,14 +20,14 @@ pub enum EditKind {
 
 #[derive(Debug, Clone, Default)]
 pub struct UndoStack {
-    undo: Vec<Snapshot>,
+    undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
     last_kind: Option<EditKind>,
     last_at: Option<Instant>,
 }
 
 impl UndoStack {
-    pub fn record(&mut self, before: Snapshot, kind: EditKind, now: Instant) {
+    pub fn record_with(&mut self, kind: EditKind, now: Instant, make: impl FnOnce() -> Snapshot) {
         let coalesce = kind == EditKind::Typing
             && self.last_kind == Some(EditKind::Typing)
             && self
@@ -38,14 +39,14 @@ impl UndoStack {
         if coalesce {
             return;
         }
-        self.undo.push(before);
+        self.undo.push_back(make());
         if self.undo.len() > CAPACITY {
-            self.undo.remove(0);
+            self.undo.pop_front();
         }
     }
 
     pub fn undo(&mut self, current: Snapshot) -> Option<Snapshot> {
-        let prev = self.undo.pop()?;
+        let prev = self.undo.pop_back()?;
         self.redo.push(current);
         self.break_coalescing();
         Some(prev)
@@ -53,7 +54,7 @@ impl UndoStack {
 
     pub fn redo(&mut self, current: Snapshot) -> Option<Snapshot> {
         let next = self.redo.pop()?;
-        self.undo.push(current);
+        self.undo.push_back(current);
         self.break_coalescing();
         Some(next)
     }
@@ -65,7 +66,9 @@ impl UndoStack {
 
     pub fn clear(&mut self) {
         self.undo.clear();
+        self.undo.shrink_to_fit();
         self.redo.clear();
+        self.redo.shrink_to_fit();
         self.break_coalescing();
     }
 }

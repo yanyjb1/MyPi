@@ -77,9 +77,13 @@ pub fn lookup(name: &str) -> Option<&'static CommandMeta> {
     meta::lookup(TABLE, name)
 }
 
-pub fn wants(before: &str, word: &str) -> bool {
-    if before.starts_with('/') && !before.contains('\n') {
-        return match slot(before) {
+// Allocation-free check on `&[char]` for ordinary drafts; only builds a short string for single-line slash commands.
+pub fn wants_chars(chars: &[char], cursor: usize) -> bool {
+    let cursor = cursor.min(chars.len());
+    let before = &chars[..cursor];
+    if before.first() == Some(&'/') && !before.contains(&'\n') {
+        let before_str: String = before.iter().collect();
+        return match slot(&before_str) {
             None => true,
             Some(arg) => matches!(
                 arg,
@@ -87,7 +91,12 @@ pub fn wants(before: &str, word: &str) -> bool {
             ),
         };
     }
-    meta::path_shaped(word)
+    let mut start = cursor;
+    while start > 0 && !chars[start - 1].is_whitespace() {
+        start -= 1;
+    }
+    let word = &chars[start..cursor];
+    word.len() > 1 && word.contains(&'/')
 }
 
 pub fn slot(before: &str) -> Option<Option<Arg>> {
