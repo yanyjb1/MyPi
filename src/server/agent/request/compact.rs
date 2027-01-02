@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use anyhow::{Result, bail};
 
 use crate::server::agent::contract::message::Message;
-use crate::server::agent::contract::types::{Borrow, Retention, TurnView};
+use crate::server::agent::contract::types::{Borrow, Retention};
 
-/// The cut: the region a summary replaces, and the intervals that survive verbatim.
+/// The cut: leading slice length (`&messages[..cut]`) to summarize, and the intervals that survive verbatim.
 #[derive(Debug, Default)]
 pub struct Plan {
-    pub region: Vec<Message>,
+    pub cut: usize,
     pub borrows: Vec<Borrow>,
 }
 
@@ -22,55 +22,52 @@ fn keeps_nothing(retention: Retention) -> bool {
     }
 }
 
-/// Cut from the newest block backwards, whole blocks at a time. The newest block always stays,
-/// unless the budget is zero: then nothing does. The round writing the compaction is not history
-/// yet, so its own blocks are never counted or kept.
-pub fn plan(turns: Vec<TurnView>, retention: Retention, own: i64) -> Plan {
-    let flat: Vec<(i64, i64, Message)> = turns
-        .into_iter()
-        .filter(|turn| turn.turn != own)
-        .flat_map(|turn| {
-            let turn_id = turn.turn;
-            turn.sent()
-                .into_iter()
-                .map(move |piece| (turn_id, piece.block, piece.message))
-        })
-        .collect();
+/// Cut from the newest block backwards, whole blocks at a time, without copying messages.
+/// The newest block always stays unless the budget is zero. The round writing the compaction
+/// is not history yet, so its own blocks are never counted or kept.
+pub fn plan(messages: &[Message], meta: &[(i64, i64)], retention: Retention, own: i64) -> Plan {
+    debug_assert_eq!(messages.len(), meta.len());
+    let len = messages.len().min(meta.len());
+    let end = meta[..len]
+        .iter()
+        .rposition(|&(turn, _)| turn != own)
+        .map_or(0, |at| at + 1);
 
     if keeps_nothing(retention) {
         return Plan {
-            region: flat.into_iter().map(|(_, _, message)| message).collect(),
+            cut: end,
             borrows: Vec::new(),
         };
     }
 
     let mut kept_chars = 0usize;
     let mut kept_blocks = 0usize;
-    let mut cut = None;
-    for (_, block, message) in flat.iter().rev() {
+    let mut cut_at = None;
+    for at in (0..end).rev() {
+        let (turn, _) = meta[at];
+        if turn == own {
+            continue;
+        }
+        let weight = chars(&messages[at]);
         let fits = match retention {
-            Retention::Chars(budget) => kept_blocks == 0 || kept_chars + chars(message) <= budget,
+            Retention::Chars(budget) => kept_blocks == 0 || kept_chars + weight <= budget,
             Retention::Blocks(want) => kept_blocks == 0 || kept_blocks < want,
         };
         if !fits {
             break;
         }
-        kept_chars += chars(message);
+        kept_chars += weight;
         kept_blocks += 1;
-
-        cut = Some(*block);
+        cut_at = Some(at);
     }
 
-    let Some(cut) = cut else {
+    let Some(cut) = cut_at else {
         return Plan::default();
     };
 
-    let mut region = Vec::new();
     let mut kept: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
-    for (turn, block, message) in flat {
-        if block < cut {
-            region.push(message);
-        } else {
+    for &(turn, block) in &meta[cut..end] {
+        if turn != own {
             kept.entry(turn).or_default().push(block);
         }
     }
@@ -84,7 +81,7 @@ pub fn plan(turns: Vec<TurnView>, retention: Retention, own: i64) -> Plan {
         })
         .collect();
 
-    Plan { region, borrows }
+    Plan { cut, borrows }
 }
 
 /// Ascending block ids as closed intervals: adjacent ids share one.

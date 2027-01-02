@@ -19,6 +19,8 @@ pub struct Transcript {
 
 struct State {
     messages: Arc<Vec<Message>>,
+    // Parallel `(turn_id, block_id)` for each message so compaction never re-reads history from SQLite.
+    meta: Arc<Vec<(i64, i64)>>,
     // This session had no history when the transcript was built.
     blank: bool,
 }
@@ -28,11 +30,13 @@ impl Transcript {
     pub fn open(reader: ReadPool, session: i64) -> Result<Self> {
         let turns = read_turns(&reader.reader()?, session)?;
         let blank = turns.is_empty();
+        let (messages, meta) = flatten(turns);
         Ok(Self {
             reader,
             session,
             state: Mutex::new(State {
-                messages: Arc::new(flatten(turns)),
+                messages: Arc::new(messages),
+                meta: Arc::new(meta),
                 blank,
             }),
         })
@@ -47,6 +51,12 @@ impl Transcript {
             .clone()
     }
 
+    // Shared messages and their parallel `(turn_id, block_id)` metadata.
+    pub fn snapshot_indexed(&self) -> (Arc<Vec<Message>>, Arc<Vec<(i64, i64)>>) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        (state.messages.clone(), state.meta.clone())
+    }
+
     // Did this session have any history before its current turn?
     pub fn blank(&self) -> bool {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).blank
@@ -58,27 +68,34 @@ impl Transcript {
     }
 
     // Append the blocks one lap just landed, in landing order.
-    pub fn append(&self, blocks: Vec<Block>) -> Result<()> {
+    pub fn append(&self, turn: i64, blocks: Vec<(i64, Block)>) -> Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let messages = Arc::make_mut(&mut state.messages);
-        for block in blocks {
+        let State { messages, meta, .. } = &mut *state;
+        let messages = Arc::make_mut(messages);
+        let meta = Arc::make_mut(meta);
+        for (block_id, block) in blocks {
             messages.push(block_message(block)?);
+            meta.push((turn, block_id));
         }
         Ok(())
     }
 
     // Append one opening, wake or reminder message the turn wrote.
-    pub fn append_user(&self, message: Message) {
+    pub fn append_user(&self, turn: i64, block_id: i64, message: Message) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        Arc::make_mut(&mut state.messages).push(message);
+        let State { messages, meta, .. } = &mut *state;
+        Arc::make_mut(messages).push(message);
+        Arc::make_mut(meta).push((turn, block_id));
     }
 
     // Read the session again: a rewind or a compaction rewrote the list.
     pub fn reload(&self) -> Result<()> {
         let turns = read_turns(&self.reader.reader()?, self.session)?;
         let blank = turns.is_empty();
+        let (messages, meta) = flatten(turns);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.messages = Arc::new(flatten(turns));
+        state.messages = Arc::new(messages);
+        state.meta = Arc::new(meta);
         state.blank = blank;
         Ok(())
     }
@@ -87,23 +104,24 @@ impl Transcript {
     pub fn clear(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.messages = Arc::new(Vec::new());
+        state.meta = Arc::new(Vec::new());
         state.blank = true;
     }
 }
 
 impl History for Transcript {
-    fn turns(&self, session: i64) -> Result<Vec<TurnView>> {
-        if session != self.session {
-            bail!("transcript for {} asked for {session}", self.session);
-        }
-        read_turns(&self.reader.reader()?, self.session)
-    }
-
     fn messages(&self, session: i64) -> Result<Arc<Vec<Message>>> {
         if session != self.session {
             bail!("transcript for {} asked for {session}", self.session);
         }
         Ok(self.snapshot())
+    }
+
+    fn indexed(&self, session: i64) -> Result<(Arc<Vec<Message>>, Arc<Vec<(i64, i64)>>)> {
+        if session != self.session {
+            bail!("transcript for {} asked for {session}", self.session);
+        }
+        Ok(self.snapshot_indexed())
     }
 
     fn holder(&self, reference: &str) -> Result<Option<String>> {
@@ -154,12 +172,18 @@ fn read_turns(reader: &Reader, session: i64) -> Result<Vec<TurnView>> {
     Ok(view)
 }
 
-// Every message a turn list carries, in order.
-fn flatten(turns: Vec<TurnView>) -> Vec<Message> {
-    turns
-        .into_iter()
-        .flat_map(|turn| turn.sent().into_iter().map(|piece| piece.message))
-        .collect()
+// Every message a turn list carries, in order, paired with its `(turn_id, block_id)`.
+fn flatten(turns: Vec<TurnView>) -> (Vec<Message>, Vec<(i64, i64)>) {
+    let mut messages = Vec::new();
+    let mut meta = Vec::new();
+    for turn in turns {
+        let turn_id = turn.turn;
+        for piece in turn.sent() {
+            messages.push(piece.message);
+            meta.push((turn_id, piece.block));
+        }
+    }
+    (messages, meta)
 }
 
 fn intervals(raw: &Value) -> Result<Vec<[i64; 2]>> {

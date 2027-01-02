@@ -87,14 +87,25 @@ impl Pen {
         blocks.retain(|block| !(block.kind == Kind::ToolRequest && named(&block.call_id)));
     }
 
-    // Write everything held so far as one submission; the blocks land in row order.
-    pub fn flush(&self) -> Result<(Landed, Vec<Block>)> {
+    // Write everything held so far as one submission; each returned block carries its assigned id.
+    pub fn flush(&self) -> Result<(Landed, Vec<(i64, Block)>)> {
         let state = std::mem::take(&mut *self.state.lock().unwrap_or_else(|e| e.into_inner()));
         if state.rows.is_empty() {
             return Ok((Landed::default(), Vec::new()));
         }
+        let block_positions: Vec<usize> = state
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| matches!(row, Row::Block { .. }).then_some(i))
+            .collect();
         let landed = self.writer.push(Submit { rows: state.rows })?;
-        Ok((landed, state.blocks))
+        let blocks = block_positions
+            .into_iter()
+            .zip(state.blocks)
+            .map(|(at, block)| (landed.ids.get(at).copied().unwrap_or(0), block))
+            .collect();
+        Ok((landed, blocks))
     }
 }
 

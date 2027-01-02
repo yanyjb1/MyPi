@@ -203,22 +203,23 @@ impl Ask for Request {
     }
 
     fn compact(&self, input: CompactInput) -> Result<CompactReply> {
-        let turns = input.ctx.history.turns(input.ctx.session)?;
+        let (messages, meta) = input.ctx.history.indexed(input.ctx.session)?;
         let retention = input
             .retention
             .unwrap_or(Retention::Chars(self.options.retain_tail));
-        let plan = compact::plan(turns, retention, input.turn);
-        if plan.region.is_empty() {
+        let plan = compact::plan(&messages, &meta, retention, input.turn);
+        let region = &messages[..plan.cut];
+        if region.is_empty() {
             bail!("nothing to compact");
         }
-        let message = self.send(&input.ctx, &plan.region, Some(&input.instruction), None)?;
+        let message = self.send(&input.ctx, region, Some(&input.instruction), None)?;
         if message.interrupted {
             bail!("the compaction was interrupted; the context is untouched");
         }
         if message.content.trim().is_empty() {
             bail!("the summarizing model returned nothing; the context is untouched");
         }
-        compact::check_shrink(&message.content, &plan.region)?;
+        compact::check_shrink(&message.content, region)?;
 
         Ok(CompactReply {
             text: message.content,

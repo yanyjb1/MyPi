@@ -431,8 +431,8 @@ fn open_turn(
     let cwd = handle.cwd();
     let model = Some(handle.model());
     let (turn, opening) = pen::turn::open(&inner.writer, handle.id, start, &cwd, model)?;
-    if let Some(opening) = opening {
-        handle.transcript().append_user(opening);
+    if let Some((block_id, opening)) = opening {
+        handle.transcript().append_user(turn, block_id, opening);
     }
     handle.transcript().started();
     if queued {

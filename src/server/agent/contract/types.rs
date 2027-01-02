@@ -215,17 +215,10 @@ pub struct Reference {
 
 // The read end of the history. It is bound to one thread: a storage reader is not shareable.
 pub trait History {
-    // From the newest compaction marker on, in list order.
-    fn turns(&self, session: i64) -> Result<Vec<TurnView>>;
     // Every message the list carries, shared; a lap never copies them.
-    fn messages(&self, session: i64) -> Result<Arc<Vec<Message>>> {
-        Ok(Arc::new(
-            self.turns(session)?
-                .into_iter()
-                .flat_map(|turn| turn.pieces.into_iter().map(|piece| piece.message))
-                .collect(),
-        ))
-    }
+    fn messages(&self, session: i64) -> Result<Arc<Vec<Message>>>;
+    // Shared messages paired 1:1 with `(turn_id, block_id)` metadata for compaction without re-reading storage.
+    fn indexed(&self, session: i64) -> Result<(Arc<Vec<Message>>, Arc<Vec<(i64, i64)>>)>;
     // The hash that already holds this exact citation, if any.
     fn holder(&self, reference: &str) -> Result<Option<String>>;
 }

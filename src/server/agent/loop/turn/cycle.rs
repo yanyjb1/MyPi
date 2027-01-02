@@ -99,7 +99,7 @@ pub(crate) fn run(
             Ok(stop)
         }
         Err(e) => {
-            keep_blocks(pen, handle);
+            keep_blocks(pen, turn, handle);
             finish_err(inner, handle, turn, baseline, e, "turn_broke", closed)
         }
     }
@@ -191,7 +191,7 @@ fn laps(
 
         if lap.calls.is_empty() {
             let (_, landed_blocks) = blocks.flush()?;
-            transcript.append(landed_blocks)?;
+            transcript.append(turn, landed_blocks)?;
             // An interrupted lap must settle as `Stop::User` without draining the mailbox, so the scheduler opens a fresh turn for any queued letter.
             if lap.stop == Stop::User || handle.stop.is_stopped() {
                 return Ok(Stop::User);
@@ -202,7 +202,7 @@ fn laps(
                 continue;
             }
             if let Some(text) = child.as_ref().and_then(|child| child.nag()) {
-                let msg = pen::turn::append(
+                let (block_id, msg) = pen::turn::append(
                     &inner.writer,
                     turn,
                     BlockKind::User,
@@ -210,7 +210,7 @@ fn laps(
                     text.to_string(),
                     None,
                 )?;
-                transcript.append_user(msg);
+                transcript.append_user(turn, block_id, msg);
                 batch(inner, handle, turn);
                 continue;
             }
@@ -239,7 +239,7 @@ fn laps(
         };
         inner.ask.results(reported, &*blocks)?;
         let (landed, landed_blocks) = blocks.flush()?;
-        transcript.append(landed_blocks)?;
+        transcript.append(turn, landed_blocks)?;
         for (at, spec) in children {
             let id = landed.ids.get(at).copied().unwrap_or(0);
             if id <= 0 {
@@ -323,13 +323,13 @@ fn batch(inner: &Arc<Inner>, handle: &Handle, turn: i64) {
 }
 
 // Keep what a dead lap already produced: the stored turn matches what the front end showed.
-fn keep_blocks(pen: Option<Arc<Pen>>, handle: &Handle) {
+fn keep_blocks(pen: Option<Arc<Pen>>, turn: i64, handle: &Handle) {
     let Some(pen) = pen else {
         return;
     };
     match pen.flush() {
         Ok((_, blocks)) => {
-            if let Err(e) = handle.transcript().append(blocks) {
+            if let Err(e) = handle.transcript().append(turn, blocks) {
                 crate::platform::log::error(
                     "loop",
                     format!(
@@ -525,7 +525,7 @@ fn take_mail(
 ) -> Result<bool> {
     let mut taken = false;
     while let Some(text) = handle.mailbox.take_wake() {
-        let msg = pen::turn::append(
+        let (block_id, msg) = pen::turn::append(
             &inner.writer,
             turn,
             BlockKind::Wake,
@@ -534,12 +534,12 @@ fn take_mail(
             None,
         )?;
         inner.emit(handle.id, Element::Stream(Stream::Wake(text)));
-        transcript.append_user(msg);
+        transcript.append_user(turn, block_id, msg);
         taken = true;
     }
     // A letter joins the turn it landed in: the writer echoes it, the watchers read the text.
     if let Some(letter) = handle.mailbox.take() {
-        let msg = pen::turn::append(
+        let (block_id, msg) = pen::turn::append(
             &inner.writer,
             turn,
             BlockKind::User,
@@ -556,7 +556,7 @@ fn take_mail(
                 suffix: letter.suffix,
             },
         );
-        transcript.append_user(msg);
+        transcript.append_user(turn, block_id, msg);
         taken = true;
     }
     Ok(taken)

@@ -50,7 +50,7 @@ pub fn open(
     start: Start,
     cwd: &Path,
     model: Option<(String, String)>,
-) -> Result<(i64, Option<Stored>)> {
+) -> Result<(i64, Option<(i64, Stored)>)> {
     let (book, message) = match start {
         Start::User {
             prefix,
@@ -83,6 +83,7 @@ pub fn open(
         stop_reason: None,
         model,
     }];
+    let has_block = book.is_some();
     if let Some(block) = book {
         rows.push(Row::Block {
             turn: Ref::Batch(0),
@@ -105,10 +106,18 @@ pub fn open(
         .copied()
         .filter(|id| *id > 0)
         .ok_or_else(|| anyhow::anyhow!("the writer opened no turn"))?;
-    Ok((turn, message))
+    let opening = message.map(|msg| {
+        let block = if has_block {
+            landed.ids.get(1).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        (block, msg)
+    });
+    Ok((turn, opening))
 }
 
-// Append one user or wake block to a running turn and return its cached message shape.
+// Append one user or wake block to a running turn and return its id and cached message shape.
 pub fn append(
     w: &Writer,
     turn: i64,
@@ -116,19 +125,23 @@ pub fn append(
     prefix: Option<String>,
     text: String,
     suffix: Option<String>,
-) -> Result<Stored> {
+) -> Result<(i64, Stored)> {
     let block = text_block(kind, prefix.clone(), text.clone(), suffix.clone());
-    w.push(Submit {
+    let landed = w.push(Submit {
         rows: vec![Row::Block {
             turn: Ref::Known(turn),
             block,
         }],
     })?;
-    Ok(Stored::User {
-        prefix,
-        content: text,
-        suffix,
-    })
+    let block_id = landed.ids.first().copied().unwrap_or(0);
+    Ok((
+        block_id,
+        Stored::User {
+            prefix,
+            content: text,
+            suffix,
+        },
+    ))
 }
 
 // Land a finished compaction in one submission: the instruction it sent, its summary, the rounds it borrowed back, and the mark that makes this round the start of the history. Either all of it lands or none does, so a compaction that breaks leaves no trace.
