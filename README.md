@@ -52,7 +52,7 @@ RSS，CPU，硬盘空间，MyPi珍惜你的电脑，并以精细化的shell审�
 
 系统提示词、压缩提示词、启用的工具集，皆可通过profiles自定义。
 
-内置工具：read、grep、splice/edit、write、cd、alias、shell、kairos、mcp、task(subagent)/final、browser、search、fetch、todo、memo、skill、context、todo
+内置工具：read、grep、splice/edit、write、cd、alias、shell、kairos、mcp、task(subagent)/final、browser、search、fetch、todo、memo、skill、context
 
 不想要工具/语言/搜索服务商支持？MyPi采取注册制，取消注册，删除文件夹，重新编译，十分钟内，编译与bench皆能就位。（新增也同理。）
 
