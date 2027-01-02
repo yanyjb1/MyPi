@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: nightly-${{ github.sha }}
@@ -175,7 +176,7 @@ jobs:
           name: nightly-${{ matrix.target }}
           path: dist-out/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
       # Run the baseline benchmark right on the runner that just compiled this native target,
       # avoiding a second queue wait (especially on macOS runners).
@@ -201,7 +202,7 @@ jobs:
             bench_report.json
             bench_report.md
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   publish:
     needs: build
@@ -273,3 +274,17 @@ jobs:
           set -euo pipefail
           { echo "Rolling build of ${GITHUB_SHA:0:7}. Overwritten on each [nightly] push."; echo; cat /tmp/bench-out/BENCHMARK.en.md; } > release_notes.md
           gh release edit nightly --notes-file release_notes.md
+
+      - name: Prune consumed artifacts and older nightly runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[].id' | while read -r aid; do
+              [ -n "$aid" ] && gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${aid}" || true
+            done
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/nightly.yml/runs?per_page=100" \
+            --jq ".workflow_runs[] | select(.id != ${GITHUB_RUN_ID} and .status == \"completed\") | .id" | while read -r rid; do
+              [ -n "$rid" ] && gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${rid}" || true
+            done
