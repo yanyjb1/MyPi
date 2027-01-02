@@ -280,18 +280,8 @@ fn collect_inline_shell(words: &[String], subs: &mut Vec<String>) {
         }
         return;
     }
-    let start = if matches!(base.as_str(), "sh" | "ash" | "bash" | "zsh" | "dash") {
-        Some(i + 1)
-    } else if base == "busybox"
-        && words
-            .get(i + 1)
-            .is_some_and(|w| matches!(verb_key(w).as_str(), "sh" | "ash"))
-    {
-        Some(i + 2)
-    } else {
-        None
-    };
-    if let Some(mut j) = start {
+    if matches!(base.as_str(), "sh" | "ash" | "bash" | "zsh" | "dash") {
+        let mut j = i + 1;
         while j < words.len() {
             let arg = words[j].as_str();
             if arg == "--" {

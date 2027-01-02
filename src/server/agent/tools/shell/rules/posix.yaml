@@ -4,7 +4,7 @@
 engine:
   null_sinks: [/dev/null, nul, "$null", "null"]
   downloads: [curl, wget, invoke-webrequest, iwr, invoke-restmethod, irm]
-  shells: [sh, bash, zsh, dash, pwsh, powershell, invoke-expression, iex]
+  shells: [sh, ash, bash, zsh, dash, pwsh, powershell, invoke-expression, iex]
   read_only:
     - ls
     - cat
@@ -125,6 +125,10 @@ spec:
     wrap: true
     value: ["-I", "-n", "-P", "-d", "-L"]
   busybox:
+    wrap: true
+  noglob:
+    wrap: true
+  nocorrect:
     wrap: true
   git:
     sub: true
@@ -416,7 +420,7 @@ rule:
             of: ["-c", "-cmd", "-command", "-e", "-ec", "-enc", "-encodedcommand", "-encoded"]
       - asks:
           - slot: verb
-            of: [sh, bash, zsh, dash]
+            of: [sh, ash, bash, zsh, dash]
           - slot: flag
             of: ["-c"]
   - id: in-place-edit
