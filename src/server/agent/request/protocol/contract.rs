@@ -1,7 +1,6 @@
 // The protocol boundary: the endpoint, the request the caller fills, the bytes a call becomes, the trait, and the per-provider factory.
 
-use std::io::BufRead;
-use std::sync::Arc;
+use std::io::{BufRead, Write};
 
 use anyhow::Result;
 
@@ -52,56 +51,11 @@ pub struct ProtocolRequest<'a> {
     pub sampling: Sampling,
 }
 
-impl ProtocolRequest<'_> {
-    // Pre-size the JSON buffer so large requests avoid doubling reallocations mid-write.
-    pub fn estimated_body_bytes(&self) -> usize {
-        let mut total = 256 + self.model.len();
-        if self
-            .tools_json
-            .as_array()
-            .is_some_and(|list| !list.is_empty())
-        {
-            total += 4096;
-        }
-        for message in &self.messages {
-            total += 64;
-            match message {
-                WireMessage::System { content } => total += content.len(),
-                WireMessage::User { content } => total += content.len(),
-                WireMessage::Assistant {
-                    content,
-                    tool_calls,
-                    reasoning,
-                } => {
-                    total += content.map_or(0, str::len);
-                    total += reasoning.map_or(0, str::len);
-                    for call in tool_calls {
-                        total += 64 + call.id.len() + call.name.len() + call.arguments.len();
-                    }
-                }
-                WireMessage::Tool {
-                    tool_call_id,
-                    content,
-                    images,
-                } => {
-                    total += tool_call_id.len() + content.len();
-                    for image in *images {
-                        total += 64 + image.format.len() + image.data.len();
-                    }
-                }
-            }
-        }
-        // Leave headroom for JSON escaping without triggering a 2x Vec growth.
-        total + total / 6
-    }
-}
-
-// One assembled HTTP call: the body is serialized bytes, ready for the pipe.
+// One assembled HTTP call's head; the body streams directly into the socket.
 #[derive(Debug, Clone)]
-pub struct WireRequest {
+pub struct WireHead {
     pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body: Arc<Vec<u8>>,
 }
 
 // Where a decode puts what it hears. The caller routes each half onward.
@@ -113,8 +67,11 @@ pub trait Output {
 }
 
 pub trait Protocol: Send + Sync {
-    // Serialize one call for this host into bytes ready for the pipe.
-    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireRequest>;
+    // Build the URL and headers for one call.
+    fn head(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireHead>;
+
+    // Stream the serialized JSON body directly into `out` without buffering the whole payload.
+    fn write_body(&self, req: &ProtocolRequest<'_>, out: &mut dyn Write) -> Result<()>;
 
     // Read the reply, emitting pieces as they arrive and each block as it closes.
     fn decode(

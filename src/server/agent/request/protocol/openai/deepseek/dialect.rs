@@ -1,8 +1,7 @@
 // DeepSeek's wire: its own body bytes and its streaming decode.
 
 use crate::platform::stop::Stop;
-use std::io::BufRead;
-use std::sync::Arc;
+use std::io::{BufRead, Write};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -17,7 +16,7 @@ use crate::server::agent::request::protocol::blocks;
 use crate::server::agent::request::protocol::stitch::Calls;
 use crate::server::agent::request::protocol::stream;
 use crate::server::agent::request::protocol::{
-    Endpoint, Output, Protocol, ProtocolRequest, WireRequest, silence,
+    Endpoint, Output, Protocol, ProtocolRequest, WireHead, silence,
 };
 use crate::server::config::Effort;
 
@@ -36,8 +35,7 @@ impl Default for Deepseek {
 }
 
 impl Protocol for Deepseek {
-    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireRequest> {
-        let body = write_body(req)?;
+    fn head(&self, endpoint: &Endpoint, _req: &ProtocolRequest<'_>) -> Result<WireHead> {
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
         if endpoint.auth_header {
             headers.push((
@@ -45,14 +43,18 @@ impl Protocol for Deepseek {
                 format!("Bearer {}", endpoint.api_key),
             ));
         }
-        Ok(WireRequest {
+        Ok(WireHead {
             url: format!(
                 "{}/chat/completions",
                 endpoint.base_url.trim_end_matches('/')
             ),
             headers,
-            body: Arc::new(body),
         })
+    }
+
+    fn write_body(&self, req: &ProtocolRequest<'_>, out: &mut dyn Write) -> Result<()> {
+        serde_json::to_writer(out, &Body { req })?;
+        Ok(())
     }
 
     fn decode(
@@ -131,13 +133,6 @@ impl Protocol for Deepseek {
             interrupted,
         })
     }
-}
-
-// The body is written straight into bytes: model, messages, streaming, the token ceiling, the tools.
-fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(req.estimated_body_bytes());
-    serde_json::to_writer(&mut out, &Body { req })?;
-    Ok(out)
 }
 
 struct Body<'a> {

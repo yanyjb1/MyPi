@@ -1,7 +1,7 @@
 // The hand-written HTTP/1.1 client: TLS, chunked bodies, one reusable connection, and a stop that cuts a blocked read.
 
 use std::borrow::Cow;
-use std::io::{self, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -17,6 +17,8 @@ use crate::platform::stop::{Hook, Stop};
 const CONNECT: Duration = Duration::from_secs(30);
 // A guard against a host that never closes a head or a chunk-size line.
 const LINE_LIMIT: usize = 64 * 1024;
+// Match one full TLS record (16 KiB) when streaming a request body onto the wire.
+const STREAM_BUF: usize = 16 * 1024;
 
 #[derive(Clone, Copy)]
 pub enum Method {
@@ -35,11 +37,63 @@ impl Method {
     }
 }
 
+pub enum RequestBody<'a> {
+    Bytes(Cow<'a, [u8]>),
+    Stream {
+        len: usize,
+        write: &'a dyn Fn(&mut dyn Write) -> anyhow::Result<()>,
+    },
+}
+
+impl<'a> RequestBody<'a> {
+    fn len(&self) -> usize {
+        match self {
+            RequestBody::Bytes(bytes) => bytes.len(),
+            RequestBody::Stream { len, .. } => *len,
+        }
+    }
+}
+
+impl<'a> From<&'a [u8]> for RequestBody<'a> {
+    fn from(bytes: &'a [u8]) -> Self {
+        RequestBody::Bytes(Cow::Borrowed(bytes))
+    }
+}
+
+impl From<Vec<u8>> for RequestBody<'_> {
+    fn from(bytes: Vec<u8>) -> Self {
+        RequestBody::Bytes(Cow::Owned(bytes))
+    }
+}
+
+impl<'a> From<Cow<'a, [u8]>> for RequestBody<'a> {
+    fn from(bytes: Cow<'a, [u8]>) -> Self {
+        RequestBody::Bytes(bytes)
+    }
+}
+
+// Count the exact wire byte length of a streamed body without allocating a buffer.
+pub fn measure_body(write: impl FnOnce(&mut dyn Write) -> anyhow::Result<()>) -> anyhow::Result<usize> {
+    struct CountingWriter(usize);
+    impl Write for CountingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = CountingWriter(0);
+    write(&mut counter)?;
+    Ok(counter.0)
+}
+
 pub struct Request<'a> {
     pub method: Method,
     pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body: Cow<'a, [u8]>,
+    pub body: RequestBody<'a>,
 }
 
 impl<'a> Request<'a> {
@@ -48,7 +102,7 @@ impl<'a> Request<'a> {
             method: Method::Get,
             url: url.into(),
             headers: Vec::new(),
-            body: Cow::Borrowed(&[]),
+            body: RequestBody::Bytes(Cow::Borrowed(&[])),
         }
     }
 
@@ -57,7 +111,7 @@ impl<'a> Request<'a> {
             method: Method::Post,
             url: url.into(),
             headers: Vec::new(),
-            body: Cow::Borrowed(body),
+            body: RequestBody::Bytes(Cow::Borrowed(body)),
         }
     }
 }
@@ -118,6 +172,13 @@ impl Conn {
         match self {
             Conn::Plain(stream) => stream.read(buf),
             Conn::Tls(stream) => stream.read(buf),
+        }
+    }
+
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Conn::Plain(stream) => stream.write(buf),
+            Conn::Tls(stream) => stream.write(buf),
         }
     }
 
@@ -596,8 +657,40 @@ fn write_request(
     });
     head.push_str(&format!("Content-Length: {}\r\n\r\n", req.body.len()));
     conn.write_all(head.as_bytes())?;
-    conn.write_all(&req.body)?;
-    conn.flush()?;
+    match &req.body {
+        RequestBody::Bytes(bytes) => {
+            if !bytes.is_empty() {
+                conn.write_all(bytes)?;
+            }
+            conn.flush()?;
+        }
+        RequestBody::Stream { len, write } => {
+            struct ConnWriter<'a> {
+                conn: &'a mut Conn,
+                written: usize,
+            }
+            impl Write for ConnWriter<'_> {
+                fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                    let n = self.conn.write(buf)?;
+                    self.written += n;
+                    Ok(n)
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    self.conn.flush()
+                }
+            }
+            let mut writer = BufWriter::with_capacity(STREAM_BUF, ConnWriter { conn, written: 0 });
+            write(&mut writer)?;
+            writer.flush()?;
+            let inner = writer.into_inner().map_err(|e| e.into_error())?;
+            if inner.written != *len {
+                bail!(
+                    "streamed body length mismatch: declared {len}, wrote {}",
+                    inner.written
+                );
+            }
+        }
+    }
     Ok(())
 }
 

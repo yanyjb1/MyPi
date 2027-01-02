@@ -1,7 +1,6 @@
 // OpenAI Responses API: request serialization and Protocol implementation, completely self-contained.
 
-use std::io::BufRead;
-use std::sync::Arc;
+use std::io::{BufRead, Write};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -12,7 +11,7 @@ use crate::server::agent::contract::message::{
     AssistantMessage, ImagePart, OutboundCall, WireMessage,
 };
 use crate::server::agent::request::protocol::{
-    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+    Endpoint, Output, Protocol, ProtocolRequest, WireHead,
 };
 use crate::server::config::Effort;
 
@@ -36,8 +35,7 @@ impl Default for Response {
 }
 
 impl Protocol for Response {
-    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireRequest> {
-        let body = write_body(req)?;
+    fn head(&self, endpoint: &Endpoint, _req: &ProtocolRequest<'_>) -> Result<WireHead> {
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
         if endpoint.auth_header {
             headers.push((
@@ -45,11 +43,15 @@ impl Protocol for Response {
                 format!("Bearer {}", endpoint.api_key),
             ));
         }
-        Ok(WireRequest {
+        Ok(WireHead {
             url: format!("{}/responses", endpoint.base_url.trim_end_matches('/')),
             headers,
-            body: Arc::new(body),
         })
+    }
+
+    fn write_body(&self, req: &ProtocolRequest<'_>, out: &mut dyn Write) -> Result<()> {
+        serde_json::to_writer(out, &Body { req })?;
+        Ok(())
     }
 
     fn decode(
@@ -60,12 +62,6 @@ impl Protocol for Response {
     ) -> Result<AssistantMessage> {
         stream::decode(reader, out, cancel)
     }
-}
-
-fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(req.estimated_body_bytes());
-    serde_json::to_writer(&mut out, &Body { req })?;
-    Ok(out)
 }
 
 struct Body<'a> {

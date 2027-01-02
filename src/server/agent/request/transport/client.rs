@@ -1,6 +1,8 @@
 // One provider connection: its protocol, its model, and its retry policy.
 
+use crate::platform::http::{RequestBody, measure_body};
 use crate::platform::stop::Stop;
+use std::io::Write;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -64,14 +66,15 @@ impl Client {
         let mut attempt = 0u32;
         let mut broken = 0u32;
 
-        let wire = self.protocol.request(&self.endpoint, &req)?;
-        // Drop the borrowed message list before waiting on the network stream.
-        drop(req);
+        let head = self.protocol.head(&self.endpoint, &req)?;
+        let len = measure_body(|w| self.protocol.write_body(&req, w))?;
+        let write = |w: &mut dyn Write| self.protocol.write_body(&req, w);
         loop {
             if cancel.is_stopped() {
                 break Err(anyhow::Error::new(Failure::Cancelled));
             }
-            let attempt_result = super::send(self, link, &wire, round).and_then(|reader| {
+            let body = RequestBody::Stream { len, write: &write };
+            let attempt_result = super::send(self, link, &head, body, round).and_then(|reader| {
                 let mut tracked = Tracked {
                     inner: out,
                     emitted: &mut emitted,

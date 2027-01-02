@@ -1,7 +1,6 @@
 // Anthropic Messages API: request serialization and Protocol implementation, completely self-contained.
 
-use std::io::BufRead;
-use std::sync::Arc;
+use std::io::{BufRead, Write};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -12,7 +11,7 @@ use crate::server::agent::contract::message::{
     AssistantMessage, ImagePart, OutboundCall, WireMessage,
 };
 use crate::server::agent::request::protocol::{
-    Endpoint, Output, Protocol, ProtocolRequest, WireRequest,
+    Endpoint, Output, Protocol, ProtocolRequest, WireHead,
 };
 use crate::server::config::Effort;
 
@@ -35,8 +34,7 @@ impl Default for Messages {
 }
 
 impl Protocol for Messages {
-    fn request(&self, endpoint: &Endpoint, req: &ProtocolRequest<'_>) -> Result<WireRequest> {
-        let body = write_body(req)?;
+    fn head(&self, endpoint: &Endpoint, _req: &ProtocolRequest<'_>) -> Result<WireHead> {
         let mut headers = vec![
             ("Content-Type".to_string(), "application/json".to_string()),
             (
@@ -47,11 +45,14 @@ impl Protocol for Messages {
         if endpoint.auth_header {
             headers.push(("x-api-key".to_string(), endpoint.api_key.clone()));
         }
-        Ok(WireRequest {
+        Ok(WireHead {
             url: format!("{}/messages", endpoint.base_url.trim_end_matches('/')),
             headers,
-            body: Arc::new(body),
         })
+    }
+
+    fn write_body(&self, req: &ProtocolRequest<'_>, out: &mut dyn Write) -> Result<()> {
+        write_body(req, out)
     }
 
     fn decode(
@@ -64,7 +65,7 @@ impl Protocol for Messages {
     }
 }
 
-fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
+fn write_body(req: &ProtocolRequest<'_>, out: &mut dyn Write) -> Result<()> {
     let mut system_parts: Vec<&str> = Vec::new();
     let mut turns: Vec<Turn<'_>> = Vec::new();
 
@@ -121,16 +122,15 @@ fn write_body(req: &ProtocolRequest<'_>) -> Result<Vec<u8>> {
     } else {
         Some(system_parts.join("\n\n"))
     };
-    let mut out = Vec::with_capacity(req.estimated_body_bytes());
     serde_json::to_writer(
-        &mut out,
+        out,
         &Body {
             req,
             system: system.as_deref(),
             turns: &turns,
         },
     )?;
-    Ok(out)
+    Ok(())
 }
 
 fn push_user_block<'a>(turns: &mut Vec<Turn<'a>>, block: UserBlock<'a>) {

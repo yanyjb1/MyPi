@@ -1,6 +1,5 @@
 // One request on the session's own connection: send its bytes, hand the body back as a line reader.
 
-use std::borrow::Cow;
 use std::io::BufRead;
 use std::sync::Arc;
 
@@ -9,8 +8,8 @@ use anyhow::Result;
 use super::client::Client;
 use super::headers::Round;
 use super::link::Link;
-use crate::platform::http::{Method, Request as Http};
-use crate::server::agent::request::protocol::WireRequest;
+use crate::platform::http::{Method, Request as Http, RequestBody};
+use crate::server::agent::request::protocol::WireHead;
 use crate::server::agent::request::protocol::stream::SILENCE;
 use crate::server::agent::request::retry::Failure;
 
@@ -18,14 +17,15 @@ use crate::server::agent::request::retry::Failure;
 pub(crate) fn send(
     client: &Client,
     link: &Arc<Link>,
-    wire: &WireRequest,
+    head: &WireHead,
+    body: RequestBody<'_>,
     round: &mut Round<'_>,
 ) -> Result<Box<dyn BufRead>> {
     let request = Http {
         method: Method::Post,
-        url: wire.url.clone(),
-        headers: round.lines(&wire.headers, client.custom()),
-        body: Cow::Borrowed(wire.body.as_ref()),
+        url: head.url.clone(),
+        headers: round.lines(&head.headers, client.custom()),
+        body,
     };
     let mut response = link
         .exchange(&request, client.retry.timeout, SILENCE)
