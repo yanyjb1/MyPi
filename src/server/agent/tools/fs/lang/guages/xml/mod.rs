@@ -7,7 +7,7 @@ mod outline;
 mod parse;
 
 // The suffixes this sorter answers to.
-pub(crate) const SUFFIXES: &[&str] = &["xml"];
+pub(crate) const SUFFIXES: &[&str] = &["xml", "svg", "plist", "xaml", "xsd"];
 
 // What this language owes the registry: its name, its suffix, its table, its parser and its stains. XML names no unit, and a commit leaves it as the model wrote it.
 pub(crate) static LANGUAGE: Language = Language {

@@ -250,14 +250,14 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::zig::LANGUAGE,
 ];
 
-// The language that claims this path, by its suffix or well-known filename.
+// The language that claims this path, by its suffix (case-insensitive) or well-known filename.
 pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
     let suffix = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if !suffix.is_empty()
         && let Some(lang) = LANGUAGES
             .iter()
             .copied()
-            .find(|one| one.suffixes.contains(&suffix))
+            .find(|one| one.suffixes.iter().any(|s| s.eq_ignore_ascii_case(suffix)))
     {
         return Some(lang);
     }

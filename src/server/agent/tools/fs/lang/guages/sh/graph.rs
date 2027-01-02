@@ -146,8 +146,9 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
         let Some(wrote) = sourced(raw) else {
             continue;
         };
+        let resolved = strip_script_dir(&wrote).unwrap_or(&wrote);
         // A path the script computes at run time lands nowhere a reader can follow.
-        if wrote.contains(['$', '`', '*']) {
+        if resolved.contains(['$', '`', '*']) {
             out.push(RawEdge {
                 symbols: leaf_of(&wrote),
                 line: at,
@@ -158,7 +159,7 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
             });
             continue;
         }
-        let named = Path::new(&wrote);
+        let named = Path::new(resolved);
         let file = if named.is_absolute() {
             named.to_path_buf()
         } else {
@@ -178,6 +179,32 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
     out
 }
 
+// Strip common script-directory prefixes (`$(dirname "$0")/`, `${BASH_SOURCE[0]%/*}/`, `${0%/*}/`) so relative `source` edges resolve against the script's own folder.
+fn strip_script_dir(wrote: &str) -> Option<&str> {
+    if let Some(rest) = wrote.strip_prefix("${0%/*}/")
+        .or_else(|| wrote.strip_prefix("${BASH_SOURCE[0]%/*}/"))
+        .or_else(|| wrote.strip_prefix("${BASH_SOURCE%/*}/"))
+    {
+        return Some(rest);
+    }
+    let (inner, after) = if let Some(rest) = wrote.strip_prefix("$(") {
+        let (head, tail) = rest.split_once(")/")?;
+        (head.trim(), tail)
+    } else if let Some(rest) = wrote.strip_prefix('`') {
+        let (head, tail) = rest.split_once("`/")?;
+        (head.trim(), tail)
+    } else {
+        return None;
+    };
+    let arg = inner
+        .strip_prefix("dirname")?
+        .trim_start();
+    let arg = arg.strip_prefix("--").map_or(arg, str::trim_start);
+    let arg = arg.trim_matches(['"', '\'']);
+    matches!(arg, "$0" | "${0}" | "$BASH_SOURCE" | "${BASH_SOURCE}" | "${BASH_SOURCE[0]}")
+        .then_some(after)
+}
+
 // The path one line sources, when it sources one: `source a.sh`, `. ./b.sh`, with the quotes a shell allows around either.
 fn sourced(line: &str) -> Option<String> {
     let text = line.trim_start();
@@ -190,7 +217,8 @@ fn sourced(line: &str) -> Option<String> {
     };
     let rest = rest.trim_start();
     let token: String = match rest.chars().next() {
-        Some(quote @ ('\'' | '"')) => rest[1..].chars().take_while(|c| *c != quote).collect(),
+        Some('\'') => rest[1..].chars().take_while(|c| *c != '\'').collect(),
+        Some('"') => take_double_quoted(&rest[1..]),
         _ => rest
             .chars()
             .take_while(|c| !c.is_whitespace() && !";|&<>".contains(*c))
@@ -198,6 +226,38 @@ fn sourced(line: &str) -> Option<String> {
     };
     let token = token.trim();
     (!token.is_empty() && token != "#").then(|| token.to_string())
+}
+
+// Read a double-quoted argument body while respecting nested `$(...)` subshells that may contain inner quotes.
+fn take_double_quoted(body: &str) -> String {
+    let mut out = String::new();
+    let mut chars = body.chars().peekable();
+    let mut sub_depth = 0usize;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(c);
+                out.push(next);
+            }
+            continue;
+        }
+        if c == '$' && chars.peek() == Some(&'(') {
+            sub_depth += 1;
+            out.push(c);
+            out.push(chars.next().unwrap());
+            continue;
+        }
+        if c == ')' && sub_depth > 0 {
+            sub_depth -= 1;
+            out.push(c);
+            continue;
+        }
+        if c == '"' && sub_depth == 0 {
+            break;
+        }
+        out.push(c);
+    }
+    out
 }
 
 // The name a sourced file is called by where it is written: its own file name.

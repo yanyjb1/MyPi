@@ -7,7 +7,7 @@ mod outline;
 mod parse;
 
 // The suffixes this sorter answers to; exact `Dockerfile` and `Dockerfile.*` names are also claimed by the registry.
-pub(crate) const SUFFIXES: &[&str] = &["dockerfile", "Dockerfile"];
+pub(crate) const SUFFIXES: &[&str] = &["dockerfile"];
 
 // What this language owes the registry: its name, its suffixes, its table, its parser and its stains.
 pub(crate) static LANGUAGE: Language = Language {

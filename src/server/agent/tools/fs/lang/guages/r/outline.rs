@@ -202,8 +202,8 @@ fn pair(open: &mut Vec<usize>, out: &mut [Option<usize>], at: usize) {
     }
 }
 
-// The suffixes this sorter answers to. R's own convention is the upper-case `.R`, and lower case is written too.
-pub(crate) const SUFFIXES: &[&str] = &["R", "r"];
+// The suffixes this sorter answers to (matched case-insensitively by the registry).
+pub(crate) const SUFFIXES: &[&str] = &["r"];
 
 // A definition whose value is written on its own line: the words a binding may put on the right.
 const MAKERS: &[&str] = &["function", "\\(", "R6Class", "setRefClass"];
