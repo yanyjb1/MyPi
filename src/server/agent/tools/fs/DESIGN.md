@@ -73,7 +73,7 @@
 2. Go（已支持）
 3. Python（已支持）
 4. PowerShell：pwsh7（已支持）
-5. Zig（计划中）
+5. Zig（已支持）
 6. TypeScript（已支持）
 
 #### T1 准满配（6 至 7 槽）

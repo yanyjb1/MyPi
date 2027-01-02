@@ -20,3 +20,4 @@ pub(crate) mod typst;
 pub(crate) mod web;
 pub(crate) mod xml;
 pub(crate) mod yaml;
+pub(crate) mod zig;

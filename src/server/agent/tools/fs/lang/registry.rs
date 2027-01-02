@@ -247,6 +247,7 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::typst::LANGUAGE,
     &super::guages::dockerfile::LANGUAGE,
     &super::guages::makefile::LANGUAGE,
+    &super::guages::zig::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix or well-known filename.
