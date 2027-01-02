@@ -249,6 +249,7 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::makefile::LANGUAGE,
     &super::guages::zig::LANGUAGE,
     &super::guages::php::LANGUAGE,
+    &super::guages::ruby::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix (case-insensitive) or well-known filename.

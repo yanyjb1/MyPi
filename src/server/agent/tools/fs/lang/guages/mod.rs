@@ -12,6 +12,7 @@ pub(crate) mod php;
 pub(crate) mod pwsh;
 pub(crate) mod python;
 pub(crate) mod r;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod sh;
 pub(crate) mod sql;
