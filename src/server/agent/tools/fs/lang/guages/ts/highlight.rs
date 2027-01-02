@@ -106,8 +106,8 @@ pub(crate) struct Mood {
 }
 
 // One text's stains: the scan's literals plus the code left between them.
-fn scan(text: &str, _path: &Path) -> Vec<Stained> {
-    let read = outline::read(text);
+fn scan(text: &str, path: &Path) -> Vec<Stained> {
+    let read = outline::read(text, outline::is_jsx(path));
     let mut out: Vec<Stained> = Vec::new();
     let mut mood = Mood { type_at: false };
     for at in 0..read.len() {

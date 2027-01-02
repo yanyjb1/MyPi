@@ -270,7 +270,7 @@ fn title(around: &Around, place: &str) -> String {
     let kind = match around.unit.place.extension().and_then(|e| e.to_str()) {
         Some("html" | "htm") => "page",
         Some("css") => "stylesheet",
-        Some("js" | "mjs") => "script",
+        Some("js" | "mjs" | "cjs") => "script",
         _ => "web",
     };
     if around.unit.name.is_empty() || around.unit.name == place {

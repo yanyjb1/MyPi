@@ -139,7 +139,7 @@ fn edges(path: &Path, loader: &Loader) -> Vec<RawEdge> {
     let Some(dir) = path.parent() else {
         return Vec::new();
     };
-    let read = outline::read(&text);
+    let read = outline::read(&text, outline::is_jsx(path));
     let mut out: Vec<RawEdge> = Vec::new();
     for at in 0..read.len() {
         // A line inside a comment or a literal names no module, and one statement's names may stand lines above the module it names.

@@ -4,15 +4,15 @@ use std::path::Path;
 
 use crate::server::agent::tools::fs::lang::{Line, Table};
 
-use super::scan::read;
+use super::scan::{is_jsx, read};
 use super::sort;
 
-// The suffixes this sorter answers to. A JSX or React file is another language's affair and is claimed by none of these.
-pub(crate) const SUFFIXES: &[&str] = &["ts", "mts", "cts"];
+// The suffixes this sorter answers to: TypeScript, TSX and JSX module files.
+pub(crate) const SUFFIXES: &[&str] = &["ts", "mts", "cts", "tsx", "jsx"];
 
 // One file's line table.
-pub(crate) fn table(_path: &Path, text: &str) -> Table {
-    let read = read(text);
+pub(crate) fn table(path: &Path, text: &str) -> Table {
+    let read = read(text, is_jsx(path));
     let mut table = Table::new(read.len(), &super::super::LANGUAGE);
     sort::pieces(&read, &mut table);
     sort::hats(&read, &mut table);

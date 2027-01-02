@@ -23,7 +23,7 @@ pub(crate) fn shape(line: &Line) -> Option<&str> {
 pub(crate) fn kind(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "css" => Some("css"),
-        "js" | "mjs" => Some("js"),
+        "js" | "mjs" | "cjs" => Some("js"),
         "html" | "htm" => Some("html"),
         _ => None,
     }

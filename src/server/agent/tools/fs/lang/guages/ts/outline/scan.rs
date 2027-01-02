@@ -1,6 +1,16 @@
-// The TypeScript read: comments, strings, templates and regular expressions cut to blanks, their literals kept.
+// The TypeScript/TSX/JSX read: comments, strings, templates, regexes and JSX markup cut to blanks, their literals kept.
+
+use std::path::Path;
 
 use crate::server::agent::tools::fs::lang::Ink;
+
+// Whether a path uses JSX syntax (`tsx` or `jsx`).
+pub(crate) fn is_jsx(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("tsx" | "jsx")
+    )
+}
 
 // One literal the scan cut: its line, its char edges, and the ink it carries.
 pub(crate) struct Lit {
@@ -56,9 +66,9 @@ impl Read {
 }
 
 // One text being blanked: a `&str` cursor over the source and one running buffer of its code and its raw lines.
-struct Blank<'a> {
-    text: &'a str,
-    at: usize,
+pub(super) struct Blank<'a> {
+    pub(super) text: &'a str,
+    pub(super) at: usize,
     col: usize,
     code: String,
     raw: String,
@@ -75,17 +85,17 @@ struct Blank<'a> {
 }
 
 impl<'a> Blank<'a> {
-    fn peek(&self, k: usize) -> Option<char> {
+    pub(super) fn peek(&self, k: usize) -> Option<char> {
         self.text[self.at..].chars().nth(k)
     }
 
     // A carriage return that begins a CRLF, which a line's own text drops.
-    fn crlf(&self) -> bool {
+    pub(super) fn crlf(&self) -> bool {
         self.peek(0) == Some('\r') && self.peek(1) == Some('\n')
     }
 
     // Keep one character as code.
-    fn hold(&mut self, c: char) {
+    pub(super) fn hold(&mut self, c: char) {
         self.code.push(c);
         self.raw.push(c);
         self.col += 1;
@@ -93,14 +103,14 @@ impl<'a> Blank<'a> {
     }
 
     // Blank one character of a literal, keeping the width it stood on.
-    fn blank(&mut self, c: char) {
+    pub(super) fn blank(&mut self, c: char) {
         self.code.push(' ');
         self.raw.push(c);
         self.col += 1;
         self.at += c.len_utf8();
     }
 
-    fn open(&mut self, ink: Ink) {
+    pub(super) fn open(&mut self, ink: Ink) {
         self.lit_on = true;
         self.lit_line = self.code_spans.len();
         self.lit_from = self.col;
@@ -108,7 +118,7 @@ impl<'a> Blank<'a> {
     }
 
     // Close the literal and record its last line's segment, skipping an empty one so a blank line inside it names nothing.
-    fn shut(&mut self) {
+    pub(super) fn shut(&mut self) {
         if self.lit_on && self.col > self.lit_from {
             self.lits.push(Lit {
                 line: self.lit_line,
@@ -121,7 +131,7 @@ impl<'a> Blank<'a> {
     }
 
     // End the current line in both buffers and step over its newline, cutting this line's segment of a literal that crosses it.
-    fn eol(&mut self) {
+    pub(super) fn eol(&mut self) {
         if self.lit_on && self.col > self.lit_from {
             self.lits.push(Lit {
                 line: self.lit_line,
@@ -143,7 +153,7 @@ impl<'a> Blank<'a> {
     }
 
     // A quoted literal from its opening char; a plain quote ends at the line, a template carries its own newlines.
-    fn quote(&mut self, open: char) {
+    pub(super) fn quote(&mut self, open: char) {
         self.open(Ink::String);
         self.blank(open);
         while let Some(c) = self.peek(0) {
@@ -244,29 +254,15 @@ fn regex_opens(blank: &Blank) -> bool {
     !matches!(blank.peek(1), None | Some('\n'))
 }
 
-// One text read as code and as literals; the code keeps every line's width with each literal blanked in place.
-pub(crate) fn read(text: &str) -> Read {
-    let mut blank = Blank {
-        text,
-        at: 0,
-        col: 0,
-        code: String::with_capacity(text.len()),
-        raw: String::with_capacity(text.len()),
-        code_start: 0,
-        raw_start: 0,
-        code_spans: Vec::new(),
-        raw_spans: Vec::new(),
-        lits: Vec::new(),
-        lit_on: false,
-        lit_line: 0,
-        lit_from: 0,
-        lit_ink: Ink::Comment,
-        ended: text.ends_with('\n'),
-    };
+pub(super) fn scan_code(blank: &mut Blank, jsx: bool, stop_at_brace: bool, depth: usize) {
     let mut prev: Option<char> = None;
+    let mut prev_word = String::new();
+    let mut in_word = false;
+    let mut brace_depth = 0usize;
     while let Some(c) = blank.peek(0) {
         if c == '\n' {
             blank.eol();
+            in_word = false;
             continue;
         }
         if blank.crlf() {
@@ -284,6 +280,7 @@ pub(crate) fn read(text: &str) -> Read {
                 blank.blank(ch);
             }
             blank.shut();
+            in_word = false;
         } else if c == '/' && blank.peek(1) == Some('*') {
             blank.open(Ink::Comment);
             blank.blank('/');
@@ -306,16 +303,72 @@ pub(crate) fn read(text: &str) -> Read {
                 blank.blank(ch);
             }
             blank.shut();
+            in_word = false;
         } else if c == '\'' || c == '"' || c == '`' {
             blank.quote(c);
-        } else if c == '/' && regex_ok(prev) && regex_opens(&blank) {
+            prev = Some(c);
+            prev_word.clear();
+            in_word = false;
+        } else if jsx && c == '<' && super::jsx::opens(blank, prev, &prev_word) {
+            super::jsx::scan(blank, depth + 1);
+            prev = Some(')');
+            prev_word.clear();
+            in_word = false;
+        } else if c == '/' && regex_ok(prev) && regex_opens(blank) {
             blank.regex();
+            prev = Some('/');
+            prev_word.clear();
+            in_word = false;
         } else {
+            if stop_at_brace {
+                if c == '{' {
+                    brace_depth += 1;
+                } else if c == '}' {
+                    if brace_depth == 0 {
+                        blank.hold('}');
+                        return;
+                    }
+                    brace_depth -= 1;
+                }
+            }
             blank.hold(c);
-            if !c.is_whitespace() {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '$') {
+                if !in_word {
+                    prev_word.clear();
+                    in_word = true;
+                }
+                prev_word.push(c);
                 prev = Some(c);
+            } else if c.is_whitespace() {
+                in_word = false;
+            } else {
+                prev = Some(c);
+                prev_word.clear();
+                in_word = false;
             }
         }
     }
+}
+
+// One text read as code and as literals; the code keeps every line's width with each literal blanked in place.
+pub(crate) fn read(text: &str, jsx: bool) -> Read {
+    let mut blank = Blank {
+        text,
+        at: 0,
+        col: 0,
+        code: String::with_capacity(text.len()),
+        raw: String::with_capacity(text.len()),
+        code_start: 0,
+        raw_start: 0,
+        code_spans: Vec::new(),
+        raw_spans: Vec::new(),
+        lits: Vec::new(),
+        lit_on: false,
+        lit_line: 0,
+        lit_from: 0,
+        lit_ink: Ink::Comment,
+        ended: text.ends_with('\n'),
+    };
+    scan_code(&mut blank, jsx, false, 0);
     blank.finish()
 }

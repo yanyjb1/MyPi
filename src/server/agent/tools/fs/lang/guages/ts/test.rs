@@ -23,8 +23,8 @@ pub(crate) const TESTS: Tests = Tests {
 const HEADS: &[&str] = &["it", "test", "specify"];
 
 // The tests this text declares inside those 1-based line ranges, by name.
-fn find(_path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
-    let read = super::outline::read(text);
+fn find(path: &Path, text: &str, _table: &Table, ranges: &[(usize, usize)]) -> Vec<String> {
+    let read = super::outline::read(text, super::outline::is_jsx(path));
     let before = depths(&read);
     let raw: Vec<&str> = text.lines().collect();
     let mut names: Vec<String> = Vec::new();
@@ -154,7 +154,7 @@ fn declares(file: &Path, loader: &Loader) -> bool {
     loader
         .read(file)
         .map(|text| {
-            let read = super::outline::read(&text);
+            let read = super::outline::read(&text, super::outline::is_jsx(file));
             (0..read.len()).any(|at| head(read.at(at)))
         })
         .unwrap_or(false)
@@ -350,7 +350,6 @@ fn key(text: &str) -> Option<(&'static str, &str)> {
     Some((field, value.trim()))
 }
 
-// The file and line one `location: '/a/b.ts:12:3'` names.
 // The file and the line one `location: '/a/b.ts:12:3'` names: its column is the last number, its line the one before it.
 fn place(rest: &str) -> Option<(String, usize)> {
     let text = rest.trim().trim_matches('\'').trim_matches('"');

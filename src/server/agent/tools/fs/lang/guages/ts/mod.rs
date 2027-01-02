@@ -10,7 +10,7 @@ mod outline;
 mod symbols;
 mod test;
 
-// What this language owes the registry. Only pure TypeScript is claimed: a React or JSX file belongs to no suffix here.
+// What this language owes the registry: TypeScript, TSX and JSX module files.
 pub(crate) static LANGUAGE: Language = Language {
     name: "ts",
     dirs: &["packages"],
