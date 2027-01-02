@@ -3,9 +3,11 @@
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use std::ffi::c_int;
 
-// glibc's `mallopt` knob for how many per-thread arenas the heap may keep.
+// glibc's `mallopt` knobs for arena cap and fixed mmap threshold (disables dynamic threshold growth).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const M_ARENA_MAX: c_int = -8;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const M_MMAP_THRESHOLD: c_int = -3;
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 unsafe extern "C" {
@@ -21,6 +23,7 @@ pub fn tune() {
     unsafe {
         let arenas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
         mallopt(M_ARENA_MAX, arenas as c_int);
+        mallopt(M_MMAP_THRESHOLD, 128 * 1024);
     }
 }
 
