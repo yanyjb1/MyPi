@@ -73,7 +73,9 @@ impl<'a> From<Cow<'a, [u8]>> for RequestBody<'a> {
 }
 
 // Count the exact wire byte length of a streamed body without allocating a buffer.
-pub fn measure_body(write: impl FnOnce(&mut dyn Write) -> anyhow::Result<()>) -> anyhow::Result<usize> {
+pub fn measure_body(
+    write: impl FnOnce(&mut dyn Write) -> anyhow::Result<()>,
+) -> anyhow::Result<usize> {
     struct CountingWriter(usize);
     impl Write for CountingWriter {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {

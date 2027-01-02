@@ -45,7 +45,10 @@ pub struct MainZone {
     seen: (u64, u64, u64),
 
     // Cached rendered history lines reused when only the input or popup changed.
-    history_cache: Option<((u64, u16, u16, crate::ui::tui::theme::Accent), Vec<ratatui::text::Line<'static>>)>,
+    history_cache: Option<(
+        (u64, u16, u16, crate::ui::tui::theme::Accent),
+        Vec<ratatui::text::Line<'static>>,
+    )>,
 }
 
 impl MainZone {

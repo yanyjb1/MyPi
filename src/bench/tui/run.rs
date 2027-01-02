@@ -130,9 +130,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         sampler.begin_stage();
         let mut handles = Vec::new();
         let eligible: Vec<usize> = (0..5).filter(|&s| completed_laps[s] < targets[s]).collect();
-        let typer_slot = eligible
-            .get(stage_idx % eligible.len().max(1))
-            .copied();
+        let typer_slot = eligible.get(stage_idx % eligible.len().max(1)).copied();
         let mut active_slots = Vec::new();
         for slot in eligible {
             let target_now = milestone.min(targets[slot]);

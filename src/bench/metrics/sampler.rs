@@ -304,7 +304,9 @@ fn sample_loop(
         let fds = read_fd_count(server_pid);
         let now_s = read_cpu_ticks(server_pid);
         let cpu_pct = match (prev_s, now_s) {
-            (Some(a), Some(b)) => Some(((b.saturating_sub(a)) as f64 / ticks_per_sec() / dt_s) * 100.0),
+            (Some(a), Some(b)) => {
+                Some(((b.saturating_sub(a)) as f64 / ticks_per_sec() / dt_s) * 100.0)
+            }
             _ => None,
         };
         prev_s = now_s;

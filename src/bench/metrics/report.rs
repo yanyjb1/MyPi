@@ -132,10 +132,7 @@ fn summary_lines(r: &BenchReport) -> Vec<String> {
         ),
         format!(
             "- Live typing under stream (1 focused session, CJK/undo/completion): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} keys",
-            r.live_typing.p80_ms,
-            r.live_typing.p99_ms,
-            r.live_typing.max_ms,
-            r.live_typing.samples
+            r.live_typing.p80_ms, r.live_typing.p99_ms, r.live_typing.max_ms, r.live_typing.samples
         ),
         format!(
             "- 3s zero-gap typing burst after 2000 turns (CJK/undo/Ctrl+U/K/completion): p80/p99/max {:.2} / {:.2} / {:.2} ms over {} keys",
@@ -182,7 +179,10 @@ fn srv_stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
                 format!("{:.2}", st.wall_secs),
                 format!("{:.1}", st.req_per_sec),
                 format!("{:.2}", st.server_cpu_ms_per_req),
-                format!("{:.1} / {:.1}", st.server_cpu_avg_pct, st.server_cpu_peak_pct),
+                format!(
+                    "{:.1} / {:.1}",
+                    st.server_cpu_avg_pct, st.server_cpu_peak_pct
+                ),
                 format!("{:.1} / {:.1}", st.server_rss_avg_mb, st.server_rss_peak_mb),
                 fmt_opt_pair(st.server_threads_peak, st.server_fd_peak),
             ]

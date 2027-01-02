@@ -65,7 +65,9 @@ impl Scan {
         if needs_refresh {
             self.dirty = Some((dir.to_path_buf(), now + SCAN_DEBOUNCE));
         }
-        self.dirs.get(dir).map_or(&[], |(_, _, list)| list.as_slice())
+        self.dirs
+            .get(dir)
+            .map_or(&[], |(_, _, list)| list.as_slice())
     }
 
     pub fn has_pending(&self) -> bool {

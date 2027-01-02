@@ -126,11 +126,18 @@ pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
 fn read_linux_threads_schedstat_ns(pid: u32) -> Option<u64> {
     let mut total = 0u64;
     let mut seen = false;
-    for entry in std::fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
+    for entry in std::fs::read_dir(format!("/proc/{pid}/task"))
+        .ok()?
+        .flatten()
+    {
         let Ok(raw) = std::fs::read_to_string(entry.path().join("schedstat")) else {
             continue;
         };
-        if let Some(ns) = raw.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+        if let Some(ns) = raw
+            .split_whitespace()
+            .next()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
             total = total.saturating_add(ns);
             seen = true;
         }
@@ -629,7 +636,8 @@ mod macos {
     }
 
     pub fn read_fd_count(pid: u32) -> Option<usize> {
-        let bytes = unsafe { proc_pidinfo(pid as i32, PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+        let bytes =
+            unsafe { proc_pidinfo(pid as i32, PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
         (bytes >= 0).then_some(bytes as usize / PROC_FDINFO_SIZE)
     }
 

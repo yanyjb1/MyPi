@@ -25,14 +25,7 @@ pub(crate) fn run(
 ) -> Result<(String, Exit)> {
     let mut sink = StringSink::default();
     let exit = run_to(
-        shell,
-        hidden_env,
-        cwd,
-        cmd,
-        timeout,
-        stop,
-        progress,
-        &mut sink,
+        shell, hidden_env, cwd, cmd, timeout, stop, progress, &mut sink,
     )?;
     Ok((sink.text, exit))
 }

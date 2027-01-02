@@ -65,8 +65,7 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
         return run_scroll(&spec, ep);
     }
 
-    let (mut tui, first_frame_us) =
-        HeadlessTui::open(ep, spec.cwd.clone(), spec.resume_id, None)?;
+    let (mut tui, first_frame_us) = HeadlessTui::open(ep, spec.cwd.clone(), spec.resume_id, None)?;
 
     if spec.probe_only {
         let idle_cpu_pct = if spec.idle_ms > 0 {
@@ -96,7 +95,9 @@ pub(crate) fn run_worker(raw: &str) -> Result<()> {
 
     let mut laps_done = 0usize;
     let mut turns = 0usize;
-    let mut typer = spec.active_typer.then(|| Typer::new(spec.seed ^ 0x55AA_33CC));
+    let mut typer = spec
+        .active_typer
+        .then(|| Typer::new(spec.seed ^ 0x55AA_33CC));
     let mut live_typing_us = Vec::new();
     if spec.resume_id.is_none() {
         laps_done += tui

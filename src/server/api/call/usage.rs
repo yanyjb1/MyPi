@@ -124,8 +124,14 @@ fn build_response(cfg: &crate::server::config::Config, entry: &CachedUsage) -> V
         .filter(|rate| *rate > 0.0)
         .unwrap_or(6.0);
     let total = entry.prompt + entry.completion;
-    let (rows, cny, usd, _, multiplied) =
-        price_groups(cfg, &entry.groups, total, fx, entry.context.unwrap_or(0), &now);
+    let (rows, cny, usd, _, multiplied) = price_groups(
+        cfg,
+        &entry.groups,
+        total,
+        fx,
+        entry.context.unwrap_or(0),
+        &now,
+    );
     let sub_tokens: i64 = entry.sub.values().map(|t| t.prompt + t.completion).sum();
     let (sub_rows, sub_cny, sub_usd, sub_priced, _) =
         price_groups(cfg, &entry.sub, sub_tokens, fx, 0, &now);
@@ -334,9 +340,7 @@ fn advance(
                     continue;
                 }
                 for block in stamps_in(&stamps, span) {
-                    if branch_id == session
-                        && entry.active_max_stamp.is_none_or(|m| block.id > m)
-                    {
+                    if branch_id == session && entry.active_max_stamp.is_none_or(|m| block.id > m) {
                         entry.active_max_stamp = Some(block.id);
                         entry.context = Some(block.prompt.max(0) as u64);
                         entry.estimated = false;
@@ -398,7 +402,11 @@ fn advance(
                         continue;
                     }
                     let mult = mult_of(cfg, &address, block);
-                    entry.sub.entry(address.clone()).or_default().add(block, mult);
+                    entry
+                        .sub
+                        .entry(address.clone())
+                        .or_default()
+                        .add(block, mult);
                 }
             }
         }

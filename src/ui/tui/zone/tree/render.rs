@@ -239,15 +239,16 @@ fn prefix(
     let conn_level = geom.connector_level();
     let mut run = String::new();
     let mut run_style: Option<Style> = None;
-    let flush = |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
-        if !run.is_empty() {
-            let text = std::mem::take(run);
-            match run_style.take() {
-                Some(style) => spans.push(Span::styled(text, style)),
-                None => spans.push(Span::raw(text)),
+    let flush =
+        |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
+            if !run.is_empty() {
+                let text = std::mem::take(run);
+                match run_style.take() {
+                    Some(style) => spans.push(Span::styled(text, style)),
+                    None => spans.push(Span::raw(text)),
+                }
             }
-        }
-    };
+        };
     for i in 0..geom.prefix_cols() {
         let level = i / COL_STEP;
         let pos = i % COL_STEP;
@@ -300,15 +301,16 @@ fn continuation_prefix(
     let conn_level = geom.connector_level();
     let mut run = String::new();
     let mut run_style: Option<Style> = None;
-    let flush = |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
-        if !run.is_empty() {
-            let text = std::mem::take(run);
-            match run_style.take() {
-                Some(style) => spans.push(Span::styled(text, style)),
-                None => spans.push(Span::raw(text)),
+    let flush =
+        |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
+            if !run.is_empty() {
+                let text = std::mem::take(run);
+                match run_style.take() {
+                    Some(style) => spans.push(Span::styled(text, style)),
+                    None => spans.push(Span::raw(text)),
+                }
             }
-        }
-    };
+        };
     for i in 0..geom.prefix_cols() {
         let level = i / COL_STEP;
         let pos = i % COL_STEP;

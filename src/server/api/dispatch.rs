@@ -161,7 +161,10 @@ impl Api {
                 let viewer = match self.relay.viewer_of(conn.id) {
                     Some(viewer) => viewer,
                     None => {
-                        return Some(Outgoing::frame(error(&frame, &Refuse::new("hello_required"))));
+                        return Some(Outgoing::frame(error(
+                            &frame,
+                            &Refuse::new("hello_required"),
+                        )));
                     }
                 };
                 if frame.kind == "subscribe" {
