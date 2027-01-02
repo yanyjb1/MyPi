@@ -1,11 +1,19 @@
 // `blocks` — closed id ranges, answered in request order.
 
 use anyhow::Result;
+use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::ipc::contract::Outgoing;
 use crate::server::api::{Api, Refuse};
 
-pub(crate) fn answer(api: &Api, session: i64, ranges: Vec<[i64; 2]>) -> Result<Value, Refuse> {
+#[derive(Serialize)]
+struct BlocksReply {
+    session: i64,
+    blocks: Vec<Value>,
+}
+
+pub(crate) fn answer(api: &Api, session: i64, ranges: Vec<[i64; 2]>) -> Result<Outgoing, Refuse> {
     let reader = api.reader()?;
     let owned = reader.ranges(session)?;
     let mut found = Vec::new();
@@ -20,6 +28,12 @@ pub(crate) fn answer(api: &Api, session: i64, ranges: Vec<[i64; 2]>) -> Result<V
         }
         found.extend(reader.blocks(&[[lo, hi]])?);
     }
-    crate::platform::mem::reclaim();
-    Ok(json!({"session": session, "blocks": found}))
+    Ok(Outgoing::stream(
+        "call",
+        "blocks",
+        BlocksReply {
+            session,
+            blocks: found,
+        },
+    ))
 }

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-use crate::ipc::contract::{Frame, Text};
+use crate::ipc::contract::{Frame, Outgoing, Text};
 use crate::platform::mem;
 use crate::server::agent::contract::message::Usage;
 use crate::server::agent::r#loop::{Element, Event, Stream, ToolEvent};
@@ -24,7 +24,7 @@ pub(crate) struct Signal {
 struct Entry {
     viewer: Option<String>,
     session: Option<i64>,
-    tx: Sender<Arc<Frame>>,
+    tx: Sender<Outgoing>,
 }
 
 // The turn a session is in, the name that opened it, and the viewer that did.
@@ -87,7 +87,7 @@ impl Relay {
         Ok((relay, events))
     }
 
-    pub(crate) fn attach(&self, conn: u64, tx: Sender<Arc<Frame>>) {
+    pub(crate) fn attach(&self, conn: u64, tx: Sender<Outgoing>) {
         self.state().conns.insert(
             conn,
             Entry {
@@ -159,7 +159,7 @@ impl Relay {
                 .unwrap_or_default();
             if let Some(tx) = state.conns.get(&conn).map(|entry| entry.tx.clone()) {
                 for frame in replay {
-                    let _ = tx.send(frame);
+                    let _ = tx.send(Outgoing::Frame(frame));
                 }
             }
             drop_unfollowed(&mut state)
@@ -593,7 +593,7 @@ impl Relay {
     // Metadata signals set `buffered = false` so late joiners do not replay changes they already fetch on connect.
     fn deliver(&self, session: i64, frame: Frame, issuer: Option<&str>, buffered: bool) {
         let mut state = self.state();
-        let targets: Vec<(u64, Sender<Arc<Frame>>)> = state
+        let targets: Vec<(u64, Sender<Outgoing>)> = state
             .conns
             .iter()
             .filter(|(_, entry)| entry.session == Some(session))
@@ -620,7 +620,7 @@ impl Relay {
     // One frame for one viewer's connection, never buffered: the writer's own copy of a signal.
     fn send_one(&self, session: i64, viewer: &str, frame: Frame) {
         let state = self.state();
-        let targets: Vec<(u64, Sender<Arc<Frame>>)> = state
+        let targets: Vec<(u64, Sender<Outgoing>)> = state
             .conns
             .iter()
             .filter(|(_, entry)| entry.session == Some(session))
@@ -634,12 +634,12 @@ impl Relay {
     fn fanout(
         &self,
         mut state: MutexGuard<'_, State>,
-        targets: Vec<(u64, Sender<Arc<Frame>>)>,
+        targets: Vec<(u64, Sender<Outgoing>)>,
         frame: Arc<Frame>,
     ) {
         let mut dead = Vec::new();
         for (id, tx) in targets {
-            if tx.send(Arc::clone(&frame)).is_err() {
+            if tx.send(Outgoing::Frame(Arc::clone(&frame))).is_err() {
                 dead.push(id);
             }
         }

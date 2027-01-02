@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::acp::schema::v1::{
     AgentCapabilities, ModelInfo, NewSessionResult, PermissionOption, SessionConfigOption,
 };
-use crate::ipc::contract::Frame;
+use crate::ipc::contract::{Frame, Outgoing};
 use crate::platform::time;
 
 pub const ACP_PROVIDER: &str = "acp";
@@ -17,7 +17,7 @@ pub const ACP_PROVIDER: &str = "acp";
 pub struct ConnEntry {
     pub viewer: Option<String>,
     pub session: Option<i64>,
-    pub tx: Sender<Arc<Frame>>,
+    pub tx: Sender<Outgoing>,
 }
 
 #[derive(Debug, Clone)]
@@ -260,7 +260,7 @@ impl BridgeState {
             {
                 continue;
             }
-            if entry.tx.send(Arc::clone(&frame)).is_err() {
+            if entry.tx.send(Outgoing::Frame(Arc::clone(&frame))).is_err() {
                 dead.push(id);
             }
         }
@@ -276,7 +276,7 @@ impl BridgeState {
         for (&id, entry) in &self.conns {
             if entry.session == Some(session)
                 && entry.viewer.as_deref() == Some(viewer)
-                && entry.tx.send(Arc::clone(&frame)).is_err()
+                && entry.tx.send(Outgoing::Frame(Arc::clone(&frame))).is_err()
             {
                 dead.push(id);
             }

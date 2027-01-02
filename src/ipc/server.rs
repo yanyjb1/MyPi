@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use crate::ipc::contract::Frame;
+use crate::ipc::contract::{Frame, Outgoing};
 use crate::ipc::endpoint::{self, Endpoint};
 use crate::ipc::stream;
 use crate::ipc::transport::{self, Listener};
@@ -130,16 +130,16 @@ pub fn run(api: Api, db: &Path, endpoint: Endpoint, claim: Claim) -> Result<()> 
 impl stream::Handler for Api {
     type Conn = Conn;
 
-    fn connect(&self) -> (Conn, Receiver<Arc<Frame>>) {
+    fn connect(&self) -> (Conn, Receiver<Outgoing>) {
         Api::connect(self)
     }
 
-    fn receive(&self, conn: &Conn, frame: Frame) -> Option<Frame> {
+    fn receive(&self, conn: &Conn, frame: Frame) -> Option<Outgoing> {
         Api::receive(self, conn, frame)
     }
 
-    fn send(&self, conn: &Conn, frame: Arc<Frame>) -> bool {
-        conn.send(frame)
+    fn send(&self, conn: &Conn, out: Outgoing) -> bool {
+        conn.send(out)
     }
 
     fn disconnect(&self, conn: &Conn) {

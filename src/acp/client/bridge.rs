@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 
 use anyhow::{Context, Result};
 
-use crate::ipc::contract::Frame;
+use crate::ipc::contract::{Frame, Outgoing};
 use crate::ipc::endpoint::{self, Endpoint, Kind};
 use crate::ipc::stream;
 use crate::ipc::transport;
@@ -88,18 +88,18 @@ struct BridgeHandler(Arc<AcpBridge>);
 impl stream::Handler for BridgeHandler {
     type Conn = u64;
 
-    fn connect(&self) -> (u64, Receiver<Arc<Frame>>) {
+    fn connect(&self) -> (u64, Receiver<Outgoing>) {
         self.0.connect()
     }
 
-    fn receive(&self, conn: &u64, frame: Frame) -> Option<Frame> {
-        self.0.receive(*conn, frame)
+    fn receive(&self, conn: &u64, frame: Frame) -> Option<Outgoing> {
+        self.0.receive(*conn, frame).map(Outgoing::frame)
     }
 
-    fn send(&self, conn: &u64, frame: Arc<Frame>) -> bool {
+    fn send(&self, conn: &u64, out: Outgoing) -> bool {
         self.0
             .conn_sender(*conn)
-            .is_some_and(|tx| tx.send(frame).is_ok())
+            .is_some_and(|tx| tx.send(out).is_ok())
     }
 
     fn disconnect(&self, conn: &u64) {

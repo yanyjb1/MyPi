@@ -5,5 +5,5 @@ pub mod message;
 pub mod text;
 
 pub use error::ErrorPayload;
-pub use message::Frame;
+pub use message::{Frame, Outgoing};
 pub use text::Text;

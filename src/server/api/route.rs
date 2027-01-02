@@ -3,7 +3,7 @@
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use crate::ipc::contract::Frame;
+use crate::ipc::contract::{Frame, Outgoing};
 
 use super::call;
 use super::post;
@@ -40,26 +40,31 @@ impl Reply {
     }
 }
 
-pub(crate) fn call(api: &Api, _viewer: &str, frame: &Frame) -> Result<Value, Refuse> {
+pub(crate) fn call(api: &Api, _viewer: &str, frame: &Frame) -> Result<Outgoing, Refuse> {
     let ask = &frame.payload;
     match frame.name.as_str() {
         "init" => call::init::answer(api, i64_of(ask, "session")?),
         "blocks" => call::blocks::answer(api, i64_of(ask, "session")?, ranges_of(ask, "ranges")?),
-        "meta" => call::meta::answer(api, i64_of(ask, "session")?),
-        "usage" => call::usage::answer(api, i64_of(ask, "session")?),
-        "todo" => call::todo::answer(api, i64_of(ask, "session")?),
-        "memo" => call::memo::answer(
-            api,
-            opt_i64_of(ask, "session")?,
-            str_of(ask, "op")?,
-            opt_str_of(ask, "scope")?,
-            opt_str_of(ask, "name")?,
-        ),
-        "children" => call::children::answer(api, i64_of(ask, "session")?),
-        "config" => call::config::answer(api, str_of(ask, "key")?),
-        "pools" => call::pools::answer(api, ask),
-        "sessions" => call::sessions::answer(api, opt_str_of(ask, "under")?),
-        other => Err(Refuse::new("unknown_name").args(json!({"name": other}))),
+        other => {
+            let value = match other {
+                "meta" => call::meta::answer(api, i64_of(ask, "session")?)?,
+                "usage" => call::usage::answer(api, i64_of(ask, "session")?)?,
+                "todo" => call::todo::answer(api, i64_of(ask, "session")?)?,
+                "memo" => call::memo::answer(
+                    api,
+                    opt_i64_of(ask, "session")?,
+                    str_of(ask, "op")?,
+                    opt_str_of(ask, "scope")?,
+                    opt_str_of(ask, "name")?,
+                )?,
+                "children" => call::children::answer(api, i64_of(ask, "session")?)?,
+                "config" => call::config::answer(api, str_of(ask, "key")?)?,
+                "pools" => call::pools::answer(api, ask)?,
+                "sessions" => call::sessions::answer(api, opt_str_of(ask, "under")?)?,
+                _ => return Err(Refuse::new("unknown_name").args(json!({"name": other}))),
+            };
+            Ok(Outgoing::frame(Frame::reply_to(frame, value)))
+        }
     }
 }
 

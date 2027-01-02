@@ -15,7 +15,7 @@ use crate::acp::schema::v1::{
     WriteTextFileParams, methods,
 };
 use crate::acp::wire::Wire;
-use crate::ipc::contract::{Frame, Text};
+use crate::ipc::contract::{Frame, Outgoing, Text};
 use crate::server::config::Config;
 
 use super::events::{apply_session_update, record_prompt_usage};
@@ -124,7 +124,7 @@ impl AcpBridge {
         Ok(bridge)
     }
 
-    pub fn connect(&self) -> (u64, Receiver<Arc<Frame>>) {
+    pub fn connect(&self) -> (u64, Receiver<Outgoing>) {
         let (tx, rx) = mpsc::channel();
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let id = st.next_conn;
@@ -145,7 +145,7 @@ impl AcpBridge {
         st.conns.remove(&conn_id);
     }
 
-    pub fn conn_sender(&self, conn_id: u64) -> Option<mpsc::Sender<Arc<Frame>>> {
+    pub fn conn_sender(&self, conn_id: u64) -> Option<mpsc::Sender<Outgoing>> {
         self.state
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -223,7 +223,7 @@ impl AcpBridge {
                     && let Some(tx) = st.conns.get(&conn_id).map(|e| e.tx.clone())
                 {
                     for f in replay {
-                        let _ = tx.send(f);
+                        let _ = tx.send(Outgoing::Frame(f));
                     }
                 }
                 Ok(None)

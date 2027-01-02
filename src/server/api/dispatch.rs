@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::ipc::contract::Frame;
-use crate::ipc::contract::Text;
+use crate::ipc::contract::{Frame, Outgoing, Text};
 use crate::server::agent::contract::message::ToolDef;
 use crate::server::agent::r#loop::{Birth, Loop, Settings};
 use crate::server::agent::request::{Options, Request, RetryPolicy, Streaming};
@@ -53,12 +52,12 @@ impl From<anyhow::Error> for Refuse {
 // One connection's outbound end.
 pub struct Conn {
     id: u64,
-    tx: Sender<Arc<Frame>>,
+    tx: Sender<Outgoing>,
 }
 
 impl Conn {
-    pub fn send(&self, frame: Arc<Frame>) -> bool {
-        self.tx.send(frame).is_ok()
+    pub fn send(&self, out: Outgoing) -> bool {
+        self.tx.send(out).is_ok()
     }
 }
 
@@ -147,7 +146,7 @@ impl Api {
     }
 
     // Take one connection: its handle, and the queue its writer thread drains.
-    pub fn connect(&self) -> (Conn, Receiver<Arc<Frame>>) {
+    pub fn connect(&self) -> (Conn, Receiver<Outgoing>) {
         let (tx, rx) = mpsc::channel();
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.relay.attach(id, tx.clone());
@@ -155,21 +154,21 @@ impl Api {
     }
 
     // One inbound frame: a reply to write back, or nothing.
-    pub fn receive(&self, conn: &Conn, frame: Frame) -> Option<Frame> {
+    pub fn receive(&self, conn: &Conn, frame: Frame) -> Option<Outgoing> {
         match frame.kind.as_str() {
-            "register" => self.register(conn, &frame),
+            "register" => self.register(conn, &frame).map(Outgoing::frame),
             "call" | "post" | "subscribe" => {
                 let viewer = match self.relay.viewer_of(conn.id) {
                     Some(viewer) => viewer,
                     None => {
-                        return Some(error(&frame, &Refuse::new("hello_required")));
+                        return Some(Outgoing::frame(error(&frame, &Refuse::new("hello_required"))));
                     }
                 };
                 if frame.kind == "subscribe" {
                     return match route::subscribe(self, conn.id, &viewer, &frame) {
                         Ok(None) => None,
-                        Ok(Some(value)) => Some(Frame::reply_to(&frame, value)),
-                        Err(refuse) => Some(error(&frame, &refuse)),
+                        Ok(Some(value)) => Some(Outgoing::frame(Frame::reply_to(&frame, value))),
+                        Err(refuse) => Some(Outgoing::frame(error(&frame, &refuse))),
                     };
                 }
                 if frame.kind == "post" {
@@ -181,20 +180,20 @@ impl Api {
                             for session in &reply.closed {
                                 subscribe::close::apply(self, *session);
                             }
-                            Some(Frame::reply_to(&frame, reply.done))
+                            Some(Outgoing::frame(Frame::reply_to(&frame, reply.done)))
                         }
-                        Err(refuse) => Some(error(&frame, &refuse)),
+                        Err(refuse) => Some(Outgoing::frame(error(&frame, &refuse))),
                     };
                 }
                 Some(match route::call(self, &viewer, &frame) {
-                    Ok(value) => Frame::reply_to(&frame, value),
-                    Err(refuse) => error(&frame, &refuse),
+                    Ok(out) => out,
+                    Err(refuse) => Outgoing::frame(error(&frame, &refuse)),
                 })
             }
-            _ => Some(error(
+            _ => Some(Outgoing::frame(error(
                 &frame,
                 &Refuse::new("unknown_kind").args(json!({"kind": frame.kind.clone()})),
-            )),
+            ))),
         }
     }
 
