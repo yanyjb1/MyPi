@@ -84,11 +84,7 @@ impl ProgressBoard {
 
     pub(crate) fn set_round(&self, id: &str, round: usize) {
         let note = running_label(self.zh).to_string();
-        self.update(
-            id,
-            BranchState::Running { round, note },
-            Some(format!("{id} · R{round}")),
-        );
+        self.update(id, BranchState::Running { round, note }, None);
     }
 
     pub(crate) fn set_waking(&self, id: &str, round: usize, who: &[String]) {
@@ -119,6 +115,11 @@ impl ProgressBoard {
         }
         if inner.is_tty && !inner.order.is_empty() {
             redraw_tty(&mut inner, self.zh);
+            if inner.rendered_lines > 0 {
+                let mut err = std::io::stderr().lock();
+                let _ = writeln!(err);
+                let _ = err.flush();
+            }
         }
         inner.frozen = true;
     }
@@ -175,17 +176,21 @@ fn redraw_tty(inner: &mut BoardInner, zh: bool) {
     let (max_cols, max_rows) = term_bounds();
     let lines = build_lines(inner, zh, max_rows);
     let mut err = std::io::stderr().lock();
-    if inner.rendered_lines > 0 {
-        let _ = write!(err, "\x1b[{}A", inner.rendered_lines);
+    if inner.rendered_lines > 1 {
+        let _ = write!(err, "\x1b[{}A", inner.rendered_lines - 1);
     }
-    for line in &lines {
+    // Disable auto-wrap during redraw so CJK/emoji width differences never drift cursor math.
+    let _ = write!(err, "\x1b[?7l");
+    for (i, line) in lines.iter().enumerate() {
         let clipped = clip_width(line, max_cols);
-        let _ = write!(err, "\r{clipped}\x1b[K\n");
+        if i + 1 < lines.len() {
+            let _ = write!(err, "\r{clipped}\x1b[K\n");
+        } else {
+            let _ = write!(err, "\r{clipped}\x1b[K");
+        }
     }
-    // Clear any leftover rows below when the board shrinks, without moving the cursor.
-    if inner.rendered_lines > lines.len() {
-        let _ = write!(err, "\x1b[J");
-    }
+    // Clear any leftover rows below when the board shrinks, then restore auto-wrap.
+    let _ = write!(err, "\x1b[J\x1b[?7h");
     let _ = err.flush();
     inner.rendered_lines = lines.len();
 }
