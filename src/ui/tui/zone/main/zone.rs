@@ -43,6 +43,9 @@ pub struct MainZone {
 
     // The sub-zone revisions this `rev` was minted from.
     seen: (u64, u64, u64),
+
+    // Cached rendered history lines reused when only the input or popup changed.
+    history_cache: Option<((u64, u16, u16, crate::ui::tui::theme::Accent), Vec<ratatui::text::Line<'static>>)>,
 }
 
 impl MainZone {
@@ -166,11 +169,15 @@ impl Zone for MainZone {
     }
 
     fn anim(&self) -> Option<std::time::Duration> {
-        self.history.anim()
+        match (self.history.anim(), self.reserved.wait()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     fn tick(&mut self) -> Vec<Local> {
         self.input.tick_statusline();
+        self.reserved.tick();
         self.settle();
         self.history.tick();
         let locals = self.reserved.take_locals();
@@ -318,7 +325,21 @@ impl Zone for MainZone {
     fn render(&mut self) -> Vec<ratatui::text::Line<'static>> {
         let accent = self.shared.palette.get();
         let width = self.term().cols;
-        let mut out = self.history.render_rows(width, accent);
+        let cache_key = (self.history.revision(), width, self.heights.history, accent);
+        let mut out = if self.history.anim().is_none()
+            && let Some((key, lines)) = &self.history_cache
+            && *key == cache_key
+        {
+            lines.clone()
+        } else {
+            let lines = self.history.render_rows(width, accent);
+            if self.history.anim().is_none() {
+                self.history_cache = Some((cache_key, lines.clone()));
+            } else {
+                self.history_cache = None;
+            }
+            lines
+        };
         for _ in 0..self.heights.gap {
             out.push(ratatui::text::Line::default());
         }

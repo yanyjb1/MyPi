@@ -36,17 +36,18 @@ impl Text {
         }
     }
 
-    // One more piece landed: the tail is split again, its closed head joins the rest.
+    // One more piece landed: only the open tail is copied and re-split so closed segments never retain older full-block buffers.
     pub fn grow(&mut self, text: &str) {
         if text.len() <= self.tail_from {
             return;
         }
-        let source: Arc<str> = Arc::from(text);
-        let cuts = segment::split_from(&source, self.tail_from, self.tail_line, Arc::clone(&self.spans));
+        let tail: Arc<str> = Arc::from(&text[self.tail_from..]);
+        let cuts = segment::split_from(&tail, 0, self.tail_line, Arc::clone(&self.spans));
         if cuts.is_empty() {
             return;
         }
-        self.tail_from = cuts.last().map_or(self.tail_from, |cut| cut.at);
+        let origin = self.tail_from;
+        self.tail_from = origin + cuts.last().map_or(0, |cut| cut.at);
         self.tail_line = cuts.last().map_or(self.tail_line, |cut| cut.seg.first);
         self.segs.truncate(self.tail_index());
         self.segs.extend(cuts.into_iter().map(|cut| cut.seg));

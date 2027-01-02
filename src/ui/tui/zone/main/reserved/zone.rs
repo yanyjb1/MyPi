@@ -215,6 +215,20 @@ impl ReservedZone {
         }
     }
 
+    pub(in crate::ui::tui::zone::main) fn wait(&self) -> Option<std::time::Duration> {
+        match self.on_duty {
+            Some(Hire::Completion) => self.completion.wait(),
+            _ => None,
+        }
+    }
+
+    pub(in crate::ui::tui::zone::main) fn tick(&mut self) {
+        if matches!(self.on_duty, Some(Hire::Completion)) && self.completion.tick() {
+            self.settle();
+            self.bump();
+        }
+    }
+
     // Frame start: drop a hand that left, take the report of a fresh one.
     pub(in crate::ui::tui::zone::main) fn settle(&mut self) {
         let before = (self.on_duty.clone(), self.report.is_some());

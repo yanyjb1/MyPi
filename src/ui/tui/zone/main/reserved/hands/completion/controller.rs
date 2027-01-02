@@ -1,6 +1,7 @@
 // The completion hand: the reserved zone hires it, and it borrows the popup's keys.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -65,7 +66,21 @@ impl CompletionService {
     fn close(&mut self) {
         self.popup.close();
         self.last_word = None;
-        self.scan.clear();
+        self.scan.cancel_pending();
+    }
+
+    pub fn wait(&self) -> Option<Duration> {
+        self.scan.next_wakeup()
+    }
+
+    pub fn tick(&mut self) -> bool {
+        if !self.scan.poll_due() {
+            return false;
+        }
+        // Force a re-open even when the word did not change so newly scanned entries land in the popup.
+        self.last_word = None;
+        self.refresh_last();
+        true
     }
 
     fn refresh_last(&mut self) {
@@ -91,7 +106,8 @@ impl CompletionService {
         if !same_open && self.dismissed.as_ref() != Some(&spot) {
             self.last_word = Some(spot);
             if found.items.is_empty() || leaf(&found.items, &found.word, found.from == 0) {
-                self.close();
+                self.popup.close();
+                self.last_word = None;
             } else {
                 self.popup
                     .open(found.items, found.from, cursor, found.total);
@@ -101,6 +117,10 @@ impl CompletionService {
     }
 
     fn on_tab(&mut self) -> Option<Reply> {
+        if self.scan.flush_now() {
+            self.last_word = None;
+            self.refresh_last();
+        }
         if !self.popup.is_open() {
             self.refresh_last();
             if self.popup.items().len() == 1 {
@@ -137,7 +157,7 @@ impl Hand for CompletionService {
     }
 
     fn ready(&self) -> bool {
-        !self.awaiting
+        !self.awaiting && self.popup.is_open()
     }
 
     fn report(&self) -> Report {
@@ -148,7 +168,7 @@ impl Hand for CompletionService {
     }
 
     fn stays(&self) -> bool {
-        self.awaiting || self.popup.is_open()
+        self.awaiting || self.popup.is_open() || self.scan.has_pending()
     }
 
     fn text(&mut self, text: &str, cursor: usize) {

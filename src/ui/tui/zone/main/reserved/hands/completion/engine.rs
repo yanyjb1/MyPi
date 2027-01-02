@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::display_width;
@@ -13,6 +13,9 @@ use crate::ui::tui::zone::main::reserved::pools::{Candidate, Pools};
 
 pub const MAX_VISIBLE: usize = 8;
 const MAX_ENTRIES: usize = 2000;
+const MAX_CACHED_DIRS: usize = 16;
+const DIR_TTL: Duration = Duration::from_secs(2);
+const SCAN_DEBOUNCE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidateKind {
@@ -40,7 +43,9 @@ pub struct Look<'a> {
 
 #[derive(Default)]
 pub struct Scan {
-    dirs: HashMap<PathBuf, (Option<SystemTime>, Vec<Entry>)>,
+    dirs: HashMap<PathBuf, (Instant, Option<SystemTime>, Vec<Entry>)>,
+    dirty: Option<(PathBuf, Instant)>,
+    cmd_details: HashMap<(&'static str, &'static str), String>,
 }
 
 struct Entry {
@@ -50,21 +55,79 @@ struct Entry {
 }
 
 impl Scan {
-    pub fn clear(&mut self) {
-        self.dirs.clear();
+    // Non-blocking lookup on keystrokes: serve cached entries immediately and schedule a one-shot debounced scan if stale or missing.
+    fn entries(&mut self, dir: &Path) -> &[Entry] {
+        let now = Instant::now();
+        let needs_refresh = match self.dirs.get(dir) {
+            Some((checked_at, _, _)) => now.saturating_duration_since(*checked_at) >= DIR_TTL,
+            None => true,
+        };
+        if needs_refresh {
+            self.dirty = Some((dir.to_path_buf(), now + SCAN_DEBOUNCE));
+        }
+        self.dirs.get(dir).map_or(&[], |(_, _, list)| list.as_slice())
     }
 
-    fn entries(&mut self, dir: &Path) -> &[Entry] {
-        let modified = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
-        let fresh = modified.is_some()
+    pub fn has_pending(&self) -> bool {
+        self.dirty.is_some()
+    }
+
+    pub fn next_wakeup(&self) -> Option<Duration> {
+        let (_, due) = self.dirty.as_ref()?;
+        Some(due.saturating_duration_since(Instant::now()))
+    }
+
+    pub fn poll_due(&mut self) -> bool {
+        let Some((_, due)) = self.dirty.as_ref() else {
+            return false;
+        };
+        if Instant::now() < *due {
+            return false;
+        }
+        self.flush_now()
+    }
+
+    pub fn flush_now(&mut self) -> bool {
+        let Some((dir, _)) = self.dirty.take() else {
+            return false;
+        };
+        let now = Instant::now();
+        let modified = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        let unchanged = modified.is_some()
             && self
                 .dirs
-                .get(dir)
-                .is_some_and(|(cached, _)| *cached == modified);
-        if !fresh {
-            self.dirs.insert(dir.to_path_buf(), (modified, list(dir)));
+                .get(&dir)
+                .is_some_and(|(_, cached, _)| *cached == modified);
+        if unchanged {
+            if let Some((checked_at, _, _)) = self.dirs.get_mut(&dir) {
+                *checked_at = now;
+            }
+            return false;
         }
-        &self.dirs[dir].1
+        if self.dirs.len() >= MAX_CACHED_DIRS && !self.dirs.contains_key(&dir) {
+            if let Some(oldest) = self
+                .dirs
+                .iter()
+                .min_by_key(|(_, (checked_at, _, _))| *checked_at)
+                .map(|(k, _)| k.clone())
+            {
+                self.dirs.remove(&oldest);
+            }
+        }
+        self.dirs.insert(dir.clone(), (now, modified, list(&dir)));
+        true
+    }
+
+    pub fn cancel_pending(&mut self) {
+        self.dirty = None;
+    }
+
+    fn command_detail(&mut self, lang: Lang, key: &'static str) -> String {
+        let code = lang.code();
+        self.cmd_details
+            .entry((code, key))
+            .or_insert_with(|| crate::i18n::render(code, key, &serde_json::Value::Null))
+            .clone()
     }
 }
 
@@ -101,6 +164,7 @@ pub fn suggest(line: &str, cursor: usize, look: &Look, scan: &mut Scan) -> Found
     let chars: Vec<char> = line.chars().collect();
     let cursor = cursor.min(chars.len());
     if cursor == 0 {
+        scan.cancel_pending();
         return Found {
             word: String::new(),
             from: 0,
@@ -134,7 +198,7 @@ fn command_line(
 ) -> (Vec<Completion>, bool, usize) {
     if word_index(before) == 0 {
         let total = command::TABLE.iter().map(|m| 1 + m.aliases.len()).sum();
-        return (command_items(word, look.lang), false, total);
+        return (command_items(word, look.lang, scan), false, total);
     }
     let empty: &[Candidate] = &[];
     let pool = |pick: fn(&Pools) -> &[Candidate]| look.pools.map_or(empty, pick);
@@ -172,7 +236,7 @@ fn finish(mut ranked: Vec<(Rank, Completion)>, by_name: bool) -> Vec<Completion>
     ranked.into_iter().map(|(_, c)| c).collect()
 }
 
-fn command_items(word: &str, lang: Lang) -> Vec<Completion> {
+fn command_items(word: &str, lang: Lang, scan: &mut Scan) -> Vec<Completion> {
     let mut out = Vec::new();
     for meta in command::TABLE {
         for name in std::iter::once(meta.name).chain(meta.aliases.iter().copied()) {
@@ -190,7 +254,7 @@ fn command_items(word: &str, lang: Lang) -> Vec<Completion> {
                     kind: CandidateKind::Command,
                     name: name.to_string(),
                     hits,
-                    detail: crate::i18n::render(lang.code(), meta.detail, &serde_json::Value::Null),
+                    detail: scan.command_detail(lang, meta.detail),
                     is_dir: false,
                     insert,
                 },
@@ -248,6 +312,7 @@ fn name_items(names: &[Candidate], word: &str, space: bool) -> Vec<Completion> {
 
 fn path_items(word: &str, look: &Look, scan: &mut Scan, forced: bool) -> (Vec<Completion>, usize) {
     if !forced && !path_shaped(word) {
+        scan.cancel_pending();
         return (Vec::new(), 0);
     }
     let (dir_part, prefix) = match word.rfind('/') {
