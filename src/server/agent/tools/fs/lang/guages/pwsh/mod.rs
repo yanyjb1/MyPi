@@ -12,7 +12,7 @@ mod test;
 
 // What this language owes the registry: its name, the source directories it names, its suffixes, its sorter, its symbol index, its folder-rooted graph, its parser, its formatter, its checker, its Pester tests and its own stains. A script, a module body and a manifest all answer alike.
 pub(crate) static LANGUAGE: Language = Language {
-    name: "pwsh",
+    name: "powershell",
     dirs: &[],
     suffixes: outline::SUFFIXES,
     table: outline::table,

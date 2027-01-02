@@ -12,7 +12,7 @@ mod test;
 
 // What this language owes the registry: TypeScript, TSX and JSX module files.
 pub(crate) static LANGUAGE: Language = Language {
-    name: "ts",
+    name: "typescript",
     dirs: &["packages"],
     suffixes: outline::SUFFIXES,
     table: outline::table,

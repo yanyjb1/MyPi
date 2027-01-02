@@ -12,7 +12,7 @@ mod test;
 
 // What this language owes the registry: its name, the source directories it names, its sorter, its symbol index, its module graph, its parser, its formatter, its checker, its tests, and its own stains.
 pub(crate) static LANGUAGE: Language = Language {
-    name: "go",
+    name: "golang",
     dirs: &["cmd", "internal", "pkg"],
     suffixes: outline::SUFFIXES,
     table: outline::table,
