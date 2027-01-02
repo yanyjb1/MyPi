@@ -1,6 +1,6 @@
 # External binaries
 
-- syntax checker -> the text's own dialect (sh, bash, zsh) under -n
+- syntax checker -> the text's own dialect (sh or busybox sh, bash, zsh) under -n
 - formatter -> shfmt
 - semantic checker -> shellcheck
 - test support -> none

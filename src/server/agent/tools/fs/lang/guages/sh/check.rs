@@ -87,7 +87,7 @@ fn groups(touched: &[PathBuf], loader: &Loader) -> Vec<(Dialect, Vec<PathBuf>)> 
     for file in touched {
         // A script this batch wrote is read whole, and its dialect stands on the first line.
         let text = loader.read(file).unwrap_or_default();
-        let dialect = outline::dialect(&text);
+        let dialect = outline::dialect(file, &text);
         match out.iter_mut().find(|(held, _)| *held == dialect) {
             Some((_, files)) => files.push(file.clone()),
             None => out.push((dialect, vec![file.clone()])),
