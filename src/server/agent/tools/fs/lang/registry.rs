@@ -250,6 +250,11 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::zig::LANGUAGE,
     &super::guages::php::LANGUAGE,
     &super::guages::ruby::LANGUAGE,
+    &super::guages::proto::LANGUAGE,
+    &super::guages::cmake::LANGUAGE,
+    &super::guages::graphql::LANGUAGE,
+    &super::guages::hcl::LANGUAGE,
+    &super::guages::diff::LANGUAGE,
 ];
 
 // The language that claims this path, by its suffix (case-insensitive) or well-known filename.
@@ -269,6 +274,9 @@ pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
     }
     if matches!(file, "Makefile" | "makefile" | "GNUmakefile") {
         return Some(&super::guages::makefile::LANGUAGE);
+    }
+    if file.eq_ignore_ascii_case("CMakeLists.txt") {
+        return Some(&super::guages::cmake::LANGUAGE);
     }
     None
 }

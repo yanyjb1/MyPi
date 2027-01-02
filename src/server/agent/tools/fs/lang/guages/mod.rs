@@ -1,14 +1,19 @@
 // The concrete languages: one file each, each answering the same contract.
 
+pub(crate) mod cmake;
 pub(crate) mod cp;
+pub(crate) mod diff;
 pub(crate) mod dockerfile;
 pub(crate) mod go;
+pub(crate) mod graphql;
+pub(crate) mod hcl;
 pub(crate) mod json;
 pub(crate) mod lua;
 pub(crate) mod makefile;
 pub(crate) mod markdown;
 pub(crate) mod notebook;
 pub(crate) mod php;
+pub(crate) mod proto;
 pub(crate) mod pwsh;
 pub(crate) mod python;
 pub(crate) mod r;

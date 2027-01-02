@@ -99,8 +99,11 @@
 2. SQL：PostgreSQL / SQLite（已支持）
 3. Dockerfile / Makefile（已支持）
 4. Jupyter Notebook（已支持）
-5. Protocol Buffers（计划中）
-6. Ruby（已支持，降档 T2：不接模块图与关系透视）
+5. Protocol Buffers（已支持）
+6. Ruby（已支持，无模块图、关系透视与单测）
+7. CMake（已支持）
+8. GraphQL（已支持）
+9. HCL / Terraform（已支持）
 
 #### T3 格式支持（3 至 4 槽）
 
@@ -117,6 +120,7 @@
 插槽：大纲、高亮、可选引用链接图，无门禁、格式化、检查与单测。
 
 1. Markdown（已支持）
+2. Diff / Patch（已支持）
 
 #### T5 明确放弃（0 槽）
 
