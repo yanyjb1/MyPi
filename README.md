@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  HTTP、上下文、轻量的工具循环。<br/>
-  除了 token，再无多余开销。
+  收发请求，组装上下文，工具循环。<br/>
+  模型之外，再无开销。
 </p>
 
 ![MyPi TUI 对话演示](https://raw.githubusercontent.com/yanyjb1/MyPi/assets/assets/random_demo.png)
@@ -50,7 +50,11 @@ RSS，CPU，硬盘空间，MyPi珍惜你的电脑，并以精细化的shell审�
 
 绝大多数定制无需重新编译。内置 `diy-mypi` Skill，直接在 MyPi 里说“帮我换个主题 / 改个 WebUI 配色 / 改一下自动重试间隔”，代理就会帮你改好，重启即刻生效；你也可以自己阅读[DIY.md](DIY.md)
 
-不想要工具/语言/搜索服务商支持？MyPi采取注册制，取消注册，删除文件夹，重新编译，十分钟内，编译与bench皆能就位。（想要新增也同理。）
+系统提示词、压缩提示词、启用的工具集，皆可通过profiles自定义。
+
+内置工具：read、grep、splice/edit、write、cd、alias、shell、kairos、mcp、task(subagent)/final、browser、search、fetch、todo、memo、skill、context、todo
+
+不想要工具/语言/搜索服务商支持？MyPi采取注册制，取消注册，删除文件夹，重新编译，十分钟内，编译与bench皆能就位。（新增也同理。）
 
 ### 真分支回退与零拷贝历史
 
@@ -82,6 +86,7 @@ mypi conduct target.orchestrator.yml --web --resume # 断点续跑
 
 1. 不在Windows平台做旧版PowerShell支持，只支持 [PowerShell 7+](https://github.com/powershell/powershell) 或 [niubash](https://github.com/unixwin/niubash)。（因此，请Windows平台的用户事先安装两者之一并加入`PATH`。）
 2. 不做半吊子文件快照回滚，不内嵌 PDF 等重型文档解析器，也不接 LSP 或内嵌 IDE，harness只做harness该做的事。
+3. 不内置login引导或OAuth登录，用户应该自己显式指定厂商、模型、上下文窗口等。
 
 ## 快速开始
 
@@ -109,6 +114,8 @@ cargo build --profile dist
 可选 Feature：
 
 - `browser`（默认开启）：有头浏览器调试客户端（BiDi / CDP）与网页提纯工具。
+- `image` （默认开启）：read工具看图自动压缩，减小图片体积。
+- `acp`（默认关闭）：acp客户端和服务端支持。
 - `figures_in_tui`（默认关闭）：终端内看图页（`/figures`，支持 Kitty / Sixel / iTerm2 / 半块字符协议）。
 
 ### 2. 配置模型
@@ -136,6 +143,9 @@ providers:
           reasoningEfforts: [low, high, max]
           vision: true
           subagent: true
+          multiply:
+            - rate: 2
+              window: "9:00-18:00"
           currency: CNY
           cost:
               input: 1
@@ -144,7 +154,7 @@ providers:
               cacheWrite: 0.0
 ```
 
-- `protocol` 支持 `openai-completion`、`openai-deepseek`、`openai-response`、`anthropic-messages` 与 `google-gemini`。（更多常见的供应商配置，详见：[DIY.md](DIY.md#31-常见网关的-custom_headers-写法)）
+- `protocol` 支持 `openai-completion`、`openai-deepseek`、`openai-response`、`anthropic-messages` 与 `google-gemini`。（更多常见的供应商配置，详见：[DIY.md](DIY.md#23-custom_headers-保留词与常见网关写法)）
 - `apiKey` 支持明文或 `${ENV_VAR}` 环境变量展开；本地无鉴权网关可设置 `authHeader: false`。
 
 通过`config.yaml`控制包括默认模型在内的更多项目，例如：
@@ -154,6 +164,8 @@ config:
   ui:
     lang: zh
 ```
+
+关于`config.yaml`的所有字段，详见：[DIY.md#1-configyaml-字段详解](DIY.md#1-configyaml-字段详解)
 
 ### 3. 启动
 
@@ -174,7 +186,7 @@ mypi attach <id>              # 直接附着到指定编号的历史会话
 mypi --model <provider:id>    # 仅本次启动临时覆盖模型
 mypi --bridge                 # 启动本地 WebUI 与外部机器人桥接服务（加 --lan 允许局域网访问）
 mypi --server                 # 单独运行无头后台服务（最后一个前端断开后自动退出）
-mypi --bench --quick          # 在隔离临时目录运行快速性能回归压测
+mypi --bench                  # 在隔离临时目录运行性能回归压测（可用 --rate N 调整负载）
 ```
 
 ### TUI 常用斜杠命令与快捷键
@@ -216,9 +228,9 @@ mypi --bench --quick          # 在隔离临时目录运行快速性能回归压
 
 ## 性能实测
 
-跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 GitHub Actions 自动构建的二进制运行 `mypi --bench --quick` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
+跨平台（Linux / Windows / macOS，含 x86_64 / arm64 / i686）性能数据由 GitHub Actions 自动构建的二进制运行 `mypi --bench` 实测汇总，见 [BENCHMARK.md](https://github.com/yanyjb1/MyPi/blob/bench/BENCHMARK.md)。
 
-你可以随时运行 `mypi --bench --quick` 测试本应用在目标机器上的性能。
+你可以随时运行 `mypi --bench` 测试本应用在目标机器上的性能，并以`--rate N`来提升至预期负载。
 
 ## 许可证
 
