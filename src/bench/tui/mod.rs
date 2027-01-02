@@ -1,6 +1,7 @@
 // Multi-process TUI benchmark suite: isolated server, headless pty driver, and per-session workers.
 
 mod driver;
+mod fixtures;
 mod run;
 mod worker;
 

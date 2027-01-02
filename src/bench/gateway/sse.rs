@@ -4,6 +4,9 @@ use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
+use super::BenchFixtures;
+use super::corpus::{CODE_BLOCKS, MD_BLOCKS};
+
 const TAIL_BYTES: usize = 131_072;
 const COMPACT_OUTPUT_CHARS: usize = 300;
 const TURN_MAX_CHARS: usize = 200_000;
@@ -18,10 +21,10 @@ const CJK_UNIT: &str = "系统正在检查上下文结构并分析渲染路径�
 pub(super) fn build_orch_chunks(body: &[u8], seq: u64) -> Vec<String> {
     let model = extract_model(body);
     let prompt_tokens = count_tokens_bytes(&model, body);
-    build_final_text_sse(&model, seq, prompt_tokens, ORCH_TURN_MAX_CHARS)
+    build_final_text_sse(&model, seq, prompt_tokens, ORCH_TURN_MAX_CHARS, 6, 10)
 }
 
-pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &[String]) -> Vec<String> {
+pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &BenchFixtures) -> Vec<String> {
     let model = extract_model(body);
     let prompt_tokens = count_tokens_bytes(&model, body);
     let tail = tail_str(body);
@@ -34,21 +37,21 @@ pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &[String]) -> Ve
         let budget = parse_user_tool_budget(tail);
         let step_cap = TURN_MAX_CHARS / (budget + 1);
         if budget == 0 {
-            build_final_text_sse(&model, seq, prompt_tokens, step_cap)
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 48, 64)
         } else {
             build_tool_call_sse(&model, seq, prompt_tokens, fixtures, budget - 1, step_cap)
         }
     } else if last_role == "tool" {
         let (step_cap, rem) = parse_tool_call_state(tail);
         if rem == 0 {
-            build_final_text_sse(&model, seq, prompt_tokens, step_cap)
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 48, 64)
         } else if let Some(path) = last_read_fixture_path(tail, fixtures) {
             build_splice_after_read_sse(&model, seq, prompt_tokens, &path, rem - 1, step_cap)
         } else {
             build_tool_call_sse(&model, seq, prompt_tokens, fixtures, rem - 1, step_cap)
         }
     } else {
-        build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS)
+        build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS, 48, 64)
     }
 }
 
@@ -185,7 +188,7 @@ fn parse_tool_call_state(tail: &str) -> (usize, usize) {
     (cap, rem)
 }
 
-fn last_read_fixture_path(tail: &str, fixtures: &[String]) -> Option<String> {
+fn last_read_fixture_path(tail: &str, fixtures: &BenchFixtures) -> Option<String> {
     let last_name_pos = tail
         .rfind("\"name\":\"read\"")
         .or_else(|| tail.rfind("\"name\": \"read\""))?;
@@ -202,15 +205,12 @@ fn last_read_fixture_path(tail: &str, fixtures: &[String]) -> Option<String> {
         hi += 1;
     }
     let window = &tail[lo..hi];
-    for f in fixtures {
+    for f in &fixtures.txt {
         if window.contains(f.as_str()) {
             return Some(f.clone());
         }
     }
-    fixtures
-        .first()
-        .cloned()
-        .or_else(|| Some("fixture_0.txt".to_string()))
+    None
 }
 
 fn sse_data(v: Value) -> String {
@@ -311,14 +311,21 @@ fn build_tool_call_sse(
     model: &str,
     seq: u64,
     prompt: u64,
-    fixtures: &[String],
+    fixtures: &BenchFixtures,
     rem: usize,
     step_cap: usize,
 ) -> Vec<String> {
     let think = gen_cjk_paragraphs(seq ^ 0xA1B2_C3D4_E5F6_0123, step_cap, false);
     let (name, args) = match seq % 4 {
         0 => {
-            let queries = ["HistoryZone", "Structure", "TreeZone", "bench_fn"];
+            let queries = [
+                "HistoryZone",
+                "HistoryZone::render",
+                "Structure",
+                "TreeZone",
+                "BenchState::step",
+                "bench_fn",
+            ];
             let query = queries[(seq as usize / 4) % queries.len()];
             (
                 "grep",
@@ -336,18 +343,46 @@ fn build_tool_call_sse(
             )
         }
         2 => {
-            let path = fixtures
-                .get((seq as usize) % fixtures.len().max(1))
-                .cloned()
-                .unwrap_or_else(|| "fixture_0.txt".to_string());
-            (
-                "read",
-                json!({
-                    "intent": "Reading bench fixture file",
-                    "files": [{"path": path, "start": "1", "limit": "40"}]
-                })
-                .to_string(),
-            )
+            let round = (seq as usize) / 4;
+            match round % 3 {
+                1 if !fixtures.rs_hubs.is_empty() => {
+                    let hub = &fixtures.rs_hubs[(round / 3) % fixtures.rs_hubs.len()];
+                    (
+                        "read",
+                        json!({
+                            "intent": "Reading bench Rust hub module",
+                            "files": [{"path": hub}]
+                        })
+                        .to_string(),
+                    )
+                }
+                2 if !fixtures.rs_files.is_empty() => {
+                    let file = &fixtures.rs_files[(round / 3) % fixtures.rs_files.len()];
+                    (
+                        "read",
+                        json!({
+                            "intent": "Reading bench Rust skeleton",
+                            "files": [{"path": format!("{file}:!skeleton")}]
+                        })
+                        .to_string(),
+                    )
+                }
+                _ => {
+                    let path = fixtures
+                        .txt
+                        .get((seq as usize) % fixtures.txt.len().max(1))
+                        .cloned()
+                        .unwrap_or_else(|| "fixture_0.txt".to_string());
+                    (
+                        "read",
+                        json!({
+                            "intent": "Reading bench fixture file",
+                            "files": [{"path": path, "start": "1", "limit": "40"}]
+                        })
+                        .to_string(),
+                    )
+                }
+            }
         }
         _ => (
             "todo",
@@ -365,11 +400,16 @@ fn build_tool_call_sse(
     } else {
         count_tokens(model, &think) + count_tokens(model, &args)
     };
-    let mut chunks = Vec::with_capacity(3);
+    let mut chunks = Vec::with_capacity(28);
     if !think.is_empty() {
-        chunks.push(sse_data(
-            json!({"id": "r", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
-        ));
+        push_delta_chunks(
+            &mut chunks,
+            "r",
+            "reasoning_content",
+            &think,
+            seq ^ 0x3C6E_F372_FE94_F82B,
+            24,
+        );
     }
     chunks.push(sse_data(json!({
         "id": "r",
@@ -430,38 +470,6 @@ fn build_splice_after_read_sse(
     ]
 }
 
-// Fenced code samples spanning all languages handled by the FS highlighter (including HTML/CSS/JS for web).
-const CODE_BLOCKS: [&str; 18] = [
-    "```rust\n// Check frame budget before rebuilding history rows.\npub fn render_window(lines: &[&str], cap: usize) -> usize {\n    let mut total = 0usize;\n    for (idx, line) in lines.iter().enumerate() {\n        if total >= cap {\n            return idx;\n        }\n        total += line.len() + 1;\n    }\n    lines.len()\n}\n```",
-    "```python\n# Aggregate latency buckets from sampled frames.\ndef summarize(samples: list[int], limit: int = 1000) -> dict[str, float]:\n    ordered = sorted(x for x in samples if x >= 0)\n    if not ordered:\n        return {\"p50\": 0.0, \"p99\": 0.0}\n    n = len(ordered)\n    return {\n        \"p50\": ordered[n // 2] / limit,\n        \"p99\": ordered[min(n - 1, int(n * 0.99))] / limit,\n    }\n```",
-    "```javascript\n// Keep scroll offsets clamped to the active viewport.\nexport function clampOffset(next, total, view) {\n  const max = Math.max(0, total - view);\n  if (!Number.isFinite(next)) return max;\n  return Math.min(max, Math.max(0, Math.trunc(next)));\n}\n```",
-    "```typescript\n// Typed percentile summary for frame timing windows.\nexport interface Stats {\n  p50: number;\n  p95: number;\n  p99: number;\n}\nexport function pick(sorted: readonly number[], q: number): number {\n  if (sorted.length === 0) return 0;\n  const idx = Math.min(sorted.length - 1, Math.floor(sorted.length * q));\n  return sorted[idx] ?? 0;\n}\n```",
-    "```cpp\n// Lightweight ring buffer for recent frame timings.\n#include <cstdint>\n#include <vector>\nclass Ring {\npublic:\n    explicit Ring(std::size_t cap) : buf_(cap, 0) {}\n    void push(std::uint64_t v) { buf_[idx_++ % buf_.size()] = v; }\nprivate:\n    std::vector<std::uint64_t> buf_;\n    std::size_t idx_ = 0;\n};\n```",
-    "```go\n// Merge engine hits while preserving first-seen URLs.\npackage search\n\nfunc Dedupe(urls []string) []string {\n\tseen := make(map[string]struct{}, len(urls))\n\tout := make([]string, 0, len(urls))\n\tfor _, u := range urls {\n\t\tif _, ok := seen[u]; !ok {\n\t\t\tseen[u] = struct{}{}\n\t\t\tout = append(out, u)\n\t\t}\n\t}\n\treturn out\n}\n```",
-    "```sh\n# Inspect binary size and strip debug sections.\nset -eu\nBIN=\"target/dist/mypi\"\nif [ -f \"$BIN\" ]; then\n    ls -lh \"$BIN\" | awk '{print $5, $9}'\n    wc -c < \"$BIN\"\nfi\n```",
-    "```powershell\n# Filter active bench workers by CPU threshold.\n$limit = 10.0\nGet-Process | Where-Object { $_.CPU -gt $limit } |\n    Select-Object -First 5 Name, Id, CPU\n```",
-    "```lua\n-- Clamp an index into a 1-based Lua table.\nlocal function clamp(i, len)\n    if i < 1 then return 1 end\n    if i > len then return len end\n    return i\nend\n```",
-    "```sql\n-- Count live turns per session ordered by latest activity.\nSELECT session_id, COUNT(*) AS turns, MAX(created_at) AS last_at\nFROM turns\nWHERE deleted = 0\nGROUP BY session_id\nORDER BY last_at DESC\nLIMIT 20;\n```",
-    "```r\n# Compute summary quantiles for numeric frame durations.\nsummarize_ms <- function(x) {\n  clean <- x[!is.na(x) & x >= 0]\n  quantile(clean, probs = c(0.5, 0.95, 0.99))\n}\n```",
-    "```html\n<!-- Minimal card header rendered by native WebUI -->\n<article class=\"card\" data-kind=\"tool\">\n  <header class=\"card-head\"><span>grep</span></header>\n  <pre class=\"card-body\"><code>ready</code></pre>\n</article>\n```",
-    "```css\n/* Responsive reading column token overrides */\n.stream-body {\n  max-width: min(72ch, 100%);\n  line-height: 1.65;\n  color: var(--fg, #e6edf3);\n}\n```",
-    "```json\n{\n  \"match\": \"^docs\\\\.example\\\\.com/\",\n  \"keep\": [\n    { \"selector\": \"article.main\", \"drop\": [\".toc\"], \"plaintify\": false }\n  ]\n}\n```",
-    "```toml\n[profile.dist]\ninherits = \"release\"\nlto = \"fat\"\ncodegen-units = 1\nstrip = true\n```",
-    "```yaml\nconfig:\n  server:\n    pruneOnRewind: false\n  ui:\n    tui:\n      theme:\n        syntax: tokyo-night\n```",
-    "```xml\n<suite name=\"bench\">\n  <case id=\"scroll\" frames=\"600\" cols=\"120\" rows=\"40\" />\n  <case id=\"reflow\" enabled=\"true\" />\n</suite>\n```",
-    "```typst\n// Sample report block for latency distribution.\n#set text(size: 10pt)\n= Frame Timing\nMedian latency stays under *0.5 ms* across `120x40` viewports.\n```",
-];
-
-// Markdown fragments mixing headings, emphasis, inline code, links, quotes, lists, and tables.
-const MD_BLOCKS: [&str; 6] = [
-    "## 渲染路径检查\n\n当前 **viewport** 内的 `HistoryZone` 采用 *lazy* 产品层缓存，避免反复重排 [BENCHMARK.md](https://example.com/bench)。",
-    "> 注意：当单轮输出包含 **多语言代码块** 与宽字符表格时，应同时观察 `RSS` 与 `p99` 帧耗时。",
-    "- **布局阶段**：按 `cols=120` 估算 CJK 双宽折行\n- *高亮阶段*：调用内置零依赖扫描器，跳过 `syntect` 状态机\n- 输出阶段：统计 `ANSI` 字节差量并冲刷到终端缓冲",
-    "1. 读取 `fixture_0.txt` 中的锚点行号\n2. 通过 `splice` 执行局部替换并保留换行符\n3. 触发 `Ctrl+O` / `Ctrl+T` 检查折行与重排",
-    "| 模块 | 语言 | 关键指标 | 备注 |\n| --- | --- | --- | --- |\n| `history` | Rust | `O(1)` 滚动 | 视口淘汰 |\n| `highlight` | 混合 | 零依赖 | 6 语言 |\n| `bridge` | HTTP/WS | 单端口 | 零框架 |",
-    "### 结论与下一步\n\n若 `p95` 与 `p99` 仍保持稳定，可继续扩大 `TARGET` 规模并核对 `malloc_trim(0)` 回收效果。",
-];
-
 // Build mixed Markdown prose, tables, inline styles, and fenced multi-language code blocks within `max_chars`.
 fn gen_markdown_body(seed: u64, max_chars: usize) -> String {
     if max_chars < 200 {
@@ -514,7 +522,58 @@ fn gen_markdown_body(seed: u64, max_chars: usize) -> String {
     }
 }
 
-fn build_final_text_sse(model: &str, seq: u64, prompt: u64, step_cap: usize) -> Vec<String> {
+// Slice a streamed delta across mixed chunk sizes (2..8 char tokens, 16..64 char phrases, 200..800 char paragraphs, and 2000..8000 char bursts) while preserving the full text.
+fn push_delta_chunks(
+    out: &mut Vec<String>,
+    id: &str,
+    field: &str,
+    text: &str,
+    seed: u64,
+    max_chunks: usize,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let mut rng = seed ^ 0x517C_C1B7_2722_0A95;
+    let mut pos = 0usize;
+    let mut left = max_chunks.max(1);
+    while pos < text.len() {
+        let end = if left == 1 {
+            text.len()
+        } else {
+            let tier = next_rand(&mut rng) % 100;
+            let chars_wanted = if tier < 55 {
+                2 + (next_rand(&mut rng) % 7) as usize
+            } else if tier < 80 {
+                16 + (next_rand(&mut rng) % 49) as usize
+            } else if tier < 92 {
+                200 + (next_rand(&mut rng) % 601) as usize
+            } else {
+                2000 + (next_rand(&mut rng) % 6001) as usize
+            };
+            text[pos..]
+                .char_indices()
+                .nth(chars_wanted)
+                .map(|(off, _)| pos + off)
+                .unwrap_or(text.len())
+        };
+        out.push(sse_data(json!({
+            "id": id,
+            "choices": [{ "index": 0, "delta": { field: &text[pos..end] } }]
+        })));
+        pos = end;
+        left -= 1;
+    }
+}
+
+fn build_final_text_sse(
+    model: &str,
+    seq: u64,
+    prompt: u64,
+    step_cap: usize,
+    think_chunks: usize,
+    body_chunks: usize,
+) -> Vec<String> {
     let half = (step_cap / 2).max(1);
     let body_cap = half.max(MIN_HTTP_CHARS);
     let think = gen_cjk_paragraphs(seq ^ 0x1122_3344_5566_7788, half, false);
@@ -524,15 +583,25 @@ fn build_final_text_sse(model: &str, seq: u64, prompt: u64, step_cap: usize) -> 
     } else {
         count_tokens(model, &think) + count_tokens(model, &body)
     };
-    let mut chunks = Vec::with_capacity(4);
+    let mut chunks = Vec::with_capacity(think_chunks + body_chunks + 2);
     if !think.is_empty() {
-        chunks.push(sse_data(
-            json!({"id": "f", "choices": [{"index": 0, "delta": {"reasoning_content": think}}]}),
-        ));
+        push_delta_chunks(
+            &mut chunks,
+            "f",
+            "reasoning_content",
+            &think,
+            seq ^ 0x9E37_79B9_7F4A_7C15,
+            think_chunks,
+        );
     }
-    chunks.push(sse_data(
-        json!({"id": "f", "choices": [{"index": 0, "delta": {"content": body}}]}),
-    ));
+    push_delta_chunks(
+        &mut chunks,
+        "f",
+        "content",
+        &body,
+        seq ^ 0xBF58_476D_1CE4_E5B9,
+        body_chunks,
+    );
     chunks.push(sse_data(
         json!({"id": "f", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
     ));

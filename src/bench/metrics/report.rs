@@ -7,9 +7,10 @@ use unicode_width::UnicodeWidthStr;
 use super::BenchReport;
 use super::types::{OrchTierReport, OrchestraReport};
 
-const STAGE_HEADERS: [&str; 8] = [
+const STAGE_HEADERS: [&str; 9] = [
     "Milestone",
     "Sessions",
+    "Srv RSS avg/peak (MB)",
     "Resume 1st p80/p99/max (ms)",
     ">200ms",
     "Scroll wall p80/p99/max (ms)",
@@ -108,6 +109,7 @@ fn stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
             vec![
                 st.milestone.to_string(),
                 st.sessions_active.to_string(),
+                format!("{:.1} / {:.1}", st.server_rss_avg_mb, st.server_rss_peak_mb),
                 format!("{:.2} / {:.2} / {:.2}", rf.p80_ms, rf.p99_ms, rf.max_ms),
                 rf.over_200ms.to_string(),
                 format!("{:.2} / {:.2} / {:.2}", sc.p80_ms, sc.p99_ms, sc.max_ms),

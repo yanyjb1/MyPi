@@ -49,6 +49,8 @@ pub(crate) struct ProcStats {
 pub(crate) struct StageReport {
     pub milestone: usize,
     pub sessions_active: usize,
+    pub server_rss_avg_mb: f64,
+    pub server_rss_peak_mb: f64,
     pub resume_first_frame: LatencyStats,
     // Isolated per-session pure scroll wall time, one session at a time on a quiet machine.
     pub scroll_frames: LatencyStats,

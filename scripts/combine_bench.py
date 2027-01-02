@@ -191,7 +191,7 @@ LABELS = {
         "stamp": "最后更新：{stamp}",
         "sha": "（{sha}）",
         "workload": (
-            "压测工况：5 个独立 TUI 进程并发连接同一后台服务，跨越 5 个里程碑（100 / 250 / 500 / 1000 / 2000 轮）累计完成 3850 次 HTTP 请求；"
+            "压测工况：5 个独立 TUI 进程并发连接同一后台服务，跨越 5 个里程碑（500 / 750 / 1000 / 1500 / 2000 轮）累计完成 5750 次 HTTP 请求；"
             "帧耗时在五路回合全部结束后逐会话单独挂载测量，机器空闲，单会话、真写终端。"
         ),
         "notes": (
@@ -212,7 +212,7 @@ LABELS = {
         "server_rss": "服务端 RSS（均值 / 峰值）",
         "tui_rss": "单 TUI 进程 RSS（均值 / 峰值）",
         "idle": "空闲状态 CPU（服务端 / TUI）",
-        "resume_p80": "恢复历史首帧延迟 p80（250~2000 轮）",
+        "resume_p80": "恢复历史首帧延迟 p80（750~2000 轮）",
         "resume_over200": "恢复首帧超 200ms 次数",
         "scroll_p80": "隔离单会话滚动帧 p80（真写终端）",
         "scroll_p99": "隔离单会话滚动帧 p99（真写终端）",
@@ -223,6 +223,7 @@ LABELS = {
         "stage_headers": [
             "里程碑",
             "并发会话",
+            "服务端 RSS 均值/峰值 (MB)",
             "恢复首帧 p80 / p99 / max (ms)",
             ">200ms",
             "隔离滚动墙钟 p80 / p99 / max (ms)",
@@ -257,8 +258,8 @@ LABELS = {
         "stamp": "last updated {stamp}",
         "sha": " ({sha})",
         "workload": (
-            "Workload: 5 independent TUI processes connected concurrently to one local server across 5 milestones (100 / 250 / 500 / 1000 / 2000 turns), "
-            "totaling 3,850 HTTP requests; frames are measured one session at a time after all turns finish, on an idle machine with real terminal writes."
+            "Workload: 5 independent TUI processes connected concurrently to one local server across 5 milestones (500 / 750 / 1000 / 1500 / 2000 turns), "
+            "totaling 5,750 HTTP requests; frames are measured one session at a time after all turns finish, on an idle machine with real terminal writes."
         ),
         "notes": (
             "Notes: Cross-compiled targets (Android Termux, OpenHarmony, FreeBSD x86_64, Windows ARM64, Linux ARMv7 / RISC-V 64 / LoongArch64) are excluded because they do not run on native CI runners here. "
@@ -278,7 +279,7 @@ LABELS = {
         "server_rss": "Server RSS (avg / peak)",
         "tui_rss": "Per-process TUI RSS (avg / peak)",
         "idle": "Idle CPU (server / TUI)",
-        "resume_p80": "Session resume first-frame p80 (250~2000 turns)",
+        "resume_p80": "Session resume first-frame p80 (750~2000 turns)",
         "resume_over200": "Session resume frames >200ms",
         "scroll_p80": "Isolated scroll p80 (real terminal writes)",
         "scroll_p99": "Isolated scroll p99 (real terminal writes)",
@@ -289,6 +290,7 @@ LABELS = {
         "stage_headers": [
             "Milestone",
             "Sessions",
+            "Srv RSS avg/peak (MB)",
             "Resume 1st p80 / p99 / max (ms)",
             ">200ms",
             "Isolated scroll wall p80 / p99 / max (ms)",
@@ -347,10 +349,13 @@ def render_stage_block(lang, label, r):
         sc_cell = f"{sc['p80_ms']:.2f} / {sc['p99_ms']:.2f} / {sc['max_ms']:.2f}" if sc.get("samples") else "—"
         cpu_cell = f"{cpu['p80_ms']:.2f} / {cpu['p99_ms']:.2f}" if cpu.get("samples") else "—"
         rl_cell = f"{rl['p80_ms']:.2f} / {rl['p99_ms']:.2f} / {rl['max_ms']:.2f}" if rl.get("samples") else "—"
+        rss_avg = st.get("server_rss_avg_mb")
+        rss_peak = st.get("server_rss_peak_mb")
+        rss_cell = f"{rss_avg:.1} / {rss_peak:.1}" if rss_avg is not None and rss_peak is not None else "—"
         samples = sc.get("samples", 0)
         bpf = st.get("scroll_bytes", 0) // samples if samples else 0
         lines.append(
-            f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | "
+            f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | {rss_cell} | "
             f"{rf_cell} | {rf.get('over_200ms', 0)} | {sc_cell} | {cpu_cell} | {rl_cell} | {bpf} |"
         )
     lines += ["", "</details>", ""]

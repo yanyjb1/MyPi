@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::fixtures::generate_fixtures;
 use super::worker::{WorkerResult, WorkerSpec};
 use crate::bench::gateway::Gateway;
 use crate::bench::metrics::{
@@ -18,7 +19,7 @@ use crate::bench::run::platform_string;
 use crate::ipc::endpoint::{self, Endpoint};
 use crate::server::storage::DB_FILE;
 
-const TARGETS: [usize; 5] = [100, 250, 500, 1000, 2000];
+const TARGETS: [usize; 5] = [500, 750, 1000, 1500, 2000];
 const CONTEXT_WINDOW: u64 = 1_000_000;
 const COMPACT_AT: u64 = 800_000;
 const SCROLL_FRAMES_PER_SESSION: usize = 600;
@@ -119,6 +120,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
 
     for (stage_idx, &milestone) in targets.iter().enumerate() {
         let stage_t0 = Instant::now();
+        sampler.begin_stage();
         let mut handles = Vec::new();
         let mut active_slots = Vec::new();
         for slot in 0..5 {
@@ -190,6 +192,7 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
                 resume_samples.push(res.first_frame_us);
             }
         }
+        let (server_rss_avg_mb, server_rss_peak_mb) = sampler.end_stage();
 
         // Isolated frame phase: with every turn worker gone the machine is quiet, so measure one session at a time and never under contention.
         let mut scroll_wall = Vec::new();
@@ -232,6 +235,8 @@ pub(crate) fn run(rate: usize) -> Result<BenchReport> {
         stages.push(StageReport {
             milestone,
             sessions_active: active_count,
+            server_rss_avg_mb,
+            server_rss_peak_mb,
             resume_first_frame: LatencyStats::from_micros(resume_samples),
             scroll_frames: LatencyStats::from_micros(scroll_wall),
             scroll_cpu: LatencyStats::from_micros(scroll_cpu),
@@ -502,64 +507,6 @@ fn spawn_worker(cfg_dir: &Path, data_dir: &Path, spec_path: &Path) -> Result<Chi
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
     cmd.spawn().context("cannot spawn bench TUI worker")
-}
-
-fn generate_fixtures(work_dir: &Path) -> Result<Vec<String>> {
-    let mut names = Vec::new();
-    for idx in 0..4 {
-        let name = format!("fixture_{idx}.txt");
-        let mut content = String::new();
-        for line in 1..=200 {
-            let parity = if line % 2 == 0 { "even" } else { "odd" };
-            content.push_str(&format!(
-                "L{line:04} {parity}_line_payload_digit_{}\n",
-                line % 10
-            ));
-        }
-        std::fs::write(work_dir.join(&name), content)?;
-        names.push(name);
-    }
-    // Copy this repo's own `src/ui` tree when available so `grep` benchmarks real Rust code; fall back to generated modules otherwise.
-    std::fs::write(
-        work_dir.join("Cargo.toml"),
-        "[package]\nname = \"bench_workspace\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-    )?;
-    let src_dir = work_dir.join("src");
-    std::fs::create_dir_all(&src_dir)?;
-    let self_ui = std::env::current_dir()
-        .ok()
-        .map(|d| d.join("src").join("ui"))
-        .filter(|p| p.is_dir());
-    if let Some(ui_src) = self_ui {
-        copy_rs_tree(&ui_src, &src_dir.join("ui"))?;
-    } else {
-        for idx in 0..4 {
-            let mut rs = String::new();
-            for fn_idx in 0..10 {
-                rs.push_str(&format!(
-                    "// TODO_BENCH module {idx} fn {fn_idx}\npub fn bench_fn_{idx}_{fn_idx}(x: usize) -> usize {{\n    let parity_line = x % 2;\n    let payload_digit = (x + {fn_idx}) % 10;\n    parity_line + payload_digit\n}}\n\n"
-                ));
-            }
-            std::fs::write(src_dir.join(format!("bench_mod_{idx}.rs")), rs)?;
-        }
-    }
-    Ok(names)
-}
-
-fn copy_rs_tree(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_rs_tree(&from, &to)?;
-        } else if ty.is_file() && from.extension().and_then(|e| e.to_str()) == Some("rs") {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
 }
 
 fn write_isolated_config(cfg_dir: &Path, base_url: &str, context_window: u64) -> Result<()> {

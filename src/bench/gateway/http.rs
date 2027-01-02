@@ -8,7 +8,12 @@ use std::time::Duration;
 
 use super::sse;
 
-const SSE_GAP: Duration = Duration::from_millis(1);
+#[derive(Debug, Default, Clone)]
+pub(crate) struct BenchFixtures {
+    pub txt: Vec<String>,
+    pub rs_hubs: Vec<String>,
+    pub rs_files: Vec<String>,
+}
 
 pub(crate) struct Gateway {
     pub url: String,
@@ -18,16 +23,16 @@ pub(crate) struct Gateway {
 }
 
 impl Gateway {
-    pub fn start(fixture_files: Vec<String>) -> anyhow::Result<Self> {
+    pub fn start(fixture_files: BenchFixtures) -> anyhow::Result<Self> {
         Self::bind(false, fixture_files)
     }
 
     // Plain-text-only gateway for orchestra bench: real prompt token counts and heavy CJK replies, no tool calls.
     pub fn start_plain_text() -> anyhow::Result<Self> {
-        Self::bind(true, Vec::new())
+        Self::bind(true, BenchFixtures::default())
     }
 
-    fn bind(plain: bool, fixture_files: Vec<String>) -> anyhow::Result<Self> {
+    fn bind(plain: bool, fixture_files: BenchFixtures) -> anyhow::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
@@ -76,7 +81,7 @@ impl Gateway {
 fn handle_conn(
     stream: TcpStream,
     requests: Arc<AtomicU64>,
-    fixtures: Arc<Vec<String>>,
+    fixtures: Arc<BenchFixtures>,
     plain: bool,
 ) -> anyhow::Result<()> {
     stream.set_nodelay(true)?;
@@ -102,10 +107,7 @@ fn handle_conn(
             sse::build_tui_chunks(&body, seq, &fixtures)
         };
         writer.flush()?;
-        for (idx, chunk) in chunks.iter().enumerate() {
-            if idx > 0 {
-                std::thread::sleep(SSE_GAP);
-            }
+        for chunk in &chunks {
             write_chunk(&mut writer, chunk.as_bytes())?;
             writer.flush()?;
         }

@@ -10,7 +10,9 @@ use super::types::ProcStats;
 
 pub(crate) struct Sampler {
     stop: Arc<AtomicBool>,
+    server_pid: u32,
     tui_pids: Arc<Mutex<Vec<u32>>>,
+    stage_rss: Arc<Mutex<Option<Vec<f64>>>>,
     handle: Option<std::thread::JoinHandle<(ProcStats, ProcStats)>>,
 }
 
@@ -18,17 +20,49 @@ impl Sampler {
     pub fn start(server_pid: u32) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let tui_pids = Arc::new(Mutex::new(Vec::new()));
+        let stage_rss = Arc::new(Mutex::new(None));
         let flag = Arc::clone(&stop);
         let pids = Arc::clone(&tui_pids);
+        let stage = Arc::clone(&stage_rss);
         let handle = std::thread::Builder::new()
             .name("bench-sampler".to_string())
-            .spawn(move || sample_loop(flag, server_pid, pids))
+            .spawn(move || sample_loop(flag, server_pid, pids, stage))
             .ok();
         Self {
             stop,
+            server_pid,
             tui_pids,
+            stage_rss,
             handle,
         }
+    }
+
+    pub fn begin_stage(&self) {
+        let mut init = Vec::new();
+        if let Some(mb) = read_rss_mb(self.server_pid) {
+            init.push(mb);
+        }
+        if let Ok(mut slot) = self.stage_rss.lock() {
+            *slot = Some(init);
+        }
+    }
+
+    pub fn end_stage(&self) -> (f64, f64) {
+        let mut samples = self
+            .stage_rss
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or_default();
+        if let Some(mb) = read_rss_mb(self.server_pid) {
+            samples.push(mb);
+        }
+        if samples.is_empty() {
+            return (0.0, 0.0);
+        }
+        let avg = samples.iter().sum::<f64>() / samples.len() as f64;
+        let peak = samples.iter().copied().fold(0.0_f64, f64::max);
+        (avg, peak)
     }
 
     pub fn register_tui(&self, pid: u32) {
@@ -174,6 +208,7 @@ fn sample_loop(
     stop: Arc<AtomicBool>,
     server_pid: u32,
     tui_pids: Arc<Mutex<Vec<u32>>>,
+    stage_rss: Arc<Mutex<Option<Vec<f64>>>>,
 ) -> (ProcStats, ProcStats) {
     let mut s_rss = Vec::new();
     let mut s_cpu = Vec::new();
@@ -193,6 +228,11 @@ fn sample_loop(
 
         if let Some(mb) = read_rss_mb(server_pid) {
             s_rss.push(mb);
+            if let Ok(mut slot) = stage_rss.lock()
+                && let Some(vec) = slot.as_mut()
+            {
+                vec.push(mb);
+            }
         }
         let now_s = read_cpu_ticks(server_pid);
         if let (Some(a), Some(b)) = (prev_s, now_s) {
