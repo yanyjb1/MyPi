@@ -1,4 +1,4 @@
-# Dependencies
+# External binaries
 
 - syntax checker -> `ruby -c -` (stdin)
 - formatter -> `rubocop --autocorrect --stdin` (optional, skipped when `rubocop` is not on PATH)

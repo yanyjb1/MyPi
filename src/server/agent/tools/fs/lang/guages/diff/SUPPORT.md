@@ -1,16 +1,16 @@
-# External Tooling
+# Dependencies
 
-Syntax gate -> None (read-only format)
-Formatter -> None
-Semantic checker -> None
-Test runner -> None
-Minimum supported version -> Unified diff / Git patch format
+- syntax checker -> none (read-only format; outlined and stained only)
+- formatter -> none
+- semantic checker -> none
+- test support -> none
+- minimum supported version -> unified diff / Git patch format
 
-# Excluded Support
+# Excluded support
 
 1. Context diff (`***` / `---`) and normal ed-style diff formats
-   - Legacy formats rarely produced by modern Git or diff tooling.
+   - legacy formats rarely produced by modern Git or diff tooling.
 2. Patch applicability and line-count checksum verification
-   - Requires target working-tree files and `patch` / `git apply` execution.
+   - requires target working-tree files and `patch` / `git apply` execution.
 3. Binary patch payload decoding (`GIT binary patch`)
-   - Encoded binary data cannot be meaningfully outlined or syntax-highlighted.
+   - encoded binary data cannot be meaningfully outlined or syntax-highlighted.

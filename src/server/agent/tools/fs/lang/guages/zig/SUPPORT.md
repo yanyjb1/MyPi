@@ -1,4 +1,4 @@
-# Dependencies
+# External binaries
 
 - syntax checker -> `zig ast-check --color off` (stdin)
 - formatter -> `zig fmt --stdin`

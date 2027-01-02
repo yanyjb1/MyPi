@@ -1,4 +1,4 @@
-# Dependencies
+# External binaries
 
 - syntax checker -> `php -l` (stdin)
 - formatter -> `mago fmt --stdin-input` (optional, skipped when `mago` is not on PATH)
