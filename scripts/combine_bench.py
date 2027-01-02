@@ -196,8 +196,9 @@ LABELS = {
         ),
         "notes": (
             "说明：交叉编译产物（Android Termux、OpenHarmony、FreeBSD x86_64、Windows ARM64、Linux ARMv7 / RISC-V 64 / LoongArch64）因未在原生 CI 环境运行未计入；"
-            "Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销以及系统默认 15.6 ms 时钟粒度影响，"
+            "Windows 总耗时包含约 900 次 `shell` 工具调用拉起 `pwsh.exe` 的进程开销，"
             "评估 MyPi 自身效率请重点参考单请求 CPU 成本与内存占用。"
+            "内存口径在各平台略有差异（Linux 为 RSS，Windows 为 PrivateUsage，macOS 为 phys_footprint），更适合同平台纵向对比。"
         ),
         "metric_head": "指标",
         "host": "测试机规格（核心 / 内存）",
@@ -261,8 +262,9 @@ LABELS = {
         ),
         "notes": (
             "Notes: Cross-compiled targets (Android Termux, OpenHarmony, FreeBSD x86_64, Windows ARM64, Linux ARMv7 / RISC-V 64 / LoongArch64) are excluded because they do not run on native CI runners here. "
-            "Windows wall time includes ~900 `shell` tool invocations spawning `pwsh.exe` plus Windows' default 15.6 ms timer granularity; "
-            "use per-request CPU cost and RSS to compare MyPi's own overhead."
+            "Windows wall time includes ~900 `shell` tool invocations spawning `pwsh.exe`; "
+            "use per-request CPU cost and memory to compare MyPi's own overhead. "
+            "Memory figures use native OS counters (RSS on Linux, PrivateUsage on Windows, phys_footprint on macOS) and are best compared within the same platform."
         ),
         "metric_head": "Metric",
         "host": "Runner spec (cores / RAM)",

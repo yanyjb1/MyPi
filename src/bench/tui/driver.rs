@@ -409,7 +409,7 @@ fn draw_frame(app: &mut App, term: &mut Terminal<BenchBackend>) {
     });
 }
 
-// Counts bytes flushed by CrosstermBackend into a real pty (unix) or a null sink (windows).
+// Counts bytes flushed by CrosstermBackend into a real pty (unix) or a kernel pipe (windows).
 struct CountingWriter {
     out: Box<dyn Write + Send>,
     bytes: Arc<AtomicU64>,
