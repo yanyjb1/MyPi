@@ -97,7 +97,7 @@
 
 1. Lua（已支持）
 2. SQL：PostgreSQL / SQLite（已支持）
-3. Dockerfile / Makefile（计划中）
+3. Dockerfile / Makefile（已支持）
 4. Jupyter Notebook（已支持）
 5. Protocol Buffers（计划中）
 

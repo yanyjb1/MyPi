@@ -245,15 +245,29 @@ static LANGUAGES: &[&Language] = &[
     &super::guages::sql::LANGUAGE,
     &super::guages::lua::LANGUAGE,
     &super::guages::typst::LANGUAGE,
+    &super::guages::dockerfile::LANGUAGE,
+    &super::guages::makefile::LANGUAGE,
 ];
 
-// The language that claims this path, by its suffix.
+// The language that claims this path, by its suffix or well-known filename.
 pub(crate) fn owner(path: &Path) -> Option<&'static Language> {
     let suffix = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    LANGUAGES
-        .iter()
-        .copied()
-        .find(|one| one.suffixes.contains(&suffix))
+    if !suffix.is_empty()
+        && let Some(lang) = LANGUAGES
+            .iter()
+            .copied()
+            .find(|one| one.suffixes.contains(&suffix))
+    {
+        return Some(lang);
+    }
+    let file = path.file_name().and_then(|n| n.to_str())?;
+    if file.eq_ignore_ascii_case("Dockerfile") || file.starts_with("Dockerfile.") {
+        return Some(&super::guages::dockerfile::LANGUAGE);
+    }
+    if matches!(file, "Makefile" | "makefile" | "GNUmakefile") {
+        return Some(&super::guages::makefile::LANGUAGE);
+    }
+    None
 }
 
 // The graph knowledge this path's language supplies, when it has any.
