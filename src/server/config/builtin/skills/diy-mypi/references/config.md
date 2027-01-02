@@ -45,7 +45,7 @@ All keys live under top-level `config:`.
 - `server.agent.tools.shell` (`string | null`, default auto-detected and saved): Unix accepts `bash`, `zsh`, `sh`, `busybox`; Windows accepts `pwsh`, `niu`.
 - `server.agent.tools.shellTimeout` (`int` secs, default `600`): timeout per shell command.
 - `server.agent.tools.auditYourself` (`bool`, default `false`): pause on `Warn`-tier commands for manual approval (`Block`-tier is always blocked).
-- `server.agent.tools.outputMaxLines` (`int`, default `120`): max inline tool output lines before archiving to `#abcd`.
+- `server.agent.tools.outputMaxLines` (`int`, default `120`): max inline tool output lines before archiving to `@abcd`.
 - `server.agent.tools.outputMaxBytes` (`int`, default `32768`): max inline tool output bytes before archiving (controls context growth).
 - `server.agent.tools.aliases` (`list[string]`, default `[]`): global shell aliases as `name=command`.
 - `server.agent.tools.memoFolder` (`string`, default `""`): export folder for `memo`; empty uses system downloads dir.

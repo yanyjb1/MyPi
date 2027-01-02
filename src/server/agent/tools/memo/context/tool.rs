@@ -31,7 +31,7 @@ const PARAMS: &[Param] = &[
     Param::new(
         "anchor",
         Kind::Text,
-        "A `#<ref>` hash of a truncated result (e.g. `#9c4c`), or a block id. Never a line number.",
+        "An `@<ref>` hash of a truncated result (e.g. `@9c4c`), or a block id. Never a line number.",
     ),
     Param::df(
         "direction",
@@ -77,7 +77,7 @@ fn query(env: &Env, args: &Args) -> Result<ToolOutput> {
         .map(|anchor| anchor.trim().to_string())
         .filter(|anchor| !anchor.is_empty())
         .ok_or_else(|| {
-            anyhow!("missing argument `anchor` for type=query (a `#<ref>` hash or a block id)")
+            anyhow!("missing argument `anchor` for type=query (an `@<ref>` hash or a block id)")
         })?;
     let direction = match args.choice(DIRECTION)?.as_str() {
         "before" => Direction::Before,

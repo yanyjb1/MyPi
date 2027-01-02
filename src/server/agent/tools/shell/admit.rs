@@ -18,7 +18,7 @@ pub(crate) struct Admitted {
     pub reads_only: bool,
 }
 
-// Alias expansion, `#<ref>` rewriting, then the guard on the final text.
+// Alias expansion, `@<ref>` rewriting, then the guard on the final text.
 pub(crate) fn admit(env: &Env, source: &str, raw: &str) -> Result<Admitted> {
     let shell = &env.defaults.shell.backend;
     let cmd = expand_alias(raw, &env.aliases);
@@ -106,9 +106,9 @@ fn expand_alias(cmd: &str, aliases: &Aliases) -> String {
     out
 }
 
-// Turn every standalone `#<ref>` token in `cmd` into the quoted path of that stored text.
+// Turn every standalone `@<ref>` token in `cmd` into the quoted path of that stored text.
 fn rewrite_refs(cmd: &str, export: &dyn Export, shell: &Shell) -> Result<String> {
-    if !cmd.contains('#') {
+    if !cmd.contains('@') {
         return Ok(cmd.to_string());
     }
     let mut rewritten = String::with_capacity(cmd.len());
@@ -119,13 +119,13 @@ fn rewrite_refs(cmd: &str, export: &dyn Export, shell: &Shell) -> Result<String>
     };
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == '#' && (i == 0 || is_boundary(bytes[i - 1])) {
+        if bytes[i] == '@' && (i == 0 || is_boundary(bytes[i - 1])) {
             let mut j = i + 1;
-            while j < bytes.len() && bytes[j].is_ascii_alphanumeric() {
+            while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
                 j += 1;
             }
             let standalone = j == bytes.len() || is_boundary(bytes[j]);
-            if j > i + 1 && standalone {
+            if j >= i + 5 && standalone {
                 let word: String = bytes[i + 1..j]
                     .iter()
                     .collect::<String>()
@@ -162,7 +162,7 @@ fn resolve(word: &str, export: &dyn Export) -> Option<std::path::PathBuf> {
         Err(e) => {
             log::warn(
                 "shell",
-                format!("the artifact reference #{word} did not resolve: {e:#}"),
+                format!("the artifact reference @{word} did not resolve: {e:#}"),
             );
             None
         }

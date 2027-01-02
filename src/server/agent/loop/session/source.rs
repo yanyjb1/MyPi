@@ -305,18 +305,18 @@ pub(crate) fn clip(
         .collect()
 }
 
-// The block a `#ref` or a number names.
+// The block an `@ref` or a number names.
 fn anchor_block(reader: &Reader, anchor: &str) -> Result<i64> {
     let text = anchor.trim();
-    if let Some(reference) = text.strip_prefix('#') {
+    if let Some(reference) = text.strip_prefix('@') {
         let rows = reader.artifacts_by_ref(reference)?;
         return rows
             .first()
             .and_then(|row| row["block_id"].as_i64())
-            .ok_or_else(|| anyhow!("unknown artifact #{reference}"));
+            .ok_or_else(|| anyhow!("unknown artifact @{reference}"));
     }
     text.parse::<i64>()
-        .map_err(|_| anyhow!("an anchor is `#<ref>` or a block id"))
+        .map_err(|_| anyhow!("an anchor is `@<ref>` or a block id"))
 }
 
 // Request rows plus their paired results, as history hands them over.

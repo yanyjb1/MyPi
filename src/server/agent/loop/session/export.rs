@@ -33,10 +33,10 @@ impl Export for Files {
         let rows = reader.artifacts_by_ref(reference)?;
         let row = rows
             .first()
-            .ok_or_else(|| anyhow!("unknown artifact #{reference}"))?;
+            .ok_or_else(|| anyhow!("unknown artifact @{reference}"))?;
         let content = row["content"]
             .as_str()
-            .ok_or_else(|| anyhow!("artifact #{reference} carries no text"))?;
+            .ok_or_else(|| anyhow!("artifact @{reference} carries no text"))?;
         std::fs::create_dir_all(&self.dir)
             .with_context(|| format!("cannot create {}", self.dir.display()))?;
         let tmp = target.with_extension(format!("tmp-{}", std::process::id()));

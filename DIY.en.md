@@ -53,7 +53,7 @@ All keys live under top-level `config:`. Each entry below lists its valid type, 
 - `server.agent.tools.shell` (`string | null`, auto-detected and written on first start): command execution backend. Unix accepts `bash`, `zsh`, `sh`, `busybox` (probe order: `$SHELL` -> `bash` -> `zsh` -> `sh` -> `busybox`); Windows accepts `pwsh`, `niu`.
 - `server.agent.tools.shellTimeout` (`int` secs, default `600`): timeout for a single shell command.
 - `server.agent.tools.auditYourself` (`bool`, default `false`): approval gate; `false` runs `Warn`-tier commands with a warning, `true` pauses for user confirmation or allowlisting (`Block`-tier commands are always blocked).
-- `server.agent.tools.outputMaxLines` (`int`, default `120`): max inline lines per tool result before archiving to `#abcd`.
+- `server.agent.tools.outputMaxLines` (`int`, default `120`): max inline lines per tool result before archiving to `@abcd`.
 - `server.agent.tools.outputMaxBytes` (`int`, default `32768`): max inline bytes per tool result before archiving (directly bounds context growth).
 - `server.agent.tools.aliases` (`list[string]`, default `[]`): global shell aliases as `name=command`, fixed for every session.
 - `server.agent.tools.memoFolder` (`string`, default `""`): export directory for `memo`; empty uses the OS downloads folder.
@@ -88,7 +88,7 @@ Keys that affect TUI visuals and interaction:
 - `ui.tui.zone.main.history.cardFoldBudget` (`int`, default `10`): rows allowed before a tool card folds (keeps first row, placeholder, and last 8 rows).
 - `ui.tui.zone.main.history.scrollHeight` (`int`, default `5`): screen rows moved per mouse wheel notch.
 - `ui.tui.zone.main.history.todoFold` (`bool | int`, default `false`): folds the task list (`true` = 8 rows, positive integer `N` = `N` rows).
-- `ui.tui.zone.tree.cherishYourWords` (`bool`, default `false`): swaps `Enter` and `Shift+Enter` in `/tree` to prevent accidental rewinds.
+- `ui.tui.zone.tree.cherishYourWords` (`bool`, default `false`): swaps `Enter` (default: fork/rewind) and `Shift+Enter` (default: focus) in `/tree` to prevent accidental rewinds.
 - `ui.tui.zone.main.input.deco.gitScanInterval` (`int` secs, default `3`): git status polling interval for the statusline.
 - `ui.tui.zone.main.reserved.usageAlign` (`"left" | "center" | "right"`, default `"center"`): horizontal alignment of the usage panel.
 - `ui.tui.fx.currency` (`"CNY" | "USD"`, default `"CNY"`): display currency in the statusline cost pill.

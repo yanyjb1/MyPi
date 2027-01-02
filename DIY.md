@@ -53,7 +53,7 @@ MYPI_CONFIG_DIR=/tmp/mypi-exp XDG_DATA_HOME=/tmp/mypi-exp-data mypi
 - `server.agent.tools.shell`（字符串或 null，默认首次启动自动探测并写回）：命令执行后端。Unix 支持 `bash`、`zsh`、`sh`、`busybox`（探测顺序 `$SHELL` -> `bash` -> `zsh` -> `sh` -> `busybox`）；Windows 支持 `pwsh`、`niu`。
 - `server.agent.tools.shellTimeout`（整数秒，默认 `600`）：单条 shell 命令的最长运行时间。
 - `server.agent.tools.auditYourself`（布尔，默认 `false`）：安全审批开关；`false` 时 `Warn` 级命令直接执行并附带警告，`true` 时暂停等待用户确认放行或加白名单（高危 `Block` 级始终拦截）。
-- `server.agent.tools.outputMaxLines`（整数，默认 `120`）：单次工具输出直接内联进上下文的最大行数，超出部分落入数据库归档并以 `#abcd` 短引用返回。
+- `server.agent.tools.outputMaxLines`（整数，默认 `120`）：单次工具输出直接内联进上下文的最大行数，超出部分落入数据库归档并以 `@abcd` 短引用返回。
 - `server.agent.tools.outputMaxBytes`（整数，默认 `32768`）：单次工具输出直接内联的最大字节数，超出即归档，直接影响上下文膨胀速度。
 - `server.agent.tools.aliases`（字符串列表，默认 `[]`）：全局固定 shell 别名，格式为 `name=command`，对所有会话生效。
 - `server.agent.tools.memoFolder`（字符串，默认 `""`）：`memo` 工具导出的落地目录，留空则使用系统默认下载目录。
@@ -88,7 +88,7 @@ MYPI_CONFIG_DIR=/tmp/mypi-exp XDG_DATA_HOME=/tmp/mypi-exp-data mypi
 - `ui.tui.zone.main.history.cardFoldBudget`（整数，默认 `10`）：工具卡片展开前允许显示的行数预算，超出自动折叠（保留首行、占位行与末尾 8 行）。
 - `ui.tui.zone.main.history.scrollHeight`（整数，默认 `5`）：鼠标滚轮每格滚动的屏幕行数。
 - `ui.tui.zone.main.history.todoFold`（布尔或整数，默认 `false`）：是否折叠任务清单；`true` 折叠为 8 行，填正整数 `N` 折叠为 `N` 行。
-- `ui.tui.zone.tree.cherishYourWords`（布尔，默认 `false`）：设为 `true` 时把 `/tree` 里的 `Enter` 和 `Shift+Enter` 对调，防手滑回车直接回退。
+- `ui.tui.zone.tree.cherishYourWords`（布尔，默认 `false`）：设为 `true` 时把 `/tree` 里的 `Enter` （默认语义分叉/回退）和 `Shift+Enter` （默认语义聚焦）对调，防手滑回车直接回退。
 - `ui.tui.zone.main.input.deco.gitScanInterval`（整数秒，默认 `3`）：状态栏定时扫描 git 分支与脏状态的间隔（设大可减少大仓库磁盘 IO）。
 - `ui.tui.zone.main.reserved.usageAlign`（枚举 `left` | `center` | `right`，默认 `center`）：用量面板的水平对齐方式。
 - `ui.tui.fx.currency`（枚举 `CNY` | `USD`，默认 `CNY`）：状态栏账单胶囊的显示币种。
