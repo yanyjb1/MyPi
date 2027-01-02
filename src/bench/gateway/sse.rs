@@ -37,21 +37,21 @@ pub(super) fn build_tui_chunks(body: &[u8], seq: u64, fixtures: &BenchFixtures) 
         let budget = parse_user_tool_budget(tail);
         let step_cap = TURN_MAX_CHARS / (budget + 1);
         if budget == 0 {
-            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 48, 64)
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 64, 96)
         } else {
             build_tool_call_sse(&model, seq, prompt_tokens, fixtures, budget - 1, step_cap)
         }
     } else if last_role == "tool" {
         let (step_cap, rem) = parse_tool_call_state(tail);
         if rem == 0 {
-            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 48, 64)
+            build_final_text_sse(&model, seq, prompt_tokens, step_cap, 64, 96)
         } else if let Some(path) = last_read_fixture_path(tail, fixtures) {
             build_splice_after_read_sse(&model, seq, prompt_tokens, &path, rem - 1, step_cap)
         } else {
             build_tool_call_sse(&model, seq, prompt_tokens, fixtures, rem - 1, step_cap)
         }
     } else {
-        build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS, 48, 64)
+        build_final_text_sse(&model, seq, prompt_tokens, TURN_MAX_CHARS, 64, 96)
     }
 }
 
@@ -400,7 +400,7 @@ fn build_tool_call_sse(
     } else {
         count_tokens(model, &think) + count_tokens(model, &args)
     };
-    let mut chunks = Vec::with_capacity(28);
+    let mut chunks = Vec::with_capacity(36);
     if !think.is_empty() {
         push_delta_chunks(
             &mut chunks,
@@ -408,7 +408,7 @@ fn build_tool_call_sse(
             "reasoning_content",
             &think,
             seq ^ 0x3C6E_F372_FE94_F82B,
-            24,
+            32,
         );
     }
     chunks.push(sse_data(json!({
@@ -542,11 +542,13 @@ fn push_delta_chunks(
             text.len()
         } else {
             let tier = next_rand(&mut rng) % 100;
-            let chars_wanted = if tier < 55 {
-                2 + (next_rand(&mut rng) % 7) as usize
-            } else if tier < 80 {
+            let chars_wanted = if tier < 40 {
+                1 + (next_rand(&mut rng) % 4) as usize
+            } else if tier < 70 {
+                5 + (next_rand(&mut rng) % 8) as usize
+            } else if tier < 85 {
                 16 + (next_rand(&mut rng) % 49) as usize
-            } else if tier < 92 {
+            } else if tier < 95 {
                 200 + (next_rand(&mut rng) % 601) as usize
             } else {
                 2000 + (next_rand(&mut rng) % 6001) as usize

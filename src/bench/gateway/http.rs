@@ -107,10 +107,7 @@ fn handle_conn(
             sse::build_tui_chunks(&body, seq, &fixtures)
         };
         writer.flush()?;
-        for chunk in &chunks {
-            write_chunk(&mut writer, chunk.as_bytes())?;
-            writer.flush()?;
-        }
+        write_sse_stream(&mut writer, &chunks, seq)?;
         write_chunk(&mut writer, b"data: [DONE]\n\n")?;
         writer.write_all(b"0\r\n\r\n")?;
         writer.flush()?;
@@ -122,9 +119,65 @@ fn handle_conn(
 }
 
 fn write_chunk(writer: &mut TcpStream, data: &[u8]) -> anyhow::Result<()> {
+    if data.is_empty() {
+        return Ok(());
+    }
     writer.write_all(format!("{:x}\r\n", data.len()).as_bytes())?;
     writer.write_all(data)?;
     writer.write_all(b"\r\n")?;
+    Ok(())
+}
+
+// Mix clean SSE chunks with mid-UTF-8 / mid-frame splits and coalesced half-packets without adding artificial delay.
+fn write_sse_stream(writer: &mut TcpStream, chunks: &[String], seq: u64) -> anyhow::Result<()> {
+    let mut i = 0usize;
+    while i < chunks.len() {
+        let bytes = chunks[i].as_bytes();
+        let mode = (seq.wrapping_mul(31).wrapping_add(i as u64 * 17)) % 20;
+        if mode < 5 && bytes.len() > 8 {
+            // Split inside a multi-byte UTF-8 sequence (if present) and right before the trailing `\n`.
+            let utf8_cut = bytes
+                .iter()
+                .position(|&b| b >= 0xC0)
+                .map(|p| (p + 1).min(bytes.len() - 2))
+                .unwrap_or(bytes.len() / 2);
+            let tail_cut = (bytes.len() - 1).max(utf8_cut + 1);
+            write_chunk(writer, &bytes[..utf8_cut])?;
+            writer.flush()?;
+            write_chunk(writer, &bytes[utf8_cut..tail_cut])?;
+            writer.flush()?;
+            write_chunk(writer, &bytes[tail_cut..])?;
+            writer.flush()?;
+            i += 1;
+        } else if mode < 8 && bytes.len() > 12 {
+            // Split one SSE event into three unaligned byte slices.
+            let a = bytes.len() / 3;
+            let b = (bytes.len() * 2) / 3;
+            write_chunk(writer, &bytes[..a])?;
+            writer.flush()?;
+            write_chunk(writer, &bytes[a..b])?;
+            writer.flush()?;
+            write_chunk(writer, &bytes[b..])?;
+            writer.flush()?;
+            i += 1;
+        } else if mode < 11 && i + 1 < chunks.len() {
+            // Coalesce this event with the first half of the next event, then flush the remainder separately.
+            let next = chunks[i + 1].as_bytes();
+            let mid = (next.len() / 2).max(1);
+            let mut merged = Vec::with_capacity(bytes.len() + mid);
+            merged.extend_from_slice(bytes);
+            merged.extend_from_slice(&next[..mid]);
+            write_chunk(writer, &merged)?;
+            writer.flush()?;
+            write_chunk(writer, &next[mid..])?;
+            writer.flush()?;
+            i += 2;
+        } else {
+            write_chunk(writer, bytes)?;
+            writer.flush()?;
+            i += 1;
+        }
+    }
     Ok(())
 }
 

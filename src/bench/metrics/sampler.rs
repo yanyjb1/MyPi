@@ -8,61 +8,132 @@ use std::time::{Duration, Instant};
 use super::sys::{read_cpu_ticks, read_fd_count, read_rss_mb, read_threads, ticks_per_sec};
 use super::types::ProcStats;
 
+pub(crate) struct StageServerStats {
+    pub rss_avg_mb: f64,
+    pub rss_peak_mb: f64,
+    pub cpu_avg_pct: f64,
+    pub cpu_peak_pct: f64,
+    pub cpu_total_ms: f64,
+    pub threads_peak: Option<usize>,
+    pub fd_peak: Option<usize>,
+}
+
+impl Default for StageServerStats {
+    fn default() -> Self {
+        Self {
+            rss_avg_mb: 0.0,
+            rss_peak_mb: 0.0,
+            cpu_avg_pct: 0.0,
+            cpu_peak_pct: 0.0,
+            cpu_total_ms: 0.0,
+            threads_peak: None,
+            fd_peak: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct StageAcc {
+    rss: Vec<f64>,
+    cpu: Vec<f64>,
+    start_ticks: Option<u64>,
+    threads_peak: Option<usize>,
+    fd_peak: Option<usize>,
+}
+
+pub(crate) struct TuiSampleSummary {
+    pub server: ProcStats,
+    pub tui: ProcStats,
+    pub server_threads_peak: Option<usize>,
+    pub server_fd_peak: Option<usize>,
+}
+
+impl Default for TuiSampleSummary {
+    fn default() -> Self {
+        Self {
+            server: ProcStats::default(),
+            tui: ProcStats::default(),
+            server_threads_peak: None,
+            server_fd_peak: None,
+        }
+    }
+}
+
 pub(crate) struct Sampler {
     stop: Arc<AtomicBool>,
     server_pid: u32,
     tui_pids: Arc<Mutex<Vec<u32>>>,
-    stage_rss: Arc<Mutex<Option<Vec<f64>>>>,
-    handle: Option<std::thread::JoinHandle<(ProcStats, ProcStats)>>,
+    stage: Arc<Mutex<Option<StageAcc>>>,
+    handle: Option<std::thread::JoinHandle<TuiSampleSummary>>,
 }
 
 impl Sampler {
     pub fn start(server_pid: u32) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let tui_pids = Arc::new(Mutex::new(Vec::new()));
-        let stage_rss = Arc::new(Mutex::new(None));
+        let stage = Arc::new(Mutex::new(None));
         let flag = Arc::clone(&stop);
         let pids = Arc::clone(&tui_pids);
-        let stage = Arc::clone(&stage_rss);
+        let stage_ref = Arc::clone(&stage);
         let handle = std::thread::Builder::new()
             .name("bench-sampler".to_string())
-            .spawn(move || sample_loop(flag, server_pid, pids, stage))
+            .spawn(move || sample_loop(flag, server_pid, pids, stage_ref))
             .ok();
         Self {
             stop,
             server_pid,
             tui_pids,
-            stage_rss,
+            stage,
             handle,
         }
     }
 
     pub fn begin_stage(&self) {
-        let mut init = Vec::new();
+        let mut acc = StageAcc {
+            start_ticks: read_cpu_ticks(self.server_pid),
+            threads_peak: read_threads(self.server_pid),
+            fd_peak: read_fd_count(self.server_pid),
+            ..Default::default()
+        };
         if let Some(mb) = read_rss_mb(self.server_pid) {
-            init.push(mb);
+            acc.rss.push(mb);
         }
-        if let Ok(mut slot) = self.stage_rss.lock() {
-            *slot = Some(init);
+        if let Ok(mut slot) = self.stage.lock() {
+            *slot = Some(acc);
         }
     }
 
-    pub fn end_stage(&self) -> (f64, f64) {
-        let mut samples = self
-            .stage_rss
+    pub fn end_stage(&self) -> StageServerStats {
+        let mut acc = self
+            .stage
             .lock()
             .ok()
             .and_then(|mut slot| slot.take())
             .unwrap_or_default();
         if let Some(mb) = read_rss_mb(self.server_pid) {
-            samples.push(mb);
+            acc.rss.push(mb);
         }
-        if samples.is_empty() {
-            return (0.0, 0.0);
+        if let Some(thr) = read_threads(self.server_pid) {
+            acc.threads_peak = Some(acc.threads_peak.unwrap_or(0).max(thr));
         }
-        let avg = samples.iter().sum::<f64>() / samples.len() as f64;
-        let peak = samples.iter().copied().fold(0.0_f64, f64::max);
-        (avg, peak)
+        if let Some(fds) = read_fd_count(self.server_pid) {
+            acc.fd_peak = Some(acc.fd_peak.unwrap_or(0).max(fds));
+        }
+        let end_ticks = read_cpu_ticks(self.server_pid);
+        let cpu_total_ms = match (acc.start_ticks, end_ticks) {
+            (Some(a), Some(b)) => (b.saturating_sub(a) as f64 / ticks_per_sec()) * 1000.0,
+            _ => 0.0,
+        };
+        let proc = summarize_proc(&acc.rss, &acc.cpu, cpu_total_ms);
+        StageServerStats {
+            rss_avg_mb: proc.rss_avg_mb,
+            rss_peak_mb: proc.rss_peak_mb,
+            cpu_avg_pct: proc.cpu_avg_pct,
+            cpu_peak_pct: proc.cpu_peak_pct,
+            cpu_total_ms: proc.cpu_total_ms,
+            threads_peak: acc.threads_peak,
+            fd_peak: acc.fd_peak,
+        }
     }
 
     pub fn register_tui(&self, pid: u32) {
@@ -79,7 +150,7 @@ impl Sampler {
         }
     }
 
-    pub fn finish(mut self) -> (ProcStats, ProcStats) {
+    pub fn finish(mut self) -> TuiSampleSummary {
         self.stop.store(true, Ordering::Release);
         self.handle
             .take()
@@ -208,12 +279,14 @@ fn sample_loop(
     stop: Arc<AtomicBool>,
     server_pid: u32,
     tui_pids: Arc<Mutex<Vec<u32>>>,
-    stage_rss: Arc<Mutex<Option<Vec<f64>>>>,
-) -> (ProcStats, ProcStats) {
+    stage: Arc<Mutex<Option<StageAcc>>>,
+) -> TuiSampleSummary {
     let mut s_rss = Vec::new();
     let mut s_cpu = Vec::new();
     let mut t_rss = Vec::new();
     let mut t_cpu = Vec::new();
+    let mut s_threads_peak: Option<usize> = read_threads(server_pid);
+    let mut s_fd_peak: Option<usize> = read_fd_count(server_pid);
     let start_s = read_cpu_ticks(server_pid);
     let mut prev_s = start_s;
     let mut prev_tui: HashMap<u32, (u64, Instant)> = HashMap::new();
@@ -226,19 +299,43 @@ fn sample_loop(
         let dt_s = now.duration_since(prev_s_time).as_secs_f64().max(0.001);
         prev_s_time = now;
 
-        if let Some(mb) = read_rss_mb(server_pid) {
-            s_rss.push(mb);
-            if let Ok(mut slot) = stage_rss.lock()
-                && let Some(vec) = slot.as_mut()
-            {
-                vec.push(mb);
+        let mb = read_rss_mb(server_pid);
+        let thr = read_threads(server_pid);
+        let fds = read_fd_count(server_pid);
+        let now_s = read_cpu_ticks(server_pid);
+        let cpu_pct = match (prev_s, now_s) {
+            (Some(a), Some(b)) => Some(((b.saturating_sub(a)) as f64 / ticks_per_sec() / dt_s) * 100.0),
+            _ => None,
+        };
+        prev_s = now_s;
+
+        if let Some(v) = mb {
+            s_rss.push(v);
+        }
+        if let Some(v) = thr {
+            s_threads_peak = Some(s_threads_peak.unwrap_or(0).max(v));
+        }
+        if let Some(v) = fds {
+            s_fd_peak = Some(s_fd_peak.unwrap_or(0).max(v));
+        }
+        if let Ok(mut slot) = stage.lock()
+            && let Some(acc) = slot.as_mut()
+        {
+            if let Some(v) = mb {
+                acc.rss.push(v);
+            }
+            if let Some(v) = cpu_pct {
+                acc.cpu.push(v);
+                // Only count burst CPU during active turn stages so isolated scroll/idle windows do not dilute the mean.
+                s_cpu.push(v);
+            }
+            if let Some(v) = thr {
+                acc.threads_peak = Some(acc.threads_peak.unwrap_or(0).max(v));
+            }
+            if let Some(v) = fds {
+                acc.fd_peak = Some(acc.fd_peak.unwrap_or(0).max(v));
             }
         }
-        let now_s = read_cpu_ticks(server_pid);
-        if let (Some(a), Some(b)) = (prev_s, now_s) {
-            s_cpu.push(((b.saturating_sub(a)) as f64 / ticks_per_sec() / dt_s) * 100.0);
-        }
-        prev_s = now_s;
 
         let active: Vec<u32> = tui_pids.lock().map(|v| v.clone()).unwrap_or_default();
         prev_tui.retain(|pid, _| active.contains(pid));
@@ -262,10 +359,12 @@ fn sample_loop(
         (Some(a), Some(b)) => (b.saturating_sub(a) as f64 / ticks_per_sec()) * 1000.0,
         _ => 0.0,
     };
-    (
-        summarize_proc(&s_rss, &s_cpu, s_cpu_total_ms),
-        summarize_proc(&t_rss, &t_cpu, t_cpu_total_ms),
-    )
+    TuiSampleSummary {
+        server: summarize_proc(&s_rss, &s_cpu, s_cpu_total_ms),
+        tui: summarize_proc(&t_rss, &t_cpu, t_cpu_total_ms),
+        server_threads_peak: s_threads_peak,
+        server_fd_peak: s_fd_peak,
+    }
 }
 
 fn summarize_proc(rss: &[f64], cpu: &[f64], cpu_total_ms: f64) -> ProcStats {

@@ -424,6 +424,52 @@ impl HeadlessTui {
         out
     }
 
+    // Sweep across narrow/wide/tall terminal sizes to time real window-drag relayout and full-screen diff writes.
+    pub fn measure_resize(&mut self, steps: usize) -> (Vec<u64>, u64) {
+        const SIZES: [(u16, u16); 12] = [
+            (100, 36),
+            (80, 30),
+            (60, 24),
+            (72, 28),
+            (96, 34),
+            (140, 44),
+            (160, 50),
+            (120, 40),
+            (68, 26),
+            (110, 38),
+            (150, 46),
+            (84, 32),
+        ];
+        let before = self.write_bytes();
+        let mut out = Vec::with_capacity(steps);
+        for i in 0..steps {
+            let _ = self.drain_frames();
+            let (cols, rows) = SIZES[i % SIZES.len()];
+            let t0 = Instant::now();
+            let _ = self.term.resize(Rect::new(0, 0, cols, rows));
+            self.app.input(Input::Local(Frame::new(
+                "local",
+                "resized",
+                serde_json::json!({ "cols": cols, "rows": rows }),
+            )));
+            self.app.tick();
+            self.render_frame();
+            out.push(t0.elapsed().as_micros() as u64);
+        }
+        let after = self.write_bytes();
+        // Restore default bench viewport so any subsequent pass starts clean.
+        let _ = self
+            .term
+            .resize(Rect::new(0, 0, BENCH_SIZE.cols, BENCH_SIZE.rows));
+        self.app.input(Input::Local(Frame::new(
+            "local",
+            "resized",
+            serde_json::json!({ "cols": BENCH_SIZE.cols, "rows": BENCH_SIZE.rows }),
+        )));
+        self.app.tick();
+        (out, after.saturating_sub(before))
+    }
+
     // Paste one non-empty char then Ctrl+C so ClearInput always wipes any multiline draft without triggering quit.
     fn clear_draft(&mut self) {
         self.app

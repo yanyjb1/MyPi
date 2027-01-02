@@ -74,17 +74,19 @@ def row_cold_warm(r):
 
 
 def row_wall(r):
-    req, wall = r.get("total_http_requests"), r.get("wall_secs")
-    if req is None or wall is None:
+    req, wall, turns_wall = r.get("total_http_requests"), r.get("wall_secs"), r.get("turns_wall_secs")
+    if not req or not turns_wall:
         return "—"
-    return f"{wall:.1f}s ({req} req)"
+    return f"{turns_wall:.1f}s @ {req / turns_wall:.0f} req/s (total {wall:.1f}s)"
 
 
 def row_server_cpu_cost(r):
-    ms, pct = r.get("server_cpu_ms_per_req"), r.get("server_daily_cpu_pct")
-    if ms is None or pct is None:
+    stages = r.get("stages") or []
+    pct = r.get("server_daily_cpu_pct")
+    if not stages or pct is None:
         return "—"
-    return f"{ms:.2f} ms / {pct:.2f}%"
+    vals = [s["server_cpu_ms_per_req"] for s in stages]
+    return f"{min(vals):.2f} ~ {max(vals):.2f} ms / {pct:.2f}%"
 
 
 def row_tui_cpu_cost(r):
@@ -95,11 +97,12 @@ def row_tui_cpu_cost(r):
 
 
 def row_server_burst_cpu(r):
-    p = r.get("server_proc", {})
-    a, b = p.get("cpu_avg_pct"), p.get("cpu_peak_pct")
-    if a is None or b is None:
+    stages = r.get("stages") or []
+    peak = (r.get("server_proc") or {}).get("cpu_peak_pct")
+    if not stages or peak is None:
         return "—"
-    return f"{a:.1f}% / {b:.1f}%"
+    avgs = [s["server_cpu_avg_pct"] for s in stages]
+    return f"{min(avgs):.1f}% ~ {max(avgs):.1f}% / {peak:.1f}%"
 
 
 def row_tui_burst_cpu(r):
@@ -111,8 +114,12 @@ def row_tui_burst_cpu(r):
 
 
 def row_server_rss(r):
-    p = r.get("server_proc", {})
-    return pair(p.get("rss_avg_mb"), p.get("rss_peak_mb"), "MB")
+    stages = r.get("stages") or []
+    peak = (r.get("server_proc") or {}).get("rss_peak_mb")
+    if not stages or peak is None:
+        return "—"
+    avgs = [s["server_rss_avg_mb"] for s in stages]
+    return f"{min(avgs):.1f} ~ {max(avgs):.1f} / {peak:.1f} MB"
 
 
 def row_tui_rss(r):
@@ -120,11 +127,15 @@ def row_tui_rss(r):
     return pair(p.get("rss_avg_mb"), p.get("rss_peak_mb"), "MB")
 
 
+def row_server_thr_fd(r):
+    return fmt_opt_pair(r.get("server_threads_peak"), r.get("server_fd_peak"))
+
+
 def row_idle(r):
     s, t = r.get("server_idle_cpu_pct"), r.get("tui_idle_cpu_pct")
     if s is None or t is None:
         return "—"
-    return f"{s:.2f}% / {t:.2f}%"
+    return f"{s * 10:.2f}‰ / {t * 10:.2f}‰"
 
 
 def row_resume_p80(r):
@@ -171,6 +182,14 @@ def row_typing_burst(r):
     return f"{t['p80_ms']:.2f} / {t['p99_ms']:.2f} / {t['max_ms']:.2f} ms ({t['samples']})"
 
 
+def row_resize(r):
+    rz = r.get("resize") or {}
+    if not rz.get("samples"):
+        return "—"
+    bpf = r.get("resize_bytes_per_frame") or 0
+    return f"{rz['p80_ms']:.2f} / {rz['p99_ms']:.2f} / {rz['max_ms']:.2f} ms ({bpf} B/f)"
+
+
 def row_scroll_p80(r):
     return row_scroll_field(r, "p80_ms")
 
@@ -189,6 +208,7 @@ ROWS = [
     ("server_burst_cpu", row_server_burst_cpu),
     ("tui_burst_cpu", row_tui_burst_cpu),
     ("server_rss", row_server_rss),
+    ("server_thr_fd", row_server_thr_fd),
     ("tui_rss", row_tui_rss),
     ("idle", row_idle),
     ("resume_p80", row_resume_p80),
@@ -198,6 +218,7 @@ ROWS = [
     ("concurrent", row_concurrent),
     ("live_typing", row_live_typing),
     ("typing_burst", row_typing_burst),
+    ("resize", row_resize),
 ]
 
 LABELS = {
@@ -220,28 +241,42 @@ LABELS = {
         "host": "测试机规格（核心 / 内存）",
         "cold_server": "冷启动（含拉起后台服务）",
         "cold_warm": "热启动（复用已运行后台）",
-        "wall": "压测总耗时（请求数）",
-        "server_cpu_cost": "服务端单请求 CPU（ms/req / 日常 @10s）",
+        "wall": "回合压测耗时 / 吞吐（整套总耗时）",
+        "server_cpu_cost": "服务端单请求 CPU（1~5 并发区间 / 日常 @10s）",
         "tui_cpu_cost": "TUI 单请求 CPU（ms/req / 稳态 60fps 单核占比）",
-        "server_burst_cpu": "服务端压测突发 CPU（均值 / 峰值）",
+        "server_burst_cpu": "服务端压测突发 CPU（1~5 并发均值区间 / 峰值）",
         "tui_burst_cpu": "单 TUI 压测突发 CPU（均值 / 峰值）",
-        "server_rss": "服务端 RSS（均值 / 峰值）",
+        "server_rss": "服务端 RSS（1~5 并发均值区间 / 峰值）",
+        "server_thr_fd": "服务端线程 / FD 峰值",
         "tui_rss": "单 TUI 进程 RSS（均值 / 峰值）",
-        "idle": "空闲状态 CPU（服务端 / TUI）",
-        "resume_p80": "恢复历史首帧延迟 p80（750~2000 轮）",
+        "idle": "空闲状态 CPU（服务端 / TUI，‰）",
+        "resume_p80": "恢复历史首帧延迟 p80（500~2000 轮）",
         "resume_over200": "恢复首帧超 200ms 次数",
         "scroll_p80": "隔离单会话滚动帧 p80（真写终端）",
         "scroll_p99": "隔离单会话滚动帧 p99（真写终端）",
         "concurrent": "并发滚动压力 p80 / p99 / max（调度争核，非单帧延迟）",
         "live_typing": "流式输出中编辑按键 p80 / p99 / max（单焦点 CJK/撤销/补全）",
         "typing_burst": "2000 轮后 3 秒狂想连击 p80 / p99 / max（零间隔按键）",
+        "resize": "2000 轮后动态窗口 resize p80 / p99 / max（60x24~160x50）",
         "stage_title": "## 各平台分阶段明细",
         "stage_summary": "{label} 分阶段明细（{host}）",
         "stage_summary_no_host": "{label} 分阶段明细",
-        "stage_headers": [
+        "srv_stage_title": "服务端分阶段明细（纯回合压测窗口，不含滚动空闲期）",
+        "srv_stage_headers": [
             "里程碑",
-            "并发会话",
-            "服务端 RSS 均值/峰值 (MB)",
+            "活跃并发",
+            "请求数",
+            "阶段耗时 (s)",
+            "req/s",
+            "单请求 CPU (ms)",
+            "Srv CPU 均值/峰值 %",
+            "Srv RSS 均值/峰值 MB",
+            "Srv thr/fd",
+        ],
+        "tui_stage_title": "TUI 分阶段明细（隔离单会话测量）",
+        "tui_stage_headers": [
+            "里程碑",
+            "活跃会话",
             "恢复首帧 p80 / p99 / max (ms)",
             ">200ms",
             "隔离滚动墙钟 p80 / p99 / max (ms)",
@@ -289,28 +324,42 @@ LABELS = {
         "host": "Runner spec (cores / RAM)",
         "cold_server": "Cold start (including server boot)",
         "cold_warm": "Warm start (attaching to running server)",
-        "wall": "Total wall time (requests)",
-        "server_cpu_cost": "Server CPU cost (ms/req / est. @10s)",
+        "wall": "Turns wall / throughput (total bench wall)",
+        "server_cpu_cost": "Server CPU cost (1~5 sess range / est. @10s)",
         "tui_cpu_cost": "TUI CPU cost (ms/req / steady-60fps core share)",
-        "server_burst_cpu": "Server burst CPU (avg / peak)",
+        "server_burst_cpu": "Server burst CPU (1~5 sess avg range / peak)",
         "tui_burst_cpu": "Per-process TUI burst CPU (avg / peak)",
-        "server_rss": "Server RSS (avg / peak)",
+        "server_rss": "Server RSS (1~5 sess avg range / peak)",
+        "server_thr_fd": "Server threads / FD peak",
         "tui_rss": "Per-process TUI RSS (avg / peak)",
-        "idle": "Idle CPU (server / TUI)",
-        "resume_p80": "Session resume first-frame p80 (750~2000 turns)",
+        "idle": "Idle CPU (server / TUI, ‰)",
+        "resume_p80": "Session resume first-frame p80 (500~2000 turns)",
         "resume_over200": "Session resume frames >200ms",
         "scroll_p80": "Isolated scroll p80 (real terminal writes)",
         "scroll_p99": "Isolated scroll p99 (real terminal writes)",
         "concurrent": "Concurrent scroll stress p80 / p99 / max (scheduler contention, not per-frame latency)",
         "live_typing": "Live typing under stream p80 / p99 / max (1 focused session, CJK/undo/completion)",
         "typing_burst": "3s zero-gap typing burst after 2000 turns p80 / p99 / max",
+        "resize": "Dynamic terminal resize after 2000 turns p80 / p99 / max (60x24~160x50)",
         "stage_title": "## Per-Stage Breakdown",
         "stage_summary": "{label} per-stage breakdown ({host})",
         "stage_summary_no_host": "{label} per-stage breakdown",
-        "stage_headers": [
+        "srv_stage_title": "Server per-stage breakdown (turn window only, excluding idle scroll)",
+        "srv_stage_headers": [
             "Milestone",
             "Sessions",
-            "Srv RSS avg/peak (MB)",
+            "Reqs",
+            "Wall s",
+            "req/s",
+            "CPU ms/req",
+            "Srv CPU avg/peak %",
+            "Srv RSS avg/peak MB",
+            "Srv thr/fd",
+        ],
+        "tui_stage_title": "TUI per-stage breakdown (isolated single-session pass)",
+        "tui_stage_headers": [
+            "Milestone",
+            "Sessions",
             "Resume 1st p80 / p99 / max (ms)",
             ">200ms",
             "Isolated scroll wall p80 / p99 / max (ms)",
@@ -352,13 +401,32 @@ def render_stage_block(lang, label, r):
         summary = t["stage_summary"].format(label=label, host=host)
     else:
         summary = t["stage_summary_no_host"].format(label=label)
-    headers = t["stage_headers"]
+    srv_headers = t["srv_stage_headers"]
+    tui_headers = t["tui_stage_headers"]
     lines = [
         "<details>",
         f"<summary>{summary}</summary>",
         "",
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join("---:" for _ in headers) + " |",
+        t["srv_stage_title"],
+        "",
+        "| " + " | ".join(srv_headers) + " |",
+        "| " + " | ".join("---:" for _ in srv_headers) + " |",
+    ]
+    for st in stages:
+        lines.append(
+            f"| {st['milestone']} | {st['sessions_active']} | "
+            f"{st['requests']} | {st['wall_secs']:.2f} | {st['req_per_sec']:.1f} | "
+            f"{st['server_cpu_ms_per_req']:.2f} | "
+            f"{st['server_cpu_avg_pct']:.1f} / {st['server_cpu_peak_pct']:.1f} | "
+            f"{st['server_rss_avg_mb']:.1f} / {st['server_rss_peak_mb']:.1f} | "
+            f"{fmt_opt_pair(st.get('server_threads_peak'), st.get('server_fd_peak'))} |"
+        )
+    lines += [
+        "",
+        t["tui_stage_title"],
+        "",
+        "| " + " | ".join(tui_headers) + " |",
+        "| " + " | ".join("---:" for _ in tui_headers) + " |",
     ]
     for st in stages:
         rf = st.get("resume_first_frame", {})
@@ -369,13 +437,10 @@ def render_stage_block(lang, label, r):
         sc_cell = f"{sc['p80_ms']:.2f} / {sc['p99_ms']:.2f} / {sc['max_ms']:.2f}" if sc.get("samples") else "—"
         cpu_cell = f"{cpu['p80_ms']:.2f} / {cpu['p99_ms']:.2f}" if cpu.get("samples") else "—"
         rl_cell = f"{rl['p80_ms']:.2f} / {rl['p99_ms']:.2f} / {rl['max_ms']:.2f}" if rl.get("samples") else "—"
-        rss_avg = st.get("server_rss_avg_mb")
-        rss_peak = st.get("server_rss_peak_mb")
-        rss_cell = f"{rss_avg:.1} / {rss_peak:.1}" if rss_avg is not None and rss_peak is not None else "—"
         samples = sc.get("samples", 0)
         bpf = st.get("scroll_bytes", 0) // samples if samples else 0
         lines.append(
-            f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | {rss_cell} | "
+            f"| {st.get('milestone', '—')} | {st.get('sessions_active', '—')} | "
             f"{rf_cell} | {rf.get('over_200ms', 0)} | {sc_cell} | {cpu_cell} | {rl_cell} | {bpf} |"
         )
     lines += ["", "</details>", ""]
@@ -383,9 +448,11 @@ def render_stage_block(lang, label, r):
 
 
 def fmt_opt_pair(a, b):
-    if a is None or b is None:
+    if a is None and b is None:
         return "—"
-    return f"{a} / {b}"
+    left = "—" if a is None else str(a)
+    right = "—" if b is None else str(b)
+    return f"{left} / {right}"
 
 
 def render_orch_block(lang, label, r):

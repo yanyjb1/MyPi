@@ -7,10 +7,21 @@ use unicode_width::UnicodeWidthStr;
 use super::BenchReport;
 use super::types::{OrchTierReport, OrchestraReport};
 
-const STAGE_HEADERS: [&str; 9] = [
+const SRV_STAGE_HEADERS: [&str; 9] = [
     "Milestone",
     "Sessions",
-    "Srv RSS avg/peak (MB)",
+    "Reqs",
+    "Wall s",
+    "req/s",
+    "CPU ms/req",
+    "Srv CPU avg/peak %",
+    "Srv RSS avg/peak MB",
+    "Srv thr/fd",
+];
+
+const TUI_STAGE_HEADERS: [&str; 8] = [
+    "Milestone",
+    "Sessions",
     "Resume 1st p80/p99/max (ms)",
     ">200ms",
     "Scroll wall p80/p99/max (ms)",
@@ -36,7 +47,25 @@ const ORCH_HEADERS: [&str; 14] = [
     "Orch thr/fd",
 ];
 
+fn stage_range<F: Fn(&super::types::StageReport) -> f64>(r: &BenchReport, f: F) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for st in &r.stages {
+        let v = f(st);
+        lo = lo.min(v);
+        hi = hi.max(v);
+    }
+    if lo.is_finite() && hi.is_finite() {
+        (lo, hi)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
 fn summary_lines(r: &BenchReport) -> Vec<String> {
+    let (rss_lo, rss_hi) = stage_range(r, |s| s.server_rss_avg_mb);
+    let (cpu_lo, cpu_hi) = stage_range(r, |s| s.server_cpu_avg_pct);
+    let (ms_lo, ms_hi) = stage_range(r, |s| s.server_cpu_ms_per_req);
     vec![
         format!(
             "- Host: {} ({} cores / {:.1} GB RAM)",
@@ -51,28 +80,39 @@ fn summary_lines(r: &BenchReport) -> Vec<String> {
             r.cold_start_warm_server_ms
         ),
         format!(
-            "- Total HTTP requests: {} (avg {:.1} per turn; wall {:.2} s)",
-            r.total_http_requests, r.avg_requests_per_turn, r.wall_secs
+            "- Total HTTP requests: {} (avg {:.1} per turn; turns {:.2} s @ {:.1} req/s, total bench wall {:.2} s)",
+            r.total_http_requests,
+            r.avg_requests_per_turn,
+            r.turns_wall_secs,
+            if r.turns_wall_secs > 0.0 {
+                r.total_http_requests as f64 / r.turns_wall_secs
+            } else {
+                0.0
+            },
+            r.wall_secs
         ),
         format!(
-            "- Server RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
-            r.server_proc.rss_avg_mb,
+            "- Server RSS (1~5 sess avg range / peak): {:.1} ~ {:.1} / {:.1} MB, burst CPU: {:.1}% ~ {:.1}% / {:.1}%, idle CPU: {:.2}‰, threads/fd peak: {}",
+            rss_lo,
+            rss_hi,
             r.server_proc.rss_peak_mb,
-            r.server_proc.cpu_avg_pct,
+            cpu_lo,
+            cpu_hi,
             r.server_proc.cpu_peak_pct,
-            r.server_idle_cpu_pct
+            r.server_idle_cpu_pct * 10.0,
+            fmt_opt_pair(r.server_threads_peak, r.server_fd_peak),
         ),
         format!(
-            "- Server CPU, whole mixed run: {:.2} ms/req (est. daily @10s/req: {:.2}%)",
-            r.server_cpu_ms_per_req, r.server_daily_cpu_pct
+            "- Server CPU (1~5 sess range): {:.2} ~ {:.2} ms/req (est. daily @10s/req: {:.2}%)",
+            ms_lo, ms_hi, r.server_daily_cpu_pct
         ),
         format!(
-            "- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}%",
+            "- TUI (per-process) RSS avg/peak: {:.1} / {:.1} MB, burst CPU avg/peak: {:.1}% / {:.1}%, idle CPU: {:.2}‰",
             r.tui_proc.rss_avg_mb,
             r.tui_proc.rss_peak_mb,
             r.tui_proc.cpu_avg_pct,
             r.tui_proc.cpu_peak_pct,
-            r.tui_idle_cpu_pct
+            r.tui_idle_cpu_pct * 10.0
         ),
         format!(
             "- TUI CPU, whole mixed run: {:.2} ms/req",
@@ -104,10 +144,53 @@ fn summary_lines(r: &BenchReport) -> Vec<String> {
             r.typing_burst.max_ms,
             r.typing_burst.samples
         ),
+        format!(
+            "- Dynamic terminal resize after 2000 turns (60x24..160x50): p80/p99/max {:.2} / {:.2} / {:.2} ms ({} B/frame over {} frames)",
+            r.resize.p80_ms,
+            r.resize.p99_ms,
+            r.resize.max_ms,
+            r.resize_bytes_per_frame,
+            r.resize.samples
+        ),
     ]
 }
 
-fn stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
+fn fmt_latency_triple(st: &super::types::LatencyStats) -> String {
+    if st.samples == 0 {
+        "—".to_string()
+    } else {
+        format!("{:.2} / {:.2} / {:.2}", st.p80_ms, st.p99_ms, st.max_ms)
+    }
+}
+
+fn fmt_latency_pair(st: &super::types::LatencyStats) -> String {
+    if st.samples == 0 {
+        "—".to_string()
+    } else {
+        format!("{:.2} / {:.2}", st.p80_ms, st.p99_ms)
+    }
+}
+
+fn srv_stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
+    r.stages
+        .iter()
+        .map(|st| {
+            vec![
+                st.milestone.to_string(),
+                st.sessions_active.to_string(),
+                st.requests.to_string(),
+                format!("{:.2}", st.wall_secs),
+                format!("{:.1}", st.req_per_sec),
+                format!("{:.2}", st.server_cpu_ms_per_req),
+                format!("{:.1} / {:.1}", st.server_cpu_avg_pct, st.server_cpu_peak_pct),
+                format!("{:.1} / {:.1}", st.server_rss_avg_mb, st.server_rss_peak_mb),
+                fmt_opt_pair(st.server_threads_peak, st.server_fd_peak),
+            ]
+        })
+        .collect()
+}
+
+fn tui_stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
     r.stages
         .iter()
         .map(|st| {
@@ -123,12 +206,11 @@ fn stage_cells(r: &BenchReport) -> Vec<Vec<String>> {
             vec![
                 st.milestone.to_string(),
                 st.sessions_active.to_string(),
-                format!("{:.1} / {:.1}", st.server_rss_avg_mb, st.server_rss_peak_mb),
-                format!("{:.2} / {:.2} / {:.2}", rf.p80_ms, rf.p99_ms, rf.max_ms),
+                fmt_latency_triple(rf),
                 rf.over_200ms.to_string(),
-                format!("{:.2} / {:.2} / {:.2}", sc.p80_ms, sc.p99_ms, sc.max_ms),
-                format!("{:.2} / {:.2}", cpu.p80_ms, cpu.p99_ms),
-                format!("{:.2} / {:.2} / {:.2}", rl.p80_ms, rl.p99_ms, rl.max_ms),
+                fmt_latency_triple(sc),
+                fmt_latency_pair(cpu),
+                fmt_latency_triple(rl),
                 bytes_per_frame.to_string(),
             ]
         })
@@ -142,7 +224,9 @@ fn orch_cells(orch: &OrchestraReport) -> Vec<Vec<String>> {
 fn fmt_opt_pair(a: Option<usize>, b: Option<usize>) -> String {
     match (a, b) {
         (Some(x), Some(y)) => format!("{x} / {y}"),
-        _ => "—".to_string(),
+        (Some(x), None) => format!("{x} / —"),
+        (None, Some(y)) => format!("— / {y}"),
+        (None, None) => "—".to_string(),
     }
 }
 
@@ -228,11 +312,18 @@ pub(crate) fn render_markdown(r: &BenchReport) -> String {
             s.push_str(&line);
             s.push('\n');
         }
-        s.push('\n');
-        s.push_str(&format!("| {} |\n", STAGE_HEADERS.join(" | ")));
-        let rule: Vec<&str> = STAGE_HEADERS.iter().map(|_| "---:").collect();
-        s.push_str(&format!("|{}|\n", rule.join("|")));
-        for row in stage_cells(r) {
+        s.push_str("\n## Server Per-Stage Breakdown\n\n");
+        s.push_str(&format!("| {} |\n", SRV_STAGE_HEADERS.join(" | ")));
+        let srv_rule: Vec<&str> = SRV_STAGE_HEADERS.iter().map(|_| "---:").collect();
+        s.push_str(&format!("|{}|\n", srv_rule.join("|")));
+        for row in srv_stage_cells(r) {
+            s.push_str(&format!("| {} |\n", row.join(" | ")));
+        }
+        s.push_str("\n## TUI Per-Stage Breakdown\n\n");
+        s.push_str(&format!("| {} |\n", TUI_STAGE_HEADERS.join(" | ")));
+        let tui_rule: Vec<&str> = TUI_STAGE_HEADERS.iter().map(|_| "---:").collect();
+        s.push_str(&format!("|{}|\n", tui_rule.join("|")));
+        for row in tui_stage_cells(r) {
             s.push_str(&format!("| {} |\n", row.join(" | ")));
         }
         s.push('\n');
@@ -256,8 +347,10 @@ pub(crate) fn render_terminal(r: &BenchReport) -> String {
             s.push_str(&line);
             s.push('\n');
         }
-        s.push('\n');
-        s.push_str(&render_table(&STAGE_HEADERS, &stage_cells(r)));
+        s.push_str("\nServer Per-Stage Breakdown\n");
+        s.push_str(&render_table(&SRV_STAGE_HEADERS, &srv_stage_cells(r)));
+        s.push_str("\nTUI Per-Stage Breakdown\n");
+        s.push_str(&render_table(&TUI_STAGE_HEADERS, &tui_stage_cells(r)));
         s.push('\n');
     }
     if let Some(orch) = &r.orchestra {

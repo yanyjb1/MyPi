@@ -14,6 +14,17 @@ pub(crate) fn process_cpu_ms(pid: u32) -> Option<f64> {
     Some((ticks as f64 / ticks_per_sec()) * 1000.0)
 }
 
+// High-resolution process CPU time for short idle windows (sums all live threads on Linux).
+pub(crate) fn process_precise_cpu_ms(pid: u32) -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(ns) = read_linux_threads_schedstat_ns(pid) {
+            return Some(ns as f64 / 1_000_000.0);
+        }
+    }
+    process_cpu_ms(pid)
+}
+
 // Measure the calling thread's cumulative CPU time in microseconds.
 pub(crate) fn thread_cpu_us() -> Option<u64> {
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
@@ -112,6 +123,22 @@ pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
 }
 
 #[cfg(target_os = "linux")]
+fn read_linux_threads_schedstat_ns(pid: u32) -> Option<u64> {
+    let mut total = 0u64;
+    let mut seen = false;
+    for entry in std::fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten() {
+        let Ok(raw) = std::fs::read_to_string(entry.path().join("schedstat")) else {
+            continue;
+        };
+        if let Some(ns) = raw.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
+            total = total.saturating_add(ns);
+            seen = true;
+        }
+    }
+    seen.then_some(total)
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn read_cpu_ticks(pid: u32) -> Option<u64> {
     let raw = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after = raw.rsplit_once(')')?.1;
@@ -148,6 +175,22 @@ mod win32 {
     use std::time::{Duration, Instant};
 
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: isize = -1;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
 
     #[repr(C)]
     #[derive(Default)]
@@ -207,6 +250,10 @@ mod win32 {
             user: *mut FileTime,
         ) -> i32;
         fn QueryThreadCycleTime(handle: *mut c_void, cycle_time: *mut u64) -> i32;
+        fn QueryProcessCycleTime(handle: *mut c_void, cycle_time: *mut u64) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+        fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
         fn GetProcessTimes(
             handle: *mut c_void,
             creation: *mut FileTime,
@@ -275,14 +322,58 @@ mod win32 {
         }
     }
 
-    // Return raw 100ns process CPU ticks without premature millisecond truncation.
-    pub fn read_cpu_ticks_100ns(pid: u32) -> Option<u64> {
+    pub fn read_thread_count(pid: u32) -> Option<usize> {
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE || snap == 0 {
+                return None;
+            }
+            let snap = snap as *mut c_void;
+            let mut entry = ProcessEntry32W {
+                dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+                cnt_usage: 0,
+                th32_process_id: 0,
+                th32_default_heap_id: 0,
+                th32_module_id: 0,
+                cnt_threads: 0,
+                th32_parent_process_id: 0,
+                pc_pri_class_base: 0,
+                dw_flags: 0,
+                sz_exe_file: [0; 260],
+            };
+            let mut found = None;
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    if entry.th32_process_id == pid {
+                        found = Some(entry.cnt_threads as usize);
+                        break;
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            found
+        }
+    }
+
+    // Prefer calibrated QueryProcessCycleTime for microsecond resolution; fall back to GetProcessTimes (100ns units).
+    pub fn read_cpu_us(pid: u32) -> Option<u64> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle == 0 {
                 return None;
             }
             let handle = handle as *mut c_void;
+            if let Some(scale) = cycles_per_us() {
+                let mut cycles: u64 = 0;
+                let ok = QueryProcessCycleTime(handle, &mut cycles);
+                if ok != 0 {
+                    CloseHandle(handle);
+                    return Some((cycles as f64 / scale) as u64);
+                }
+            }
             let (mut c, mut e, mut k, mut u) = (
                 FileTime::default(),
                 FileTime::default(),
@@ -291,7 +382,7 @@ mod win32 {
             );
             let ok = GetProcessTimes(handle, &mut c, &mut e, &mut k, &mut u);
             CloseHandle(handle);
-            (ok != 0).then(|| k.as_u64() + u.as_u64())
+            (ok != 0).then(|| (k.as_u64() + u.as_u64()) / 10)
         }
     }
 
@@ -368,12 +459,12 @@ pub(crate) fn read_rss_mb(pid: u32) -> Option<f64> {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn read_cpu_ticks(pid: u32) -> Option<u64> {
-    win32::read_cpu_ticks_100ns(pid)
+    win32::read_cpu_us(pid)
 }
 
 #[cfg(target_os = "windows")]
 pub(crate) fn ticks_per_sec() -> f64 {
-    10_000_000.0
+    1_000_000.0
 }
 
 #[cfg(target_os = "windows")]
@@ -386,6 +477,32 @@ mod macos {
     use std::ffi::c_void;
 
     const RUSAGE_INFO_V4: i32 = 4;
+    const PROC_PIDLISTFDS: i32 = 1;
+    const PROC_PIDTASKINFO: i32 = 4;
+    const PROC_FDINFO_SIZE: usize = 8;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcTaskInfo {
+        pti_virtual_size: u64,
+        pti_resident_size: u64,
+        pti_total_user: u64,
+        pti_total_system: u64,
+        pti_threads_user: u64,
+        pti_threads_system: u64,
+        pti_policy: i32,
+        pti_faults: i32,
+        pti_pageins: i32,
+        pti_cow_faults: i32,
+        pti_messages_sent: i32,
+        pti_messages_received: i32,
+        pti_syscalls_mach: i32,
+        pti_syscalls_unix: i32,
+        pti_csw: i32,
+        pti_threadnum: i32,
+        pti_numrunning: i32,
+        pti_priority: i32,
+    }
 
     #[repr(C)]
     #[derive(Default)]
@@ -437,6 +554,13 @@ mod macos {
 
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
+        fn proc_pidinfo(
+            pid: i32,
+            flavor: i32,
+            arg: u64,
+            buffer: *mut c_void,
+            buffersize: i32,
+        ) -> i32;
         fn mach_timebase_info(info: *mut MachTimebaseInfo) -> i32;
         fn sysctlbyname(
             name: *const std::ffi::c_char,
@@ -479,14 +603,34 @@ mod macos {
         Some(to_mb(r.ri_lifetime_max_phys_footprint))
     }
 
-    pub fn read_cpu_ms(pid: u32) -> Option<u64> {
+    pub fn read_cpu_us(pid: u32) -> Option<u64> {
         let r = info(pid)?;
         let mut tb = MachTimebaseInfo::default();
         unsafe { mach_timebase_info(&mut tb) };
         let denom = tb.denom.max(1) as u128;
         let numer = tb.numer.max(1) as u128;
         let ns = ((r.ri_user_time as u128 + r.ri_system_time as u128) * numer) / denom;
-        Some((ns / 1_000_000) as u64)
+        Some((ns / 1_000) as u64)
+    }
+
+    pub fn read_threads(pid: u32) -> Option<usize> {
+        let mut buf = ProcTaskInfo::default();
+        let size = std::mem::size_of::<ProcTaskInfo>() as i32;
+        let rc = unsafe {
+            proc_pidinfo(
+                pid as i32,
+                PROC_PIDTASKINFO,
+                0,
+                (&mut buf as *mut ProcTaskInfo).cast(),
+                size,
+            )
+        };
+        (rc >= size && buf.pti_threadnum >= 0).then_some(buf.pti_threadnum as usize)
+    }
+
+    pub fn read_fd_count(pid: u32) -> Option<usize> {
+        let bytes = unsafe { proc_pidinfo(pid as i32, PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+        (bytes >= 0).then_some(bytes as usize / PROC_FDINFO_SIZE)
     }
 
     pub fn read_total_mem_gb() -> f64 {
@@ -521,12 +665,12 @@ pub(crate) fn read_rss_mb(pid: u32) -> Option<f64> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn read_cpu_ticks(pid: u32) -> Option<u64> {
-    macos::read_cpu_ms(pid)
+    macos::read_cpu_us(pid)
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) fn ticks_per_sec() -> f64 {
-    1000.0
+    1_000_000.0
 }
 
 #[cfg(target_os = "macos")]
@@ -559,10 +703,9 @@ fn read_total_mem_gb() -> f64 {
     0.0
 }
 
-// Thread and FD counts are Linux-only; other platforms report nothing.
 #[cfg(target_os = "windows")]
-pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
-    None
+pub(crate) fn read_threads(pid: u32) -> Option<usize> {
+    win32::read_thread_count(pid)
 }
 
 #[cfg(target_os = "windows")]
@@ -571,13 +714,13 @@ pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn read_threads(_pid: u32) -> Option<usize> {
-    None
+pub(crate) fn read_threads(pid: u32) -> Option<usize> {
+    macos::read_threads(pid)
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn read_fd_count(_pid: u32) -> Option<usize> {
-    None
+pub(crate) fn read_fd_count(pid: u32) -> Option<usize> {
+    macos::read_fd_count(pid)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
