@@ -1,4 +1,4 @@
-//! Markdown to natural rows: headings, lists, quotes, inline emphasis.
+// Markdown to natural rows: headings, lists, quotes, inline emphasis.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::Modifier;
@@ -6,7 +6,7 @@ use ratatui::style::Modifier;
 use crate::ui::tui::theme::fixed;
 use crate::ui::tui::zone::main::history::row::{Ink, Lead, Row, Run};
 
-/// Fast check: a single line with no CommonMark or strikethrough syntax bytes renders as one plain run.
+// Fast check: a single line with no CommonMark or strikethrough syntax bytes renders as one plain run.
 fn is_plain_line(text: &str) -> bool {
     let bytes = text.as_bytes();
     let Some(&first) = bytes.first() else {
@@ -39,7 +39,7 @@ fn is_plain_line(text: &str) -> bool {
     })
 }
 
-/// One segment's markdown, one row per source line. No width involved.
+// One segment's markdown, one row per source line. No width involved.
 pub(crate) fn rows(text: &str) -> Vec<Row> {
     if text.is_empty() {
         return Vec::new();
@@ -55,13 +55,6 @@ pub(crate) fn rows(text: &str) -> Vec<Row> {
     let mut quote = 0usize;
     let mut lists: Vec<(bool, u64)> = Vec::new();
 
-    macro_rules! ensure {
-        () => {
-            if row.is_none() {
-                row = Some(Row::new(Lead::First));
-            }
-        };
-    }
     macro_rules! flush {
         () => {
             if let Some(r) = row.take() {
@@ -86,11 +79,11 @@ pub(crate) fn rows(text: &str) -> Vec<Row> {
                 heading = true;
                 bold = true;
                 if depth > 2 {
-                    ensure!();
-                    row.as_mut().expect("row just ensured").push(Run::fixed(
-                        format!("{} ", "#".repeat(depth)),
-                        fixed::MD_HEADING,
-                    ));
+                    row.get_or_insert_with(|| Row::new(Lead::First))
+                        .push(Run::fixed(
+                            format!("{} ", "#".repeat(depth)),
+                            fixed::MD_HEADING,
+                        ));
                 }
             }
             Event::End(TagEnd::Heading(_)) => {
@@ -99,8 +92,7 @@ pub(crate) fn rows(text: &str) -> Vec<Row> {
                 flush!();
             }
             Event::Text(text) => {
-                ensure!();
-                let target = row.as_mut().expect("row just ensured");
+                let target = row.get_or_insert_with(|| Row::new(Lead::First));
                 if quote > 0 {
                     for part in text.split('\n').filter(|part| !part.is_empty()) {
                         if target.runs.is_empty() {
@@ -132,9 +124,7 @@ pub(crate) fn rows(text: &str) -> Vec<Row> {
                 target.push(Run::with(text.to_string(), ink, attrs));
             }
             Event::Code(code) => {
-                ensure!();
-                row.as_mut()
-                    .expect("row just ensured")
+                row.get_or_insert_with(|| Row::new(Lead::First))
                     .push(Run::fixed(code.to_string(), fixed::MD_CODE));
             }
             Event::Start(Tag::List(start)) => {

@@ -1,37 +1,34 @@
-//! The segment model: one block's source cut into the runs that paint on their own.
-//!
-//! Boundaries are decided on source lines. Blank lines belong to no segment: the gap between
-//! two segments is the prefetch layer's business.
+// The segment model: one block's source cut into runs that paint on their own; blank lines belong to no segment and gaps are left to the prefetch layer.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use super::super::spans::Spans;
 
-/// What a run of source lines is, and therefore how it is painted.
+// What a run of source lines is, and therefore how it is painted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Ordinary prose: paragraphs, headings, rules.
+    // Ordinary prose: paragraphs, headings, rules.
     Text,
-    /// A fenced code block, fence lines included.
+    // A fenced code block, fence lines included.
     Code,
-    /// A table: the header, its delimiter row, and the body rows.
+    // A table: the header, its delimiter row, and the body rows.
     Table,
-    /// A run of `>` lines.
+    // A run of `>` lines.
     Quote,
-    /// A list: its items and their indented continuations.
+    // A list: its items and their indented continuations.
     List,
 }
 
-/// One run of source lines.
+// One run of source lines.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
     pub kind: Kind,
-    /// The backend's colors for this block, by line.
+    // The backend's colors for this block, by line.
     pub spans: std::sync::Arc<Spans>,
-    /// The 1-based line this segment starts at in the block's whole text.
+    // The 1-based line this segment starts at in the block's whole text.
     pub first: usize,
-    /// Shared block source buffer; `range` selects this segment's slice.
+    // Shared block source buffer; `range` selects this segment's slice.
     source: Arc<str>,
     range: Range<usize>,
 }
@@ -42,14 +39,14 @@ impl Segment {
     }
 }
 
-/// One segment and the byte it starts at in the block's source.
+// One segment and the byte it starts at in the block's source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cut {
     pub at: usize,
     pub seg: Segment,
 }
 
-/// Split one block's shared source starting at byte `base` into segments without copying text.
+// Split one block's shared source starting at byte `base` into segments without copying text.
 pub fn split_from(source: &Arc<str>, base: usize, first: usize, spans: Arc<Spans>) -> Vec<Cut> {
     let text = &source[base..];
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -104,7 +101,7 @@ pub fn split_from(source: &Arc<str>, base: usize, first: usize, spans: Arc<Spans
     out
 }
 
-/// Whether the line keeps the run of this kind going; a blank line never does.
+// Whether the line keeps the run of this kind going; a blank line never does.
 fn same(kind: Kind, lines: &[&str], at: usize) -> bool {
     let line = lines[at];
     if line.trim().is_empty() || fence(line).is_some() || table_head(lines, at) {
@@ -119,7 +116,7 @@ fn same(kind: Kind, lines: &[&str], at: usize) -> bool {
     }
 }
 
-/// A fence opener: its marker.
+// A fence opener: its marker.
 fn fence(line: &str) -> Option<&'static str> {
     let trimmed = line.trim_start();
     ["```", "~~~"]
@@ -127,7 +124,7 @@ fn fence(line: &str) -> Option<&'static str> {
         .find(|marker| trimmed.starts_with(*marker))
 }
 
-/// Where the fence closes: the index, and whether a closer was found.
+// Where the fence closes: the index, and whether a closer was found.
 fn fence_end(lines: &[&str], from: usize, marker: &str) -> (usize, bool) {
     for (i, line) in lines.iter().enumerate().skip(from) {
         if line.trim_start().starts_with(marker) {
@@ -137,12 +134,12 @@ fn fence_end(lines: &[&str], from: usize, marker: &str) -> (usize, bool) {
     (lines.len(), false)
 }
 
-/// A quote line.
+// A quote line.
 fn quote(line: &str) -> bool {
     line.trim_start().starts_with('>')
 }
 
-/// A list item.
+// A list item.
 fn item(line: &str) -> bool {
     let trimmed = line.trim_start();
     let mut chars = trimmed.chars();
@@ -156,12 +153,12 @@ fn item(line: &str) -> bool {
     }
 }
 
-/// A line that belongs to the line above rather than starting its own.
+// A line that belongs to the line above rather than starting its own.
 fn indent(line: &str) -> bool {
     line.starts_with(' ') || line.starts_with('\t')
 }
 
-/// A table header: this line has cells, and the next is a delimiter row.
+// A table header: this line has cells, and the next is a delimiter row.
 fn table_head(lines: &[&str], at: usize) -> bool {
     let Some(line) = lines.get(at) else {
         return false;

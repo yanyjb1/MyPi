@@ -6,12 +6,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::text::display_width;
-use crate::ui::tui::zone::main::desk::Reply;
 use crate::ui::tui::zone::main::input::command::{self, Arg, path_shaped, word, word_index};
-use crate::ui::tui::zone::main::reserved::hand::{step_clamp, window_start};
 use crate::ui::tui::zone::main::reserved::pools::{Candidate, Pools};
 
-pub const MAX_VISIBLE: usize = 8;
 const MAX_ENTRIES: usize = 2000;
 const MAX_CACHED_DIRS: usize = 16;
 const DIR_TTL: Duration = Duration::from_secs(2);
@@ -58,16 +55,11 @@ impl Scan {
     // Non-blocking lookup on keystrokes: serve cached entries immediately and schedule a one-shot debounced scan if stale or missing.
     fn entries(&mut self, dir: &Path) -> &[Entry] {
         let now = Instant::now();
-        let needs_refresh = match self.dirs.get(dir) {
-            Some((checked_at, _, _)) => now.saturating_duration_since(*checked_at) >= DIR_TTL,
-            None => true,
-        };
-        if needs_refresh {
+        let entry = self.dirs.get(dir);
+        if entry.is_none_or(|(checked_at, _, _)| now.saturating_duration_since(*checked_at) >= DIR_TTL) {
             self.dirty = Some((dir.to_path_buf(), now + SCAN_DEBOUNCE));
         }
-        self.dirs
-            .get(dir)
-            .map_or(&[], |(_, _, list)| list.as_slice())
+        entry.map_or(&[], |(_, _, list)| list.as_slice())
     }
 
     pub fn has_pending(&self) -> bool {
@@ -226,7 +218,7 @@ fn command_line(
             false,
             look.efforts.len() + 1,
         ),
-        Some(Some(Arg::Number | Arg::Text) | None) | None => (Vec::new(), false, 0),
+        _ => (Vec::new(), false, 0),
     }
 }
 
@@ -336,7 +328,7 @@ fn path_items(word: &str, look: &Look, scan: &mut Scan, forced: bool) -> (Vec<Co
     let out = entries
         .iter()
         .filter_map(|entry| {
-            let (rank, hits) = matches(prefix, &entry.name, true)?;
+            let (rank, hits) = matches_lower(prefix, &entry.lower, true)?;
             let suffix = if entry.is_dir { "/" } else { "" };
             Some((
                 rank,
@@ -374,15 +366,18 @@ enum Rank {
 }
 
 fn matches(typed: &str, name: &str, dots: bool) -> Option<(Rank, Vec<usize>)> {
+    matches_lower(typed, &name.to_lowercase(), dots)
+}
+
+fn matches_lower(typed: &str, name_lower: &str, dots: bool) -> Option<(Rank, Vec<usize>)> {
     let count = typed.chars().count();
     let typed = typed.to_lowercase();
-    let name_lower = name.to_lowercase();
     let bare = if dots {
         typed.strip_prefix('.').unwrap_or(&typed)
     } else {
         &typed
     };
-    let mut forms = [name_lower.as_str(), ""];
+    let mut forms = [name_lower, ""];
     let n = if dots && name_lower.starts_with('.') {
         forms[1] = &name_lower[1..];
         2
@@ -395,8 +390,8 @@ fn matches(typed: &str, name: &str, dots: bool) -> Option<(Rank, Vec<usize>)> {
     {
         return Some((Rank::Prefix, (0..count).collect()));
     }
-    is_subsequence(&typed, &name_lower)
-        .or_else(|| is_bag_match(&typed, &name_lower))
+    is_subsequence(&typed, name_lower)
+        .or_else(|| is_bag_match(&typed, name_lower))
         .map(|hits| (Rank::Fuzzy, hits))
 }
 
@@ -430,132 +425,4 @@ pub fn anchor_column(text: &str, cursor: usize, cursor_col: usize) -> usize {
     }
     let segment = word.rfind('/').map_or(word.as_str(), |i| &word[i + 1..]);
     cursor_col.saturating_sub(display_width(segment))
-}
-
-pub fn common_prefix(items: &[Completion]) -> Option<String> {
-    let mut prefix: Vec<char> = items.first()?.insert.chars().collect();
-    for it in &items[1..] {
-        let n = prefix
-            .iter()
-            .zip(it.insert.chars())
-            .take_while(|(a, b)| *a == b)
-            .count();
-        prefix.truncate(n);
-        if prefix.is_empty() {
-            return None;
-        }
-    }
-    Some(prefix.into_iter().collect())
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct CompletionPopup {
-    items: Vec<Completion>,
-    selected: usize,
-    from: usize,
-    to: usize,
-    locked_height: Option<usize>,
-}
-
-pub struct VisibleRow<'a> {
-    pub kind: CandidateKind,
-    pub name: &'a str,
-    pub hits: &'a [usize],
-    pub detail: &'a str,
-    pub selected: bool,
-    pub is_dir: bool,
-}
-
-impl CompletionPopup {
-    pub fn is_open(&self) -> bool {
-        !self.items.is_empty()
-    }
-
-    pub fn items(&self) -> &[Completion] {
-        &self.items
-    }
-
-    pub fn locked_height(&self) -> Option<usize> {
-        self.locked_height
-    }
-
-    pub fn visible(&self, avail: usize) -> Vec<VisibleRow<'_>> {
-        let avail = self
-            .locked_height
-            .map_or(self.items.len(), |h| h)
-            .min(avail)
-            .min(MAX_VISIBLE);
-        if avail == 0 {
-            return Vec::new();
-        }
-        let start = window_start(self.items.len(), avail, self.selected);
-        let end = (start + avail).min(self.items.len());
-        self.items[start..end]
-            .iter()
-            .enumerate()
-            .map(|(i, c)| VisibleRow {
-                kind: c.kind,
-                name: &c.name,
-                hits: &c.hits,
-                detail: &c.detail,
-                selected: start + i == self.selected,
-                is_dir: c.is_dir,
-            })
-            .collect()
-    }
-
-    pub fn open(&mut self, items: Vec<Completion>, from: usize, to: usize, total: usize) {
-        let locked = self.locked_height.unwrap_or(total.clamp(1, MAX_VISIBLE));
-        let same = self.items.len() == items.len()
-            && self
-                .items
-                .iter()
-                .zip(&items)
-                .all(|(a, b)| a.insert == b.insert && a.name == b.name);
-        self.selected = if same {
-            self.selected.min(items.len().saturating_sub(1))
-        } else {
-            0
-        };
-        self.items = items;
-        self.from = from;
-        self.to = to;
-        self.locked_height = Some(locked.max(1));
-    }
-
-    pub fn close(&mut self) {
-        self.items.clear();
-        self.selected = 0;
-        self.locked_height = None;
-    }
-
-    pub fn move_selection(&mut self, delta: isize) {
-        self.selected = step_clamp(self.selected, delta, self.items.len());
-    }
-
-    pub fn accept(&mut self) -> Option<Reply> {
-        let text = self.items.get(self.selected)?.insert.clone();
-        let reply = Reply::Replace {
-            from: self.from,
-            to: self.to,
-            text,
-        };
-        self.close();
-        Some(reply)
-    }
-
-    pub fn accept_common_prefix(&mut self, current: &str) -> Option<Reply> {
-        if self.items.len() < 2 {
-            return None;
-        }
-        let prefix = common_prefix(&self.items)?;
-        if prefix.chars().count() <= current.chars().count() {
-            return None;
-        }
-        Some(Reply::Replace {
-            from: self.from,
-            to: self.to,
-            text: prefix,
-        })
-    }
 }

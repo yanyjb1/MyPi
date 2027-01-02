@@ -140,13 +140,9 @@ impl Editor {
 
     pub fn insert_char(&mut self, c: char) -> Effect {
         self.checkpoint(EditKind::Typing);
-        self.insert_char_raw(c);
-        Effect::Content
-    }
-
-    fn insert_char_raw(&mut self, c: char) {
         self.chars.insert(self.cursor, c);
         self.cursor += 1;
+        Effect::Content
     }
 
     pub fn insert_str(&mut self, s: &str) -> Effect {
@@ -203,36 +199,14 @@ impl Editor {
         if self.cursor == 0 {
             return Effect::Nothing;
         }
-        if !self.pastes.is_empty()
-            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, false, true)
-                .or_else(|| paste::marker_spanning(&self.chars, self.cursor - 1, false, true))
-        {
-            self.checkpoint(EditKind::Other);
-            self.chars.drain(m.start..m.end);
-            self.cursor = m.start;
-            return Effect::Content;
-        }
-        self.checkpoint(EditKind::Other);
-        self.cursor -= 1;
-        self.chars.remove(self.cursor);
-        Effect::Content
+        self.delete_span(self.cursor - 1, self.cursor)
     }
 
     pub fn delete(&mut self) -> Effect {
         if self.cursor >= self.chars.len() {
             return Effect::Nothing;
         }
-        if !self.pastes.is_empty()
-            && let Some(m) = paste::marker_spanning(&self.chars, self.cursor, true, false)
-        {
-            self.checkpoint(EditKind::Other);
-            self.chars.drain(m.start..m.end);
-            self.cursor = m.start;
-            return Effect::Content;
-        }
-        self.checkpoint(EditKind::Other);
-        self.chars.remove(self.cursor);
-        Effect::Content
+        self.delete_span(self.cursor, self.cursor + 1)
     }
 
     pub fn delete_word_backward(&mut self) -> Effect {

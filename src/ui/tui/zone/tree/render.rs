@@ -104,13 +104,11 @@ fn compute_active_levels(
             continue;
         };
         if i < end {
-            let mut levels: Vec<usize> = active_trunk
+            out[i - top] = active_trunk
                 .iter()
                 .copied()
                 .filter(|&l| l < row.geom.indent)
                 .collect();
-            levels.sort_unstable();
-            out[i - top] = levels;
         }
         active_trunk.retain(|&l| l < row.geom.indent);
         if let Some(conn_level) = row.geom.connector_level() {
@@ -227,14 +225,15 @@ fn highlight(line: Line<'static>, on: bool, cols: usize) -> Line<'static> {
     Line::from(spans).style(Style::new().add_modifier(Modifier::REVERSED))
 }
 
-// Prefix: ancestor bars, this level's connector and indent blanks, coloring active trunks with the theme accent.
-fn prefix(
+// Prefix: ancestor bars, this level's connector (or continuation bar on expanded lines), and indent blanks.
+fn paint_prefix(
     geom: &RowGeom,
     spans: &mut Vec<Span<'static>>,
     muted: Style,
     accent: Style,
     current: bool,
     active_levels: &[usize],
+    continuation: bool,
 ) {
     let conn_level = geom.connector_level();
     let mut run = String::new();
@@ -249,18 +248,23 @@ fn prefix(
                 }
             }
         };
+    let bar_style = |level: usize| {
+        if active_levels.contains(&level) {
+            accent
+        } else {
+            muted
+        }
+    };
     for i in 0..geom.prefix_cols() {
         let level = i / COL_STEP;
         let pos = i % COL_STEP;
-        let piece = if let Some(show) = geom.gutter(level) {
-            (pos == 0 && show).then(|| {
-                let s = if active_levels.contains(&level) {
-                    accent
-                } else {
-                    muted
-                };
-                (BAR, s)
-            })
+        let piece = if continuation {
+            let draw_bar = pos == 0
+                && (geom.gutter(level) == Some(true)
+                    || (conn_level == Some(level) && geom.connector == Some(false)));
+            draw_bar.then(|| (BAR, bar_style(level)))
+        } else if let Some(show) = geom.gutter(level) {
+            (pos == 0 && show).then(|| (BAR, bar_style(level)))
         } else if conn_level == Some(level) {
             match pos {
                 0 => {
@@ -290,50 +294,6 @@ fn prefix(
     flush(spans, &mut run, &mut run_style);
 }
 
-// Continuation prefix for extra lines of an expanded row: keeps ancestor bars and ongoing sibling trunk.
-fn continuation_prefix(
-    geom: &RowGeom,
-    spans: &mut Vec<Span<'static>>,
-    muted: Style,
-    accent: Style,
-    active_levels: &[usize],
-) {
-    let conn_level = geom.connector_level();
-    let mut run = String::new();
-    let mut run_style: Option<Style> = None;
-    let flush =
-        |spans: &mut Vec<Span<'static>>, run: &mut String, run_style: &mut Option<Style>| {
-            if !run.is_empty() {
-                let text = std::mem::take(run);
-                match run_style.take() {
-                    Some(style) => spans.push(Span::styled(text, style)),
-                    None => spans.push(Span::raw(text)),
-                }
-            }
-        };
-    for i in 0..geom.prefix_cols() {
-        let level = i / COL_STEP;
-        let pos = i % COL_STEP;
-        let draw_bar = pos == 0
-            && (geom.gutter(level) == Some(true)
-                || (conn_level == Some(level) && geom.connector == Some(false)));
-        let next_style = draw_bar.then(|| {
-            if active_levels.contains(&level) {
-                accent
-            } else {
-                muted
-            }
-        });
-        let ch = if draw_bar { BAR } else { ' ' };
-        if run_style != next_style {
-            flush(spans, &mut run, &mut run_style);
-            run_style = next_style;
-        }
-        run.push(ch);
-    }
-    flush(spans, &mut run, &mut run_style);
-}
-
 // Render one row, expanding user messages inline line-by-line without wrapping when toggled on.
 fn paint_row(
     row: &Row,
@@ -343,38 +303,33 @@ fn paint_row(
     expanded: bool,
     active_levels: &[usize],
 ) -> Vec<Line<'static>> {
-    if !expanded {
-        return vec![paint(row, cols, lang, accent, active_levels)];
-    }
-    let Some(raw) = row.body.as_deref() else {
-        return vec![paint(row, cols, lang, accent, active_levels)];
-    };
-    let raw_lines: Vec<&str> = raw.split('\n').map(|l| l.trim_end_matches('\r')).collect();
-    if raw_lines.len() <= 1 {
-        return vec![paint(row, cols, lang, accent, active_levels)];
-    }
     let muted = Style::new().fg(fixed::TREE_AXIS);
     let accent_style = accent.style();
-    let (role, _) = split_role(&row.text);
+    let (role, rest) = split_role(&row.text);
     let role = role_label(role, lang);
     let color = role_color(&row.kind, accent);
     let role_cols = role.as_str().width() + 2;
 
-    let mut out = Vec::with_capacity(raw_lines.len());
-    for (idx, raw_line) in raw_lines.into_iter().enumerate() {
+    let raw_lines: Vec<&str> = if expanded && let Some(raw) = row.body.as_deref() {
+        raw.split('\n').map(|l| l.trim_end_matches('\r')).collect()
+    } else {
+        Vec::new()
+    };
+    let multi = raw_lines.len() > 1;
+    let body_lines: &[&str] = if multi { &raw_lines } else { &[rest] };
+
+    let mut out = Vec::with_capacity(body_lines.len());
+    for (idx, body) in body_lines.iter().enumerate() {
         let mut spans: Vec<Span<'static>> = Vec::new();
-        if idx == 0 {
-            prefix(
-                &row.geom,
-                &mut spans,
-                muted,
-                accent_style,
-                row.current,
-                active_levels,
-            );
-        } else {
-            continuation_prefix(&row.geom, &mut spans, muted, accent_style, active_levels);
-        }
+        paint_prefix(
+            &row.geom,
+            &mut spans,
+            muted,
+            accent_style,
+            row.current,
+            active_levels,
+            idx > 0,
+        );
         let used: usize = spans.iter().map(|s| s.content.width()).sum();
         let body_cols = cols.saturating_sub(used).max(1);
         if !role.is_empty() && role_cols + 1 < body_cols {
@@ -384,48 +339,15 @@ fn paint_row(
             } else {
                 spans.push(Span::raw(" ".repeat(role_cols)));
             }
-            spans.push(fg(clip(raw_line, body_cols - role_cols), fixed::BODY));
+            spans.push(fg(clip(body, body_cols - role_cols), fixed::BODY));
+        } else if multi {
+            spans.push(fg(clip(body, body_cols), fixed::BODY));
         } else {
-            spans.push(fg(clip(raw_line, body_cols), fixed::BODY));
+            spans.push(bold(clip(&row.text, body_cols), color));
         }
         out.push(Line::from(spans));
     }
     out
-}
-
-// Prefix plus the block text, truncated to the column width.
-fn paint(
-    row: &Row,
-    cols: usize,
-    lang: Lang,
-    accent: &Accent,
-    active_levels: &[usize],
-) -> Line<'static> {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    prefix(
-        &row.geom,
-        &mut spans,
-        Style::new().fg(fixed::TREE_AXIS),
-        accent.style(),
-        row.current,
-        active_levels,
-    );
-
-    let used: usize = spans.iter().map(|s| s.content.width()).sum();
-    let body_cols = cols.saturating_sub(used).max(1);
-    let (role, rest) = split_role(&row.text);
-    let role = role_label(role, lang);
-    let color = role_color(&row.kind, accent);
-    let role_cols = role.as_str().width() + 2;
-
-    if !role.is_empty() && role_cols + 1 < body_cols {
-        spans.push(bold(role, color));
-        spans.push(Span::raw(": "));
-        spans.push(fg(clip(rest, body_cols - role_cols), fixed::BODY));
-    } else {
-        spans.push(bold(clip(&row.text, body_cols), color));
-    }
-    Line::from(spans)
 }
 
 // Everything the filter can match on: the role as the page writes it, and the summary.

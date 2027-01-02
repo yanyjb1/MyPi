@@ -3,12 +3,143 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::engine::{CandidateKind, CompletionPopup, VisibleRow};
+use super::engine::{CandidateKind, Completion};
 use crate::ui::tui::text::{clip, display_width};
 use crate::ui::tui::theme::{Accent, fixed};
+use crate::ui::tui::zone::main::desk::Reply;
 use crate::ui::tui::zone::main::geometry::inner_width;
+use crate::ui::tui::zone::main::reserved::hand::{step_clamp, window_start};
 
+const MAX_VISIBLE: usize = 8;
 const MARKER_W: usize = 2;
+
+#[derive(Debug, Clone, Default)]
+pub struct CompletionPopup {
+    items: Vec<Completion>,
+    selected: usize,
+    from: usize,
+    to: usize,
+    locked_height: Option<usize>,
+}
+
+struct VisibleRow<'a> {
+    kind: CandidateKind,
+    name: &'a str,
+    hits: &'a [usize],
+    detail: &'a str,
+    selected: bool,
+    is_dir: bool,
+}
+
+impl CompletionPopup {
+    pub fn is_open(&self) -> bool {
+        !self.items.is_empty()
+    }
+
+    pub fn items(&self) -> &[Completion] {
+        &self.items
+    }
+
+    pub fn locked_height(&self) -> Option<usize> {
+        self.locked_height
+    }
+
+    fn visible(&self, avail: usize) -> Vec<VisibleRow<'_>> {
+        let avail = self
+            .locked_height
+            .map_or(self.items.len(), |h| h)
+            .min(avail)
+            .min(MAX_VISIBLE);
+        if avail == 0 {
+            return Vec::new();
+        }
+        let start = window_start(self.items.len(), avail, self.selected);
+        let end = (start + avail).min(self.items.len());
+        self.items[start..end]
+            .iter()
+            .enumerate()
+            .map(|(i, c)| VisibleRow {
+                kind: c.kind,
+                name: &c.name,
+                hits: &c.hits,
+                detail: &c.detail,
+                selected: start + i == self.selected,
+                is_dir: c.is_dir,
+            })
+            .collect()
+    }
+
+    pub fn open(&mut self, items: Vec<Completion>, from: usize, to: usize, total: usize) {
+        let locked = self.locked_height.unwrap_or(total.clamp(1, MAX_VISIBLE));
+        let same = self.items.len() == items.len()
+            && self
+                .items
+                .iter()
+                .zip(&items)
+                .all(|(a, b)| a.insert == b.insert && a.name == b.name);
+        self.selected = if same {
+            self.selected.min(items.len().saturating_sub(1))
+        } else {
+            0
+        };
+        self.items = items;
+        self.from = from;
+        self.to = to;
+        self.locked_height = Some(locked.max(1));
+    }
+
+    pub fn close(&mut self) {
+        self.items.clear();
+        self.selected = 0;
+        self.locked_height = None;
+    }
+
+    pub fn move_selection(&mut self, delta: isize) {
+        self.selected = step_clamp(self.selected, delta, self.items.len());
+    }
+
+    pub fn accept(&mut self) -> Option<Reply> {
+        let text = self.items.get(self.selected)?.insert.clone();
+        let reply = Reply::Replace {
+            from: self.from,
+            to: self.to,
+            text,
+        };
+        self.close();
+        Some(reply)
+    }
+
+    pub fn accept_common_prefix(&mut self, current: &str) -> Option<Reply> {
+        if self.items.len() < 2 {
+            return None;
+        }
+        let prefix = common_prefix(&self.items)?;
+        if prefix.chars().count() <= current.chars().count() {
+            return None;
+        }
+        Some(Reply::Replace {
+            from: self.from,
+            to: self.to,
+            text: prefix,
+        })
+    }
+}
+
+fn common_prefix(items: &[Completion]) -> Option<String> {
+    let mut prefix: Vec<char> = items.first()?.insert.chars().collect();
+    for it in &items[1..] {
+        let n = prefix
+            .iter()
+            .zip(it.insert.chars())
+            .take_while(|(a, b)| *a == b)
+            .count();
+        prefix.truncate(n);
+        if prefix.is_empty() {
+            return None;
+        }
+    }
+    Some(prefix.into_iter().collect())
+}
 
 pub fn render(
     popup: &CompletionPopup,

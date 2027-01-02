@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::engine::{self, Completion, CompletionPopup, Look, Scan};
+use super::engine::{self, Completion, Look, Scan};
+use super::popup::CompletionPopup;
 use crate::ui::tui::action::{Key, KeyCode};
 use crate::ui::tui::lang::Lang;
 use crate::ui::tui::theme::Accent;

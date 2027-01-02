@@ -163,7 +163,7 @@ impl Draw<'_> {
     fn first_laid(&mut self, mut cursor: Option<SegId>, newer: bool) -> Option<(SegId, usize)> {
         while let Some(id) = cursor {
             match self.settle(id) {
-                Probe::Hit(0) | Probe::Empty => cursor = self.step_seg(id, newer),
+                Probe::Empty => cursor = self.step_seg(id, newer),
                 Probe::Hit(len) => return Some((id, len)),
                 Probe::Missing => return Some((id, 0)),
             }
@@ -190,7 +190,7 @@ impl Draw<'_> {
             };
             match self.settle(prev) {
                 Probe::Missing => return (prev, 0),
-                Probe::Empty | Probe::Hit(0) => id = prev,
+                Probe::Empty => id = prev,
                 Probe::Hit(len) if len > rows => return (prev, len - rows),
                 Probe::Hit(len) => {
                     rows -= len;
@@ -201,19 +201,21 @@ impl Draw<'_> {
         (id, row)
     }
 
+    fn paint_run(&self, top: usize, height: usize, accent: Accent) -> Vec<Line<'static>> {
+        self.run
+            .rows(top, height)
+            .into_iter()
+            .map(|row| row.paint(accent))
+            .collect()
+    }
+
     // One screen: paint the rows and trim the run around the viewport.
     pub fn render(&mut self, height: usize, accent: Accent) -> Vec<Line<'static>> {
         let (mut lines, top): (Vec<Line<'static>>, usize) = match *self.start {
             Start::Latest => {
                 self.fill_tail(height);
                 let top = self.run.len().saturating_sub(height);
-                let lines = self
-                    .run
-                    .rows(top, height)
-                    .into_iter()
-                    .map(|row| row.paint(accent))
-                    .collect();
-                (lines, top)
+                (self.paint_run(top, height, accent), top)
             }
             Start::Pin(at) if self.run.pin_len().saturating_sub(at) <= height => {
                 *self.start = Start::Latest;
@@ -221,13 +223,7 @@ impl Draw<'_> {
             }
             Start::Pin(at) => {
                 let top = self.run.body_len() + at;
-                let lines = self
-                    .run
-                    .rows(top, height)
-                    .into_iter()
-                    .map(|row| row.paint(accent))
-                    .collect();
-                (lines, top)
+                (self.paint_run(top, height, accent), top)
             }
             Start::At(id, row) => {
                 let Some((id, row)) = self.clamp_at(id, row) else {
@@ -375,9 +371,9 @@ impl Draw<'_> {
     // Clamp a fixed start to a valid segment and row after reflow or collapse.
     fn clamp_at(&mut self, id: SegId, row: usize) -> Option<(SegId, usize)> {
         match self.settle(id) {
-            Probe::Hit(len) if len > 0 => Some((id, row.min(len - 1))),
+            Probe::Hit(len) => Some((id, row.min(len - 1))),
             Probe::Missing => Some((id, 0)),
-            Probe::Hit(_) | Probe::Empty => {
+            Probe::Empty => {
                 let count = self.count(id.num);
                 let next = (count > 0)
                     .then(|| SegId {
@@ -480,7 +476,7 @@ impl Draw<'_> {
     fn pin_up(&mut self) -> Option<Start> {
         let newest = self.newest()?;
         match self.settle(newest) {
-            Probe::Hit(len) if len > 0 => Some(Start::At(newest, len - 1)),
+            Probe::Hit(len) => Some(Start::At(newest, len - 1)),
             _ => None,
         }
     }
