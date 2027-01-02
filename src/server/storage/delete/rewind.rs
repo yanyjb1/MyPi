@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 
 use super::super::decode::{SESSION_COLS, parse_blocks, session_meta};
 use super::super::write::shared::{self, read_turn};
-use super::super::write::{sessions, stats, turns};
+use super::super::write::{stats, tables};
 use super::super::writer::Store;
 use super::sweep;
 
@@ -54,7 +54,7 @@ impl Store {
         if kept.is_empty() {
             shared::delete_list_after(&tx, t.session, idx - 1)?;
         } else {
-            turns::set_blocks(&tx, t.turn, &kept)?;
+            tables::set_turn_blocks(&tx, t.turn, &kept)?;
             shared::delete_list_after(&tx, t.session, idx)?;
         }
         sweep::run(&tx)?;
@@ -79,7 +79,7 @@ impl Store {
         let model = source.provider.zip(source.model);
         let cwd = source.cwd.as_deref().unwrap_or("");
         let started_at = crate::platform::time::now_stamp();
-        let new_session = sessions::insert(
+        let new_session = tables::insert_session(
             &tx,
             &started_at,
             cwd,
@@ -134,8 +134,9 @@ impl Store {
                 continue;
             }
             let turn_model = provider.zip(model_id);
-            let new_turn_id = turns::insert(&tx, stop_reason.as_deref(), turn_model.as_ref())?;
-            turns::set_blocks(&tx, new_turn_id, &ranges)?;
+            let new_turn_id =
+                tables::insert_turn(&tx, stop_reason.as_deref(), turn_model.as_ref())?;
+            tables::set_turn_blocks(&tx, new_turn_id, &ranges)?;
             tx.execute(
                 "INSERT INTO session_turns (session_id, idx, turn_id, is_compaction) VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![new_session, row_idx, new_turn_id, is_compaction],
@@ -152,7 +153,7 @@ impl Store {
                 )
                 .optional()?;
             if let Some(dir) = cwd_entry {
-                sessions::cwd_row(&tx, new_session, new_turn_id, &dir)?;
+                tables::insert_cwd_row(&tx, new_session, new_turn_id, &dir)?;
             }
         }
 

@@ -2,7 +2,6 @@
 
 pub(crate) mod decode;
 pub(crate) mod delete;
-mod path;
 pub mod pool;
 pub mod query;
 pub mod reader;
@@ -13,10 +12,9 @@ pub(crate) mod write;
 pub(crate) mod writer;
 
 pub use delete::rewind::Target;
-pub use path::{DB_FILE, default_path};
 pub use pool::ReadPool;
 pub use reader::Reader;
-pub use schema::SCHEMA_VERSION;
+pub use schema::{DB_FILE, SCHEMA_VERSION, default_path};
 pub use shape::{
     Block, BlockKind, Landed, NewBlock, Ref, RequestMeta, Row, Structure, Submit, Table,
 };

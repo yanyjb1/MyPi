@@ -1,4 +1,4 @@
-//! Row deletion: the one way rows leave the database, followed by the sweep.
+// Row deletion: the one way rows leave the database, followed by the sweep.
 
 use anyhow::Result;
 
@@ -8,7 +8,7 @@ use super::super::writer::Store;
 use super::sweep;
 
 impl Store {
-    /// Delete these rows of one table, with whatever only they held, then sweep.
+    // Delete these rows of one table, with whatever only they held, then sweep.
     pub fn delete_rows(&mut self, table: Table, ids: &[i64]) -> Result<usize> {
         let tx = self
             .conn
@@ -24,7 +24,7 @@ impl Store {
     }
 }
 
-/// One row, plus the rows that reference it and nothing else.
+// One row, plus the rows that reference it and nothing else.
 pub(crate) fn remove(tx: &rusqlite::Transaction<'_>, table: Table, id: i64) -> Result<usize> {
     Ok(match table {
         Table::Sessions => {

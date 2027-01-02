@@ -1,18 +1,17 @@
-// The write door and what the writer thread owns.
+// The single writer thread: `Writer` is a cloneable handle; one background thread owns the SQLite write connection and serves queued jobs sequentially.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-use super::super::delete::rewind::Target;
-use super::super::schema;
-use super::super::shape::{Landed, Submit, Table};
-use super::job::{Answer, Job, What};
-use super::thread;
+use super::delete::rewind::Target;
+use super::schema;
+use super::shape::{Landed, Submit, Table};
+use super::write::apply::{UsageChange, apply};
 
 // What the writer thread owns: the write connection.
 pub(crate) struct Store {
@@ -50,27 +49,60 @@ impl Store {
 
 // Monotonic counters bumped after commits so usage caches stay coherent without re-scanning history.
 #[derive(Clone, Default)]
-pub(crate) struct UsageEpochs {
+struct UsageEpochs {
     struct_epoch: Arc<AtomicU64>,
     usage_epoch: Arc<AtomicU64>,
 }
 
 impl UsageEpochs {
-    pub(crate) fn load(&self) -> (u64, u64) {
+    fn load(&self) -> (u64, u64) {
         (
             self.struct_epoch.load(Ordering::Acquire),
             self.usage_epoch.load(Ordering::Acquire),
         )
     }
 
-    pub(crate) fn bump_append(&self) {
+    fn bump_append(&self) {
         self.usage_epoch.fetch_add(1, Ordering::Release);
     }
 
-    pub(crate) fn bump_structural(&self) {
+    fn bump_structural(&self) {
         self.struct_epoch.fetch_add(1, Ordering::Release);
         self.usage_epoch.fetch_add(1, Ordering::Release);
     }
+}
+
+enum What {
+    Submit(Submit),
+    Rewind(Target),
+    DeleteRows(Table, Vec<i64>),
+    Export { session: i64, dir: PathBuf },
+    Close,
+}
+
+enum Answer {
+    Landed(Landed),
+    Done,
+    Session(i64),
+    Rows(usize),
+    Export(Option<PathBuf>),
+}
+
+impl Answer {
+    fn name(&self) -> &'static str {
+        match self {
+            Answer::Landed(_) => "landed",
+            Answer::Done => "done",
+            Answer::Session(_) => "session",
+            Answer::Rows(_) => "rows",
+            Answer::Export(_) => "export",
+        }
+    }
+}
+
+struct Job {
+    what: What,
+    back: Sender<Result<Answer>>,
 }
 
 // The write door, as a handle.
@@ -89,7 +121,7 @@ impl Writer {
         let (jobs, work) = mpsc::channel();
         std::thread::Builder::new()
             .name("storage-writer".to_string())
-            .spawn(move || thread::run(work, store, thread_epochs))
+            .spawn(move || run_loop(work, store, thread_epochs))
             .context("cannot start the writer thread")?;
         Ok(Writer { jobs, epochs })
     }
@@ -124,11 +156,7 @@ impl Writer {
     }
 
     // Write this session's memos into `dir`; `None` = nothing to export.
-    pub fn export_memos(
-        &self,
-        session: i64,
-        dir: &std::path::Path,
-    ) -> Result<Option<std::path::PathBuf>> {
+    pub fn export_memos(&self, session: i64, dir: &Path) -> Result<Option<PathBuf>> {
         match self.call(What::Export {
             session,
             dir: dir.to_path_buf(),
@@ -153,5 +181,39 @@ impl Writer {
             .send(Job { what, back })
             .context("the writer thread is gone")?;
         answer.recv().context("the writer thread is gone")?
+    }
+}
+
+// Serve jobs sequentially on the dedicated writer thread until Close or all handles drop.
+fn run_loop(work: Receiver<Job>, mut store: Store, epochs: UsageEpochs) {
+    while let Ok(job) = work.recv() {
+        let answer = match job.what {
+            What::Close => {
+                // The thread ends here: the connection closes with it.
+                let answer = store.shut();
+                let _ = job.back.send(answer.map(|()| Answer::Done));
+                return;
+            }
+            What::Submit(submit) => apply(&mut store.conn, submit).map(|(landed, change)| {
+                match change {
+                    UsageChange::None => {}
+                    UsageChange::Append => epochs.bump_append(),
+                    UsageChange::Structural => epochs.bump_structural(),
+                }
+                Answer::Landed(landed)
+            }),
+            What::Rewind(target) => store.rewind(target).map(|id| {
+                epochs.bump_structural();
+                Answer::Session(id)
+            }),
+            What::DeleteRows(table, ids) => store.delete_rows(table, &ids).map(|n| {
+                if n > 0 {
+                    epochs.bump_structural();
+                }
+                Answer::Rows(n)
+            }),
+            What::Export { session, dir } => store.export_memos(session, &dir).map(Answer::Export),
+        };
+        let _ = job.back.send(answer);
     }
 }

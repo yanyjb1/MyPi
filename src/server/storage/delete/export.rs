@@ -1,4 +1,4 @@
-//! Export current memos before their session is deleted.
+// Export current memos before their session is deleted.
 
 use std::path::PathBuf;
 
@@ -9,13 +9,13 @@ use super::super::write::shared::{in_ranges, session_blocks};
 use super::super::writer::Store;
 
 impl Store {
-    /// Write this session's memos into `dir`; `None` = nothing to export.
+    // Write this session's memos into `dir`; `None` = nothing to export.
     pub fn export_memos(&mut self, session: i64, dir: &std::path::Path) -> Result<Option<PathBuf>> {
         current(&self.conn, session, dir)
     }
 }
 
-/// Write one markdown file per session; `None` = there is nothing to export.
+// Write one markdown file per session; `None` = there is nothing to export.
 pub(crate) fn current(
     conn: &Connection,
     session: i64,

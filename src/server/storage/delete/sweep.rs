@@ -1,11 +1,10 @@
-//! The one sweep: everything a delete leaves behind, removed in the same transaction.
+// The one sweep: everything a delete leaves behind, removed in the same transaction.
 
 use anyhow::Result;
 
 use super::super::decode::parse_blocks;
 
-/// Sweep what nothing references any more: list places and trail entries of dead rows, rounds
-/// outside every list, blocks outside every round's index, and the rows anchored to those blocks.
+// Sweep what nothing references any more: list places and trail entries of dead rows, rounds outside every list, blocks outside every round's index, and the rows anchored to those blocks.
 pub(crate) fn run(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     tx.execute(
         "DELETE FROM session_turns WHERE session_id NOT IN (SELECT id FROM sessions)",

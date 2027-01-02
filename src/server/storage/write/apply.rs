@@ -1,4 +1,4 @@
-//! One submission is one transaction: the rows run in order, either all or none.
+// One submission is one transaction: the rows run in order, either all or none.
 
 use std::collections::{HashMap, HashSet};
 
@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use rusqlite::Connection;
 
 use super::super::shape::{BlockKind, Landed, Ref, Row, Structure, Submit};
-use super::{aliases, artifacts, blocks, memos, sessions, shared, stats, turns};
+use super::{shared, stats, tables};
 
-/// How a committed submission affects cached usage aggregation.
+// How a committed submission affects cached usage aggregation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UsageChange {
     None,
@@ -16,8 +16,7 @@ pub(crate) enum UsageChange {
     Structural,
 }
 
-/// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces
-/// the closed turns produced.
+// Carry one submission out. Ids the rows cannot know come back here, with the structure pieces the closed turns produced.
 pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<(Landed, UsageChange)> {
     let change = classify_usage(&submit.rows);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -28,7 +27,7 @@ pub(crate) fn apply(conn: &mut Connection, submit: Submit) -> Result<(Landed, Us
         ids[at] = one(&tx, row, &ids, &mut pieces, &mut pending_blocks)?;
     }
     for (turn, block_ids) in pending_blocks {
-        blocks::append_ids(&tx, turn, &block_ids)?;
+        tables::append_block_ids(&tx, turn, &block_ids)?;
     }
     rebuild_dirty(&tx, &submit.rows, &ids)?;
     tx.commit()?;
@@ -157,7 +156,7 @@ fn rebuild_dirty(tx: &rusqlite::Transaction<'_>, rows: &[Row], ids: &[i64]) -> R
     Ok(())
 }
 
-/// Carry one row out, returning the id it produced (`0` when it produced none).
+// Carry one row out, returning the id it produced (`0` when it produced none).
 fn one(
     tx: &rusqlite::Transaction<'_>,
     row: &Row,
@@ -187,7 +186,7 @@ fn one(
                 Some(p) => Some(id_of(ids, p)?),
                 None => None,
             };
-            sessions::insert(
+            tables::insert_session(
                 tx,
                 started_at,
                 cwd,
@@ -199,31 +198,31 @@ fn one(
             )?
         }
         Row::Rename { session, name } => {
-            sessions::rename(tx, *session, name.as_deref())?;
+            tables::rename_session(tx, *session, name.as_deref())?;
             0
         }
         Row::Switch { session, model } => {
-            sessions::switch(tx, *session, model.as_ref())?;
+            tables::switch_session(tx, *session, model.as_ref())?;
             0
         }
         Row::MoveCwd { session, cwd } => {
-            sessions::move_cwd(tx, *session, cwd)?;
+            tables::move_cwd(tx, *session, cwd)?;
             0
         }
         Row::Turn { stop_reason, model } => {
-            turns::insert(tx, stop_reason.as_deref(), model.as_ref())?
+            tables::insert_turn(tx, stop_reason.as_deref(), model.as_ref())?
         }
         Row::Settle { turn, stop_reason } => {
             let turn = id_of(ids, turn)?;
             if let Some(block_ids) = pending_blocks.remove(&turn) {
-                blocks::append_ids(tx, turn, &block_ids)?;
+                tables::append_block_ids(tx, turn, &block_ids)?;
             }
-            turns::settle(tx, turn, stop_reason.as_deref())?;
+            tables::settle_turn(tx, turn, stop_reason.as_deref())?;
             if let Some(session) = shared::session_of_turn(tx, turn)? {
                 pieces.push(Structure {
                     session,
                     turn,
-                    ranges: turns::ranges(tx, turn)?,
+                    ranges: tables::turn_ranges(tx, turn)?,
                     compact: shared::is_compaction(tx, session, turn)?,
                 });
             }
@@ -236,7 +235,7 @@ fn one(
         }
         Row::Block { turn, block } => {
             let turn = id_of(ids, turn)?;
-            let id = blocks::insert_row(tx, block)?;
+            let id = tables::insert_block(tx, block)?;
             pending_blocks.entry(turn).or_default().push(id);
             id
         }
@@ -247,7 +246,7 @@ fn one(
             hash,
             reference,
         } => {
-            artifacts::insert(tx, id_of(ids, block)?, name, content, hash, reference)?;
+            tables::insert_artifact(tx, id_of(ids, block)?, name, content, hash, reference)?;
             0
         }
         Row::Memo {
@@ -260,7 +259,7 @@ fn one(
                 Some(anchor) => Some(id_of(ids, anchor)?),
                 None => None,
             };
-            memos::insert(tx, anchor, name, content, ts)?;
+            tables::insert_memo(tx, anchor, name, content, ts)?;
             0
         }
         Row::Alias {
@@ -269,11 +268,11 @@ fn one(
             command,
             ts,
         } => {
-            aliases::insert(tx, id_of(ids, anchor)?, name, command, ts)?;
+            tables::insert_alias(tx, id_of(ids, anchor)?, name, command, ts)?;
             0
         }
         Row::Cwd { session, turn, cwd } => {
-            sessions::cwd_row(tx, *session, id_of(ids, turn)?, cwd)?;
+            tables::insert_cwd_row(tx, *session, id_of(ids, turn)?, cwd)?;
             0
         }
         Row::List { session, turn } => {
@@ -287,13 +286,13 @@ fn one(
         Row::Borrow { turn, ranges } => {
             let turn = id_of(ids, turn)?;
             pending_blocks.remove(&turn);
-            turns::set_blocks(tx, turn, ranges)?;
+            tables::set_turn_blocks(tx, turn, ranges)?;
             0
         }
     })
 }
 
-/// The id a reference names: a number the caller knew, or an earlier row's own id.
+// The id a reference names: a number the caller knew, or an earlier row's own id.
 fn id_of(ids: &[i64], r: &Ref) -> Result<i64> {
     match r {
         Ref::Known(id) => Ok(*id),

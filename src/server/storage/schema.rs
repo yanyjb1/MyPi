@@ -1,13 +1,22 @@
-//! Storage schema: the SQLite layout and the connection's three settings.
-//! A version mismatch drops and rebuilds; there is no migration.
+// Storage schema and path: SQLite layout, connection settings, and default database location. A version mismatch drops and rebuilds; there is no migration.
+
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 
-/// Layout version. A mismatch wipes the database and rebuilds it.
+// The sessions database's file name.
+pub const DB_FILE: &str = "history.db";
+
+// Layout version. A mismatch wipes the database and rebuilds it.
 pub const SCHEMA_VERSION: i64 = 20;
 
-/// Open (or create) the database and make sure its layout is current.
+// Where the sessions database lives by default: the platform's data directory plus `DB_FILE`.
+pub fn default_path() -> PathBuf {
+    crate::platform::env::data_dir().join(DB_FILE)
+}
+
+// Open (or create) the database and make sure its layout is current.
 pub fn prepare(path: &std::path::Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
