@@ -16,15 +16,21 @@ pub struct Text {
     segs: Vec<Segment>,
     // The byte the tail starts at: the point the next append re-splits from.
     tail_from: usize,
+    // 1-based line number of `tail_from`, maintained incrementally to avoid recounting newlines.
+    tail_line: usize,
     // The block's colors, carried to every segment the splits make.
     spans: Arc<Spans>,
 }
 
 impl Text {
     pub fn new(text: &str, spans: Arc<Spans>) -> Text {
-        let cuts = segment::split_from(text, 0, 1, Arc::clone(&spans));
+        let source: Arc<str> = Arc::from(text);
+        let cuts = segment::split_from(&source, 0, 1, Arc::clone(&spans));
+        let tail_from = cuts.last().map_or(0, |cut| cut.at);
+        let tail_line = cuts.last().map_or(1, |cut| cut.seg.first);
         Text {
-            tail_from: cuts.last().map_or(0, |cut| cut.at),
+            tail_from,
+            tail_line,
             segs: cuts.into_iter().map(|cut| cut.seg).collect(),
             spans,
         }
@@ -35,17 +41,13 @@ impl Text {
         if text.len() <= self.tail_from {
             return;
         }
-        let first = text[..self.tail_from].matches('\n').count() + 1;
-        let cuts = segment::split_from(
-            &text[self.tail_from..],
-            self.tail_from,
-            first,
-            Arc::clone(&self.spans),
-        );
+        let source: Arc<str> = Arc::from(text);
+        let cuts = segment::split_from(&source, self.tail_from, self.tail_line, Arc::clone(&self.spans));
         if cuts.is_empty() {
             return;
         }
         self.tail_from = cuts.last().map_or(self.tail_from, |cut| cut.at);
+        self.tail_line = cuts.last().map_or(self.tail_line, |cut| cut.seg.first);
         self.segs.truncate(self.tail_index());
         self.segs.extend(cuts.into_iter().map(|cut| cut.seg));
     }
@@ -62,7 +64,7 @@ impl Text {
             seg.spans = Arc::clone(&self.spans);
             if touched.is_none()
                 && seg.kind == segment::Kind::Code
-                && seg.first + seg.source.lines().count() > first_line
+                && seg.first + seg.source().lines().count() > first_line
             {
                 touched = Some(idx);
             }

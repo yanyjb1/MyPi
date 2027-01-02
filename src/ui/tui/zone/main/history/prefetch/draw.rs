@@ -235,13 +235,12 @@ impl Draw<'_> {
                     return self.render(height, accent);
                 };
                 *self.start = Start::At(id, row);
-                let (rows, at_end) = self.fixed(id, row, height);
-                if at_end && rows.len() < height {
+                let (lines, at_end) = self.fixed_lines(id, row, height, accent);
+                if at_end && lines.len() < height {
                     *self.start = Start::Latest;
                     return self.render(height, accent);
                 }
                 let top = self.run.index_of(id, row).unwrap_or(0);
-                let lines = rows.iter().map(|row| row.paint(accent)).collect();
                 (lines, top)
             }
         };
@@ -404,13 +403,19 @@ impl Draw<'_> {
         }
     }
 
-    // One fixed place: lay forward from it until the screen is full.
-    fn fixed(&mut self, id: SegId, row: usize, height: usize) -> (Vec<Row>, bool) {
-        let mut rows: Vec<Row> = Vec::with_capacity(height);
+    // One fixed place: lay forward from it until the screen is full, painting directly without cloning cached rows.
+    fn fixed_lines(
+        &mut self,
+        id: SegId,
+        row: usize,
+        height: usize,
+        accent: Accent,
+    ) -> (Vec<Line<'static>>, bool) {
+        let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
         let mut cursor = Some(id);
         let mut skip = row;
         while let Some(seg) = cursor {
-            if rows.len() >= height {
+            if lines.len() >= height {
                 break;
             }
             match self.settle(seg) {
@@ -419,26 +424,34 @@ impl Draw<'_> {
                         break;
                     };
                     let from = skip.min(len);
-                    let take = (height - rows.len()).min(len - from);
-                    rows.extend_from_slice(&laid.rows[from..from + take]);
+                    let take = (height - lines.len()).min(len - from);
+                    lines.extend(
+                        laid.rows[from..from + take]
+                            .iter()
+                            .map(|row| row.paint(accent)),
+                    );
                     if from + take < len {
-                        return (rows, false);
+                        return (lines, false);
                     }
                 }
                 Probe::Empty => {}
                 Probe::Missing => {
-                    rows.push(mark());
+                    lines.push(mark().paint(accent));
                 }
             }
             cursor = self.step_seg(seg, true);
             skip = 0;
         }
         let mut at_pin = 0usize;
-        while rows.len() < height && at_pin < self.run.pin_len() {
-            rows.push(self.run.pin_row(at_pin).cloned().unwrap_or_default());
+        while lines.len() < height && at_pin < self.run.pin_len() {
+            lines.push(
+                self.run
+                    .pin_row(at_pin)
+                    .map_or_else(Line::default, |row| row.paint(accent)),
+            );
             at_pin += 1;
         }
-        (rows, cursor.is_none() && at_pin == self.run.pin_len())
+        (lines, cursor.is_none() && at_pin == self.run.pin_len())
     }
 
     // The rows a screen needs, laid towards the old side.

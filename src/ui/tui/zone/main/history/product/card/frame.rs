@@ -259,7 +259,8 @@ pub(super) fn markdown_numbered(text: &str, width: usize) -> Vec<Row> {
     let avail = width.saturating_sub(gutter + 1).max(1);
     let mut out: Vec<Row> = Vec::new();
     let first = line_of(text, 0);
-    for cut in segment::split_from(text, 0, first, Arc::new(Spans::default())) {
+    let source: Arc<str> = Arc::from(text);
+    for cut in segment::split_from(&source, 0, first, Arc::new(Spans::default())) {
         let start = line_of(text, cut.at);
         for (at, group) in color::rows_grouped(&cut.seg, avail, false)
             .into_iter()

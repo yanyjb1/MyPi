@@ -21,9 +21,9 @@ pub fn rows_grouped(seg: &Segment, width: usize, thinking: bool) -> Vec<Vec<Row>
     match seg.kind {
         Kind::Table => vec![table::rows(seg, width)],
         Kind::Code => seg
-            .source
+            .source()
             .strip_suffix('\n')
-            .unwrap_or(&seg.source)
+            .unwrap_or(seg.source())
             .split('\n')
             .enumerate()
             .map(|(at, line)| {
@@ -34,7 +34,7 @@ pub fn rows_grouped(seg: &Segment, width: usize, thinking: bool) -> Vec<Vec<Row>
             })
             .collect(),
         _ => seg
-            .source
+            .source()
             .lines()
             .map(|line| {
                 let mut runs = markdown::rows(line)

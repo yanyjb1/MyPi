@@ -37,7 +37,7 @@ pub(crate) fn cells(header: Vec<String>, body: Vec<Vec<String>>, width: usize) -
 }
 
 fn split(seg: &Segment) -> Option<Table> {
-    let mut lines = seg.source.lines();
+    let mut lines = seg.source().lines();
     let head = lines.next()?;
     let delimiter = lines.next()?;
     if !delimiter.contains('|') {
@@ -60,7 +60,7 @@ fn split(seg: &Segment) -> Option<Table> {
 }
 
 fn raw(seg: &Segment) -> Vec<Row> {
-    seg.source
+    seg.source()
         .lines()
         .map(|line| Row::of(Lead::First, vec![Run::fixed(line, fixed::MD_CODE)]))
         .collect()

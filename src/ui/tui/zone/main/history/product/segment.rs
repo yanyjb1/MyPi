@@ -3,6 +3,7 @@
 //! Boundaries are decided on source lines. Blank lines belong to no segment: the gap between
 //! two segments is the prefetch layer's business.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::super::spans::Spans;
@@ -30,8 +31,15 @@ pub struct Segment {
     pub spans: std::sync::Arc<Spans>,
     /// The 1-based line this segment starts at in the block's whole text.
     pub first: usize,
-    /// The source as it stood, newlines included.
-    pub source: String,
+    /// Shared block source buffer; `range` selects this segment's slice.
+    source: Arc<str>,
+    range: Range<usize>,
+}
+
+impl Segment {
+    pub fn source(&self) -> &str {
+        &self.source[self.range.clone()]
+    }
 }
 
 /// One segment and the byte it starts at in the block's source.
@@ -41,8 +49,9 @@ pub struct Cut {
     pub seg: Segment,
 }
 
-/// Split one block's text into segments, in source order. `text` starts at byte `base`.
-pub fn split_from(text: &str, base: usize, first: usize, spans: Arc<Spans>) -> Vec<Cut> {
+/// Split one block's shared source starting at byte `base` into segments without copying text.
+pub fn split_from(source: &Arc<str>, base: usize, first: usize, spans: Arc<Spans>) -> Vec<Cut> {
+    let text = &source[base..];
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut out: Vec<Cut> = Vec::new();
     let mut at = 0usize;
@@ -77,15 +86,17 @@ pub fn split_from(text: &str, base: usize, first: usize, spans: Arc<Spans>) -> V
             }
             (kind, end)
         };
-        let source = lines[at..end].concat();
-        pos += source.len();
+        let len: usize = lines[at..end].iter().map(|part| part.len()).sum();
+        let start = pos;
+        pos += len;
         out.push(Cut {
-            at: pos - source.len(),
+            at: start,
             seg: Segment {
                 kind,
                 first: first + at,
                 spans: spans.clone(),
-                source,
+                source: Arc::clone(source),
+                range: start..pos,
             },
         });
         at = end;
