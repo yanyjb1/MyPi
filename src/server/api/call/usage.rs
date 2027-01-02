@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::server::api::{Api, Refuse};
-use crate::server::config::ResolvedModel;
+use crate::server::config::{Config, ResolvedModel};
 use crate::server::storage::{Reader, TurnUsage, UsageStamp, contains_range_id, merge_ranges};
 
 use super::estimate;
@@ -62,19 +62,93 @@ struct Cursor {
     max_block: i64,
 }
 
+// Incremental per-session-set bill ledger shared by the main session tree and its spawned subagents.
+#[derive(Default)]
+struct Ledger {
+    sessions: Vec<i64>,
+    cursors: BTreeMap<i64, Cursor>,
+    seen_blocks: HashSet<i64>,
+    seen_turns: HashSet<i64>,
+    groups: BTreeMap<String, Tally>,
+}
+
+impl Ledger {
+    fn record_turns(
+        &mut self,
+        cfg: &Config,
+        branch_id: i64,
+        turns: &[TurnUsage],
+        stamps: &[UsageStamp],
+        mut on_block: impl FnMut(i64, &UsageStamp, bool),
+    ) {
+        for turn in turns {
+            // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
+            let Some((provider, model)) = pair_of(turn) else {
+                continue;
+            };
+            let address = format!("{provider}:{model}");
+            if self.seen_turns.insert(turn.turn_id) {
+                self.groups.entry(address.clone()).or_default().rounds += 1;
+            }
+            for &span in &turn.ranges {
+                if span[1] < span[0] {
+                    continue;
+                }
+                for block in stamps_in(stamps, span) {
+                    let fresh = self.seen_blocks.insert(block.id);
+                    if fresh {
+                        let mult = mult_of(cfg, &address, block);
+                        self.groups
+                            .entry(address.clone())
+                            .or_default()
+                            .add(block, mult);
+                    }
+                    on_block(branch_id, block, fresh);
+                }
+            }
+        }
+    }
+
+    fn advance_sessions(
+        &mut self,
+        reader: &Reader,
+        cfg: &Config,
+        mut on_block: impl FnMut(i64, &UsageStamp, bool),
+    ) -> Result<()> {
+        for idx in 0..self.sessions.len() {
+            let branch_id = self.sessions[idx];
+            let cursor = self.cursors.entry(branch_id).or_default();
+            let turns = reader.turn_usages_from(branch_id, cursor.last_idx)?;
+            let prev_max = cursor.max_block;
+            let mut new_ranges = Vec::new();
+            for turn in &turns {
+                cursor.last_idx = cursor.last_idx.max(turn.idx);
+                for &[lo, hi] in &turn.ranges {
+                    if hi >= lo {
+                        cursor.max_block = cursor.max_block.max(hi);
+                        let start = lo.max(prev_max + 1);
+                        if hi >= start {
+                            new_ranges.push([start, hi]);
+                        }
+                    }
+                }
+            }
+            let stamps = if new_ranges.is_empty() {
+                Vec::new()
+            } else {
+                reader.usage_stamps(&merge_ranges(new_ranges))?
+            };
+            self.record_turns(cfg, branch_id, &turns, &stamps, &mut on_block);
+        }
+        Ok(())
+    }
+}
+
 struct CachedUsage {
     struct_epoch: u64,
     usage_epoch: u64,
-    tree_sessions: Vec<i64>,
-    sub_sessions: Vec<i64>,
-    branch_cursors: BTreeMap<i64, Cursor>,
-    sub_cursors: BTreeMap<i64, Cursor>,
-    seen_blocks: HashSet<i64>,
-    seen_turns: HashSet<i64>,
-    sub_seen_blocks: HashSet<i64>,
-    sub_seen_turns: HashSet<i64>,
-    groups: BTreeMap<String, Tally>,
-    sub: BTreeMap<String, Tally>,
+    tree: Ledger,
+    sub: Ledger,
     active_max_stamp: Option<i64>,
     context: Option<u64>,
     estimated: bool,
@@ -115,7 +189,7 @@ pub(crate) fn answer(api: &Api, session: i64) -> Result<Value, Refuse> {
     Ok(build_response(cfg, entry))
 }
 
-fn build_response(cfg: &crate::server::config::Config, entry: &CachedUsage) -> Value {
+fn build_response(cfg: &Config, entry: &CachedUsage) -> Value {
     let now = crate::platform::time::now_stamp();
     let fx = cfg
         .get_json("config.ui.tui.fx.usdCny")
@@ -126,15 +200,20 @@ fn build_response(cfg: &crate::server::config::Config, entry: &CachedUsage) -> V
     let total = entry.prompt + entry.completion;
     let (rows, cny, usd, _, multiplied) = price_groups(
         cfg,
-        &entry.groups,
+        &entry.tree.groups,
         total,
         fx,
         entry.context.unwrap_or(0),
         &now,
     );
-    let sub_tokens: i64 = entry.sub.values().map(|t| t.prompt + t.completion).sum();
+    let sub_tokens: i64 = entry
+        .sub
+        .groups
+        .values()
+        .map(|t| t.prompt + t.completion)
+        .sum();
     let (sub_rows, sub_cny, sub_usd, sub_priced, _) =
-        price_groups(cfg, &entry.sub, sub_tokens, fx, 0, &now);
+        price_groups(cfg, &entry.sub.groups, sub_tokens, fx, 0, &now);
 
     json!({
         "prompt_tokens": entry.prompt,
@@ -160,7 +239,7 @@ fn build_response(cfg: &crate::server::config::Config, entry: &CachedUsage) -> V
 
 fn rebuild(
     reader: &Reader,
-    cfg: &crate::server::config::Config,
+    cfg: &Config,
     session: i64,
     struct_epoch: u64,
     usage_epoch: u64,
@@ -217,52 +296,24 @@ fn rebuild(
     stamps.sort_by_key(|stamp| stamp.at);
     let (context, estimated) = estimate::context(&turns, &stamps, baseline);
 
-    let mut groups: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut seen_blocks: HashSet<i64> = HashSet::new();
-    let mut seen_turns: HashSet<i64> = HashSet::new();
-    let mut branch_cursors: BTreeMap<i64, Cursor> = BTreeMap::new();
-    for &branch_id in &tree_sessions {
+    let mut tree = Ledger {
+        sessions: tree_sessions,
+        ..Default::default()
+    };
+    for idx in 0..tree.sessions.len() {
+        let branch_id = tree.sessions[idx];
         let slice = extra_turns
             .get(&branch_id)
             .map(Vec::as_slice)
             .unwrap_or(&turns);
-        let mut cursor = Cursor::default();
-        for turn in slice {
-            cursor.last_idx = cursor.last_idx.max(turn.idx);
-            for &span in &turn.ranges {
-                if span[1] >= span[0] {
-                    cursor.max_block = cursor.max_block.max(span[1]);
-                }
-            }
-            // A round that recorded no model never asked: a compaction's borrowed round only re-lists intervals a kept round already billed, so counting it doubles their tokens.
-            let Some((provider, model)) = pair_of(turn) else {
-                continue;
-            };
-            let address = format!("{provider}:{model}");
-            if seen_turns.insert(turn.turn_id) {
-                groups.entry(address.clone()).or_default().rounds += 1;
-            }
-            for &span in &turn.ranges {
-                if span[1] < span[0] {
-                    continue;
-                }
-                for block in stamps_in(&tree_stamps, span) {
-                    if !seen_blocks.insert(block.id) {
-                        continue;
-                    }
-                    let mult = mult_of(cfg, &address, block);
-                    groups.entry(address.clone()).or_default().add(block, mult);
-                }
-            }
-        }
-        branch_cursors.insert(branch_id, cursor);
+        tree.cursors.insert(branch_id, scan_cursor(slice, None));
+        tree.record_turns(cfg, branch_id, slice, &tree_stamps, |_, _, _| {});
     }
 
-    let (sub_sessions, sub_cursors, sub_seen_blocks, sub_seen_turns, sub) =
-        collect_subagents(reader, cfg, &merged_ranges)?;
+    let sub = collect_subagents(reader, cfg, &merged_ranges)?;
 
     let (mut prompt, mut completion, mut cached, mut written) = (0i64, 0i64, 0i64, 0i64);
-    for tally in groups.values() {
+    for tally in tree.groups.values() {
         prompt += tally.prompt;
         completion += tally.completion;
         cached += tally.cached;
@@ -277,15 +328,7 @@ fn rebuild(
     Ok(CachedUsage {
         struct_epoch,
         usage_epoch,
-        tree_sessions,
-        sub_sessions,
-        branch_cursors,
-        sub_cursors,
-        seen_blocks,
-        seen_turns,
-        sub_seen_blocks,
-        sub_seen_turns,
-        groups,
+        tree,
         sub,
         active_max_stamp,
         context,
@@ -300,125 +343,75 @@ fn rebuild(
 
 fn advance(
     reader: &Reader,
-    cfg: &crate::server::config::Config,
+    cfg: &Config,
     session: i64,
     entry: &mut CachedUsage,
     usage_epoch: u64,
 ) -> Result<()> {
-    for &branch_id in &entry.tree_sessions {
-        let cursor = entry.branch_cursors.entry(branch_id).or_default();
-        let turns = reader.turn_usages_from(branch_id, cursor.last_idx)?;
-        let prev_max = cursor.max_block;
-        let mut new_ranges = Vec::new();
-        for turn in &turns {
-            cursor.last_idx = cursor.last_idx.max(turn.idx);
-            for &[lo, hi] in &turn.ranges {
-                if hi >= lo {
-                    cursor.max_block = cursor.max_block.max(hi);
-                    let start = lo.max(prev_max + 1);
-                    if hi >= start {
-                        new_ranges.push([start, hi]);
-                    }
-                }
-            }
+    entry.tree.advance_sessions(reader, cfg, |branch_id, block, fresh| {
+        if branch_id == session && entry.active_max_stamp.is_none_or(|m| block.id > m) {
+            entry.active_max_stamp = Some(block.id);
+            entry.context = Some(block.prompt.max(0) as u64);
+            entry.estimated = false;
         }
-        let stamps = if new_ranges.is_empty() {
-            Vec::new()
-        } else {
-            reader.usage_stamps(&merge_ranges(new_ranges))?
-        };
-        for turn in &turns {
-            let Some((provider, model)) = pair_of(turn) else {
-                continue;
-            };
-            let address = format!("{provider}:{model}");
-            if entry.seen_turns.insert(turn.turn_id) {
-                entry.groups.entry(address.clone()).or_default().rounds += 1;
-            }
-            for &span in &turn.ranges {
-                if span[1] < span[0] {
-                    continue;
-                }
-                for block in stamps_in(&stamps, span) {
-                    if branch_id == session && entry.active_max_stamp.is_none_or(|m| block.id > m) {
-                        entry.active_max_stamp = Some(block.id);
-                        entry.context = Some(block.prompt.max(0) as u64);
-                        entry.estimated = false;
-                    }
-                    if !entry.seen_blocks.insert(block.id) {
-                        continue;
-                    }
-                    let mult = mult_of(cfg, &address, block);
-                    entry
-                        .groups
-                        .entry(address.clone())
-                        .or_default()
-                        .add(block, mult);
-                    entry.prompt += block.prompt;
-                    entry.completion += block.completion;
-                    entry.cached += block.cached;
-                    entry.written += block.cache_write;
-                }
-            }
+        if fresh {
+            entry.prompt += block.prompt;
+            entry.completion += block.completion;
+            entry.cached += block.cached;
+            entry.written += block.cache_write;
         }
-    }
-
-    for &child in &entry.sub_sessions {
-        let cursor = entry.sub_cursors.entry(child).or_default();
-        let turns = reader.turn_usages_from(child, cursor.last_idx)?;
-        let prev_max = cursor.max_block;
-        let mut new_ranges = Vec::new();
-        for turn in &turns {
-            cursor.last_idx = cursor.last_idx.max(turn.idx);
-            for &[lo, hi] in &turn.ranges {
-                if hi >= lo {
-                    cursor.max_block = cursor.max_block.max(hi);
-                    let start = lo.max(prev_max + 1);
-                    if hi >= start {
-                        new_ranges.push([start, hi]);
-                    }
-                }
-            }
-        }
-        let stamps = if new_ranges.is_empty() {
-            Vec::new()
-        } else {
-            reader.usage_stamps(&merge_ranges(new_ranges))?
-        };
-        for turn in &turns {
-            let Some((provider, model)) = pair_of(turn) else {
-                continue;
-            };
-            let address = format!("{provider}:{model}");
-            if entry.sub_seen_turns.insert(turn.turn_id) {
-                entry.sub.entry(address.clone()).or_default().rounds += 1;
-            }
-            for &span in &turn.ranges {
-                if span[1] < span[0] {
-                    continue;
-                }
-                for block in stamps_in(&stamps, span) {
-                    if !entry.sub_seen_blocks.insert(block.id) {
-                        continue;
-                    }
-                    let mult = mult_of(cfg, &address, block);
-                    entry
-                        .sub
-                        .entry(address.clone())
-                        .or_default()
-                        .add(block, mult);
-                }
-            }
-        }
-    }
-
+    })?;
+    entry.sub.advance_sessions(reader, cfg, |_, _, _| {})?;
     entry.usage_epoch = usage_epoch;
     Ok(())
 }
 
+// Compute the highest turn index and block id across a branch's turns, optionally collecting valid ranges.
+fn scan_cursor(turns: &[TurnUsage], mut ranges: Option<&mut Vec<[i64; 2]>>) -> Cursor {
+    let mut cursor = Cursor::default();
+    for turn in turns {
+        cursor.last_idx = cursor.last_idx.max(turn.idx);
+        for &[lo, hi] in &turn.ranges {
+            if hi >= lo {
+                cursor.max_block = cursor.max_block.max(hi);
+                if let Some(out) = ranges.as_deref_mut() {
+                    out.push([lo, hi]);
+                }
+            }
+        }
+    }
+    cursor
+}
+
+// Every session this conversation tree spawned, its bill added into the pools by model address.
+fn collect_subagents(
+    reader: &Reader,
+    cfg: &Config,
+    tree_ranges: &[[i64; 2]],
+) -> Result<Ledger> {
+    let mut ledger = Ledger::default();
+    if tree_ranges.is_empty() {
+        return Ok(ledger);
+    }
+    let mut seen_children = HashSet::new();
+    for (child, anchor) in reader.anchored_sessions()? {
+        if !contains_range_id(tree_ranges, anchor) || !seen_children.insert(child) {
+            continue;
+        }
+        ledger.sessions.push(child);
+        let turns = reader.turn_usages(child)?;
+        let mut child_all = Vec::new();
+        let cursor = scan_cursor(&turns, Some(&mut child_all));
+        let child_stamps = reader.usage_stamps(&merge_ranges(child_all))?;
+        ledger.cursors.insert(child, cursor);
+        ledger.record_turns(cfg, child, &turns, &child_stamps, |_, _, _| {});
+    }
+    Ok(ledger)
+}
+
 // Price one group map and sort its rows by descending token share.
 fn price_groups(
-    cfg: &crate::server::config::Config,
+    cfg: &Config,
     groups: &BTreeMap<String, Tally>,
     total_tokens: i64,
     fx: f64,
@@ -454,7 +447,7 @@ fn price_groups(
     (rows, cny, usd, priced, any_mult)
 }
 
-fn mult_of(cfg: &crate::server::config::Config, address: &str, block: &UsageStamp) -> f64 {
+fn mult_of(cfg: &Config, address: &str, block: &UsageStamp) -> f64 {
     let ctx = block.prompt.saturating_add(block.cache_write).max(0) as u64;
     cfg.model_by_id(address)
         .map(|resolved| resolved.entry.multiplier_at(ctx, block.ts.as_deref()))
@@ -471,93 +464,6 @@ fn stamps_in(stamps: &[UsageStamp], [lo, hi]: [i64; 2]) -> &[UsageStamp] {
     let start = stamps.partition_point(|s| s.id < lo);
     let end = start + stamps[start..].partition_point(|s| s.id <= hi);
     &stamps[start..end]
-}
-
-// Every session this conversation tree spawned, its bill added into the pools by model address.
-fn collect_subagents(
-    reader: &Reader,
-    cfg: &crate::server::config::Config,
-    tree_ranges: &[[i64; 2]],
-) -> Result<(
-    Vec<i64>,
-    BTreeMap<i64, Cursor>,
-    HashSet<i64>,
-    HashSet<i64>,
-    BTreeMap<String, Tally>,
-)> {
-    if tree_ranges.is_empty() {
-        return Ok((
-            Vec::new(),
-            BTreeMap::new(),
-            HashSet::new(),
-            HashSet::new(),
-            BTreeMap::new(),
-        ));
-    }
-    let children: Vec<i64> = reader
-        .anchored_sessions()?
-        .into_iter()
-        .filter_map(|(id, anchor)| contains_range_id(tree_ranges, anchor).then_some(id))
-        .collect();
-    if children.is_empty() {
-        return Ok((
-            Vec::new(),
-            BTreeMap::new(),
-            HashSet::new(),
-            HashSet::new(),
-            BTreeMap::new(),
-        ));
-    }
-    let mut sub_sessions: Vec<i64> = Vec::new();
-    let mut sub_cursors: BTreeMap<i64, Cursor> = BTreeMap::new();
-    let mut out: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut seen_blocks: HashSet<i64> = HashSet::new();
-    let mut seen_turns: HashSet<i64> = HashSet::new();
-    let mut seen_children: HashSet<i64> = HashSet::new();
-    for child in children {
-        if !seen_children.insert(child) {
-            continue;
-        }
-        sub_sessions.push(child);
-        let turns = reader.turn_usages(child)?;
-        let mut cursor = Cursor::default();
-        let mut child_all = Vec::new();
-        for turn in &turns {
-            cursor.last_idx = cursor.last_idx.max(turn.idx);
-            for &[lo, hi] in &turn.ranges {
-                if hi >= lo {
-                    cursor.max_block = cursor.max_block.max(hi);
-                    child_all.push([lo, hi]);
-                }
-            }
-        }
-        let child_ranges = merge_ranges(child_all);
-        let child_stamps = reader.usage_stamps(&child_ranges)?;
-        for turn in &turns {
-            // The same rule as the session's own bill: a round with no model is a borrowed one.
-            let Some((provider, model)) = pair_of(turn) else {
-                continue;
-            };
-            let address = format!("{provider}:{model}");
-            if seen_turns.insert(turn.turn_id) {
-                out.entry(address.clone()).or_default().rounds += 1;
-            }
-            for &span in &turn.ranges {
-                if span[1] < span[0] {
-                    continue;
-                }
-                for block in stamps_in(&child_stamps, span) {
-                    if !seen_blocks.insert(block.id) {
-                        continue;
-                    }
-                    let mult = mult_of(cfg, &address, block);
-                    out.entry(address.clone()).or_default().add(block, mult);
-                }
-            }
-        }
-        sub_cursors.insert(child, cursor);
-    }
-    Ok((sub_sessions, sub_cursors, seen_blocks, seen_turns, out))
 }
 
 // One group's row: the shape both the session's bill and the subagents' pool carry.
@@ -608,6 +514,7 @@ fn by_share(rows: &mut [Value]) {
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 }
+
 // The smallest context this session's request archive ever carried; `None` until one is known.
 pub(crate) fn baseline_prompt(reader: &Reader, session: i64) -> Option<u64> {
     let meta = reader.session(session).ok()??["meta"].as_i64()?;
