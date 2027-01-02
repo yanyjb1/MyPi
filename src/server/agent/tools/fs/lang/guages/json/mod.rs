@@ -3,11 +3,12 @@
 use crate::server::agent::tools::fs::lang::Language;
 
 mod highlight;
+mod json5;
 mod outline;
 mod parse;
 
 // The suffixes this sorter answers to.
-pub(crate) const SUFFIXES: &[&str] = &["json"];
+pub(crate) const SUFFIXES: &[&str] = &["json", "jsonc", "json5"];
 
 // What this language owes the registry: its name, its suffix, its table, its parser and its stains. JSON names no unit, and a commit leaves it as the model wrote it.
 pub(crate) static LANGUAGE: Language = Language {
