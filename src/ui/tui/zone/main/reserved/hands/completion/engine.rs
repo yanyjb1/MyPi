@@ -52,14 +52,19 @@ struct Entry {
 }
 
 impl Scan {
-    // Non-blocking lookup on keystrokes: serve cached entries immediately and schedule a one-shot debounced scan if stale or missing.
+    // Serve cached entries immediately (scheduling a 50ms debounced refresh when stale); scan immediately on a cold miss so the popup never opens blank.
     fn entries(&mut self, dir: &Path) -> &[Entry] {
         let now = Instant::now();
-        let entry = self.dirs.get(dir);
-        if entry.is_none_or(|(checked_at, _, _)| now.saturating_duration_since(*checked_at) >= DIR_TTL) {
-            self.dirty = Some((dir.to_path_buf(), now + SCAN_DEBOUNCE));
+        if let Some((checked_at, _, _)) = self.dirs.get(dir) {
+            if now.saturating_duration_since(*checked_at) >= DIR_TTL {
+                self.dirty = Some((dir.to_path_buf(), now + SCAN_DEBOUNCE));
+            }
+            return &self.dirs[dir].2;
         }
-        entry.map_or(&[], |(_, _, list)| list.as_slice())
+        self.dirty = None;
+        let modified = std::fs::metadata(dir).and_then(|m| m.modified()).ok();
+        self.insert_dir(dir, now, modified);
+        &self.dirs[dir].2
     }
 
     pub fn has_pending(&self) -> bool {
@@ -98,7 +103,12 @@ impl Scan {
             }
             return false;
         }
-        if self.dirs.len() >= MAX_CACHED_DIRS && !self.dirs.contains_key(&dir) {
+        self.insert_dir(&dir, now, modified);
+        true
+    }
+
+    fn insert_dir(&mut self, dir: &Path, now: Instant, modified: Option<SystemTime>) {
+        if self.dirs.len() >= MAX_CACHED_DIRS && !self.dirs.contains_key(dir) {
             if let Some(oldest) = self
                 .dirs
                 .iter()
@@ -108,8 +118,8 @@ impl Scan {
                 self.dirs.remove(&oldest);
             }
         }
-        self.dirs.insert(dir.clone(), (now, modified, list(&dir)));
-        true
+        self.dirs
+            .insert(dir.to_path_buf(), (now, modified, list(dir)));
     }
 
     pub fn cancel_pending(&mut self) {
