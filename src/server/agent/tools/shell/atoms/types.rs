@@ -17,7 +17,7 @@ impl Dialect {
     pub(crate) fn of(shell: &Shell) -> Self {
         match shell.kind() {
             Kind::Pwsh => Dialect::Pwsh,
-            Kind::Bash | Kind::Zsh | Kind::Niu => Dialect::Posix,
+            Kind::Bash | Kind::Zsh | Kind::Sh | Kind::Busybox | Kind::Niu => Dialect::Posix,
         }
     }
 

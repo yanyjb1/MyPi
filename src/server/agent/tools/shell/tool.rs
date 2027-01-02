@@ -20,7 +20,7 @@ const PARAMS: &[Param] = &[Param::req(
 
 pub(crate) const TOOL: Tool = Tool {
     name: "shell",
-    about: "Run non-interactive shell commands (bash/zsh on unix, pwsh/niu on windows). Blocks the \
+    about: "Run non-interactive shell commands (bash/zsh/sh/busybox on unix, pwsh/niubash on windows). Blocks the \
             rest of this message until it exits: long work → `kairos`. Prefer `read`/`grep`/`splice`/`write` \
             for workspace files.",
     fields: "",

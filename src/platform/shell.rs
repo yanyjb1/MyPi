@@ -12,6 +12,8 @@ use super::os::{self, Family};
 pub enum Kind {
     Bash,
     Zsh,
+    Sh,
+    Busybox,
     Pwsh,
     Niu,
 }
@@ -21,6 +23,8 @@ impl Kind {
         match self {
             Kind::Bash => "bash",
             Kind::Zsh => "zsh",
+            Kind::Sh => "sh",
+            Kind::Busybox => "busybox",
             Kind::Pwsh => "pwsh",
             Kind::Niu => "niu",
         }
@@ -29,7 +33,7 @@ impl Kind {
     // A family runs only the shells it owns.
     fn available(self) -> bool {
         match os::current().family {
-            Family::Unix => matches!(self, Kind::Bash | Kind::Zsh),
+            Family::Unix => matches!(self, Kind::Bash | Kind::Zsh | Kind::Sh | Kind::Busybox),
             Family::Windows => matches!(self, Kind::Pwsh | Kind::Niu),
         }
     }
@@ -37,11 +41,18 @@ impl Kind {
 
 // Every shell this binary accepts, in the order configuration lists them.
 pub fn names() -> Vec<&'static str> {
-    [Kind::Bash, Kind::Zsh, Kind::Pwsh, Kind::Niu]
-        .into_iter()
-        .filter(|k| k.available())
-        .map(Kind::name)
-        .collect()
+    [
+        Kind::Bash,
+        Kind::Zsh,
+        Kind::Sh,
+        Kind::Busybox,
+        Kind::Pwsh,
+        Kind::Niu,
+    ]
+    .into_iter()
+    .filter(|k| k.available())
+    .map(Kind::name)
+    .collect()
 }
 
 // One shell backend: the program, plus the shape one command line takes.
@@ -52,7 +63,7 @@ pub struct Shell {
 }
 
 impl Shell {
-    // This platform's probe order: `$SHELL`, bash, zsh on unix; pwsh, niu on windows.
+    // This platform's probe order: `$SHELL`, bash, zsh, sh, busybox on unix; pwsh, niu on windows.
     pub fn detect() -> Result<Self> {
         match os::current().family {
             Family::Unix => detect_unix(),
@@ -66,6 +77,8 @@ impl Shell {
         let kind = match name {
             "bash" => Kind::Bash,
             "zsh" => Kind::Zsh,
+            "sh" => Kind::Sh,
+            "busybox" => Kind::Busybox,
             "pwsh" => Kind::Pwsh,
             "niu" => Kind::Niu,
             other => bail!(
@@ -98,15 +111,22 @@ impl Shell {
 
     // Unix shells and PowerShell are guarded; `niu` runs the line as written.
     pub fn guarded(&self) -> bool {
-        matches!(self.kind, Kind::Bash | Kind::Zsh | Kind::Pwsh)
+        matches!(
+            self.kind,
+            Kind::Bash | Kind::Zsh | Kind::Sh | Kind::Busybox | Kind::Pwsh
+        )
     }
 
     // One command line, ready to spawn: the program, its one-shot shape, and how the backend emits UTF-8.
     pub fn command(&self, line: &str) -> Command {
         let mut cmd = Command::new(&self.program);
         match self.kind {
-            Kind::Bash | Kind::Zsh => {
+            Kind::Bash | Kind::Zsh | Kind::Sh => {
                 cmd.arg("-c").arg(line);
+                cmd.env("LC_CTYPE", utf8_locale());
+            }
+            Kind::Busybox => {
+                cmd.args(["sh", "-c"]).arg(line);
                 cmd.env("LC_CTYPE", utf8_locale());
             }
             Kind::Niu => {
@@ -124,7 +144,7 @@ impl Shell {
     pub fn path_token(&self, path: &Path) -> String {
         let text = path.display().to_string();
         match self.kind {
-            Kind::Bash | Kind::Zsh | Kind::Niu => posix(&text),
+            Kind::Bash | Kind::Zsh | Kind::Sh | Kind::Busybox | Kind::Niu => posix(&text),
             Kind::Pwsh => pwsh_quote(&text),
         }
     }
@@ -150,6 +170,8 @@ fn detect_unix() -> Result<Shell> {
         let kind = match path.file_name()?.to_str()? {
             "bash" => Kind::Bash,
             "zsh" => Kind::Zsh,
+            "sh" => Kind::Sh,
+            "busybox" => Kind::Busybox,
             _ => return None,
         };
         let program = if path.is_absolute() {
@@ -160,7 +182,7 @@ fn detect_unix() -> Result<Shell> {
         Some((kind, program))
     });
     let found = preferred.or_else(|| {
-        [Kind::Bash, Kind::Zsh]
+        [Kind::Bash, Kind::Zsh, Kind::Sh, Kind::Busybox]
             .into_iter()
             .find_map(|kind| find_on_path(kind.name()).map(|program| (kind, program)))
     });
@@ -168,7 +190,7 @@ fn detect_unix() -> Result<Shell> {
         .map(|(kind, program)| Shell { kind, program })
         .ok_or_else(|| {
             anyhow::anyhow!(
-                "no shell found: $SHELL does not name bash or zsh, and neither is executable; install one of {} and name it in config.server.agent.tools.shell",
+                "no shell found: none of {} is executable; install one and name it in config.server.agent.tools.shell",
                 names().join(", ")
             )
         })
