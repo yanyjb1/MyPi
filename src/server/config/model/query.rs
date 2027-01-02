@@ -56,6 +56,20 @@ impl ModelsConfig {
         }
     }
 
+    // Environment variable names referenced by `${NAME}` in `apiKey` fields, deduplicated.
+    pub fn secret_env_vars(&self) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        for provider in &self.providers {
+            let raw = provider.api_key.trim();
+            if let Some(inner) = raw.strip_prefix("${").and_then(|r| r.strip_suffix('}'))
+                && !inner.is_empty()
+            {
+                seen.insert(inner.to_string());
+            }
+        }
+        seen.into_iter().collect()
+    }
+
     pub fn get(&self, key: &str) -> Result<Value, String> {
         if let Some(rest) = key.strip_prefix("models.provider.") {
             let (name, field) = rest

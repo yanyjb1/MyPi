@@ -16,6 +16,7 @@ const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
 // One command line through the backend, collecting its output. The exit code and how it ended live in the `Exit`; the text carries `[exit N]` and nothing about stopping.
 pub(crate) fn run(
     shell: &Shell,
+    hidden_env: &[String],
     cwd: &std::path::Path,
     cmd: &str,
     timeout: std::time::Duration,
@@ -23,13 +24,24 @@ pub(crate) fn run(
     progress: &mut dyn FnMut(ToolProgress),
 ) -> Result<(String, Exit)> {
     let mut sink = StringSink::default();
-    let exit = run_to(shell, cwd, cmd, timeout, stop, progress, &mut sink)?;
+    let exit = run_to(
+        shell,
+        hidden_env,
+        cwd,
+        cmd,
+        timeout,
+        stop,
+        progress,
+        &mut sink,
+    )?;
     Ok((sink.text, exit))
 }
 
 // Run one command line, feeding its two streams to `sink` as they arrive.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_to(
     shell: &Shell,
+    hidden_env: &[String],
     cwd: &std::path::Path,
     cmd: &str,
     timeout: std::time::Duration,
@@ -39,6 +51,10 @@ pub(crate) fn run_to(
 ) -> Result<Exit> {
     let flag = Arc::new(StopFlag::default());
     let mut command = shell.command(cmd);
+    // Strip API key env vars referenced in `models.yml` so tool commands cannot dump provider credentials.
+    for var in hidden_env {
+        command.env_remove(var);
+    }
     // The four skill roots as env vars: a skill script lives under a folder the workspace may not hold.
     for (var, path) in crate::server::agent::tools::skill::env_vars(cwd) {
         command.env(var, path);

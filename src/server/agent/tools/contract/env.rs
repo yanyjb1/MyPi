@@ -204,6 +204,8 @@ pub fn roster(models: &Models, own: &str) -> ModelNames {
 pub struct ShellEnv {
     pub timeout: Duration,
     pub backend: crate::platform::shell::Shell,
+    // API key env var names referenced in `models.yml`, removed from tool subprocesses.
+    pub hidden_env: Arc<[String]>,
 }
 
 // What every session's `Env` starts from: the process-level facts, read once.

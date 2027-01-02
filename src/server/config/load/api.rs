@@ -55,6 +55,11 @@ impl Config {
         self.inner.models.resolve_key(provider)
     }
 
+    // Environment variable names referenced by `models.yml` `apiKey` entries, stripped from tool subprocesses.
+    pub fn secret_env_vars(&self) -> Vec<String> {
+        self.inner.models.secret_env_vars()
+    }
+
     // The model requests use when the session names none.
     pub fn default_model(&self) -> Option<ResolvedModel> {
         let configured = self.get(KEY_CONFIG_SERVER_API_DEFAULT_MODEL);

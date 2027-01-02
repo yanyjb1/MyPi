@@ -135,6 +135,7 @@ fn start_one(env: &Env, jobs: &dyn JobHost, item: &Item, op: &str) -> Result<(Va
             let runner: Arc<dyn JobRunner> = Arc::new(CommandRunner::new(
                 command,
                 env.defaults.shell.backend.clone(),
+                Arc::clone(&env.defaults.shell.hidden_env),
             ));
             JobSpec {
                 runner,

@@ -155,6 +155,7 @@ impl Loop {
             shell: crate::server::agent::tools::contract::env::ShellEnv {
                 timeout: count_secs(cfg.get(KEY_CONFIG_SERVER_AGENT_TOOLS_SHELL_TIMEOUT)),
                 backend: cfg.shell()?,
+                hidden_env: Arc::from(cfg.secret_env_vars()),
             },
             aliases: cfg
                 .get(KEY_CONFIG_SERVER_AGENT_TOOLS_ALIASES)

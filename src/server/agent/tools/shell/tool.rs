@@ -43,6 +43,7 @@ fn run(env: &mut Env, args: &Args, progress: &mut dyn FnMut(ToolProgress)) -> Re
     let cwd = env.workspace.cwd();
     let (text, exit) = runner::run(
         &env.defaults.shell.backend,
+        &env.defaults.shell.hidden_env,
         &cwd,
         &admitted.cmd,
         env.defaults.shell.timeout,

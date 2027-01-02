@@ -37,6 +37,7 @@ impl Command {
     pub(crate) fn run(
         &self,
         shell: &Shell,
+        hidden_env: &[String],
         timeout: Duration,
         cancel: Arc<crate::platform::stop::Stop>,
         output: &mut dyn OutputSink,
@@ -47,6 +48,7 @@ impl Command {
         let mut progress = |_| {};
         runner::run_to(
             shell,
+            hidden_env,
             &self.cwd,
             &self.cmd,
             timeout,
@@ -60,11 +62,16 @@ impl Command {
 pub(crate) struct CommandRunner {
     command: Command,
     shell: Shell,
+    hidden_env: Arc<[String]>,
 }
 
 impl CommandRunner {
-    pub(crate) fn new(command: Command, shell: Shell) -> Self {
-        Self { command, shell }
+    pub(crate) fn new(command: Command, shell: Shell, hidden_env: Arc<[String]>) -> Self {
+        Self {
+            command,
+            shell,
+            hidden_env,
+        }
     }
 }
 
@@ -74,9 +81,13 @@ impl JobRunner for CommandRunner {
             bail!("a command job needs an output file");
         };
         let output = &mut **output;
-        let exit = self
-            .command
-            .run(&self.shell, ctx.timeout, ctx.cancel.clone(), output)?;
+        let exit = self.command.run(
+            &self.shell,
+            &self.hidden_env,
+            ctx.timeout,
+            ctx.cancel.clone(),
+            output,
+        )?;
         Ok(JobOutcome {
             ok: exit.code == Some(0),
             text: None,
