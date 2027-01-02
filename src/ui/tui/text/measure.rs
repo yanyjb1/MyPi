@@ -1,8 +1,46 @@
-//! Wrapping by display width, with char-index mapping for the cursor.
+// Display-cell width, truncation, and wrapping with char-index mapping for the cursor.
 
-use super::width::{char_width, display_width};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-/// Wrapped rows and the flat char index where each row starts.
+// Cells one character occupies.
+pub fn char_width(c: char) -> usize {
+    UnicodeWidthChar::width(c).unwrap_or(0)
+}
+
+// Cells a piece of text occupies.
+pub fn display_width(s: &str) -> usize {
+    UnicodeWidthStr::width(s)
+}
+
+// Keep the longest prefix that fits; return it with its width.
+pub fn take_width(s: &str, max: usize) -> (String, usize) {
+    let mut out = String::new();
+    let mut width = 0usize;
+    for ch in s.chars() {
+        let cell = char_width(ch);
+        if width + cell > max {
+            break;
+        }
+        out.push(ch);
+        width += cell;
+    }
+    (out, width)
+}
+
+// Clip to `max` display columns, reserving one column for `…` when truncated.
+pub fn clip(s: &str, max: usize) -> String {
+    if display_width(s) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let (mut cut, _) = take_width(s, max.saturating_sub(1));
+    cut.push('…');
+    cut
+}
+
+// Wrapped rows and the flat char index where each row starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wrapped {
     pub lines: Vec<String>,
@@ -10,7 +48,7 @@ pub struct Wrapped {
 }
 
 impl Wrapped {
-    /// Number of visual rows, at least one.
+    // Number of visual rows, at least one.
     pub fn len(&self) -> usize {
         self.lines.len().max(1)
     }
@@ -19,7 +57,7 @@ impl Wrapped {
         self.lines.is_empty()
     }
 
-    /// Flat char index to (row, cell offset).
+    // Flat char index to (row, cell offset).
     pub fn locate(&self, char_idx: usize) -> (usize, usize) {
         if self.lines.is_empty() {
             return (0, 0);
@@ -38,7 +76,7 @@ impl Wrapped {
         (row, col)
     }
 
-    /// (row, cell offset) to flat char index.
+    // (row, cell offset) to flat char index.
     pub fn char_at(&self, row: usize, col: usize) -> usize {
         if self.lines.is_empty() {
             return 0;
@@ -59,7 +97,7 @@ impl Wrapped {
     }
 }
 
-/// Wrap text at `inner_w` cells; newlines are hard cuts.
+// Wrap text at `inner_w` cells; newlines are hard cuts.
 pub fn wrap(text: &str, inner_w: usize) -> Wrapped {
     let inner_w = inner_w.max(1);
     let flat: Vec<char> = text.chars().collect();

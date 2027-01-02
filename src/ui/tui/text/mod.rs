@@ -1,16 +1,10 @@
-//! Terminal text primitives: cell width, truncation, wrapping, and the shared card frame.
+// Terminal text primitives: cell width, truncation, wrapping, formatting, and the shared card frame.
 
 pub(crate) mod card;
 pub(crate) mod glyphs;
 
-mod path;
-mod truncate;
-mod units;
-mod width;
-mod wrap;
+mod format;
+mod measure;
 
-pub use path::{relative, short};
-pub use truncate::{clip, take_width};
-pub use units::{bytes, duration};
-pub use width::{char_width, display_width};
-pub use wrap::{Wrapped, wrap};
+pub use format::{bytes, duration, relative, short};
+pub use measure::{Wrapped, char_width, clip, display_width, take_width, wrap};
